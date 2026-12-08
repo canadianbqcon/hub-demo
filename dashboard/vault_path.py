@@ -41,6 +41,23 @@ def vault_root() -> Path:
     return root.resolve()
 
 
+def is_sandbox() -> bool:
+    """True when VAULT_PATH names a folder other than the pointer file's vault: a test copy.
+
+    The Hub keeps its background workers (scheduler, conductor, job submitter) off there,
+    because they reach things a copy cannot fence: herdr tabs, Gmail, job forms. On
+    2026-11-22 a sandbox Hub holding the wheel opened 7 real Claude tabs.
+    """
+    env = os.environ.get("VAULT_PATH")
+    if not env:
+        return False
+    try:
+        real = Path(_POINTER_FILE.read_text().strip()).expanduser().resolve()
+    except OSError:
+        return False  # ponytail: no pointer file means VAULT_PATH is the only vault this machine knows
+    return Path(env).expanduser().resolve() != real
+
+
 _WSL_ICLOUD = Path("/app/home/iCloudDrive")
 
 

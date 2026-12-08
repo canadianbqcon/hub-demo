@@ -94,8 +94,8 @@ window.MarksFrameUI = window.MarksFrameUI || {};
     function curUrl() { try { const l = win().location; return (lastUrl = l.pathname + l.search + l.hash); } catch { return lastUrl; } }
 
     // DOM context: elementsFromPoint on a 3x3 grid across the rect
-    function elements(r, lead) {
-      const d = fr.contentDocument, w = win(), seen = lead ? [lead] : [];
+    function elements(r, lead, d = fr.contentDocument, w = win()) {
+      const seen = lead ? [lead] : [];
       for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
         const x = r.x + r.w * (i + 0.5) / 3, y = r.y + r.h * (j + 0.5) / 3;
         d.elementsFromPoint(x, y).forEach((e) => {
@@ -121,6 +121,26 @@ window.MarksFrameUI = window.MarksFrameUI || {};
       const w = win(), d = fr.contentDocument, out = [];
       for (let e = topAt(p); e && e !== d.body && e !== d.documentElement; e = e.parentElement) if (scrollable(e, w)) out.push(e);
       return out;
+    }
+    // the Hub's phone view (topbar.jsx) is a scaled same-origin iframe: a point over it is a point on the page
+    // inside. Element pick, hover and the wheel read through it, or they stopped at the iframe (2026-11-12).
+    function phoneAt(p) {
+      const f = fr.contentDocument.querySelector("#hub-phone-view iframe");
+      if (!f) return null;
+      const b = f.getBoundingClientRect();
+      if (p.x < b.left || p.x > b.right || p.y < b.top || p.y > b.bottom) return null;
+      let d, w;
+      try { d = f.contentDocument; w = f.contentWindow; w.location.pathname; } catch { return null; } // off the Hub
+      if (!d?.body) return null;
+      const k = b.width / f.offsetWidth, o = f.clientLeft;
+      return { f, b, d, w, k, o, p: { x: (p.x - b.left) / k - o, y: (p.y - b.top) / k - o } };
+    }
+    // an element's box in frame viewport coords, scaled back out when it lives in the phone view
+    function boxOf(e) {
+      const b = e.getBoundingClientRect();
+      if (e.ownerDocument === fr.contentDocument) return { x: b.x, y: b.y, w: b.width, h: b.height };
+      const f = fr.contentDocument.querySelector("#hub-phone-view iframe"), fb = f.getBoundingClientRect(), k = fb.width / f.offsetWidth, o = f.clientLeft;
+      return { x: fb.left + (b.x + o) * k, y: fb.top + (b.y + o) * k, w: b.width * k, h: b.height * k };
     }
     // a mark's scroll offset: the window plus every box it sits in. A box is re-found by selector after the page reloads
     function offset(m) {
@@ -228,7 +248,7 @@ window.MarksFrameUI = window.MarksFrameUI || {};
     })));
     // resolves {full} as a PNG blob with the mark drawn on it like a highlighter, or null to fall back
     // to re-render; the server cuts the before crop from it (a padded frame around rect r, frame viewport coords)
-    function grab(r, s) {
+    function grab(r, s, clip) {
       if (!stream || !vid?.videoWidth) return Promise.resolve(null);
       els.layer.style.visibility = els.pill.style.visibility = "hidden";
       return freshFrame().then(() => {
@@ -247,8 +267,15 @@ window.MarksFrameUI = window.MarksFrameUI || {};
           fx.globalAlpha = 0.18; fx.fillRect(r.x * sx, r.y * sy, r.w * sx, r.h * sy);
           fx.globalAlpha = 1; fx.lineWidth = 2 * Math.max(sx, sy); fx.strokeRect(r.x * sx, r.y * sy, r.w * sx, r.h * sy);
         }
+        // a phone-view mark keeps only the phone frame's pixels, matching its phone-px rect and viewport
+        let out = full;
+        if (clip) {
+          out = document.createElement("canvas");
+          out.width = Math.round(clip.w * sx); out.height = Math.round(clip.h * sy);
+          out.getContext("2d").drawImage(full, clip.x * sx, clip.y * sy, out.width, out.height, 0, 0, out.width, out.height);
+        }
         // toBlob gives null on a canvas too big to encode: fall back to re-render
-        return png(full).then((b) => (b ? { full: b } : null));
+        return png(out).then((b) => (b ? { full: b } : null));
       }).catch(() => null).then((res) => {
         els.layer.style.visibility = els.pill.style.visibility = ""; return res;
       });
@@ -287,8 +314,9 @@ window.MarksFrameUI = window.MarksFrameUI || {};
     const dropPick = () => { if (linkPick) { linkPick = null; bump(); } };
     const closeNote = () => { if (note) { note = null; bump(); } };
     function underPointer(p) {
-      const e = topAt(p);
-      return e && e !== fr.contentDocument.body && e !== fr.contentDocument.documentElement && e.id !== "root" && e.id !== "app" ? e : null;
+      const ph = phoneAt(p), d = ph ? ph.d : fr.contentDocument;
+      const e = ph ? d.elementFromPoint(ph.p.x, ph.p.y) : topAt(p);
+      return e && e !== d.body && e !== d.documentElement && e.id !== "root" && e.id !== "app" ? e : null;
     }
     // the saved mark of this page under the pointer (newest wins); unsaved marks have no number to link to
     function markAt(p) {
@@ -312,7 +340,7 @@ window.MarksFrameUI = window.MarksFrameUI || {};
       const e = underPointer(p);
       if (!e) return;
       hover = null;
-      const b = e.getBoundingClientRect(), r = { x: b.x, y: b.y, w: b.width, h: b.height };
+      const r = boxOf(e);
       openNote({ kind: "element", r, live: { r }, lead: e });
     }
     function pickLink(p) {
@@ -353,8 +381,7 @@ window.MarksFrameUI = window.MarksFrameUI || {};
         } else if (tool === "element" && !note) {
           const t = underPointer(p);
           if (!t) return dropHover();
-          const b = t.getBoundingClientRect();
-          hover = { x: b.x, y: b.y, w: b.width, h: b.height };
+          hover = boxOf(t);
           bump();
         }
       } catch { dropDrag(); }
@@ -383,11 +410,38 @@ window.MarksFrameUI = window.MarksFrameUI || {};
         let dx = e.deltaX, dy = e.deltaY;
         const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1;
         dx *= k; dy *= k;
-        const t = panesAt({ x: e.clientX, y: e.clientY }).filter((el) =>
+        const p = { x: e.clientX, y: e.clientY }, ph = phoneAt(p);
+        let panes;
+        if (ph) { // over the phone view: the panes of the page inside it, in its own (unscaled) pixels
+          panes = [];
+          for (let el = ph.d.elementFromPoint(ph.p.x, ph.p.y); el && el !== ph.d.body && el !== ph.d.documentElement; el = el.parentElement) if (scrollable(el, ph.w)) panes.push(el);
+          dx /= ph.k; dy /= ph.k;
+        } else panes = panesAt(p);
+        const t = panes.filter((el) =>
           (dy > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1) || (dy < 0 && el.scrollTop > 0) ||
           (dx > 0 && el.scrollLeft + el.clientWidth < el.scrollWidth - 1) || (dx < 0 && el.scrollLeft > 0))[0];
-        (t || win()).scrollBy(dx, dy);
+        (t || (ph ? ph.w : win())).scrollBy(dx, dy);
       } catch { /* page off the Hub: nothing to scroll */ }
+    }
+    // a box drawn inside the Hub's phone view (topbar.jsx, a scaled 390x844 iframe) is a mark on the page in
+    // that frame: its url, scroll, elements and the box in phone pixels, so the replay renders that page at
+    // phone size. Without this the mark kept only the outer page and a desktop re-render (2026-11-11).
+    function phoneMeta(r, pts) {
+      const ph = phoneAt({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+      if (!ph) return null;
+      const { f, b, k, o: bw } = ph, iw = ph.w, id = ph.d;
+      const to = (p) => ({ x: (p.x - b.left) / k - bw, y: (p.y - b.top) / k - bw });
+      const tl = to(r), ir = { x: tl.x, y: tl.y, w: r.w / k, h: r.h / k };
+      const cs = id.documentElement.style;
+      const out = { url: iw.location.pathname + iw.location.search + iw.location.hash, title: id.title,
+        viewport: { w: iw.innerWidth, h: iw.innerHeight }, rect: ir, elements: elements(ir, null, id, iw),
+        scroll: { x: iw.scrollX, y: iw.scrollY, panes: [].filter.call(id.querySelectorAll("*"), (e) => e.scrollTop || e.scrollLeft).slice(0, 20)
+          .map((e) => ({ sel: selOf(e), x: e.scrollLeft, y: e.scrollTop })) },
+        store: pageStore(iw),
+        clip: { x: b.left + bw * k, y: b.top + bw * k, w: f.clientWidth * k, h: f.clientHeight * k },
+        phone: { safe_t: cs.getPropertyValue("--safe-t") || "47px", safe_b: cs.getPropertyValue("--safe-b") || "34px" } };
+      if (pts) out.points = pts.map(to);
+      return out;
     }
     function save() {
       const s = note.s, r = s.r, comment = note.inp.value.trim(), w = win(), d = fr.contentDocument;
@@ -402,16 +456,18 @@ window.MarksFrameUI = window.MarksFrameUI || {};
         store: pageStore(w) };
       if (s.pts) meta.points = s.pts;
       if (s.linked_to != null) meta.linked_to = s.linked_to;
+      const outerUrl = meta.url, ph = phoneMeta(r, s.pts), clip = ph?.clip;
+      if (ph) { delete ph.clip; Object.assign(meta, ph); }
       closeNote();
       // the mark rides the boxes under its centre, so it moves with their content
-      const m = { url: meta.url, kind: s.kind, n: null, meta,
+      const m = { url: outerUrl, kind: s.kind, n: null, meta,
         panes: panesAt({ x: r.x + r.w / 2, y: r.y + r.h / 2 }).map((e) => ({ el: e, sel: selOf(e) })) };
       const o = offset(m), pg = (p) => ({ x: p.x + o.x, y: p.y + o.y });
       m.page = { x: r.x + o.x, y: r.y + o.y, w: r.w, h: r.h }; m.pts = s.pts?.map(pg);
       const an = anchorOf(r);
       if (an) m.anchor = Object.assign(an, { r, pts: s.pts });
       grabbing++; status();
-      grab(r, s).then((shots) => {
+      grab(r, s, clip).then((shots) => {
         if (shots) { meta.capture = "tab"; }
         m.shots = shots; grabbing--;
         marks.push(m); queue.push(m); flush(); status();
@@ -501,16 +557,51 @@ window.MarksFrameUI = window.MarksFrameUI || {};
     useLayoutEffect(() => { els.layer = layerRef.current; els.pill = pillRef.current; }, []);
     // a press on the bar is the bar's own: the page underneath never sees it, so an open menu
     // stays open while he picks a tool (2026-11-03 mark). preventDefault on mousedown keeps focus put.
+    // click too (2026-11-11 mark 050058 #2: page menus close on document click). React listens on <body>,
+    // so a click stopped here never reaches onClick: the buttons run from this native handler instead.
     useEffect(() => {
       const el = pillRef.current;
-      const own = (e) => { e.stopPropagation(); if (e.type === "mousedown") e.preventDefault(); };
-      ["pointerdown", "mousedown", "touchstart"].forEach((t) => el.addEventListener(t, own));
-      return () => ["pointerdown", "mousedown", "touchstart"].forEach((t) => el.removeEventListener(t, own));
+      const evs = ["pointerdown", "mousedown", "touchstart", "pointerup", "mouseup", "touchend", "click"];
+      const own = (e) => {
+        e.stopPropagation();
+        if (e.type === "mousedown") e.preventDefault();
+        if (e.type !== "click") return;
+        const b = e.target.closest("button");
+        if (!b) return;
+        if (b.dataset.tool) E.pickTool(b.dataset.tool);
+        else if (b.classList.contains("mk-exit")) E.exit();
+      };
+      evs.forEach((t) => el.addEventListener(t, own));
+      return () => evs.forEach((t) => el.removeEventListener(t, own));
+    }, []);
+    // the same for the drawing layer, and stronger: page menus close from document listeners, some in the
+    // capture phase (liquid-select), which run before anything on the layer itself. So the layer's events are
+    // taken at window capture, the first stop of every event, run on the engine, and stopped there: while a
+    // tool is on, nothing on the page hears a press, so open menus stay open and the shot is what he sees
+    // (2026-11-12 mark 045815 #2). mousedown is preventDefault'ed so focus stays put, except in the note field.
+    useEffect(() => {
+      const run = { pointerdown: E.onDown, pointermove: E.onMove, pointerup: E.onUp, wheel: E.onWheel };
+      const evs = ["pointerdown", "pointermove", "pointerup", "pointercancel", "mousedown", "mousemove", "mouseup",
+        "click", "dblclick", "auxclick", "contextmenu", "touchstart", "touchmove", "touchend", "wheel"];
+      const own = (e) => {
+        const L = layerRef.current;
+        if (!L || !(e.target instanceof Node) || !L.contains(e.target)) return;
+        e.stopPropagation();
+        const field = e.target.closest?.(".mk-field");
+        if ((e.type === "mousedown" || e.type === "contextmenu") && !field) e.preventDefault();
+        if (run[e.type]) run[e.type](e);
+      };
+      evs.forEach((t) => window.addEventListener(t, own, { capture: true, passive: false }));
+      return () => evs.forEach((t) => window.removeEventListener(t, own, { capture: true }));
     }, []);
     useEffect(() => {
       document.body.setAttribute("data-react-mounted", "marks-frame");
       document.addEventListener("keydown", E.key, true);
-      if (fr.live) { E.onFrameLoad(); return E.detach; }
+      // shots come from his own tab by default, so a mark shows exactly what he sees (open menus, picked
+      // states); declining Chrome's prompt leaves the server re-render. No button: he asked for it gone (050058 #2)
+      window.MarksFrameUI.cap = E.startCap; // the parity scenarios re-ask with a stubbed picker
+      // live only: the Mark click is the gesture getDisplayMedia needs; the plain /marks/frame page re-renders
+      if (fr.live) { E.onFrameLoad(); E.startCap(); return E.detach; }
       fr.addEventListener("load", E.onFrameLoad);
       if (fr.contentDocument && fr.contentDocument.readyState === "complete" && fr.contentWindow.location.href !== "about:blank")
         fr.dispatchEvent(new Event("load"));
@@ -524,8 +615,7 @@ window.MarksFrameUI = window.MarksFrameUI || {};
     const liveBox = (r, style) => <div className="mk-box mk-box--live" style={Object.assign(place(r), style)} />;
     const d = S.drag;
     const layer = (
-      <div className={`mk-layer${S.tool === "cursor" ? " mk-layer--off" : ""}${S.away ? " mk-away" : ""}`} ref={layerRef}
-        onPointerDown={E.onDown} onPointerMove={E.onMove} onPointerUp={E.onUp} onWheel={E.onWheel}>
+      <div className={`mk-layer${S.tool === "cursor" ? " mk-layer--off" : ""}${S.away ? " mk-away" : ""}`} ref={layerRef}>
         <svg className="mk-svg" aria-hidden="true">
           {d && S.tool !== "box" && <path d={d.d} />}
           {live?.d && <path d={live.d} />}
@@ -554,19 +644,17 @@ window.MarksFrameUI = window.MarksFrameUI || {};
       <div className={`mkA-pill${S.away ? " mk-away" : ""}`} ref={pillRef}>
         {TOOLS.map(([name, g]) => (
           <button key={name} className={`mk-tool${S.tool === name.toLowerCase() ? " is-on" : ""}`} type="button"
-            data-tool={name.toLowerCase()} aria-label={name} onClick={() => E.pickTool(name.toLowerCase())}
+            data-tool={name.toLowerCase()} aria-label={name}
             title={name === "Cursor" ? "Use the page: click its buttons and links" : undefined}>
             <Glyph d={g} /><span>{name}</span>
           </button>
         ))}
         <span className="mk-sep"></span>
-        <button className="mk-tool mk-capbtn" type="button" hidden={S.capOn} onClick={E.startCap}
-          title="Shoot marks from this tab, so open menus show. Off, the server re-renders the page">Capture tab</button>
         <span className="mk-cap" hidden={!S.capOn}><i className="mk-dot"></i><b>Capturing</b></span>
         <span className={`mk-count${S.saving ? " is-saving" : ""}${S.warn ? " is-warn" : ""}`}>
           {S.saving ? <><i className="mk-spin" aria-hidden="true"></i>Saving <b>{S.n}</b></> : S.count}
         </span>
-        <button className={`mk-exit${S.exitArmed ? " is-armed" : ""}`} type="button" onClick={E.exit}>
+        <button className={`mk-exit${S.exitArmed ? " is-armed" : ""}`} type="button">
           <Glyph d={EXIT_X} /><span>{S.exitArmed ? "Exit anyway?" : "Exit"}</span>
         </button>
       </div>

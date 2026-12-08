@@ -152,6 +152,30 @@ def cancel(key, *, conn=None) -> bool:
             conn.close()
 
 
+def clear(key=None, *, prefix=None, conn=None) -> int:
+    """Delete rows the caller knows are stale, due or not (cancel() leaves a due row). `key` names one row;
+    `prefix` deletes every DUE row whose key starts with it. Returns how many went. A deleted key posted
+    again shows as new."""
+    key = (key or "").strip() or None
+    prefix = (prefix or "").strip() or None
+    if not key and not prefix:
+        return 0
+    own = conn is None
+    if own:
+        conn = connect()
+    try:
+        if key:
+            cur = conn.execute("DELETE FROM notification WHERE key=?", (key,))
+        else:
+            cur = conn.execute("DELETE FROM notification WHERE substr(key, 1, ?)=? AND due_at <= ?",
+                               (len(prefix), prefix, _now()))
+        conn.commit()
+        return cur.rowcount
+    finally:
+        if own:
+            conn.close()
+
+
 def _item(r) -> dict:
     return {
         "id": r["id"], "source": r["source"], "title": r["title"], "body": r["body"],

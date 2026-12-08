@@ -676,7 +676,12 @@ def _approve(p, domain, ok_senders):
 def _verdict(it, p, conn, auto_move, names, label_ids, gmail=None, dry=False):
     """(verb, why, label, reason, refs) for one classified email: a typed note follow-up, else
     learned, decide, label check. refs are the (rule id, rev) pairs it used; [] for a model-only call.
-    Security and contact mail never takes the follow-up path."""
+    Security and contact mail never takes the follow-up path. Text aimed at an AI waits, before anything."""
+    from automations.injection import injection_line
+    hit = injection_line(it.get("subject"), it.get("body"))
+    if hit:
+        tag = f"[injection attempt: {hit}] "
+        return "wait", "possible prompt injection", p["label"], p["reason"] if p["reason"].startswith(tag) else tag + p["reason"], []
     if (gmail is not None and not it["contact"] and p["action"] not in ("SECURITY_ALERT", "UNSUBSCRIBE")
             and not security_like(p.get("kind"), it.get("subject"))):
         from automations import followups

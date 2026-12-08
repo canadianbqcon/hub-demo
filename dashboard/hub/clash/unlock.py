@@ -10,8 +10,12 @@ from . import gamedata
 _UNLOCKERS = ("barracks", "dark-barracks", "workshop", "spell-factory", "dark-spell-factory", "hero-hall", "pet-house")
 
 
-@lru_cache(maxsize=None)
 def _ranks() -> dict:
+    return _ranks_at(gamedata.cache_key())
+
+
+@lru_cache(maxsize=4)
+def _ranks_at(key: str) -> dict:
     by_id = {d["id"]: d for d in gamedata._index().values()}
     out = {}
     for i, b in enumerate(_UNLOCKERS):

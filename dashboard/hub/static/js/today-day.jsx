@@ -44,7 +44,7 @@ const SKIP_BAND_PX = 40;
 // the WHOLE range — however long — collapses to a fixed SKIP_BAND_PX. Same
 // mapping positions hour gridlines, the now-line, the skip divider, and every
 // event's top/height, so nothing overlaps or drifts out of order.
-function buildDayYOf(rangeStart, rangeEnd, skips) {
+function buildDayYOf(rangeStart, rangeEnd, skips, hourPx = DAY_HOUR_PX) {
   const raw = new Set([rangeStart, rangeEnd]);
   for (const z of skips) {
     raw.add(Math.min(Math.max(z.start, rangeStart), rangeEnd));
@@ -55,7 +55,7 @@ function buildDayYOf(rangeStart, rangeEnd, skips) {
   const cum = [0];
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i];
-    cum.push(cum[i - 1] + (inSkip((a + b) / 2) ? SKIP_BAND_PX : (b - a) / 60 * DAY_HOUR_PX));
+    cum.push(cum[i - 1] + (inSkip((a + b) / 2) ? SKIP_BAND_PX : (b - a) / 60 * hourPx));
   }
   return (m) => {
     const clamped = Math.min(Math.max(m, rangeStart), rangeEnd);
@@ -64,7 +64,7 @@ function buildDayYOf(rangeStart, rangeEnd, skips) {
     if (clamped >= pts[pts.length - 1]) return cum[cum.length - 1];
     const a = pts[i], b = pts[i + 1];
     const frac = (clamped - a) / (b - a || 1);
-    return cum[i] + frac * (inSkip((a + b) / 2) ? SKIP_BAND_PX : (b - a) / 60 * DAY_HOUR_PX);
+    return cum[i] + frac * (inSkip((a + b) / 2) ? SKIP_BAND_PX : (b - a) / 60 * hourPx);
   };
 }
 
@@ -247,6 +247,11 @@ function DayColumn({ events, now, onEdit, onCreate, isToday = true }) {
   // measured after paint below and only ever climbs, so this settles in one or
   // two passes and never oscillates.
   const [extra, setExtra] = useState(0);
+  // Pixels per hour. Starts at DAY_HOUR_PX and only shrinks, when the framed day is
+  // taller than the room the column gives it, so the today view is a set length with
+  // no scroller of its own (mark 2026-11-11-061142 #1). Reset with `extra`.
+  const [hourPx, setHourPx] = useState(DAY_HOUR_PX);
+  const refit = () => { setExtra(0); setHourPx(DAY_HOUR_PX); };
   const [rangeStart, rangeEnd] = dayRange(base, extra, ceil);
 
   /* How many more whole hours fit under the grid before it reaches the bottom of
@@ -258,15 +263,37 @@ function DayColumn({ events, now, onEdit, onCreate, isToday = true }) {
      room genuinely goes away; between those it only grows, one measurement per
      paint, until less than an hour is left over. */
   const dayKey = frame.map((t) => `${t.start}-${t.end}`).join(",");
-  useLayoutEffect(() => { setExtra(0); }, [dayKey]);
+  useLayoutEffect(() => { refit(); }, [dayKey]);
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const parent = el?.parentElement;
     if (!el || !parent) return;
+    // Too tall for its room: take the overflow out of the hours in one step (floor 24px,
+    // past which it scrolls as before). Only the hours scale, so the overflow is split
+    // across them. Sub-pixel rounding leaves a px or two no hour size removes: ignore that,
+    // or every pass shrinks again and the hour ratchets down to the floor. Anything more is
+    // real (the last hour label hangs ~6px under the grid), and clipping it cut that label.
+    const over = el.scrollHeight - el.clientHeight;
+    // Only a day still too tall at the 24px floor scrolls. The few px the tolerance
+    // below leaves were still a scroller with a rail (mark 2026-11-11-062639 #1), so
+    // clip them, back at the top so no grid hides behind a scroll that cannot be undone.
+    // 4, not 2: liquid-scrollbar.js only draws its rail past 4px of overflow, so 3-4px left the
+    // browser's own blue bar showing (mark 2026-11-22-215122 #1)
+    const clip = !(over > 4 && hourPx <= 24);
+    el.style.overflowY = clip ? "hidden" : "";
+    if (clip) el.scrollTop = 0;
+    if (over > 2 && hourPx > 24) {
+      const hours = Math.max(1, (rangeEnd - rangeStart) / 60);
+      setHourPx((h) => Math.max(24, Math.floor(h - over / hours)));
+      return;
+    }
+    // Once shrunk, never grow: the room a shrink frees would be refilled with hours,
+    // overflow again, and ratchet the hour down to the floor.
+    if (hourPx < DAY_HOUR_PX) return;
     // the add-event row sits under the grid, so its height is not room to grow into
     const tail = el.nextElementSibling ? el.nextElementSibling.offsetHeight : 0;
     const spare = parent.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom - tail;
-    const more = Math.floor(spare / DAY_HOUR_PX);
+    const more = Math.floor(spare / hourPx);
     if (more <= 0) return;
     // Stop the moment more hours stop widening the range, or a day that already
     // reaches both edges (a rolled overnight) would re-render forever chasing
@@ -277,7 +304,7 @@ function DayColumn({ events, now, onEdit, onCreate, isToday = true }) {
     });
   });
   useEffect(() => {
-    const onResize = () => setExtra(0);
+    const onResize = () => refit();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -301,14 +328,14 @@ function DayColumn({ events, now, onEdit, onCreate, isToday = true }) {
         const h = Math.round(en.contentRect.height);
         if (heights.get(en.target) !== h) { changed = changed || heights.has(en.target); heights.set(en.target, h); }
       }
-      if (changed) setExtra(0);
+      if (changed) refit();
     });
     // re-observing a box re-reports its height, which the map above already holds, so no reset
     const watch = () => top.querySelectorAll(".lp-wx, .lp-glance .tb-card > *").forEach((n) => ro.observe(n));
     watch();
     // a card arriving or leaving changes the column even when no watched box resized
     const mo = new MutationObserver((recs) => {
-      if (recs.some((r) => [...r.addedNodes, ...r.removedNodes].some((n) => n.classList?.contains("tb-card") || n.querySelector?.(".tb-card")))) setExtra(0);
+      if (recs.some((r) => [...r.addedNodes, ...r.removedNodes].some((n) => n.classList?.contains("tb-card") || n.querySelector?.(".tb-card")))) refit();
       watch();
     });
     mo.observe(glance, { childList: true, subtree: true });
@@ -319,13 +346,13 @@ function DayColumn({ events, now, onEdit, onCreate, isToday = true }) {
   // non-today day there is no now-line, so scroll to the first event instead.
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el) return;
+    if (!el || el.style.overflowY === "hidden") return;  // clipped to fit: nothing to scroll
     const anchorM = isToday ? now.getHours() * 60 + now.getMinutes() : rangeStart;
-    el.scrollTop = Math.max(0, ((anchorM - rangeStart) / 60) * DAY_HOUR_PX - 80);
+    el.scrollTop = Math.max(0, ((anchorM - rangeStart) / 60) * hourPx - 80);
   }, []);
 
-  const yOf = buildDayYOf(rangeStart, rangeEnd, skips);
-  const gridH = Math.max(yOf(rangeEnd), DAY_HOUR_PX);
+  const yOf = buildDayYOf(rangeStart, rangeEnd, skips, hourPx);
+  const gridH = Math.max(yOf(rangeEnd), hourPx);
 
   // hour gridlines inside a skip band would bunch into an illegible mess —
   // the skip divider stands in for them instead.

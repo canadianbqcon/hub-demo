@@ -982,9 +982,10 @@ textarea.form-input { resize: vertical; min-height: 52px; }
    level up — a second visual language for the same gesture is how a page starts
    reading like two pages stapled together. */
 
-/* SCOPED to .hub-tabs. bare, it loses to `.hub-tabs.surface-tabs` above and the
-   page-level strip inherits that pane-gutter negative margin, overflowing 20px. */
-.hub-tabs.pe-modes {
+/* Three classes: at two it tied `.hub-tabs.surface-tabs`, and the restyle block further
+   down (same two classes, later) put its -20px bleed back on the page-level strip,
+   overflowing the body 20px each side (nightly halfwidth test, 2026-11-15). */
+.hub-tabs.surface-tabs.pe-modes {
   margin: 0; padding: 0 var(--s-5);
   background: var(--bg);
 }
@@ -1310,3 +1311,60 @@ textarea.form-input { resize: vertical; min-height: 52px; }
   [data-theme="liquid"] .pe-body > .pe-rail:not(.collapsed) { max-height: none; overflow: visible; }
   [data-theme="liquid"] .pe-rail .pe-rail-list { flex: 0 0 auto; min-height: 120px; max-height: 280px; }
 }
+
+/* ═══ CARD PASS (marks 2026-11-13-032313 #1-#5) ═══════════════════════════
+   One scale: 14px body text, 12px captions, 12/16 card padding, 8px between
+   cards, 12px card radius. Rail rows, need fields, function-map rows and the
+   spec contract all sit in the same fill instead of floating on the pane. */
+.pe-rail { padding: var(--s-2); gap: var(--s-2); }
+.pe-rail-summary { padding: var(--s-2) var(--s-2) var(--s-3); border-bottom: 0; gap: var(--s-2); }
+.pe-budline { padding: 0 var(--s-3); }
+.pe-rail-list { display: flex; flex-direction: column; gap: 2px; padding: 0 var(--s-1); }
+.pe-group-head { position: static; padding: var(--s-2) var(--s-3); background: none; border: 0; }
+.pe-proj-row {
+  padding: 10px var(--s-3); border-bottom: 0; border-radius: 12px;
+  min-height: 40px; align-items: center;
+}
+.pe-proj-name { font-size: var(--fs-footnote); line-height: 1.3; }
+.pe-proj-budget { font-size: var(--fs-footnote); }
+.pe-proj-sub { font-size: var(--fs-caption); }
+.pe-rail-newfloat { padding: var(--s-2); }
+.pe-rail-money { margin: 0 var(--s-1) var(--s-1); padding: var(--s-3); border-top: 0; border-radius: 12px; background: var(--lq-fill, var(--bg-elev)); }
+
+.pe-focus-head { padding: var(--s-4) var(--s-5) 0; border-bottom: 0; }
+.pe-focus-top { align-items: center; }
+.pe-focus-title { font-size: var(--fs-title); }
+.pe-facts { margin-top: var(--s-3); padding-top: 0; border-top: 0; gap: var(--s-2) var(--s-5); }
+.pfact-n { font-size: var(--fs-subhead); }
+.pfact > span:not(.pfact-n) { font-size: var(--fs-caption); color: var(--fg-mute); }
+.hub-tabs.surface-tabs { margin: var(--s-3) calc(-1 * var(--s-5)) 0; padding: 0 var(--s-5) var(--s-3); gap: 4px; }
+.hub-tab.surface-tab { padding: 6px 12px; font-size: var(--fs-footnote); border-radius: 999px; border-bottom: 0; }
+.hub-tab.surface-tab.active { border-bottom: 0; background: var(--lq-fill, var(--bg-elev-2)); }
+
+.pe-tab { padding: var(--s-4) var(--s-4) 64px; }
+.pe-meta-strip { gap: var(--s-2); padding-bottom: 0; margin-bottom: var(--s-3); border-bottom: 0; }
+.pe-meta-cell { padding: 6px 12px; border-radius: 999px; background: var(--lq-fill, var(--bg-elev)); font-size: var(--fs-caption); }
+.pe-fieldset { gap: var(--s-2); }
+.pe-field {
+  grid-template-columns: 1fr; gap: var(--s-1);
+  padding: 12px 16px; border-radius: 12px; background: var(--lq-fill, var(--bg-elev));
+}
+.pe-field-label { padding-top: 0; font-size: var(--fs-caption); letter-spacing: 0.04em; color: var(--fg-mute); }
+.pe-field-value { font-size: var(--fs-footnote); line-height: 1.45; }
+
+/* function map: each dimension is a card, no negative-margin hairline rows */
+.dim-row {
+  margin: 0 0 var(--s-2); padding: 12px 16px; border: 0; border-radius: 12px;
+  background: var(--lq-fill, var(--bg-elev));
+}
+.dim-name { font-size: var(--fs-subhead); }
+.dim-explainer, .dim-why, .dim-opt, .dim-foryou { font-size: var(--fs-footnote); }
+.dim-block { margin-top: var(--s-3); padding-top: var(--s-2); border-top: 1px solid var(--line-soft); }
+.pe-section-head { border-bottom: 0; padding-bottom: 0; margin-bottom: var(--s-3); }
+
+/* side pane: one full-height card, so nothing grey shows under the contract */
+.pe-context { padding: var(--s-2); gap: var(--s-2); background: transparent; border-left: 0; }
+.pe-context .panel { border-bottom: 0; }
+:root[data-theme="liquid"] body .pe-context { background: var(--lq-card); box-shadow: var(--lq-slab-shade); }
+:root[data-theme="liquid"] body .pe-context .panel { background: none; box-shadow: none; }
+.con-row { padding: 10px 12px; border-radius: 12px; background: var(--lq-fill, var(--bg-elev)); margin-bottom: var(--s-2); }

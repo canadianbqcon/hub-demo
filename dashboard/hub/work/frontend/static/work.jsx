@@ -1,8 +1,8 @@
 /* work.jsx — root of the work portal: Juniper & Co's band of headline numbers
    over coming-up shifts, paid shifts and the board's sections. Picked on
    Workbench 2026-11-09 (work-page-richer, "Branded J&Co banner over three columns").
-   Data: /work/api/summary (earnings.db + work.db). Every section opens /jc/,
-   which has no per-tab links yet. */
+   Data: /work/api/summary (earnings.db + work.db). Each section opens its own
+   tab, /jc/#<tab id>. */
 
 const usd = (n) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const day = (s, o) => new Date(s + "T12:00:00").toLocaleDateString("en-US", o || { weekday: "short", month: "short", day: "numeric" });
@@ -52,7 +52,7 @@ function WorkPage({ d }) {
           <Rows rows={d.paid.map((s) => [day(s.date), s.hours.toFixed(2) + " h", usd(s.total)])} empty="No pay stubs yet." />
         </Slab>
         <Slab title="Board sections" meta="Juniper & Co" className="wx-tools">
-          {d.tools.map((x) => <a className="wx-tool" key={x[0]} href="/jc/"><span className="b">{x[0]}</span><span className="dim">{x[1]}</span><b>›</b></a>)}
+          {d.tools.map((x) => <a className="wx-tool" key={x[0]} href={"/jc/#" + x[2]}><span className="b">{x[0]}</span><span className="dim">{x[1]}</span><b>›</b></a>)}
         </Slab>
       </div>
     </div>

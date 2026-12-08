@@ -185,13 +185,14 @@ def get_storage_tree() -> dict:
             ).fetchall()
         }
         items = conn.execute(
-            "SELECT id, section_id, text, note FROM storage_item ORDER BY sort_order, id"
+            "SELECT id, section_id, text, note, refill_section_id FROM storage_item ORDER BY sort_order, id"
         ).fetchall()
 
     for it in items:
         sec = sections.get(it["section_id"])
         if sec is not None:
-            sec["items"].append({"id": it["id"], "text": it["text"], "note": it["note"]})
+            sec["items"].append({"id": it["id"], "text": it["text"], "note": it["note"],
+                                 "refill": it["refill_section_id"]})
     area_by_id = {a["id"]: a for a in areas}
     # preserve query order (already sort_order, id) when threading children up.
     # Sections nest (migration 018): a row with a parent_id hangs off that
@@ -353,8 +354,10 @@ def move_node(kind: str, node_id: int, direction: str) -> dict:
     return {"tree": get_storage_tree()}
 
 
-def reparent_item(item_id: int, section_id: int) -> dict:
-    """Move an item to another section, appended at the end. Returns the tree."""
+def reparent_item(item_id: int, section_id: int, before_id: int | None = None) -> dict:
+    """Move an item to another section (or within its own), landing just before
+    `before_id` when that item is in the target section, else at the end.
+    Returns the tree."""
     with _conn() as conn:
         if conn.execute(
             "SELECT 1 FROM storage_item WHERE id = ?", (item_id,)
@@ -364,14 +367,30 @@ def reparent_item(item_id: int, section_id: int) -> dict:
             "SELECT 1 FROM storage_section WHERE id = ?", (section_id,)
         ).fetchone() is None:
             raise ValueError(f"section {section_id} not found")
-        nxt = conn.execute(
-            "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM storage_item WHERE section_id = ?",
-            (section_id,),
-        ).fetchone()[0]
-        conn.execute(
-            "UPDATE storage_item SET section_id = ?, sort_order = ? WHERE id = ?",
-            (section_id, nxt, item_id),
+        order = [r[0] for r in conn.execute(
+            "SELECT id FROM storage_item WHERE section_id = ? AND id != ? ORDER BY sort_order, id",
+            (section_id, item_id),
+        )]
+        at = order.index(before_id) if before_id in order else len(order)
+        order.insert(at, item_id)
+        conn.execute("UPDATE storage_item SET section_id = ? WHERE id = ?", (section_id, item_id))
+        conn.executemany("UPDATE storage_item SET sort_order = ? WHERE id = ?",
+                         [(i, iid) for i, iid in enumerate(order)])
+    return {"tree": get_storage_tree()}
+
+
+def set_item_refill(item_id: int, section_id: int | None) -> dict:
+    """Set (or clear, with None) the back-stock shelf a lowboy item is refilled from."""
+    with _conn() as conn:
+        if section_id is not None and conn.execute(
+            "SELECT 1 FROM storage_section WHERE id = ?", (section_id,)
+        ).fetchone() is None:
+            raise ValueError(f"section {section_id} not found")
+        cur = conn.execute(
+            "UPDATE storage_item SET refill_section_id = ? WHERE id = ?", (section_id, item_id)
         )
+        if cur.rowcount == 0:
+            raise ValueError(f"item {item_id} not found")
     return {"tree": get_storage_tree()}
 
 

@@ -1,0 +1,4451 @@
+{
+ "source": {
+  "title": "CallMeTee's Strategic Rush Bible",
+  "author": "CallMeTee",
+  "doc_id": "1zP792qWKVN14hVX_RW4Mui65yRTqqtHaEaj_jwUY-us",
+  "version": "1.6.4",
+  "updated": "2026-08-24",
+  "read_at": "2026-11-14"
+ },
+ "chapters": [
+  {
+   "id": "rules",
+   "title": "How to rush",
+   "sections": [
+    "rules",
+    "goals",
+    "priorities",
+    "upgrade",
+    "buildings",
+    "heroes"
+   ]
+  },
+  {
+   "id": "th",
+   "title": "By Town Hall",
+   "sections": [
+    "bands",
+    "stop",
+    "journey"
+   ]
+  },
+  {
+   "id": "items",
+   "title": "Magic items",
+   "sections": [
+    "income",
+    "games",
+    "medals",
+    "medal-plan",
+    "cwl",
+    "usage",
+    "sources"
+   ]
+  },
+  {
+   "id": "equip",
+   "title": "Heroes and equipment",
+   "sections": [
+    "hero-stuff",
+    "hero-why",
+    "equip",
+    "equip-pri",
+    "equip-buy"
+   ]
+  },
+  {
+   "id": "spend",
+   "title": "Spending and builders",
+   "sections": [
+    "spend",
+    "builders",
+    "farm",
+    "compete"
+   ]
+  },
+  {
+   "id": "lab",
+   "title": "Lab",
+   "sections": [
+    "lab",
+    "donate",
+    "war-troops"
+   ]
+  },
+  {
+   "id": "defense",
+   "title": "Defenses",
+   "sections": [
+    "defense",
+    "def-ex"
+   ]
+  },
+  {
+   "id": "pets",
+   "title": "Pets and CWL",
+   "sections": [
+    "pets",
+    "cwl-play",
+    "troll",
+    "bb"
+   ]
+  },
+  {
+   "id": "why",
+   "title": "Why rush",
+   "sections": [
+    "why",
+    "beefy",
+    "spectrum",
+    "max-rush",
+    "outdated"
+   ]
+  },
+  {
+   "id": "faq",
+   "title": "FAQ",
+   "sections": [
+    "faq"
+   ]
+  },
+  {
+   "id": "math",
+   "title": "The math",
+   "sections": [
+    "ore-math",
+    "ab-math",
+    "medal-math",
+    "medal-end",
+    "aq-why",
+    "hero-before"
+   ]
+  }
+ ],
+ "sections": [
+  {
+   "id": "rules",
+   "title": "Core rules",
+   "kind": "rules",
+   "entries": [
+    {
+     "id": "r-offense",
+     "label": "Offense",
+     "rank": null,
+     "icon": null,
+     "note": "Is it offense or defense?",
+     "chips": [],
+     "over": "Defense"
+    },
+    {
+     "id": "r-new",
+     "label": "New building or capability",
+     "rank": null,
+     "icon": null,
+     "note": "Does it unlock something you did not have?",
+     "chips": [],
+     "over": "Upgrade existing"
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "goals",
+   "title": "Rushing goals",
+   "kind": "ranked",
+   "entries": [
+    {
+     "id": "g-magic",
+     "label": "Maximize magic item value",
+     "rank": "1",
+     "icon": null,
+     "note": "Skipping max-TH upgrades cuts 25-33% off time to max",
+     "chips": [
+      "40-50% if the last two THs",
+      "TH18 ASAP",
+      "CWL medals"
+     ]
+    },
+    {
+     "id": "g-offense",
+     "label": "Maximize offensive power",
+     "rank": "2",
+     "icon": null,
+     "note": "Heroes awake and maxed, good equipment, good troops",
+     "chips": [
+      "Returning player: ore is #1"
+     ]
+    },
+    {
+     "id": "g-time",
+     "label": "Minimize real-life time to max",
+     "rank": "3",
+     "icon": null,
+     "note": "How you spend builders and resources",
+     "chips": [
+      "Your #1 if you value it most"
+     ]
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "priorities",
+   "title": "Rushing priorities",
+   "kind": "ranked",
+   "entries": [
+    {
+     "id": "p-th",
+     "label": "Get to TH11, then TH16, fast",
+     "rank": "1",
+     "icon": "i-town-hall-16.png",
+     "note": "Each TH upgrade gives free ranked-mode league ranks: more daily ore",
+     "chips": [
+      "TH11 minimum: Warden, Eagle, Super Troops",
+      "TH16: max war ore"
+     ]
+    },
+    {
+     "id": "p-equip",
+     "label": "Max your first 8 equipment",
+     "rank": "2A",
+     "icon": "i-giant-arrow.png",
+     "note": "Funnel all ore into the 8 you pick early",
+     "chips": [
+      "Clan that allows heroes down in war",
+      "Extra wars during CWL",
+      "Daily star ore is about 40% of income"
+     ]
+    },
+    {
+     "id": "p-8d",
+     "label": "Get heroes to the 8-day upgrades",
+     "rank": "2B",
+     "icon": "i-archer-queen.png",
+     "note": "Books of Heroes go on the 8d upgrades; 63 books skip them all",
+     "chips": [
+      "One hero in 8d range at a time"
+     ]
+    },
+    {
+     "id": "p-cwl",
+     "label": "Highest CWL roster spot",
+     "rank": "3",
+     "icon": "i-clan-castle-14.png",
+     "note": "Higher league pays more medals even for worse finishes",
+     "chips": [
+      "Crystal 1 vs Master 2 mid-table: ~3.5 hammers in 6 months"
+     ]
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "upgrade",
+   "title": "Upgrade priority",
+   "kind": "ranked",
+   "entries": [
+    {
+     "id": "u-hero",
+     "label": "Closest hero to 8-day upgrades",
+     "rank": "1",
+     "icon": "i-archer-queen.png",
+     "note": "Archer Queen first",
+     "chips": []
+    },
+    {
+     "id": "u-camps",
+     "label": "Army Camps, Clan Castle, Blacksmith, Hero Hall",
+     "rank": "2",
+     "icon": "i-army-camp-14.png",
+     "note": "Full troop and spell count; Blacksmith stores more ore",
+     "chips": [
+      "Hero Hall until TH13"
+     ]
+    },
+    {
+     "id": "u-blockers",
+     "label": "TH upgrade blockers",
+     "rank": "2.5",
+     "icon": "i-town-hall-18.png",
+     "note": "New buildings early, merged Cannons and Archer Towers at TH16",
+     "chips": [
+      "#2.5: may jump the lab"
+     ]
+    },
+    {
+     "id": "u-lab",
+     "label": "Lab, Barracks, Spell Factories",
+     "rank": "3",
+     "icon": "i-laboratory-16.png",
+     "note": "Lab only when it unlocks levels you need",
+     "chips": [
+      "Barracks when it unlocks a key troop"
+     ]
+    },
+    {
+     "id": "u-pets",
+     "label": "Pet House, resource buildings",
+     "rank": "4a",
+     "icon": "i-pet-house-12.png",
+     "note": "Even level 1 pets are a big CWL jump",
+     "chips": [
+      "Pet House TH14+",
+      "Storages before optional defenses"
+     ]
+    },
+    {
+     "id": "u-new",
+     "label": "New buildings, TH upgrade blockers",
+     "rank": "4b",
+     "icon": "i-builders-hut-6.png",
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "u-hero2",
+     "label": "A second hero",
+     "rank": "5",
+     "icon": "i-grand-warden.png",
+     "note": "Lowest, or next closest to 8 days",
+     "chips": []
+    }
+   ],
+   "callout": "Defenses are not on the list: only the ones the TH upgrade requires"
+  },
+  {
+   "id": "buildings",
+   "title": "Building notes",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "b-camps",
+     "label": "Army Camps and Clan Castle",
+     "rank": null,
+     "icon": "i-army-camp-14.png",
+     "note": "Every attack is balanced on the full army",
+     "chips": [
+      "Army Links"
+     ]
+    },
+    {
+     "id": "b-smith",
+     "label": "Blacksmith",
+     "rank": null,
+     "icon": "i-blacksmith-9.png",
+     "note": "More ore storage, equipment and levels",
+     "chips": [
+      "Overflowing ore is lost for good"
+     ]
+    },
+    {
+     "id": "b-lab",
+     "label": "Lab",
+     "rank": null,
+     "icon": "i-laboratory-16.png",
+     "note": "Time it to finish when you need the next troop level",
+     "chips": [
+      "Boosts follow TH level, not lab level"
+     ]
+    },
+    {
+     "id": "b-pet",
+     "label": "Pet House",
+     "rank": null,
+     "icon": "i-pet-house-12.png",
+     "note": "Find builder time for it as soon as it unlocks",
+     "chips": [
+      "4 pets in CWL is a big jump"
+     ]
+    },
+    {
+     "id": "b-res",
+     "label": "Storages and collectors",
+     "rank": null,
+     "icon": "i-gold-storage-18.png",
+     "note": "Storages before optional defenses; last collector levels are poor value",
+     "chips": [
+      "Gold Pass: cap storages by math"
+     ]
+    },
+    {
+     "id": "b-plan",
+     "label": "Plan TH timing with clash.ninja",
+     "rank": null,
+     "icon": null,
+     "note": "See what fits in each Town Hall",
+     "chips": [
+      "clash.ninja"
+     ]
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "heroes",
+   "title": "Heroes",
+   "kind": "ranked",
+   "entries": [
+    {
+     "id": "h-order1",
+     "label": "Archer Queen",
+     "rank": "1",
+     "icon": "i-archer-queen.png",
+     "note": "Keep her upgrading 24/7",
+     "chips": [
+      "Builder's Apprentice on her every time",
+      "Overflow books here"
+     ]
+    },
+    {
+     "id": "h-order2",
+     "label": "Grand Warden",
+     "rank": "2",
+     "icon": "i-grand-warden.png",
+     "note": "Second hero",
+     "chips": []
+    },
+    {
+     "id": "h-order3",
+     "label": "Royal Champion",
+     "rank": "3",
+     "icon": "i-royal-champion.png",
+     "note": "Reaches 8-day upgrades fast",
+     "chips": []
+    },
+    {
+     "id": "h-order4",
+     "label": "Barbarian King, Minion Prince",
+     "rank": "4",
+     "icon": "i-barbarian-king.png",
+     "note": "Work on these once the first three are done",
+     "chips": []
+    },
+    {
+     "id": "h-duke",
+     "label": "Dragon Duke",
+     "rank": "5",
+     "icon": "i-dragon-duke.png",
+     "note": "Strong at low level; power is in equipment",
+     "chips": [
+      "Catch up at TH18"
+     ]
+    },
+    {
+     "id": "h-pre",
+     "label": "Before max TH",
+     "rank": null,
+     "icon": null,
+     "note": "One hero upgrading 24/7, the same one",
+     "chips": [
+      "Awake in CWL if needed: upgrade an unused hero then"
+     ]
+    },
+    {
+     "id": "h-8d",
+     "label": "At 8 days or max TH",
+     "rank": null,
+     "icon": null,
+     "note": "One builder always on the hero closest to 8 days",
+     "chips": [
+      "CWL: move it to the least useful hero"
+     ]
+    },
+    {
+     "id": "h-max",
+     "label": "At max TH",
+     "rank": null,
+     "icon": null,
+     "note": "As many heroes upgrading as you can tolerate",
+     "chips": [
+      "Minimum 2 until 2 are maxed"
+     ]
+    },
+    {
+     "id": "h-books",
+     "label": "All in 8-day range",
+     "rank": null,
+     "icon": null,
+     "note": "8d upgrades left / books per month = months to max",
+     "chips": [
+      "Too long: do some 8d upgrades manually",
+      "Unused heroes upgrade manually"
+     ]
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "bands",
+   "title": "By Town Hall",
+   "kind": "bands",
+   "entries": [
+    {
+     "id": "t-low",
+     "label": "TH2 - TH12",
+     "rank": null,
+     "icon": "i-town-hall-11.png",
+     "note": "Get to TH11, nothing else",
+     "chips": [
+      "Be useful: war attacks early, donations"
+     ],
+     "lo": 2,
+     "hi": 12,
+     "go": [
+      "Army Camps, Clan Castle upgraded",
+      "New buildings placed"
+     ],
+     "wait": [
+      "Lab: Barbarian, Goblin, Balloon",
+      "Extra lab: Valkyrie or Minion",
+      "Barracks, Spell Factories",
+      "Heroes: Archer Queen from TH8",
+      "Storages as needed",
+      "Collectors: Dark Elixir drills only",
+      "Workshop for donations"
+     ]
+    },
+    {
+     "id": "t-mid",
+     "label": "TH13 - TH15",
+     "rank": null,
+     "icon": "i-town-hall-13.png",
+     "note": "Don't linger",
+     "chips": [],
+     "lo": 13,
+     "hi": 15,
+     "go": [
+      "Low ranked-mode ore floor",
+      "Not max war ore yet",
+      "CWL roster liability"
+     ],
+     "wait": []
+    },
+    {
+     "id": "t-high",
+     "label": "TH16 - TH17",
+     "rank": null,
+     "icon": "i-town-hall-16.png",
+     "note": "Get through fast",
+     "chips": [
+      "Magic item value still poor"
+     ],
+     "lo": 16,
+     "hi": 17,
+     "go": [
+      "TH16: Cannons, Archer Towers, Eagle Artillery",
+      "TH17: put a builder on the Giga"
+     ],
+     "wait": []
+    },
+    {
+     "id": "t-max",
+     "label": "TH18 (max)",
+     "rank": null,
+     "icon": "i-town-hall-18.png",
+     "note": "Offense, then many heroes at once",
+     "chips": [
+      "Magic items: offense, then core defenses"
+     ],
+     "lo": 18,
+     "hi": 18,
+     "go": [
+      "Unlock every offensive capability",
+      "As many heroes upgrading as you tolerate",
+      "Keep max-timer upgrades ready for magic items"
+     ],
+     "wait": [
+      "Low upgrades to TH12-13 levels",
+      "Then defenses by tier list"
+     ]
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "stop",
+   "title": "Upgrade your TH now if any is true",
+   "kind": "chips",
+   "entries": [
+    {
+     "id": "s-ore",
+     "label": "Can't store or spend more ore",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "s-hero",
+     "label": "Any single max hero",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "s-walls",
+     "label": "Maxed walls",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": [
+      "Less at low TH"
+     ]
+    },
+    {
+     "id": "s-lab",
+     "label": "Maxed lab",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "s-idle",
+     "label": "Any idle builder",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": []
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "journey",
+   "title": "Hero Journey",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "j-aq",
+     "label": "Keep Archer Queen upgrading 24/7",
+     "rank": null,
+     "icon": "i-archer-queen.png",
+     "note": "Leaving her low sets you back 150-200+ days",
+     "chips": [
+      "Some ore loss accepted"
+     ]
+    },
+    {
+     "id": "j-chests",
+     "label": "Delay opening Journey chests",
+     "rank": null,
+     "icon": null,
+     "note": "Higher TH when opened is better",
+     "chips": [
+      "2 weeks free, then gems to refresh",
+      "Plan TH timing on clash.ninja"
+     ]
+    },
+    {
+     "id": "j-calc",
+     "label": "Use the ore calculator",
+     "rank": null,
+     "icon": null,
+     "note": "This Hub's Ores tab runs CallMeTee's ore sheet",
+     "chips": [
+      "Ores tab"
+     ]
+    },
+    {
+     "id": "j-meta",
+     "label": "Rushed meta needs 2 epics and 6 commons",
+     "rank": null,
+     "icon": null,
+     "note": "Doable in the first few months; the rest is low priority",
+     "chips": []
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "income",
+   "title": "Magic item income",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "i-trader",
+     "label": "Trader: Book of Heroes for 500 gems",
+     "rank": null,
+     "icon": null,
+     "note": "The only gem buy worth it; stockpile until a hero hits 8 days",
+     "chips": [
+      "~800-1100 gems a month = 1.6 books"
+     ]
+    },
+    {
+     "id": "i-ach",
+     "label": "Achievement gems: builders first",
+     "rank": null,
+     "icon": null,
+     "note": "18-21k gems over months; F2P unlocks builders with the first ones",
+     "chips": []
+    },
+    {
+     "id": "i-ach-eq",
+     "label": "Equipment for gems",
+     "rank": null,
+     "icon": null,
+     "note": "An epic takes 1.5-2.5 months to max: buy only what you will use a lot",
+     "chips": [
+      "Meta dependent"
+     ]
+    },
+    {
+     "id": "i-ach-boh",
+     "label": "Books of Heroes for gems",
+     "rank": null,
+     "icon": null,
+     "note": "55 trader books max all heroes; 500 gems a week is sustainable",
+     "chips": [
+      "Goblin Builder in discount jams"
+     ]
+    },
+    {
+     "id": "i-ab",
+     "label": "Apprentice Builder to level 8",
+     "rank": null,
+     "icon": null,
+     "note": "Second place for gems: 3-6 weeks off each hero's road to 8 days",
+     "chips": [
+      "Keep him on your heroes"
+     ]
+    },
+    {
+     "id": "i-labass",
+     "label": "Lab Assistant",
+     "rank": null,
+     "icon": null,
+     "note": "Levels 2-4 for sure; all levels give ~44% more research",
+     "chips": [
+      "2-4: 1,500 gems",
+      "5-8: 3,000",
+      "9-12: 4,000",
+      "Less with 3 research potions a week"
+     ]
+    },
+    {
+     "id": "i-alch",
+     "label": "Alchemist",
+     "rank": null,
+     "icon": null,
+     "note": "First 3 levels (850 gems) are fine; skip the rest",
+     "chips": [
+      "Loot is cheap now"
+     ]
+    },
+    {
+     "id": "i-goblin",
+     "label": "Goblin Builder or Researcher",
+     "rank": null,
+     "icon": null,
+     "note": "Only with every builder busy 24/7, best in Hammer Jams",
+     "chips": [
+      "Researcher: pair with research potions and farming"
+     ]
+    },
+    {
+     "id": "i-games",
+     "label": "Clan Games",
+     "rank": null,
+     "icon": null,
+     "note": "One of the best free gem sources; finish tasks in 1-2 attacks",
+     "chips": []
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "games",
+   "title": "Clan Games picks",
+   "kind": "ranked",
+   "entries": [
+    {
+     "id": "cg-boh",
+     "label": "Book of Heroes",
+     "rank": "1",
+     "icon": null,
+     "note": "Always claim, always use",
+     "chips": [
+      "On highest hero, even under 8 days"
+     ]
+    },
+    {
+     "id": "cg-bob",
+     "label": "Book of Building or Fighting",
+     "rank": "2",
+     "icon": null,
+     "note": "Always claim, always use",
+     "chips": []
+    },
+    {
+     "id": "cg-rune",
+     "label": "Rune of Dark Elixir or Elixir",
+     "rank": "3",
+     "icon": null,
+     "note": "Covers the gap after booking a hero",
+     "chips": []
+    },
+    {
+     "id": "cg-gems",
+     "label": "100 gems",
+     "rank": "4",
+     "icon": null,
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "cg-bbrune",
+     "label": "Rune of Builder Gold or Elixir",
+     "rank": "5",
+     "icon": null,
+     "note": "Before 6th builder; else sell",
+     "chips": []
+    },
+    {
+     "id": "cg-bp",
+     "label": "Builder Potion",
+     "rank": "6",
+     "icon": null,
+     "note": "Always claim, always use",
+     "chips": [
+      "Not F2P before 5th builder"
+     ]
+    },
+    {
+     "id": "cg-shovel",
+     "label": "Shovel",
+     "rank": "7",
+     "icon": null,
+     "note": "Sell for 50 gems",
+     "chips": []
+    },
+    {
+     "id": "cg-gem",
+     "label": "Pure gem options",
+     "rank": "8",
+     "icon": null,
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "cg-power",
+     "label": "Power Potions",
+     "rank": "9",
+     "icon": null,
+     "note": "Handy if your army is not maxed",
+     "chips": []
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "medals",
+   "title": "Raid medal shop",
+   "kind": "table",
+   "entries": [
+    {
+     "id": "m-ore",
+     "label": "Ore",
+     "rank": null,
+     "icon": null,
+     "note": "Orange first, then purple",
+     "chips": [],
+     "value": "900-1300"
+    },
+    {
+     "id": "m-research",
+     "label": "Research Potions",
+     "rank": null,
+     "icon": null,
+     "note": "3 a week: ~40% more lab work",
+     "chips": [],
+     "value": "200-600"
+    },
+    {
+     "id": "m-hero",
+     "label": "Hero and Power Potions",
+     "rank": null,
+     "icon": null,
+     "note": "Only in a high CWL league",
+     "chips": [],
+     "value": "0-300"
+    },
+    {
+     "id": "m-sell",
+     "label": "Items to sell for gems",
+     "rank": null,
+     "icon": null,
+     "note": "F2P before the 5th builder only",
+     "chips": [],
+     "value": "0-925"
+    },
+    {
+     "id": "m-ctp",
+     "label": "Clock Tower Potions",
+     "rank": null,
+     "icon": null,
+     "note": "Before the 6th builder, ~8% faster",
+     "chips": [],
+     "value": "0-300"
+    }
+   ],
+   "callout": "A good clan earns 1500-1800 raid medals a week"
+  },
+  {
+   "id": "medal-plan",
+   "title": "Raid medal plan",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "mp-f2p5",
+     "label": "F2P, before 5th builder",
+     "rank": null,
+     "icon": null,
+     "note": "All orange ore, wall rings and Clock Tower Potions to sell for gems",
+     "chips": []
+    },
+    {
+     "id": "mp-f2p6",
+     "label": "F2P, 5th to 6th builder",
+     "rank": null,
+     "icon": null,
+     "note": "All orange, Clock Tower Potions, a few CWL potions, then purple and research",
+     "chips": []
+    },
+    {
+     "id": "mp-f2pafter",
+     "label": "F2P, after 6th builder",
+     "rank": null,
+     "icon": null,
+     "note": "All orange, 3 research potions, rest to purple",
+     "chips": []
+    },
+    {
+     "id": "mp-pass6",
+     "label": "Event pass buyer, before 6th builder",
+     "rank": null,
+     "icon": null,
+     "note": "All orange, Clock Tower Potions, rest to purple",
+     "chips": []
+    },
+    {
+     "id": "mp-passafter",
+     "label": "Event pass buyer, after 6th builder",
+     "rank": null,
+     "icon": null,
+     "note": "All purple and orange, rest to research potions",
+     "chips": []
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "cwl",
+   "title": "CWL medals",
+   "kind": "verdict",
+   "entries": [
+    {
+     "id": "c-bp",
+     "label": "Builder Potions",
+     "rank": null,
+     "icon": null,
+     "note": "During 50% Hammer Jams, late in a TH's life",
+     "chips": [
+      "25% jam: only for hero catch-up at max TH"
+     ],
+     "verdict": "yes"
+    },
+    {
+     "id": "c-hob",
+     "label": "Hammer of Building",
+     "rank": null,
+     "icon": null,
+     "note": "14-day+ upgrades, final levels",
+     "chips": [
+      "Last 2 levels of everything: ~50% off time to max"
+     ],
+     "verdict": "yes"
+    },
+    {
+     "id": "c-hof",
+     "label": "Hammer of Fighting",
+     "rank": null,
+     "icon": null,
+     "note": "New troop levels, costly Dark Elixir research",
+     "chips": [
+      "Keeps you under the medal cap"
+     ],
+     "verdict": "yes"
+    },
+    {
+     "id": "c-hoh",
+     "label": "Hammer of Heroes",
+     "rank": null,
+     "icon": null,
+     "note": "Only when almost maxed",
+     "chips": [],
+     "verdict": "no"
+    },
+    {
+     "id": "c-equip",
+     "label": "Equipment for 750 medals",
+     "rank": null,
+     "icon": null,
+     "note": "6 hammers of value on gear that may get nerfed",
+     "chips": [],
+     "verdict": "no"
+    }
+   ],
+   "callout": "Stockpile medals until you have 14-day+ upgrades"
+  },
+  {
+   "id": "usage",
+   "title": "Using magic items",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "x-rune",
+     "label": "Book plus rune",
+     "rank": null,
+     "icon": null,
+     "note": "Book a hero level, then rune the storage to start the next one",
+     "chips": [
+      "Works for gold and lab too"
+     ]
+    },
+    {
+     "id": "x-bp",
+     "label": "Keep 5 Builder Potions",
+     "rank": null,
+     "icon": null,
+     "note": "Spend extras only to avoid overflow; all of them in time-discount events",
+     "chips": []
+    },
+    {
+     "id": "x-bob-th",
+     "label": "No books on Town Hall upgrades",
+     "rank": null,
+     "icon": null,
+     "note": "Time the TH to finish on CWL day 2 instead",
+     "chips": [
+      "Except: a new max TH drops",
+      "Except: TH17 mid-CWL",
+      "TH17 to 18 is fine"
+     ]
+    },
+    {
+     "id": "x-boh",
+     "label": "Books of Heroes",
+     "rank": null,
+     "icon": null,
+     "note": "Longest hero upgrades: Archer Queen, then Grand Warden",
+     "chips": [
+      "Warden costs Elixir, spares Dark Elixir"
+     ]
+    },
+    {
+     "id": "x-boe",
+     "label": "Book of Everything",
+     "rank": null,
+     "icon": null,
+     "note": "Treat as a Book of Heroes",
+     "chips": [
+      "Free one: your call"
+     ]
+    },
+    {
+     "id": "x-bob-off",
+     "label": "Building items on offense",
+     "rank": null,
+     "icon": null,
+     "note": "Barracks new troop, Clan Castle, high Army Camps",
+     "chips": [
+      "Blacksmith only if ore-capped",
+      "Hero Hall only if a blocker"
+     ]
+    },
+    {
+     "id": "x-bob-def",
+     "label": "Building items on defense",
+     "rank": null,
+     "icon": "i-monolith-5.png",
+     "note": "Eagle, Scattershot, Monolith, Inferno, X-Bow, merged defenses",
+     "chips": [
+      "Monolith: only hammer use on Dark Elixir"
+     ]
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "sources",
+   "title": "Where each item comes from",
+   "kind": "table",
+   "entries": [
+    {
+     "id": "v-trader",
+     "label": "In-game trader",
+     "rank": null,
+     "icon": null,
+     "note": "Books of Heroes",
+     "chips": [],
+     "value": "Books"
+    },
+    {
+     "id": "v-raid",
+     "label": "Raid medals",
+     "rank": null,
+     "icon": null,
+     "note": "Ore and ~42% more lab time",
+     "chips": [],
+     "value": "Ore, lab"
+    },
+    {
+     "id": "v-games",
+     "label": "Clan Games",
+     "rank": null,
+     "icon": null,
+     "note": "Only free runes, books and gems",
+     "chips": [],
+     "value": "Runes, gems"
+    },
+    {
+     "id": "v-cwl",
+     "label": "CWL",
+     "rank": null,
+     "icon": null,
+     "note": "Building and lab progress, potions in discount events",
+     "chips": [],
+     "value": "Hammers"
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "equip",
+   "title": "Equipment",
+   "kind": "tiers",
+   "entries": [
+    {
+     "id": "e-epic",
+     "label": "Epic",
+     "rank": null,
+     "icon": null,
+     "note": "The only blanket-recommended epics",
+     "chips": [
+      "Big jumps at 21, 24, 27"
+     ],
+     "tier": "Epic",
+     "items": [
+      [
+       "Action Figure",
+       "i-action-figure.png"
+      ],
+      [
+       "Meteor Staff",
+       "i-meteor-staff.png"
+      ]
+     ]
+    },
+    {
+     "id": "e-c1",
+     "label": "Common",
+     "rank": null,
+     "icon": null,
+     "note": "Meta warping",
+     "chips": [],
+     "tier": "Common",
+     "items": [
+      [
+       "Eternal Tome",
+       "i-eternal-tome.png"
+      ],
+      [
+       "Dark Orb",
+       "i-dark-orb.png"
+      ]
+     ]
+    },
+    {
+     "id": "e-c2",
+     "label": "Common",
+     "rank": null,
+     "icon": null,
+     "note": "Arrow, plus Healing Tome or Rage Gem (pick 1)",
+     "chips": [],
+     "tier": "Common",
+     "items": [
+      [
+       "Giant Arrow",
+       "i-giant-arrow.png"
+      ],
+      [
+       "Healing Tome",
+       "i-healing-tome.png"
+      ],
+      [
+       "Rage Gem",
+       "i-rage-gem.png"
+      ]
+     ]
+    },
+    {
+     "id": "e-c3",
+     "label": "Common",
+     "rank": null,
+     "icon": null,
+     "note": "Dragon Duke's commons",
+     "chips": [],
+     "tier": "Common",
+     "items": [
+      [
+       "Fire Heart",
+       "i-fire-heart.png"
+      ],
+      [
+       "Electro Fangs",
+       "i-electro-fangs.png"
+      ]
+     ]
+    },
+    {
+     "id": "e-next",
+     "label": "Next",
+     "rank": null,
+     "icon": null,
+     "note": "Funnel: Rocket Spear, Electro Boots; ground: Spiky Ball, Snake Bracelet, Torch",
+     "chips": [
+      "Avoid niche pieces like Fireball"
+     ],
+     "tier": "Later",
+     "items": []
+    }
+   ],
+   "callout": "One epic at a time; when blocked on Starry ore, max one common"
+  },
+  {
+   "id": "equip-buy",
+   "title": "Getting new equipment",
+   "kind": "verdict",
+   "entries": [
+    {
+     "id": "q-cwl",
+     "label": "For CWL medals",
+     "rank": null,
+     "icon": null,
+     "note": "750 medals is 6 hammers",
+     "chips": [],
+     "verdict": "no"
+    },
+    {
+     "id": "q-event",
+     "label": "In events",
+     "rank": null,
+     "icon": null,
+     "note": "Best value; old pieces too",
+     "chips": [
+      "Still take all the event's Starry ore"
+     ],
+     "verdict": "yes"
+    },
+    {
+     "id": "q-gems",
+     "label": "For 1,500 gems",
+     "rank": null,
+     "icon": null,
+     "note": "Only if all five hold",
+     "chips": [
+      "Strongest meta attack",
+      "Competitive CWL",
+      "Ore to level it now",
+      "No other meta piece leveling",
+      "No hero at 8 days"
+     ],
+     "verdict": "maybe"
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "spend",
+   "title": "Spending, in order",
+   "kind": "ranked",
+   "entries": [
+    {
+     "id": "sp-builders",
+     "label": "Builders",
+     "rank": "1",
+     "icon": "i-builders-hut-6.png",
+     "note": "The first money you spend; best value Supercell has offered",
+     "chips": []
+    },
+    {
+     "id": "sp-gp",
+     "label": "Gold Pass",
+     "rank": "2",
+     "icon": null,
+     "note": "~17% off build and research time every month",
+     "chips": [
+      "About a permanent Goblin Builder"
+     ]
+    },
+    {
+     "id": "sp-ep",
+     "label": "Event Pass",
+     "rank": "3",
+     "icon": "i-shiny-ore.png",
+     "note": "Its orange and purple ore cut time to max equipment",
+     "chips": [
+      "One equipment plus all the ore"
+     ]
+    },
+    {
+     "id": "sp-boh",
+     "label": "Cheap Book of Heroes offers",
+     "rank": "4",
+     "icon": null,
+     "note": "Only once a hero is close to 8-day upgrades",
+     "chips": [
+      "$2 a book: buy",
+      "$3: your call",
+      "$4: skip",
+      "$5+: bad"
+     ]
+    }
+   ],
+   "callout": "Free to play, or spending over $20 a month: skip this section"
+  },
+  {
+   "id": "farm",
+   "title": "Farming",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "f-zap",
+     "label": "Zap collectors and quit",
+     "rank": null,
+     "icon": "i-lightning-spell.png",
+     "note": "Battle Mode made farming trivial; upgrade Lightning earlier",
+     "chips": [
+      "October 2025+"
+     ]
+    },
+    {
+     "id": "f-siege",
+     "label": "Your own Siege Machine in CC",
+     "rank": null,
+     "icon": null,
+     "note": "Free, no re-request; level 1 farms like max",
+     "chips": []
+    },
+    {
+     "id": "f-sbarb",
+     "label": "Mass Super Barbarians",
+     "rank": null,
+     "icon": "i-barbarian.png",
+     "note": "Brainless 1 stars with one hero awake",
+     "chips": [
+      "Funnel troop you want anyway",
+      "No heroes: some 40-49% 0 stars",
+      "Boost costs Dark Elixir"
+     ]
+    },
+    {
+     "id": "f-valk",
+     "label": "Mass Valkyries",
+     "rank": null,
+     "icon": "i-valkyrie.png",
+     "note": "1 stars even with no heroes",
+     "chips": [
+      "Meta dependent",
+      "Upgrade costs Dark Elixir"
+     ]
+    },
+    {
+     "id": "f-sminion",
+     "label": "Mass Super Minions",
+     "rank": null,
+     "icon": null,
+     "note": "Easy; you want them near max for donations",
+     "chips": [
+      "Upgrade and boost cost Dark Elixir"
+     ]
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "compete",
+   "title": "Competing priorities",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "cp-ask",
+     "label": "Answer these first",
+     "rank": null,
+     "icon": null,
+     "note": "Most answers are 'it depends' on them",
+     "chips": [
+      "Spend per month",
+      "Town Hall",
+      "Clan war win rate",
+      "Hero and equipment levels",
+      "CWL league offered",
+      "Care about ranked?"
+     ]
+    },
+    {
+     "id": "cp-heroes",
+     "label": "Hero max date over final max date?",
+     "rank": null,
+     "icon": null,
+     "note": "If no: more Lab Assistant, Goblin Builder, even hammer spend",
+     "chips": []
+    },
+    {
+     "id": "cp-count",
+     "label": "One hero before max TH, all after?",
+     "rank": null,
+     "icon": null,
+     "note": "If not, the guide's advice fits you less",
+     "chips": []
+    },
+    {
+     "id": "cp-war",
+     "label": "Want to win every war?",
+     "rank": null,
+     "icon": null,
+     "note": "Shift raid medals; time to max equipment takes a big hit",
+     "chips": []
+    },
+    {
+     "id": "cp-skip",
+     "label": "Skip heroes until max TH?",
+     "rank": null,
+     "icon": null,
+     "note": "Wastes Books of Heroes on short upgrades; camp and CC space still matter",
+     "chips": [
+      "See: Why upgrade a hero before max TH"
+     ]
+    },
+    {
+     "id": "cp-ep",
+     "label": "Two equipment from one Event Pass?",
+     "rank": null,
+     "icon": null,
+     "note": "Usually costs orange or purple ore you need to max them",
+     "chips": [
+      "With pass: ~42 days per epic",
+      "Without: ~3 months"
+     ]
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "builders",
+   "title": "Builders",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "bl-space",
+     "label": "Builder spacing",
+     "rank": null,
+     "icon": null,
+     "note": "Have a builder free up when you have time to play",
+     "chips": [
+      "20-30 min farming fixes the rest"
+     ]
+    },
+    {
+     "id": "bl-bank",
+     "label": "Season bank loot",
+     "rank": null,
+     "icon": null,
+     "note": "Dump it anywhere; loot is irrelevant",
+     "chips": []
+    },
+    {
+     "id": "bl-order",
+     "label": "Builder priority at TH18",
+     "rank": null,
+     "icon": "i-archer-queen.png",
+     "note": "AQ = GW > MP = DD = RC > BK",
+     "chips": [
+      "AQ and GW down 24/7 outside CWL",
+      "Extra builder: lowest or fastest hero"
+     ]
+    },
+    {
+     "id": "bl-smith",
+     "label": "Blacksmith right after heroes",
+     "rank": null,
+     "icon": "i-blacksmith-9.png",
+     "note": "Unlocks equipment, levels and ore storage",
+     "chips": []
+    },
+    {
+     "id": "bl-overflow",
+     "label": "Overflow books on the longest upgrade",
+     "rank": null,
+     "icon": "i-eagle-artillery.png",
+     "note": "Offense done: book the Eagle",
+     "chips": []
+    },
+    {
+     "id": "bl-new",
+     "label": "A day on each new building",
+     "rank": null,
+     "icon": null,
+     "note": "First levels on new-TH day pay well",
+     "chips": []
+    },
+    {
+     "id": "bl-core",
+     "label": "Spare book: S-tier core defense",
+     "rank": null,
+     "icon": null,
+     "note": "When no offense or Eagle target is left",
+     "chips": []
+    },
+    {
+     "id": "bl-walls",
+     "label": "Walls: never idle a builder",
+     "rank": null,
+     "icon": "i-wall.png",
+     "note": "Dump excess loot into walls when a builder frees up",
+     "chips": [
+      "Maxed walls invite raids"
+     ]
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "hero-stuff",
+   "title": "Hero priorities",
+   "kind": "ranked",
+   "entries": [
+    {
+     "id": "hs-8d",
+     "label": "One hero into 8-day range first",
+     "rank": "1",
+     "icon": "i-archer-queen.png",
+     "note": "Before Gold Pass discount",
+     "chips": []
+    },
+    {
+     "id": "hs-meta",
+     "label": "Level meta equipment, few at once",
+     "rank": "2",
+     "icon": null,
+     "note": "Spreading ore runs purple out fast",
+     "chips": []
+    },
+    {
+     "id": "hs-next",
+     "label": "At 8 days, move to a lower hero",
+     "rank": "3",
+     "icon": null,
+     "note": "Per-level gains fall off at 8 days",
+     "chips": []
+    },
+    {
+     "id": "hs-ideal",
+     "label": "Ideal spread",
+     "rank": null,
+     "icon": null,
+     "note": "One at 8d, one reaching 8d as it maxes, three close behind",
+     "chips": []
+    }
+   ],
+   "callout": "Is it worth upgrading heroes? Yes, until they reach 8-day upgrades"
+  },
+  {
+   "id": "hero-why",
+   "title": "Why hero levels still matter",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "hw-base",
+     "label": "Base stats are most of the power",
+     "rank": null,
+     "icon": null,
+     "note": "Archer Queen: equipment adds a chunk, levels carry more",
+     "chips": [
+      "Strong growth to TH13",
+      "Big jump at TH12 (Blacksmith)"
+     ]
+    },
+    {
+     "id": "hw-gate",
+     "label": "Equipment is time gated",
+     "rank": null,
+     "icon": null,
+     "note": "Ore: one star bonus a day, a war every other day, CWL",
+     "chips": [
+      "Commons max at TH14"
+     ]
+    },
+    {
+     "id": "hw-niche",
+     "label": "Niche equipment works unmaxed",
+     "rank": null,
+     "icon": "i-giant-arrow.png",
+     "note": "A strong hero covers a weaker piece",
+     "chips": [
+      "Giant Arrow 9 kills sweepers",
+      "Fireball breakpoints"
+     ]
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "pets",
+   "title": "Pets (June 2026)",
+   "kind": "tiers",
+   "entries": [
+    {
+     "id": "pt-1",
+     "label": "Priority 1",
+     "rank": null,
+     "icon": null,
+     "note": "Many comps, or a given hero's pet",
+     "chips": [],
+     "tier": "1",
+     "items": [
+      [
+       "Frosty",
+       "i-frosty.png"
+      ],
+      [
+       "Phoenix",
+       "i-phoenix.png"
+      ],
+      [
+       "Sneezy",
+       "i-sneezy.png"
+      ]
+     ]
+    },
+    {
+     "id": "pt-2",
+     "label": "Priority 2",
+     "rank": null,
+     "icon": null,
+     "note": "Generally useful, or strong niche",
+     "chips": [],
+     "tier": "2",
+     "items": [
+      [
+       "Angry Jelly",
+       "i-angry-jelly.png"
+      ],
+      [
+       "Electro Owl",
+       "i-electro-owl.png"
+      ],
+      [
+       "Unicorn",
+       "i-unicorn.png"
+      ],
+      [
+       "Spirit Fox",
+       "i-spirit-fox.png"
+      ],
+      [
+       "Greedy Raven",
+       "i-greedy-raven.png"
+      ]
+     ]
+    },
+    {
+     "id": "pt-3",
+     "label": "Priority 3",
+     "rank": null,
+     "icon": null,
+     "note": "Sometimes used, or a stand-in",
+     "chips": [],
+     "tier": "3",
+     "items": [
+      [
+       "Mighty Yak",
+       "i-mighty-yak.png"
+      ],
+      [
+       "Poison Lizard",
+       "i-poison-lizard.png"
+      ],
+      [
+       "Diggy",
+       "i-diggy.png"
+      ]
+     ]
+    },
+    {
+     "id": "pt-15",
+     "label": "Priority 15",
+     "rank": null,
+     "icon": null,
+     "note": "Unused unless Supercell changes it",
+     "chips": [],
+     "tier": "15",
+     "items": [
+      [
+       "Lassi",
+       "i-lassi.png"
+      ]
+     ]
+    }
+   ],
+   "callout": "Pets follow the meta: watch which pet rides which hero in top attacks"
+  },
+  {
+   "id": "cwl-play",
+   "title": "Clan War League",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "w-4of7",
+     "label": "Ask for 4 of 7 wars",
+     "rank": null,
+     "icon": "i-clan-castle-14.png",
+     "note": "Clan with extra accounts: ~30% less hero awake time",
+     "chips": [
+      "Pay it back: donate, organize, defense CCs"
+     ]
+    },
+    {
+     "id": "w-goal",
+     "label": "Goal",
+     "rank": null,
+     "icon": null,
+     "note": "At least 8 stars, few defensive losses, heroes back down fast",
+     "chips": []
+    },
+    {
+     "id": "w-book1",
+     "label": "Bookend: time heroes to finish",
+     "rank": null,
+     "icon": null,
+     "note": "1-2 hours left in War 1 (plan on clash.ninja)",
+     "chips": [
+      "TH18, 3+ heroes upgrading"
+     ]
+    },
+    {
+     "id": "w-book2",
+     "label": "Wars 1-4: potion at war's edge",
+     "rank": null,
+     "icon": null,
+     "note": "Hero and Power potion 30 min before war 1 ends, covers war 2",
+     "chips": [
+      "Same for wars 3 and 4",
+      "Practice in friendly challenges"
+     ]
+    },
+    {
+     "id": "w-book3",
+     "label": "After 8 stars: rotate out",
+     "rank": null,
+     "icon": null,
+     "note": "Builder potions, restart heroes: ~8 days awake becomes ~50 hours",
+     "chips": []
+    },
+    {
+     "id": "w-book4",
+     "label": "Staying in: war 5 call",
+     "rank": null,
+     "icon": null,
+     "note": "2 stars without potions? Skip them; aim for 3 potions a CWL",
+     "chips": []
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "troll",
+   "title": "Troll bases",
+   "kind": "chips",
+   "entries": [
+    {
+     "id": "tr-ring",
+     "label": "Ring, Box, anti-2-star layouts",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "tr-tesla",
+     "label": "Tesla farms",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "tr-traps",
+     "label": "Tesla, Tornado, black air mines, Giant Bombs",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "tr-bait",
+     "label": "Bait Super Wizard and Super Archer",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "tr-invis",
+     "label": "Invisibility towers at TH15+",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": []
+    }
+   ],
+   "callout": "Goal: the enemy's worst attacker gets a careless 90% 1 star"
+  },
+  {
+   "id": "bb",
+   "title": "Builder Base",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "bb-6th",
+     "label": "Unlock the 6th builder",
+     "rank": null,
+     "icon": "i-builders-hut-6.png",
+     "note": "+20% builder output for good once 5 are done",
+     "chips": [
+      "Harder since force quit removal (March 2025)",
+      "Frooctose's guide on r/ClashOfClans"
+     ]
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "why",
+   "title": "Why rush",
+   "kind": "ranked",
+   "entries": [
+    {
+     "id": "y-items",
+     "label": "Magic items on the longest levels",
+     "rank": "1",
+     "icon": null,
+     "note": "TH16-17 upgrades by item: ~50% off time played",
+     "chips": []
+    },
+    {
+     "id": "y-orange",
+     "label": "Orange ore sooner",
+     "rank": "2",
+     "icon": "i-starry-ore.png",
+     "note": "None below TH10; TH10 earns about a quarter of TH16+",
+     "chips": []
+    },
+    {
+     "id": "y-bottle",
+     "label": "No builder, lab or resource bottlenecks",
+     "rank": "3",
+     "icon": null,
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "y-toys",
+     "label": "New toys",
+     "rank": "4",
+     "icon": null,
+     "note": "New content lands at max TH and one below",
+     "chips": []
+    },
+    {
+     "id": "y-cwl",
+     "label": "Higher CWL rosters earlier",
+     "rank": "5",
+     "icon": null,
+     "note": "More medals, so more free magic items",
+     "chips": []
+    },
+    {
+     "id": "y-heroes",
+     "label": "Heroes down 24/7, maxed years earlier",
+     "rank": "6",
+     "icon": null,
+     "note": "Maxers start Warden and Champion later",
+     "chips": []
+    },
+    {
+     "id": "y-pots",
+     "label": "Bigger potion boost at higher TH",
+     "rank": "7",
+     "icon": null,
+     "note": "Hero and Power potions max your offense for a war",
+     "chips": []
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "beefy",
+   "title": "Advantages",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "bf-heroes",
+     "label": "Beefy heroes",
+     "rank": null,
+     "icon": null,
+     "note": "Maxed heroes and equipment soonest, least money",
+     "chips": []
+    },
+    {
+     "id": "bf-offense",
+     "label": "Beefy offense",
+     "rank": null,
+     "icon": null,
+     "note": "Max troops, heroes and camps sooner; practice at a relevant TH",
+     "chips": []
+    },
+    {
+     "id": "bf-math",
+     "label": "Beefy math",
+     "rank": null,
+     "icon": null,
+     "note": "HP gained per level per day collapses at high levels",
+     "chips": [
+      "New buildings beat upgrading old ones"
+     ]
+    },
+    {
+     "id": "bf-items",
+     "label": "Beefy magic items",
+     "rank": null,
+     "icon": "i-inferno-tower.png",
+     "note": "Inferno Tower: last two levels are 36% of its 75.25 days",
+     "chips": [
+      "March 2025 figures"
+     ]
+    },
+    {
+     "id": "bf-tldr",
+     "label": "TL;DR",
+     "rank": null,
+     "icon": null,
+     "note": "New buildings and cheap upgrades win; potions buy CWL spots years early",
+     "chips": []
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "spectrum",
+   "title": "The rush spectrum",
+   "kind": "verdict",
+   "entries": [
+    {
+     "id": "rs-hap",
+     "label": "Haphazard rushing",
+     "rank": null,
+     "icon": null,
+     "note": "TH button the moment it lights up",
+     "chips": [
+      "OK as a donor account if barbs and camps go up",
+      "Clans reject you"
+     ],
+     "verdict": "no"
+    },
+    {
+     "id": "rs-min",
+     "label": "Bare minimum rush",
+     "rank": null,
+     "icon": null,
+     "note": "Offense only: TH17 in ~100 days vs ~1200 maxing",
+     "chips": [
+      "Max ore and item value",
+      "Heroes delayed months",
+      "Clans may boot you"
+     ],
+     "verdict": "maybe"
+    },
+    {
+     "id": "rs-tee",
+     "label": "The Tee Rush",
+     "rank": null,
+     "icon": null,
+     "note": "AQ 24/7, camps/CC/Hero Hall, new buildings, then TH",
+     "chips": [
+      "TH16-17: time Cannons, Archer Towers, Eagle to a jam",
+      "TH18: 3 builders heroes, 2 offense, 1 new"
+     ],
+     "verdict": "yes"
+    },
+    {
+     "id": "rs-semi",
+     "label": "The Semi Hustle",
+     "rank": null,
+     "icon": null,
+     "note": "Upgrade TH when a builder, lab or resource sits idle",
+     "chips": [
+      "Adds over a year to time to max"
+     ],
+     "verdict": "maybe"
+    },
+    {
+     "id": "rs-max",
+     "label": "The Maxer",
+     "rank": null,
+     "icon": null,
+     "note": "TH only when nothing else is left: ~4.67 years",
+     "chips": [
+      "Never catches current content",
+      "Smashed in CWL"
+     ],
+     "verdict": "no"
+    },
+    {
+     "id": "rs-dlimms",
+     "label": "dlimms' building-by-building guide",
+     "rank": null,
+     "icon": null,
+     "note": "Tee would follow most of it on a new account",
+     "chips": [
+      "CFF discord"
+     ]
+    }
+   ],
+   "callout": "Pick a spot on the spectrum; most answers are 'that depends'"
+  },
+  {
+   "id": "equip-pri",
+   "title": "Equipment priorities (Feb 2026)",
+   "kind": "ranked",
+   "entries": [
+    {
+     "id": "ep-1",
+     "label": "One maxed piece per hero",
+     "rank": "1",
+     "icon": null,
+     "note": "AQ and GW first; heroes at ~80-85% capacity",
+     "chips": []
+    },
+    {
+     "id": "ep-2",
+     "label": "A second maxed piece per hero",
+     "rank": "2",
+     "icon": null,
+     "note": "Every-attack heroes (AQ, GW, RC) before MP and BK",
+     "chips": []
+    },
+    {
+     "id": "ep-3",
+     "label": "Niche and utility pieces",
+     "rank": "3",
+     "icon": null,
+     "note": "",
+     "chips": []
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "lab",
+   "title": "Lab priorities",
+   "kind": "bands",
+   "entries": [
+    {
+     "id": "l-low",
+     "label": "TH2 - TH6",
+     "rank": null,
+     "icon": "i-barbarian.png",
+     "note": "Mass barbs, CC fill-ins; power through",
+     "chips": [],
+     "lo": 2,
+     "hi": 6,
+     "go": [
+      "Goblin and practice level loot",
+      "Raid medals on research potions and loot"
+     ],
+     "wait": []
+    },
+    {
+     "id": "l-mid",
+     "label": "TH7 - TH10",
+     "rank": null,
+     "icon": "i-wall-breaker.png",
+     "note": "Barbs plus 2-4 wall breakers and Archers, or mass Baby Dragons",
+     "chips": [],
+     "lo": 7,
+     "hi": 10,
+     "go": [
+      "Barch dips at TH9"
+     ],
+     "wait": []
+    },
+    {
+     "id": "l-high",
+     "label": "TH11+",
+     "rank": null,
+     "icon": "i-lightning-spell.png",
+     "note": "Zap collectors, faceroll, take the loot",
+     "chips": [],
+     "lo": 11,
+     "hi": 18,
+     "go": [
+      "Farming comp first",
+      "Then donation troops",
+      "Then war comp"
+     ],
+     "wait": []
+    }
+   ],
+   "callout": "Farming troops first; donations and war comps with spare lab time"
+  },
+  {
+   "id": "donate",
+   "title": "Donation troops",
+   "kind": "chips",
+   "entries": [
+    {
+     "id": "d-loon",
+     "label": "Balloons",
+     "rank": null,
+     "icon": "i-balloon.png",
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "d-sneaky",
+     "label": "Sneaky Goblins",
+     "rank": null,
+     "icon": "i-goblin.png",
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "d-barch",
+     "label": "Barbarians, Archers",
+     "rank": null,
+     "icon": "i-archer.png",
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "d-hog",
+     "label": "Hog Riders, Valkyries",
+     "rank": null,
+     "icon": "i-hog-rider.png",
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "d-yeti",
+     "label": "Yetis",
+     "rank": null,
+     "icon": "i-yeti.png",
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "d-edrag",
+     "label": "Electro Dragons",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "d-etitan",
+     "label": "Electro Titans",
+     "rank": null,
+     "icon": "i-electro-titan.png",
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "d-siege",
+     "label": "One max Siege Machine",
+     "rank": null,
+     "icon": "i-workshop.png",
+     "note": "",
+     "chips": [
+      "Workshop up at TH12 if you request a lot"
+     ]
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "war-troops",
+   "title": "War troops (Feb 2026)",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "wt-drag",
+     "label": "Mass Dragons plus Totem",
+     "rank": null,
+     "icon": "i-dragon.png",
+     "note": "Electro Boots on Royal Champion carry the lower THs",
+     "chips": []
+    },
+    {
+     "id": "wt-yeti",
+     "label": "Yeti Clone Bomb while she sleeps",
+     "rank": null,
+     "icon": "i-yeti.png",
+     "note": "Once Royal Champion is upgrading",
+     "chips": []
+    },
+    {
+     "id": "wt-try",
+     "label": "Try comps with potions first",
+     "rank": null,
+     "icon": null,
+     "note": "Friendly challenges and the CWL Bookend before months of lab",
+     "chips": []
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "defense",
+   "title": "Defensive priorities (Feb 2026)",
+   "kind": "tiers",
+   "entries": [
+    {
+     "id": "df-s",
+     "label": "S tier",
+     "rank": null,
+     "icon": null,
+     "note": "Core: get to max minus one, finish with hammers and books",
+     "chips": [
+      "Revenge Tower: hammer value only"
+     ],
+     "tier": "S",
+     "items": [
+      [
+       "Monolith",
+       "i-monolith.png"
+      ],
+      [
+       "Eagle Artillery",
+       "i-eagle-artillery.png"
+      ],
+      [
+       "Clan Castle",
+       "i-clan-castle.png"
+      ],
+      [
+       "Tornado Trap",
+       "i-tornado-trap.png"
+      ],
+      [
+       "Revenge Tower",
+       "i-revenge-tower.png"
+      ],
+      [
+       "Spell Tower lv1",
+       "i-spell-tower.png"
+      ]
+     ]
+    },
+    {
+     "id": "df-a",
+     "label": "A tier",
+     "rank": null,
+     "icon": null,
+     "note": "Core",
+     "chips": [],
+     "tier": "A",
+     "items": [
+      [
+       "Scattershot",
+       "i-scattershot.png"
+      ],
+      [
+       "Inferno Tower",
+       "i-inferno-tower.png"
+      ],
+      [
+       "X-Bow",
+       "i-x-bow.png"
+      ],
+      [
+       "Ricochet Cannon",
+       "i-ricochet-cannon.png"
+      ],
+      [
+       "Multi-Archer Tower",
+       "i-multi-archer-tower.png"
+      ],
+      [
+       "Longshot",
+       "i-longshot.png"
+      ]
+     ]
+    },
+    {
+     "id": "df-b",
+     "label": "B tier",
+     "rank": null,
+     "icon": null,
+     "note": "Non-core",
+     "chips": [],
+     "tier": "B",
+     "items": [
+      [
+       "Air Defense",
+       "i-air-defense.png"
+      ],
+      [
+       "Multi-Gear Tower",
+       "i-multi-gear-tower.png"
+      ],
+      [
+       "Wizard Tower",
+       "i-wizard-tower.png"
+      ],
+      [
+       "Bomb Tower",
+       "i-bomb-tower.png"
+      ],
+      [
+       "Hidden Tesla",
+       "i-hidden-tesla.png"
+      ],
+      [
+       "Air Sweeper",
+       "i-air-sweeper.png"
+      ],
+      [
+       "Spring Trap",
+       "i-spring-trap.png"
+      ],
+      [
+       "Fire Spitter",
+       null
+      ]
+     ]
+    },
+    {
+     "id": "df-c",
+     "label": "C tier",
+     "rank": null,
+     "icon": null,
+     "note": "Battle Builder level 2 only",
+     "chips": [],
+     "tier": "C",
+     "items": [
+      [
+       "Archer Tower",
+       "i-archer-tower.png"
+      ],
+      [
+       "Cannon",
+       "i-cannon.png"
+      ],
+      [
+       "Seeking Air Mine",
+       "i-seeking-air-mine.png"
+      ],
+      [
+       "Giant Bomb",
+       "i-giant-bomb.png"
+      ]
+     ]
+    },
+    {
+     "id": "df-d",
+     "label": "D tier",
+     "rank": null,
+     "icon": null,
+     "note": "Other traps, Battle Builder 3-4, extra Guardians",
+     "chips": [],
+     "tier": "D",
+     "items": []
+    },
+    {
+     "id": "df-f",
+     "label": "F tier",
+     "rank": null,
+     "icon": null,
+     "note": "Mortars, Supercharge levels, crafted and temporary defenses",
+     "chips": [],
+     "tier": "F",
+     "items": [
+      [
+       "Mortar",
+       "i-mortar.png"
+      ]
+     ]
+    }
+   ],
+   "callout": "Hit TH18 with offense done, then work the core defenses"
+  },
+  {
+   "id": "def-ex",
+   "title": "Defense exceptions",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "dx-spell",
+     "label": "Spell Towers",
+     "rank": null,
+     "icon": "i-spell-tower.png",
+     "note": "Rage is often best; Poison and Invisibility only add base-building range",
+     "chips": []
+    },
+    {
+     "id": "dx-atc",
+     "label": "Archer Towers and Cannons",
+     "rank": null,
+     "icon": "i-cannon.png",
+     "note": "Level gates: 6th builder needs one of each; 6 maxed to reach TH18",
+     "chips": [
+      "4 for TH16 to 17",
+      "2 for TH17 to 18"
+     ]
+    },
+    {
+     "id": "dx-giga",
+     "label": "Always be Giga'ing",
+     "rank": null,
+     "icon": null,
+     "note": "At TH17 put one builder on the Giga",
+     "chips": []
+    },
+    {
+     "id": "dx-merge",
+     "label": "Merge tower prep",
+     "rank": null,
+     "icon": "i-ricochet-cannon.png",
+     "note": "2 builders: Ricochet in ~6 days, Multi-Archer in ~10",
+     "chips": [
+      "March 2025"
+     ]
+    },
+    {
+     "id": "dx-eagle",
+     "label": "The Eagle awaits",
+     "rank": null,
+     "icon": "i-eagle-artillery.png",
+     "note": "Max Eagle Artillery before TH17; spare builder time on it",
+     "chips": []
+    },
+    {
+     "id": "dx-loot",
+     "label": "Loot loss",
+     "rank": null,
+     "icon": null,
+     "note": "Irrelevant: 3 hits a day, revenge returns at least what was taken",
+     "chips": []
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "faq",
+   "title": "FAQ",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "q-reduce",
+     "label": "Put off upgrades for time reductions?",
+     "rank": null,
+     "icon": null,
+     "note": "No: builders must work; long upgrades already wait for items",
+     "chips": [
+      "Time in market beats timing the market"
+     ]
+    },
+    {
+     "id": "q-heroes",
+     "label": "Still worth upgrading heroes?",
+     "rank": null,
+     "icon": null,
+     "note": "Yes: see Heroes and equipment",
+     "chips": []
+    },
+    {
+     "id": "q-bookth",
+     "label": "Book my Town Hall?",
+     "rank": null,
+     "icon": null,
+     "note": "No: the worst thing to book; plan with clash.ninja",
+     "chips": [
+      "Only if it frees a Clan Games or Gold Pass book"
+     ]
+    },
+    {
+     "id": "q-convert",
+     "label": "Switch a maxing account to rushing?",
+     "rank": null,
+     "icon": null,
+     "note": "Yes, any time; the rules cut what is left",
+     "chips": []
+    },
+    {
+     "id": "q-jam",
+     "label": "Save CWL medals for Hammer Jam?",
+     "rank": null,
+     "icon": null,
+     "note": "Builder potions in a 50% time jam are top value, with caveats",
+     "chips": [
+      "Enough long upgrades",
+      "Farm 3-4 months of loot",
+      "Medal cap math",
+      "Don't burn out"
+     ]
+    },
+    {
+     "id": "q-wasteboh",
+     "label": "Let extra Books of Heroes go to waste?",
+     "rank": null,
+     "icon": null,
+     "note": "No: a short upgrade still beats converting books to gems",
+     "chips": []
+    },
+    {
+     "id": "q-restart",
+     "label": "Maxed so far: restart?",
+     "rank": null,
+     "icon": null,
+     "note": "No need: builder time done is done; rush from here",
+     "chips": []
+    },
+    {
+     "id": "q-almost",
+     "label": "Hero almost maxed: upgrade TH?",
+     "rank": null,
+     "icon": null,
+     "note": "A hero near TH max means you are going too slow",
+     "chips": []
+    },
+    {
+     "id": "q-when",
+     "label": "When to start using a magic item?",
+     "rank": null,
+     "icon": null,
+     "note": "On the longest upgrades; books once a hero hits 8 days",
+     "chips": []
+    },
+    {
+     "id": "q-trophies",
+     "label": "Trophies?",
+     "rank": null,
+     "icon": null,
+     "note": "As high as you can hold: higher pays more ore",
+     "chips": []
+    },
+    {
+     "id": "q-cwlhero",
+     "label": "Upgrade heroes during CWL?",
+     "rank": null,
+     "icon": null,
+     "note": "Use the CWL Bookend",
+     "chips": []
+    },
+    {
+     "id": "q-learn",
+     "label": "Stay low to learn attacks?",
+     "rank": null,
+     "icon": null,
+     "note": "No: learn any skill in friendly challenges once unlocked",
+     "chips": []
+    },
+    {
+     "id": "q-waitdef",
+     "label": "Wait on TH for a defense?",
+     "rank": null,
+     "icon": null,
+     "note": "No: re-read the guide",
+     "chips": []
+    },
+    {
+     "id": "q-wait",
+     "label": "Wait for anything?",
+     "rank": null,
+     "icon": null,
+     "note": "Only Army Camps and Barbarians, TH11 on",
+     "chips": []
+    },
+    {
+     "id": "q-starter",
+     "label": "Finish Starter Challenges at TH2-6?",
+     "rank": null,
+     "icon": null,
+     "note": "No: unclaimed rewards arrive at TH7",
+     "chips": []
+    },
+    {
+     "id": "q-temp",
+     "label": "Update the guide for a temporary thing?",
+     "rank": null,
+     "icon": null,
+     "note": "No: good, use it; gems, probably skip",
+     "chips": []
+    },
+    {
+     "id": "q-range",
+     "label": "What trophy range to farm?",
+     "rank": null,
+     "icon": null,
+     "note": "As high as you can manage",
+     "chips": []
+    },
+    {
+     "id": "q-overflow",
+     "label": "Storages overflowing?",
+     "rank": null,
+     "icon": null,
+     "note": "Space builders better; walls maxed means upgrade",
+     "chips": []
+    },
+    {
+     "id": "q-max",
+     "label": "Rushing, now want to max?",
+     "rank": null,
+     "icon": null,
+     "note": "Never a good time; your call",
+     "chips": []
+    },
+    {
+     "id": "q-8dnormal",
+     "label": "Upgrade an 8-day hero normally?",
+     "rank": null,
+     "icon": null,
+     "note": "Yes; you will do some 8d upgrades by hand",
+     "chips": [
+      "Stage 1: none at 8d (bad)",
+      "Stage 2: one at 8d",
+      "Stage 3: all at 8d"
+     ]
+    },
+    {
+     "id": "q-workshop",
+     "label": "Upgrade the Workshop?",
+     "rank": null,
+     "icon": null,
+     "note": "For your clanmates: as much as you want to help",
+     "chips": [
+      "Enough to donate a max siege"
+     ]
+    },
+    {
+     "id": "q-clan",
+     "label": "How to find a clan?",
+     "rank": null,
+     "icon": null,
+     "note": "Reddit and CFF discords, recruiting subreddit; say how you play",
+     "chips": []
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "ore-math",
+   "title": "Ore income notes",
+   "kind": "list",
+   "entries": [
+    {
+     "id": "o-wars",
+     "label": "Ore wars",
+     "rank": null,
+     "icon": null,
+     "note": "CWL does not double ore; run regular wars in a second clan after 48 h",
+     "chips": [
+      "Up ~5 war attacks a month"
+     ]
+    },
+    {
+     "id": "o-th",
+     "label": "War ore by TH",
+     "rank": null,
+     "icon": null,
+     "note": "Nearly doubles TH8 to 12, again 12 to 16; TH16 = TH17",
+     "chips": [
+      "Ores tab has the per-TH figures"
+     ]
+    },
+    {
+     "id": "o-league",
+     "label": "Daily star ore by league",
+     "rank": null,
+     "icon": null,
+     "note": "Rushing skips the ranked-mode grind",
+     "chips": [
+      "Ores tab has the per-league figures"
+     ]
+    },
+    {
+     "id": "o-blue",
+     "label": "Blue ore",
+     "rank": null,
+     "icon": "i-shiny-ore.png",
+     "note": "Never a bottleneck",
+     "chips": []
+    },
+    {
+     "id": "o-purple",
+     "label": "Purple ore",
+     "rank": null,
+     "icon": "i-glowy-ore.png",
+     "note": "Short-term bottleneck at most; never above orange",
+     "chips": []
+    },
+    {
+     "id": "o-orange",
+     "label": "Orange ore",
+     "rank": null,
+     "icon": "i-starry-ore.png",
+     "note": "The real bottleneck: ~605 days for 13 epics",
+     "chips": [
+      "No real money on ore beyond Event Pass"
+     ]
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "ab-math",
+   "title": "Apprentice Builder math",
+   "kind": "table",
+   "entries": [
+    {
+     "id": "ab-12",
+     "label": "Levels 1-2",
+     "rank": null,
+     "icon": null,
+     "note": "+1.25% builders for 15% of the cost",
+     "chips": [],
+     "value": "15%"
+    },
+    {
+     "id": "ab-34",
+     "label": "Levels 3-4",
+     "rank": null,
+     "icon": null,
+     "note": "+1.25% for 23%",
+     "chips": [],
+     "value": "23%"
+    },
+    {
+     "id": "ab-56",
+     "label": "Levels 5-6",
+     "rank": null,
+     "icon": null,
+     "note": "+1.25% for 31%",
+     "chips": [],
+     "value": "31%"
+    },
+    {
+     "id": "ab-78",
+     "label": "Levels 7-8",
+     "rank": null,
+     "icon": null,
+     "note": "+1.25% for 31%",
+     "chips": [],
+     "value": "31%"
+    }
+   ],
+   "callout": "Since the 2025 hero rebalance, max him early"
+  },
+  {
+   "id": "medal-math",
+   "title": "CWL medal math (hours per medal)",
+   "kind": "table",
+   "entries": [
+    {
+     "id": "hm-hero",
+     "label": "Hammer of Heroes",
+     "rank": null,
+     "icon": null,
+     "note": "5.6d to 8d upgrades",
+     "chips": [],
+     "value": "0.81-1.16"
+    },
+    {
+     "id": "hm-bp5",
+     "label": "Builder Potion, 5 builders",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": [],
+     "value": "1.5"
+    },
+    {
+     "id": "hm-bp6",
+     "label": "Builder Potion, 6 builders",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": [],
+     "value": "1.8"
+    },
+    {
+     "id": "hm-bp7",
+     "label": "Builder Potion, 7 (Goblin)",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": [],
+     "value": "2.1"
+    },
+    {
+     "id": "hm-gp",
+     "label": "Building or Fighting, Gold Pass",
+     "rank": null,
+     "icon": null,
+     "note": "11.2d to 12.8d timers",
+     "chips": [],
+     "value": "2.24-2.56"
+    },
+    {
+     "id": "hm-f2p",
+     "label": "Building or Fighting, F2P",
+     "rank": null,
+     "icon": null,
+     "note": "14d to 16d timers",
+     "chips": [],
+     "value": "2.8-3.2"
+    },
+    {
+     "id": "hm-jam",
+     "label": "Builder Potion, 50% jam",
+     "rank": null,
+     "icon": null,
+     "note": "6 builders 3.6, with Goblin 4.2",
+     "chips": [],
+     "value": "3.6-4.2"
+    }
+   ],
+   "callout": "3 heroes upgrading: potions beat Hero Hammers"
+  },
+  {
+   "id": "medal-end",
+   "title": "Medal use conclusion",
+   "kind": "verdict",
+   "entries": [
+    {
+     "id": "mc-hero",
+     "label": "Hero Hammers (165 medals)",
+     "rank": null,
+     "icon": null,
+     "note": "18 a year at ~250 medals a month",
+     "chips": [],
+     "verdict": "no"
+    },
+    {
+     "id": "mc-build",
+     "label": "Building or Lab Hammers (120 medals)",
+     "rank": null,
+     "icon": null,
+     "note": "25 a year, more days each: ~1-1.5 months gained",
+     "chips": [],
+     "verdict": "yes"
+    },
+    {
+     "id": "mc-trader",
+     "label": "Trader Books of Heroes",
+     "rank": null,
+     "icon": null,
+     "note": "Fair price, ~$5 of gems",
+     "chips": [],
+     "verdict": "yes"
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "aq-why",
+   "title": "Why Archer Queen first",
+   "kind": "verdict",
+   "entries": [
+    {
+     "id": "aq-aq",
+     "label": "Archer Queen",
+     "rank": null,
+     "icon": "i-archer-queen.png",
+     "note": "Every comp, deep equipment, long path to 8d",
+     "chips": [
+      "~304 days raw, ~150 with Apprentice and Gold Pass"
+     ],
+     "verdict": "yes"
+    },
+    {
+     "id": "aq-rc",
+     "label": "Royal Champion",
+     "rank": null,
+     "icon": "i-royal-champion.png",
+     "note": "Powerful but a short path to 8d; catches up in ~45-90 days",
+     "chips": [],
+     "verdict": "maybe"
+    },
+    {
+     "id": "aq-dd",
+     "label": "Dragon Duke",
+     "rank": null,
+     "icon": "i-dragon-duke.png",
+     "note": "Strong from level 1; under a month to 8d",
+     "chips": [],
+     "verdict": "maybe"
+    },
+    {
+     "id": "aq-mp",
+     "label": "Minion Prince",
+     "rank": null,
+     "icon": "i-minion-prince.png",
+     "note": "Air only; Dark Orb works at low level",
+     "chips": [],
+     "verdict": "maybe"
+    },
+    {
+     "id": "aq-gw",
+     "label": "Grand Warden",
+     "rank": null,
+     "icon": "i-grand-warden.png",
+     "note": "Gains fall off; alone he burns Dark Elixir",
+     "chips": [],
+     "verdict": "no"
+    },
+    {
+     "id": "aq-bk",
+     "label": "Barbarian King",
+     "rank": null,
+     "icon": "i-barbarian-king.png",
+     "note": "Ground only, easy to replace",
+     "chips": [],
+     "verdict": "no"
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "hero-before",
+   "title": "Why upgrade a hero before max TH",
+   "kind": "ranked",
+   "entries": [
+    {
+     "id": "hb-1",
+     "label": "Skipping saves little",
+     "rank": "1",
+     "icon": null,
+     "note": "TH18 in ~150-190 days anyway; maybe 3 weeks saved",
+     "chips": []
+    },
+    {
+     "id": "hb-2",
+     "label": "Then you trail",
+     "rank": "2",
+     "icon": "i-archer-queen.png",
+     "note": "The steady upgrader has a maxed AQ around day 192",
+     "chips": []
+    },
+    {
+     "id": "hb-3",
+     "label": "Books wasted",
+     "rank": "3",
+     "icon": null,
+     "note": "~240 days before any book hits an 8d upgrade",
+     "chips": []
+    },
+    {
+     "id": "hb-4",
+     "label": "Quality of life",
+     "rank": "4",
+     "icon": "i-action-figure.png",
+     "note": "Attacking without heroes, or on potions, is no fun",
+     "chips": [
+      "Action Figure: great first epic"
+     ]
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "outdated",
+   "title": "Outdated advice",
+   "kind": "verdict",
+   "entries": [
+    {
+     "id": "od-ab",
+     "label": "Skip the Builder Apprentice",
+     "rank": null,
+     "icon": null,
+     "note": "Now worth it: keep him on your hero 24/7",
+     "chips": [],
+     "verdict": "no"
+    },
+    {
+     "id": "od-max1",
+     "label": "Stay one TH below max to catch up",
+     "rank": null,
+     "icon": null,
+     "note": "Farming is easy now and items lose 33-50%+ below max",
+     "chips": [],
+     "verdict": "no"
+    },
+    {
+     "id": "od-core",
+     "label": "Core defenses before max TH",
+     "rank": null,
+     "icon": null,
+     "note": "Hero potions removed the reason; ore pays for TH16-17",
+     "chips": [],
+     "verdict": "no"
+    }
+   ],
+   "callout": null
+  },
+  {
+   "id": "max-rush",
+   "title": "Maxing vs rushing",
+   "kind": "chips",
+   "entries": [
+    {
+     "id": "mr-joy",
+     "label": "Max only if it brings you joy",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "mr-ore",
+     "label": "Each day at full ore storage adds a day",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": []
+    },
+    {
+     "id": "mr-floor",
+     "label": "Ranked-mode TH floor pays rushers more ore",
+     "rank": null,
+     "icon": null,
+     "note": "",
+     "chips": []
+    }
+   ],
+   "callout": null
+  }
+ ],
+ "coverage": [
+  {
+   "heading": "CallMeTee’s Strategic Rush Bible",
+   "level": 0,
+   "skipped": "title and welcome; version and date are in the page header"
+  },
+  {
+   "heading": "Hero Journey Big Note",
+   "level": 2,
+   "entries": [
+    "j-aq",
+    "j-chests",
+    "j-calc",
+    "j-meta"
+   ]
+  },
+  {
+   "heading": "How Do We Rush?",
+   "level": 1,
+   "entries": [
+    "r-offense",
+    "r-new"
+   ]
+  },
+  {
+   "heading": "No Actually, How Do We Rush?",
+   "level": 2,
+   "entries": [
+    "r-offense",
+    "r-new"
+   ]
+  },
+  {
+   "heading": "Rushing Goals",
+   "level": 2,
+   "entries": [
+    "g-magic",
+    "g-offense",
+    "g-time"
+   ]
+  },
+  {
+   "heading": "#1 - Maximize the Value of Magic Items",
+   "level": 3,
+   "entries": [
+    "g-magic"
+   ]
+  },
+  {
+   "heading": "#2 - Maximize Offensive Power",
+   "level": 3,
+   "entries": [
+    "g-offense"
+   ]
+  },
+  {
+   "heading": "#3 - Minimize the Real Life Time it takes to Max",
+   "level": 3,
+   "entries": [
+    "g-time"
+   ]
+  },
+  {
+   "heading": "Rushing Priorities",
+   "level": 2,
+   "entries": [
+    "p-th",
+    "p-equip",
+    "p-8d",
+    "p-cwl"
+   ]
+  },
+  {
+   "heading": "#1 - Get to TH11 / TH16 ASAP",
+   "level": 3,
+   "entries": [
+    "p-th"
+   ]
+  },
+  {
+   "heading": "#2A - Get 8 (/10) Maxed Equipment ASAP",
+   "level": 3,
+   "entries": [
+    "p-equip"
+   ]
+  },
+  {
+   "heading": "#2B - Get Our Heroes to 8d Range",
+   "level": 3,
+   "entries": [
+    "p-8d"
+   ]
+  },
+  {
+   "heading": "#3 - Maximize our CWL roster position",
+   "level": 3,
+   "entries": [
+    "p-cwl"
+   ]
+  },
+  {
+   "heading": "Rushing Guidelines",
+   "level": 2,
+   "entries": [
+    "u-hero",
+    "u-camps",
+    "u-lab",
+    "u-pets",
+    "u-new",
+    "u-hero2"
+   ]
+  },
+  {
+   "heading": "Hero Upgrade Strategy",
+   "level": 3,
+   "entries": [
+    "h-pre",
+    "h-8d",
+    "h-max"
+   ]
+  },
+  {
+   "heading": "Which Hero To Keep Leveling Up",
+   "level": 4,
+   "entries": [
+    "h-order1",
+    "h-order2",
+    "h-order3",
+    "h-order4",
+    "h-duke"
+   ]
+  },
+  {
+   "heading": "How To Strategically Upgrade Your Heroes:",
+   "level": 4,
+   "entries": [
+    "h-pre",
+    "h-8d",
+    "h-max",
+    "h-books"
+   ]
+  },
+  {
+   "heading": "Army Camps and Clan Castle",
+   "level": 3,
+   "entries": [
+    "b-camps"
+   ]
+  },
+  {
+   "heading": "Blacksmith",
+   "level": 3,
+   "entries": [
+    "b-smith"
+   ]
+  },
+  {
+   "heading": "Barracks, Spell Factories, Lab",
+   "level": 3,
+   "entries": [
+    "b-lab",
+    "u-lab"
+   ]
+  },
+  {
+   "heading": "Pet House",
+   "level": 3,
+   "entries": [
+    "b-pet"
+   ]
+  },
+  {
+   "heading": "Resource Buildings",
+   "level": 3,
+   "entries": [
+    "b-res"
+   ]
+  },
+  {
+   "heading": "Upgrading Your Town Hall",
+   "level": 3,
+   "entries": [
+    "u-blockers",
+    "b-plan"
+   ]
+  },
+  {
+   "heading": "Town Hall Specifics",
+   "level": 1,
+   "entries": [
+    "t-low",
+    "t-mid",
+    "t-high",
+    "t-max"
+   ]
+  },
+  {
+   "heading": "Low Level Town Halls (TH2 - TH12)",
+   "level": 2,
+   "entries": [
+    "t-low",
+    "s-ore",
+    "s-hero",
+    "s-walls",
+    "s-lab",
+    "s-idle"
+   ]
+  },
+  {
+   "heading": "Mid Level Town Halls (TH13 - TH15)",
+   "level": 2,
+   "entries": [
+    "t-mid"
+   ]
+  },
+  {
+   "heading": "High level Town Halls (TH16 - TH17)",
+   "level": 2,
+   "entries": [
+    "t-high"
+   ]
+  },
+  {
+   "heading": "Max TH (Currently TH18)",
+   "level": 2,
+   "entries": [
+    "t-max"
+   ]
+  },
+  {
+   "heading": "Don’t Forget The Giga!",
+   "level": 3,
+   "entries": [
+    "t-high"
+   ]
+  },
+  {
+   "heading": "Magic Items",
+   "level": 1,
+   "entries": [
+    "i-trader",
+    "m-ore",
+    "c-hob"
+   ]
+  },
+  {
+   "heading": "Magic Item Income",
+   "level": 2,
+   "entries": [
+    "i-trader",
+    "i-games",
+    "m-ore",
+    "c-hob"
+   ]
+  },
+  {
+   "heading": "In Game Trader (Gems)",
+   "level": 3,
+   "entries": [
+    "i-trader"
+   ]
+  },
+  {
+   "heading": "Achievement Gems",
+   "level": 3,
+   "entries": [
+    "i-ach"
+   ]
+  },
+  {
+   "heading": "Equipment",
+   "level": 4,
+   "entries": [
+    "i-ach-eq"
+   ]
+  },
+  {
+   "heading": "Book of Heroes",
+   "level": 4,
+   "entries": [
+    "i-ach-boh"
+   ]
+  },
+  {
+   "heading": "The Assistants",
+   "level": 4,
+   "entries": [
+    "i-ab",
+    "i-labass",
+    "i-alch"
+   ]
+  },
+  {
+   "heading": "Raid Medal Shop",
+   "level": 3,
+   "entries": [
+    "m-ore",
+    "m-research",
+    "m-hero",
+    "m-sell",
+    "m-ctp"
+   ]
+  },
+  {
+   "heading": "Ore (900-1300 / week)",
+   "level": 4,
+   "entries": [
+    "m-ore"
+   ]
+  },
+  {
+   "heading": "Research Potions (200-600 / week)",
+   "level": 4,
+   "entries": [
+    "m-research"
+   ]
+  },
+  {
+   "heading": "Hero and Power Potions (0-300 / week)",
+   "level": 4,
+   "entries": [
+    "m-hero"
+   ]
+  },
+  {
+   "heading": "Items to Sell For Gems (0-925 / week)",
+   "level": 4,
+   "entries": [
+    "m-sell"
+   ]
+  },
+  {
+   "heading": "Clock Tower Potions (0-300 / week)",
+   "level": 4,
+   "entries": [
+    "m-ctp"
+   ]
+  },
+  {
+   "heading": "Raid Medal Recommendations",
+   "level": 4,
+   "entries": [
+    "mp-f2p5",
+    "mp-f2p6",
+    "mp-f2pafter",
+    "mp-pass6",
+    "mp-passafter"
+   ]
+  },
+  {
+   "heading": "Goblin Builder / Researcher",
+   "level": 3,
+   "entries": [
+    "i-goblin"
+   ]
+  },
+  {
+   "heading": "Clan Games",
+   "level": 3,
+   "entries": [
+    "i-games",
+    "cg-boh",
+    "cg-bob",
+    "cg-rune",
+    "cg-gems",
+    "cg-bbrune",
+    "cg-bp",
+    "cg-shovel",
+    "cg-gem",
+    "cg-power"
+   ]
+  },
+  {
+   "heading": "CWL Medals",
+   "level": 3,
+   "entries": [
+    "c-bp",
+    "c-hob",
+    "c-hof",
+    "c-hoh"
+   ]
+  },
+  {
+   "heading": "Builder Potions",
+   "level": 4,
+   "entries": [
+    "c-bp"
+   ]
+  },
+  {
+   "heading": "Hammer of Building",
+   "level": 4,
+   "entries": [
+    "c-hob"
+   ]
+  },
+  {
+   "heading": "Hammer of Fighting",
+   "level": 4,
+   "entries": [
+    "c-hof"
+   ]
+  },
+  {
+   "heading": "DO NOT BUY Hammer of Heroes",
+   "level": 4,
+   "entries": [
+    "c-hoh"
+   ]
+  },
+  {
+   "heading": "Magic Item Usage",
+   "level": 2,
+   "entries": [
+    "x-rune",
+    "x-bp",
+    "x-bob-th",
+    "x-boh",
+    "x-boe",
+    "x-bob-off",
+    "x-bob-def"
+   ]
+  },
+  {
+   "heading": "Magic Item Value",
+   "level": 3,
+   "entries": [
+    "v-trader",
+    "v-raid",
+    "v-games",
+    "v-cwl"
+   ]
+  },
+  {
+   "heading": "Equipment",
+   "level": 1,
+   "entries": [
+    "e-epic",
+    "e-c1",
+    "e-c2",
+    "e-c3",
+    "e-next"
+   ]
+  },
+  {
+   "heading": "Acquiring New Equipment",
+   "level": 2,
+   "entries": [
+    "q-cwl",
+    "q-event",
+    "q-gems"
+   ]
+  },
+  {
+   "heading": "Spending",
+   "level": 1,
+   "entries": [
+    "sp-builders",
+    "sp-gp",
+    "sp-ep",
+    "sp-boh"
+   ]
+  },
+  {
+   "heading": "Builders:",
+   "level": 6,
+   "entries": [
+    "sp-builders"
+   ]
+  },
+  {
+   "heading": "Gold Pass:",
+   "level": 6,
+   "entries": [
+    "sp-gp"
+   ]
+  },
+  {
+   "heading": "Event Pass:",
+   "level": 6,
+   "entries": [
+    "sp-ep"
+   ]
+  },
+  {
+   "heading": "Cheap Shop Offers:",
+   "level": 6,
+   "entries": [
+    "sp-boh"
+   ]
+  },
+  {
+   "heading": "Farming",
+   "level": 1,
+   "entries": [
+    "f-zap",
+    "f-siege",
+    "f-sbarb",
+    "f-valk",
+    "f-sminion"
+   ]
+  },
+  {
+   "heading": "Competing Priorities",
+   "level": 1,
+   "entries": [
+    "cp-ask",
+    "cp-heroes",
+    "cp-count",
+    "cp-war"
+   ]
+  },
+  {
+   "heading": "Should I Upgrade a Hero before max TH or skip heroes?",
+   "level": 2,
+   "entries": [
+    "cp-skip"
+   ]
+  },
+  {
+   "heading": "Event Pass",
+   "level": 2,
+   "entries": [
+    "cp-ep"
+   ]
+  },
+  {
+   "heading": "Builders",
+   "level": 1,
+   "entries": [
+    "bl-space",
+    "bl-order"
+   ]
+  },
+  {
+   "heading": "Builder Spacing",
+   "level": 3,
+   "entries": [
+    "bl-space"
+   ]
+  },
+  {
+   "heading": "Season Bank Loot",
+   "level": 4,
+   "entries": [
+    "bl-bank"
+   ]
+  },
+  {
+   "heading": "Builder Priority",
+   "level": 3,
+   "entries": [
+    "bl-order",
+    "bl-smith",
+    "bl-overflow",
+    "bl-new",
+    "bl-core"
+   ]
+  },
+  {
+   "heading": "Walls",
+   "level": 3,
+   "entries": [
+    "bl-walls"
+   ]
+  },
+  {
+   "heading": "Heroes and Their Stuff",
+   "level": 1,
+   "entries": [
+    "hs-8d",
+    "hs-meta",
+    "hs-next",
+    "hs-ideal"
+   ]
+  },
+  {
+   "heading": "Equipment Basics",
+   "level": 2,
+   "entries": [
+    "hw-base",
+    "hw-gate",
+    "hw-niche"
+   ]
+  },
+  {
+   "heading": "#1 Base Stats are still the majority of your hero’s power",
+   "level": 4,
+   "entries": [
+    "hw-base"
+   ]
+  },
+  {
+   "heading": "#2 Hero Equipment is Time Gated",
+   "level": 4,
+   "entries": [
+    "hw-gate"
+   ]
+  },
+  {
+   "heading": "#3 A lot of the equipment are viable, so a strong base hero can compensate for weaker, situational equipment use",
+   "level": 4,
+   "entries": [
+    "hw-niche"
+   ]
+  },
+  {
+   "heading": "Pets",
+   "level": 2,
+   "entries": [
+    "pt-1",
+    "pt-2",
+    "pt-3",
+    "pt-15"
+   ]
+  },
+  {
+   "heading": "Clan War League",
+   "level": 1,
+   "entries": [
+    "w-4of7",
+    "w-goal"
+   ]
+  },
+  {
+   "heading": "The CWL BookendTM - CMT Special",
+   "level": 2,
+   "entries": [
+    "w-book1",
+    "w-book2",
+    "w-book3",
+    "w-book4"
+   ]
+  },
+  {
+   "heading": "Troll Bases",
+   "level": 2,
+   "entries": [
+    "tr-ring",
+    "tr-tesla",
+    "tr-traps",
+    "tr-bait",
+    "tr-invis"
+   ]
+  },
+  {
+   "heading": "Builder Base",
+   "level": 1,
+   "entries": [
+    "bb-6th"
+   ]
+  },
+  {
+   "heading": "Conclusion",
+   "level": 1,
+   "skipped": "transition paragraph; what follows is the author's justification"
+  },
+  {
+   "heading": "Why Do We Rush",
+   "level": 1,
+   "entries": [
+    "y-items",
+    "bf-tldr"
+   ]
+  },
+  {
+   "heading": "Why Would I Want To Rush?",
+   "level": 3,
+   "entries": [
+    "y-items",
+    "y-orange",
+    "y-bottle",
+    "y-toys",
+    "y-cwl",
+    "y-heroes",
+    "y-pots"
+   ]
+  },
+  {
+   "heading": "#1 - SRushers will use the majority of their magic items on the longest upgrade levels",
+   "level": 4,
+   "entries": [
+    "y-items"
+   ]
+  },
+  {
+   "heading": "#2 - Get started on the Orange Ore Grind earlier",
+   "level": 4,
+   "entries": [
+    "y-orange"
+   ]
+  },
+  {
+   "heading": "#3 - Avoid bottlenecks of builder/lab time, resources",
+   "level": 4,
+   "entries": [
+    "y-bottle"
+   ]
+  },
+  {
+   "heading": "#4 - Consistently get new toys",
+   "level": 4,
+   "entries": [
+    "y-toys"
+   ]
+  },
+  {
+   "heading": "#5 - Get into higher CWL rosters significantly earlier",
+   "level": 4,
+   "entries": [
+    "y-cwl"
+   ]
+  },
+  {
+   "heading": "#6 - Keeping heroes down 24/7 consistently will provide max heroes significantly earlier in your career",
+   "level": 4,
+   "entries": [
+    "y-heroes"
+   ]
+  },
+  {
+   "heading": "#7 - Higher TH level gives a larger boost to Hero/Power potion effectiveness",
+   "level": 4,
+   "entries": [
+    "y-pots"
+   ]
+  },
+  {
+   "heading": "What Are The Advantages of Rushing?",
+   "level": 3,
+   "entries": [
+    "bf-heroes",
+    "bf-offense",
+    "bf-math",
+    "bf-items"
+   ]
+  },
+  {
+   "heading": "Beefy Heroes",
+   "level": 4,
+   "entries": [
+    "bf-heroes"
+   ]
+  },
+  {
+   "heading": "Beefy Offense",
+   "level": 4,
+   "entries": [
+    "bf-offense"
+   ]
+  },
+  {
+   "heading": "Beefy Math",
+   "level": 4,
+   "entries": [
+    "bf-math"
+   ]
+  },
+  {
+   "heading": "Beefy Magic Items",
+   "level": 4,
+   "entries": [
+    "bf-items"
+   ]
+  },
+  {
+   "heading": "What’s the TL;DR?",
+   "level": 5,
+   "entries": [
+    "bf-tldr"
+   ]
+  },
+  {
+   "heading": "The Rush Spectrum",
+   "level": 3,
+   "entries": [
+    "rs-hap",
+    "rs-min",
+    "rs-tee",
+    "rs-semi",
+    "rs-max"
+   ]
+  },
+  {
+   "heading": "Haphazard Rushing",
+   "level": 4,
+   "entries": [
+    "rs-hap"
+   ]
+  },
+  {
+   "heading": "Bare Minimum Strategic Rushing",
+   "level": 4,
+   "entries": [
+    "rs-min"
+   ]
+  },
+  {
+   "heading": "The Tee Rush",
+   "level": 4,
+   "entries": [
+    "rs-tee",
+    "rs-dlimms"
+   ]
+  },
+  {
+   "heading": "The Semi Hussle",
+   "level": 4,
+   "entries": [
+    "rs-semi"
+   ]
+  },
+  {
+   "heading": "The Maxer",
+   "level": 4,
+   "entries": [
+    "rs-max"
+   ]
+  },
+  {
+   "heading": "Summary of Rush Spectrums",
+   "level": 4,
+   "entries": [
+    "rs-hap",
+    "rs-min",
+    "rs-tee",
+    "rs-semi",
+    "rs-max"
+   ]
+  },
+  {
+   "heading": "A Little More About Equipment, Yet Again",
+   "level": 1,
+   "entries": [
+    "ep-1",
+    "ep-2",
+    "ep-3"
+   ]
+  },
+  {
+   "heading": "Priority #1",
+   "level": 4,
+   "entries": [
+    "ep-1"
+   ]
+  },
+  {
+   "heading": "Priority #2",
+   "level": 4,
+   "entries": [
+    "ep-2"
+   ]
+  },
+  {
+   "heading": "Priority #3",
+   "level": 4,
+   "entries": [
+    "ep-3"
+   ]
+  },
+  {
+   "heading": "Lab Priorities",
+   "level": 1,
+   "entries": [
+    "l-low",
+    "l-mid",
+    "l-high"
+   ]
+  },
+  {
+   "heading": "TH2-TH6:",
+   "level": 5,
+   "entries": [
+    "l-low"
+   ]
+  },
+  {
+   "heading": "TH7-TH10:",
+   "level": 5,
+   "entries": [
+    "l-mid"
+   ]
+  },
+  {
+   "heading": "TH11+:",
+   "level": 5,
+   "entries": [
+    "l-high"
+   ]
+  },
+  {
+   "heading": "Farming:",
+   "level": 6,
+   "entries": [
+    "l-high"
+   ]
+  },
+  {
+   "heading": "Donations:",
+   "level": 6,
+   "entries": [
+    "d-loon",
+    "d-sneaky",
+    "d-barch",
+    "d-hog",
+    "d-yeti",
+    "d-edrag",
+    "d-etitan",
+    "d-siege"
+   ]
+  },
+  {
+   "heading": "War Troops",
+   "level": 6,
+   "entries": [
+    "wt-drag",
+    "wt-yeti",
+    "wt-try"
+   ]
+  },
+  {
+   "heading": "Defensive Priorities",
+   "level": 2,
+   "entries": [
+    "df-s",
+    "df-a",
+    "df-b",
+    "df-c",
+    "df-d",
+    "df-f"
+   ]
+  },
+  {
+   "heading": "A Note On Defense Exceptions",
+   "level": 3,
+   "entries": [
+    "dx-spell",
+    "dx-atc",
+    "dx-giga",
+    "dx-merge",
+    "dx-eagle"
+   ]
+  },
+  {
+   "heading": "*Spell Towers",
+   "level": 4,
+   "entries": [
+    "dx-spell"
+   ]
+  },
+  {
+   "heading": "**Archer Towers and Cannons",
+   "level": 4,
+   "entries": [
+    "dx-atc"
+   ]
+  },
+  {
+   "heading": "Gigaweapon - aka Always Be Giga’ing",
+   "level": 4,
+   "entries": [
+    "dx-giga"
+   ]
+  },
+  {
+   "heading": "Merge Tower Prep",
+   "level": 4,
+   "entries": [
+    "dx-merge"
+   ]
+  },
+  {
+   "heading": "***The Eagle Awaits",
+   "level": 4,
+   "entries": [
+    "dx-eagle"
+   ]
+  },
+  {
+   "heading": "How to minimize loot loss",
+   "level": 3,
+   "entries": [
+    "dx-loot"
+   ]
+  },
+  {
+   "heading": "Frequently Asked Questions",
+   "level": 1,
+   "entries": [
+    "q-reduce",
+    "q-heroes",
+    "q-bookth",
+    "q-convert",
+    "q-jam",
+    "q-wasteboh",
+    "q-restart",
+    "q-almost",
+    "q-when",
+    "q-trophies",
+    "q-cwlhero",
+    "q-learn",
+    "q-waitdef",
+    "q-wait",
+    "q-starter",
+    "q-temp",
+    "q-range",
+    "q-overflow",
+    "q-max",
+    "q-8dnormal",
+    "q-workshop"
+   ]
+  },
+  {
+   "heading": "Should I put off upgrades in order to “maximize” my value for permanent time reductions?",
+   "level": 3,
+   "entries": [
+    "q-reduce"
+   ]
+  },
+  {
+   "heading": "Is it still worth upgrading heroes at all anymore?",
+   "level": 3,
+   "entries": [
+    "q-heroes"
+   ]
+  },
+  {
+   "heading": "I’m a special butterfly, should I use a book to upgrade my TH?",
+   "level": 3,
+   "entries": [
+    "q-bookth"
+   ]
+  },
+  {
+   "heading": "I’ve got a TH## account, should I start rushing it?",
+   "level": 3,
+   "entries": [
+    "q-convert"
+   ]
+  },
+  {
+   "heading": "Should I save CWL medals for Hammer Jam or use them on Hammers of Building?",
+   "level": 3,
+   "entries": [
+    "q-jam"
+   ]
+  },
+  {
+   "heading": "My <highest hero> is only at the <Less Than 8 Day> upgrade timer. I have >1 BoH in storage and <#> still in the <Gold Pass / Clan Games / Event>. Should I let the one(s) in <Gold Pass / Clan Games / Event> go to waste?",
+   "level": 3,
+   "entries": [
+    "q-wasteboh"
+   ]
+  },
+  {
+   "heading": "I’ve been maxing my account, did I [ruin it]/[waste time], and should I restart?",
+   "level": 3,
+   "entries": [
+    "q-restart"
+   ]
+  },
+  {
+   "heading": "I’ve got X/X/X/X heroes and my <Hero> is almost maxed, should I upgrade?",
+   "level": 3,
+   "entries": [
+    "q-almost"
+   ]
+  },
+  {
+   "heading": "When should I start using <Magic Item>?",
+   "level": 3,
+   "entries": [
+    "q-when"
+   ]
+  },
+  {
+   "heading": "Literally anything to do with a Trophies/Cups",
+   "level": 3,
+   "entries": [
+    "q-trophies"
+   ]
+  },
+  {
+   "heading": "Should I upgrade my heroes during CWL?",
+   "level": 3,
+   "entries": [
+    "q-cwlhero"
+   ]
+  },
+  {
+   "heading": "Isn’t it better to stay at lower TH to learn attacks easier?",
+   "level": 3,
+   "entries": [
+    "q-learn"
+   ]
+  },
+  {
+   "heading": "Should I wait to upgrade my TH for <defense>?",
+   "level": 3,
+   "entries": [
+    "q-waitdef"
+   ]
+  },
+  {
+   "heading": "Should I wait for X?",
+   "level": 3,
+   "entries": [
+    "q-wait"
+   ]
+  },
+  {
+   "heading": "Should I finish the Starter Challenges in TH2-6?",
+   "level": 3,
+   "entries": [
+    "q-starter"
+   ]
+  },
+  {
+   "heading": "Can you update the guide for <temporary thing>?",
+   "level": 3,
+   "entries": [
+    "q-temp"
+   ]
+  },
+  {
+   "heading": "What trophy range should I farm at?",
+   "level": 3,
+   "entries": [
+    "q-range"
+   ]
+  },
+  {
+   "heading": "I’m farming too much and my storages are overflowing???",
+   "level": 3,
+   "entries": [
+    "q-overflow"
+   ]
+  },
+  {
+   "heading": "Can you check your DMs?",
+   "level": 3,
+   "skipped": "about contacting the author, not the game"
+  },
+  {
+   "heading": "Can you look at my base and tell me what to upgrade?",
+   "level": 3,
+   "skipped": "about contacting the author, not the game"
+  },
+  {
+   "heading": "How do you find a clan?",
+   "level": 3,
+   "entries": [
+    "q-clan"
+   ]
+  },
+  {
+   "heading": "I’ve been rushing, but now I want to max, when is a good time to max?",
+   "level": 3,
+   "entries": [
+    "q-max"
+   ]
+  },
+  {
+   "heading": "Once I have a hero in the 8d range, can I still upgrade them normally?",
+   "level": 3,
+   "entries": [
+    "q-8dnormal"
+   ]
+  },
+  {
+   "heading": "Should I upgrade my workshop?",
+   "level": 3,
+   "entries": [
+    "q-workshop"
+   ]
+  },
+  {
+   "heading": "What is the meaning of life?",
+   "level": 3,
+   "skipped": "joke answer"
+  },
+  {
+   "heading": "About CallMeTee",
+   "level": 1,
+   "skipped": "author biography"
+  },
+  {
+   "heading": "APPENDIX AND MATH SECTION",
+   "level": 1,
+   "skipped": "chapter label; the appendix sections below carry the content"
+  },
+  {
+   "heading": "A Bit More About Ore Income",
+   "level": 1,
+   "entries": [
+    "o-wars",
+    "o-th",
+    "o-league"
+   ]
+  },
+  {
+   "heading": "Ore Income, by TH, in Wars, per attack",
+   "level": 4,
+   "entries": [
+    "o-th"
+   ]
+  },
+  {
+   "heading": "Daily Star Bonus Ore Income by League:",
+   "level": 4,
+   "entries": [
+    "o-league"
+   ]
+  },
+  {
+   "heading": "Ore Income Bottlenecks, Value",
+   "level": 4,
+   "entries": [
+    "o-blue",
+    "o-purple",
+    "o-orange"
+   ]
+  },
+  {
+   "heading": "Blue Ore",
+   "level": 5,
+   "entries": [
+    "o-blue"
+   ]
+  },
+  {
+   "heading": "Purple Ore",
+   "level": 5,
+   "entries": [
+    "o-purple"
+   ]
+  },
+  {
+   "heading": "Orange Ore",
+   "level": 5,
+   "entries": [
+    "o-orange"
+   ]
+  },
+  {
+   "heading": "Apprentice Builder Math",
+   "level": 2,
+   "entries": [
+    "ab-12",
+    "ab-34",
+    "ab-56",
+    "ab-78"
+   ]
+  },
+  {
+   "heading": "Hero Hammer Math",
+   "level": 2,
+   "entries": [
+    "hm-hero",
+    "hm-bp5",
+    "hm-gp",
+    "hm-f2p"
+   ]
+  },
+  {
+   "heading": "Hero Hammers:",
+   "level": 3,
+   "entries": [
+    "hm-hero"
+   ]
+  },
+  {
+   "heading": "Builder Potions:",
+   "level": 3,
+   "entries": [
+    "hm-bp5",
+    "hm-bp6",
+    "hm-bp7",
+    "hm-jam"
+   ]
+  },
+  {
+   "heading": "Hammer of Fighting / Building:",
+   "level": 3,
+   "entries": [
+    "hm-gp",
+    "hm-f2p"
+   ]
+  },
+  {
+   "heading": "Medal Use Conclusion",
+   "level": 2,
+   "entries": [
+    "mc-hero",
+    "mc-build",
+    "mc-trader"
+   ]
+  },
+  {
+   "heading": "Why Archer Queen First",
+   "level": 2,
+   "entries": [
+    "aq-aq",
+    "aq-rc",
+    "aq-dd",
+    "aq-mp",
+    "aq-gw",
+    "aq-bk"
+   ]
+  },
+  {
+   "heading": "Why Upgrade Any Hero Before Max TH",
+   "level": 2,
+   "entries": [
+    "hb-1",
+    "hb-2",
+    "hb-3",
+    "hb-4"
+   ]
+  },
+  {
+   "heading": "Issue The First - How Much Time Does That Actually Save Me",
+   "level": 3,
+   "entries": [
+    "hb-1"
+   ]
+  },
+  {
+   "heading": "Issue The Second - Where Does That Leave You",
+   "level": 3,
+   "entries": [
+    "hb-2"
+   ]
+  },
+  {
+   "heading": "Issue The Third - BoH Waste",
+   "level": 3,
+   "entries": [
+    "hb-3"
+   ]
+  },
+  {
+   "heading": "Issue the Fourth - Quality of Life",
+   "level": 3,
+   "entries": [
+    "hb-4"
+   ]
+  },
+  {
+   "heading": "Outdated Advice",
+   "level": 2,
+   "entries": [
+    "od-ab",
+    "od-max1",
+    "od-core"
+   ]
+  },
+  {
+   "heading": "Builder Apprentice",
+   "level": 3,
+   "entries": [
+    "od-ab"
+   ]
+  },
+  {
+   "heading": "Staying at THMAX-1 to “catch up”",
+   "level": 3,
+   "entries": [
+    "od-max1"
+   ]
+  },
+  {
+   "heading": "Upgrading Core Defenses Before Reaching Current Max TH",
+   "level": 3,
+   "entries": [
+    "od-core"
+   ]
+  },
+  {
+   "heading": "Maxing Vs Rushing",
+   "level": 2,
+   "entries": [
+    "mr-joy",
+    "mr-ore",
+    "mr-floor"
+   ]
+  },
+  {
+   "heading": "Testimonials",
+   "level": 1,
+   "skipped": "user screenshots, no guidance"
+  },
+  {
+   "heading": "Image Index",
+   "level": 1,
+   "skipped": "chart images; ore figures live in the Ores tab"
+  },
+  {
+   "heading": "Change Log",
+   "level": 1,
+   "skipped": "version history; version 1.6.4 shown in the header"
+  },
+  {
+   "heading": "TO BE ADDED / ADJUSTED / DONE / RE-DONE",
+   "level": 1,
+   "skipped": "the author's to-do list"
+  }
+ ]
+}

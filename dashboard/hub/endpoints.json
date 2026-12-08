@@ -371,7 +371,28 @@
   "GET /clash/": {
     "class": "read"
   },
+  "GET /clash/api/compare": {
+    "class": "read"
+  },
+  "GET /clash/api/events": {
+    "class": "read"
+  },
+  "GET /clash/api/gamedata": {
+    "class": "read"
+  },
+  "GET /clash/api/guide": {
+    "class": "read"
+  },
   "GET /clash/api/layouts": {
+    "class": "read"
+  },
+  "GET /clash/api/meta": {
+    "class": "read"
+  },
+  "GET /clash/api/modifiers": {
+    "class": "read"
+  },
+  "GET /clash/api/ores": {
     "class": "read"
   },
   "GET /clash/api/patch": {
@@ -389,10 +410,25 @@
   "GET /clash/api/war": {
     "class": "read"
   },
+  "GET /clash/api/zapquake": {
+    "class": "read"
+  },
+  "GET /clash/compare": {
+    "class": "read"
+  },
+  "GET /clash/guide": {
+    "class": "read"
+  },
   "GET /clash/layouts": {
     "class": "read"
   },
   "GET /clash/layouts/img/<name>": {
+    "class": "read"
+  },
+  "GET /clash/meta": {
+    "class": "read"
+  },
+  "GET /clash/ores": {
     "class": "read"
   },
   "GET /clash/patch": {
@@ -410,6 +446,27 @@
   },
   "GET /clash/war": {
     "class": "read"
+  },
+  "GET /clash/zapquake": {
+    "class": "read"
+  },
+  "GET /conductor/": {
+    "class": "read"
+  },
+  "GET /conductor/api/reauth/status": {
+    "class": "integration",
+    "why": "reads this machine's Claude sign-in state"
+  },
+  "GET /conductor/api/state": {
+    "class": "integration",
+    "why": "reads live terminal panes through herdr"
+  },
+  "GET /conductor/reauth": {
+    "class": "read"
+  },
+  "GET /conductor/static/<path:filename>": {
+    "class": "read",
+    "path-pinned": true
   },
   "GET /elements/": {
     "class": "read"
@@ -609,6 +666,16 @@
   "GET /hub-modules.js": {
     "class": "read"
   },
+  "GET /idleslayer/": {
+    "class": "read"
+  },
+  "GET /idleslayer/api/state": {
+    "class": "read"
+  },
+  "GET /idleslayer/static/<path:filename>": {
+    "class": "read",
+    "path-pinned": true
+  },
   "GET /inventory/": {
     "class": "read"
   },
@@ -724,6 +791,13 @@
   "GET /login": {
     "class": "read"
   },
+  "GET /machines/": {
+    "class": "read"
+  },
+  "GET /machines/static/<path:filename>": {
+    "class": "read",
+    "path-pinned": true
+  },
   "GET /mail/": {
     "class": "read"
   },
@@ -770,6 +844,14 @@
   },
   "GET /marks/frame": {
     "class": "read"
+  },
+  "GET /merges/api/<mid>": {
+    "class": "integration",
+    "why": "reads PC/Mac merge records from the real vault"
+  },
+  "GET /merges/api/list": {
+    "class": "integration",
+    "why": "reads PC/Mac merge records from the real vault"
   },
   "GET /news/": {
     "class": "read"
@@ -881,6 +963,17 @@
   },
   "GET /sw.js": {
     "class": "read"
+  },
+  "GET /tft/": {
+    "class": "read"
+  },
+  "GET /tft/api/data": {
+    "class": "integration",
+    "why": "starts live TFT meta and Riot match-history fetches"
+  },
+  "GET /tft/static/<path:filename>": {
+    "class": "read",
+    "path-pinned": true
   },
   "GET /trips/": {
     "calls_out": true,
@@ -1003,6 +1096,10 @@
     "class": "read",
     "path-pinned": true
   },
+  "GET /wheel/api/state": {
+    "class": "integration",
+    "why": "scans for the other machine and reads who holds the wheel"
+  },
   "GET /work/": {
     "class": "read"
   },
@@ -1028,6 +1125,12 @@
     "class": "read"
   },
   "GET /workbench/api/history/snapshot": {
+    "class": "read"
+  },
+  "GET /workbench/api/interview": {
+    "class": "read"
+  },
+  "GET /workbench/api/interviews": {
     "class": "read"
   },
   "GET /workbench/api/option": {
@@ -1295,10 +1398,25 @@
   "POST /clash/api/boost": {
     "class": "local-write"
   },
+  "POST /clash/api/boost/undo": {
+    "class": "local-write"
+  },
   "POST /clash/api/finish": {
     "class": "local-write"
   },
   "POST /clash/api/helper": {
+    "class": "local-write"
+  },
+  "POST /clash/api/helper/level": {
+    "class": "local-write"
+  },
+  "POST /clash/api/helper/ready": {
+    "class": "local-write"
+  },
+  "POST /clash/api/helper/recur": {
+    "class": "local-write"
+  },
+  "POST /clash/api/helper/working": {
     "class": "local-write"
   },
   "POST /clash/api/layouts": {
@@ -1313,6 +1431,15 @@
     "why": "game blog fetch"
   },
   "POST /clash/api/queue": {
+    "class": "local-write"
+  },
+  "POST /clash/api/queue/complete": {
+    "class": "local-write"
+  },
+  "POST /clash/api/queue/instant": {
+    "class": "local-write"
+  },
+  "POST /clash/api/queue/multi": {
     "class": "local-write"
   },
   "POST /clash/api/queue/plan": {
@@ -1330,6 +1457,22 @@
   },
   "POST /clash/api/undo": {
     "class": "local-write"
+  },
+  "POST /conductor/api/chain/<name>/end": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
+  },
+  "POST /conductor/api/enabled": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
+  },
+  "POST /conductor/api/item/<path:key>/cancel": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
+  },
+  "POST /conductor/api/tab/<tab_id>/close": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
   },
   "POST /finances/api/book/link-account": {
     "class": "local-write"
@@ -1384,6 +1527,30 @@
     "class": "local-write"
   },
   "POST /forge/api/sets": {
+    "class": "local-write"
+  },
+  "POST /idleslayer/api/ascend": {
+    "class": "local-write"
+  },
+  "POST /idleslayer/api/buy": {
+    "class": "local-write"
+  },
+  "POST /idleslayer/api/gate": {
+    "class": "local-write"
+  },
+  "POST /idleslayer/api/node": {
+    "class": "local-write"
+  },
+  "POST /idleslayer/api/sp": {
+    "class": "local-write"
+  },
+  "POST /idleslayer/api/ultra": {
+    "class": "local-write"
+  },
+  "POST /idleslayer/api/ultra/undo": {
+    "class": "local-write"
+  },
+  "POST /idleslayer/api/unbuy": {
     "class": "local-write"
   },
   "POST /inventory/api/scan": {
@@ -1534,6 +1701,14 @@
   "POST /marks/api/walk/decide": {
     "class": "local-write",
     "path-pinned": true
+  },
+  "POST /merges/api/<mid>/rule": {
+    "class": "integration",
+    "why": "records a ruling on a real PC/Mac merge"
+  },
+  "POST /merges/api/<mid>/run": {
+    "class": "integration",
+    "why": "runs git and db merges on the real vault"
   },
   "POST /news/api/items/<int:item_id>/move": {
     "class": "local-write"
@@ -1686,9 +1861,44 @@
     "path-pinned": true,
     "why": "may spawn RAW preview process"
   },
+  "POST /wheel/api/ask": {
+    "class": "integration",
+    "why": "moves the wheel between the PC and the Mac"
+  },
+  "POST /wheel/api/handover": {
+    "class": "integration",
+    "why": "moves the wheel between the PC and the Mac"
+  },
+  "POST /wheel/api/handover-now": {
+    "class": "integration",
+    "why": "moves the wheel between the PC and the Mac"
+  },
+  "POST /wheel/api/keep": {
+    "class": "integration",
+    "why": "moves the wheel between the PC and the Mac"
+  },
+  "POST /wheel/api/take": {
+    "class": "integration",
+    "why": "moves the wheel between the PC and the Mac"
+  },
+  "POST /wheel/peer/answer": {
+    "class": "integration",
+    "why": "wheel messages from the other machine"
+  },
+  "POST /wheel/peer/ask": {
+    "class": "integration",
+    "why": "wheel messages from the other machine"
+  },
+  "POST /wheel/peer/taken": {
+    "class": "integration",
+    "why": "wheel messages from the other machine"
+  },
   "POST /workbench/api/decide": {
     "class": "local-write",
     "path-pinned": true
+  },
+  "POST /workbench/api/interview/answer": {
+    "class": "local-write"
   },
   "POST /workbench/api/option/delete": {
     "class": "local-write",
@@ -1726,13 +1936,22 @@
   "PUT /batch/api/batch/storage/item/<int:item_id>/note": {
     "class": "local-write"
   },
+  "PUT /batch/api/batch/storage/item/<int:item_id>/refill": {
+    "class": "local-write"
+  },
   "PUT /clash/api/builders": {
     "class": "local-write"
   },
   "PUT /clash/api/layouts": {
     "class": "local-write"
   },
+  "PUT /clash/api/modifiers": {
+    "class": "local-write"
+  },
   "PUT /clash/api/order": {
+    "class": "local-write"
+  },
+  "PUT /clash/api/ores": {
     "class": "local-write"
   },
   "PUT /clash/api/queue/order": {

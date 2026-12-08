@@ -776,12 +776,18 @@ def _email_subs(skip_tokens: set[str], today: date | None = None) -> list[dict]:
                 "WHERE label = ? AND state != 'stale' ORDER BY received_at", (_SUBS_LABEL,)).fetchall()
     except Exception:
         return []
-    latest, mailed = {}, {}
+    latest, mailed, named = {}, {}, {}
     for r in rows:
         brand = _domain_brand(r["domain"])
         if brand in {"google", "gmail", "googleplay"} or not brand:
             continue
         latest[brand] = r  # rows are oldest first, so the last one wins
+        # the product name from the newest subject that states it: a billing processor's
+        # newest mail ("Your SimpleFIN Bridge receipt") may not, and the row then read
+        # "Link" (link.com's brand) instead of SimpleFIN Bridge (2026-11-11 mark)
+        m = _SUB_NAME.search(r["subject"] or "")
+        if m:
+            named[brand] = (m.group(1) or m.group(2)).strip()
         try:
             mailed.setdefault(brand, []).append(date.fromisoformat((r["received_at"] or "")[:10]))
         except ValueError:
@@ -803,9 +809,8 @@ def _email_subs(skip_tokens: set[str], today: date | None = None) -> list[dict]:
         pass
     out = []
     for brand, r in live.items():
-        m = _SUB_NAME.search(r["subject"] or "")
-        name = (m.group(1) or m.group(2)).strip() if m else brand.title()
-        sub = {"name": _SUBS_RENAME.get(name, name), "cycle": "monthly", "_brand": brand}
+        name = named.get(brand) or brand.title()
+        sub ={"name": _SUBS_RENAME.get(name, name), "cycle": "monthly", "_brand": brand}
         # ponytail: a one-off order that is the nearest charge to an email, or that
         # matches payee word, day of month and price band, still reads as the price
         hits, day = _sub_charges(charges.get(brand) or charges.get(_first_token(sub["name"]), []), mailed.get(brand, []))

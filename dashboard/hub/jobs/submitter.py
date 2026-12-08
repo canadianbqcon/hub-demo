@@ -42,6 +42,7 @@ for _p in (str(_DASHBOARD), str(_HUB)):
 from jobs import db  # noqa: E402
 from jobs import form_schema  # noqa: E402
 from jobs import resume_files  # noqa: E402
+import wheel  # noqa: E402
 from vault_path import vault_root  # noqa: E402
 
 _HOST_APPLY_URL = {
@@ -302,7 +303,7 @@ def _worker_loop(gap_range=(30, 90), poll_interval=60, page_factory=None, stop_e
     while True:
         if stop_event is not None and stop_event.is_set():
             return
-        row = db.next_approved()
+        row = db.next_approved() if wheel.holds() else None  # no wheel, no claims
         if row is None:
             if stop_event is not None:
                 if stop_event.wait(poll_interval):

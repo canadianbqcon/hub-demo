@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import socket
 import sqlite3
 import sys
 import uuid
@@ -26,7 +27,7 @@ if str(Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vault_path import vault_root  # noqa: E402
 
-KINDS = ("spec", "design", "plan", "mark")
+KINDS = ("spec", "design", "plan", "mark", "interview", "topic")
 VERDICTS = ("approved", "sent_back", "not_applicable", "abandoned")
 # not_applicable/abandoned rows may have no doc to hash (§3): a non-screen
 # build's design sign-off, or a build abandoned before a doc existed.
@@ -38,6 +39,10 @@ BUSY_TIMEOUT_MS = 2000
 class StaleDocument(Exception):
     """record() was given expected_sha256 and the file's real hash differs:
     the doc changed between when the caller rendered it and this call."""
+
+
+class SchemaOutdated(Exception):
+    """An insert failed a CHECK: this code is newer than its workbench.db."""
 
 
 class AlreadyDecided(StaleDocument):
@@ -56,6 +61,7 @@ def _roots() -> dict[str, Path]:
         "spec": root / "docs" / "specs",
         "plan": root / "docs" / "plans",
         "design": root / "data" / "workbench" / "options",
+        "interview": root / "data" / "workbench" / "interviews",
     }
 
 
@@ -145,6 +151,8 @@ def record(
     """
     if kind == "mark":
         raise ValueError("mark rows are written by record_mark(), not record()")
+    if kind in ("interview", "topic"):
+        raise ValueError(f"{kind} rows are written by record_topic(), not record()")
     if kind not in KINDS:
         raise ValueError(f"bad kind: {kind!r}, expected one of {KINDS}")
     if verdict not in VERDICTS:
@@ -164,6 +172,16 @@ def record(
 
     row_id = str(uuid.uuid4())
     with _conn(db) as conn:
+        if verdict == "sent_back":
+            last = conn.execute(
+                "SELECT verdict, doc_sha256, comment FROM decisions "
+                "WHERE build_slug = ? AND kind = ? AND doc_path IS ? ORDER BY seq DESC LIMIT 1",
+                (slug, kind, str(resolved_path) if resolved_path else None),
+            ).fetchone()
+            # the same words on the same version are a resend, not a new note (2026-11-13 and
+            # 2026-11-05: an open send box read as refused, so he sent twice)
+            if last and tuple(last) == ("sent_back", sha256, comment):
+                raise AlreadyDecided("this send-back is already recorded; nothing new to send")
         if verdict == "approved":
             last = conn.execute(
                 "SELECT verdict, doc_sha256, choice FROM decisions "
@@ -172,6 +190,12 @@ def record(
             ).fetchone()
             if last and tuple(last) == ("approved", sha256, choice):
                 raise AlreadyDecided(f"{resolved_path.name} is already approved at this version; reload the page")  # pyright: ignore[reportOptionalMemberAccess]  resolved_path is a Path here
+            # a send-back voids that version: approving it unchanged picks what he rejected
+            # (2026-11-12, idle-slayer-page picked 4 h after its send-back, files untouched)
+            if last and last["verdict"] == "sent_back" and last["doc_sha256"] == sha256:
+                raise StaleDocument(f"{resolved_path.name} was sent back at this version; it must change before it can be approved")  # pyright: ignore[reportOptionalMemberAccess]
+            if last and last["verdict"] == "abandoned":
+                raise StaleDocument(f"{resolved_path.name} was abandoned; new work is a new item")  # pyright: ignore[reportOptionalMemberAccess]
         seq = (
             conn.execute(
                 "SELECT COALESCE(MAX(seq), 0) FROM decisions WHERE build_slug = ?",
@@ -182,8 +206,8 @@ def record(
         conn.execute(
             "INSERT INTO decisions "
             "(id, seq, build_slug, kind, doc_path, doc_sha256, verdict, "
-            " choice, comment, snapshot, decided_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))",
+            " choice, comment, snapshot, decided_at, origin_host) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)",
             (
                 row_id,
                 seq,
@@ -195,6 +219,7 @@ def record(
                 choice,
                 comment,
                 snapshot,
+                socket.gethostname(),
             ),
         )
         row = conn.execute(
@@ -231,14 +256,28 @@ def record_mark(
         conn.execute(
             "INSERT INTO decisions "
             "(id, seq, build_slug, kind, doc_path, doc_sha256, verdict, "
-            " choice, comment, snapshot, decided_at) "
-            "VALUES (?, ?, ?, 'mark', NULL, NULL, ?, ?, ?, ?, datetime('now'))",
-            (row_id, seq, session, verdict, str(n), words, json.dumps(snapshot)),
+            " choice, comment, snapshot, decided_at, origin_host) "
+            "VALUES (?, ?, ?, 'mark', NULL, NULL, ?, ?, ?, ?, datetime('now'), ?)",
+            (row_id, seq, session, verdict, str(n), words, json.dumps(snapshot), socket.gethostname()),
         )
         row = conn.execute(
             "SELECT * FROM decisions WHERE id = ?", (row_id,)
         ).fetchone()
     return dict(row)
+
+
+def mark_sendbacks(session: str, db: "Path | str | None" = None) -> dict:
+    """His send-back words per mark number, oldest first: [(decided_at, words), ...].
+    The walk card lists them as the rounds before the latest (mark 032557 #1)."""
+    out: dict = {}
+    with _conn(db) as conn:
+        for r in conn.execute(
+            "SELECT choice, comment, decided_at FROM decisions WHERE kind = 'mark' AND build_slug = ? "
+            "AND verdict = 'sent_back' AND comment IS NOT NULL ORDER BY seq",
+            (session,),
+        ):
+            out.setdefault(r["choice"], []).append((r["decided_at"], r["comment"]))
+    return out
 
 
 def current(slug: str, kind: str, db: "Path | str | None" = None) -> "dict | None":
@@ -248,7 +287,7 @@ def current(slug: str, kind: str, db: "Path | str | None" = None) -> "dict | Non
     guards the click itself (record()'s expected_sha256).
     Marks are never current: a session holds several, see record_mark().
     """
-    if kind == "mark":
+    if kind in ("mark", "topic"):
         return None
     with _conn(db) as conn:
         row = conn.execute(
@@ -257,3 +296,196 @@ def current(slug: str, kind: str, db: "Path | str | None" = None) -> "dict | Non
             (slug, kind),
         ).fetchone()
     return dict(row) if row else None
+
+
+# ---- interview item: one JSON file per build, one ledger row per topic click ----
+
+INTERVIEW_KEYS = {
+    "goal": "Goal",
+    "user": "User and moment",
+    "done": "Done looks like",
+    "out": "Out of scope",
+    "constraints": "Constraints",
+    "existing": "Existing pieces",
+    "risks": "Risks",
+    "where": "Where it lives",
+}
+INTERVIEW_TAGS = ("you", "disk", "proposed")
+TOPIC_ACTIONS = ("confirm", "answer", "waive")
+
+
+def _interview_path(build: str) -> Path:
+    return _validate_doc_path("interview", _roots()["interview"] / f"{build}.json")
+
+
+def _nonempty_str(v) -> bool:
+    return isinstance(v, str) and bool(v.strip())
+
+
+def _check_interview(data) -> "str | None":
+    """The first problem found in a parsed interview file, or None."""
+    if not isinstance(data, dict):
+        return "top level is not an object"
+    for f in ("title", "context"):
+        if not _nonempty_str(data.get(f)):
+            return f"{f} must be a nonempty string"
+    topics = data.get("topics")
+    if not isinstance(topics, list) or not topics:
+        return "topics must be a nonempty list"
+    seen = set()
+    for i, t in enumerate(topics):
+        if not isinstance(t, dict):
+            return f"topic {i} is not an object"
+        for f in ("key", "title"):
+            if not _nonempty_str(t.get(f)):
+                return f"topic {i}: {f} must be a nonempty string"
+        key = t["key"]
+        if key in seen:
+            return f"duplicate key {key!r}"
+        seen.add(key)
+        tags = t.get("tags")
+        if not isinstance(tags, list) or not tags or any(x not in INTERVIEW_TAGS for x in tags):
+            return f"topic {key!r}: tags must be a nonempty list from {INTERVIEW_TAGS}"
+        ans = t.get("answer")
+        if not isinstance(ans, list) or not ans or not all(_nonempty_str(a) for a in ans):
+            return f"topic {key!r}: answer must be a nonempty list of nonempty strings"
+    missing = [k for k in INTERVIEW_KEYS if k not in seen]
+    if missing:
+        return f"missing required topics: {', '.join(missing)}"
+    return None
+
+
+def _topic_hash(topic: dict) -> str:
+    return hashlib.sha256(json.dumps(topic, sort_keys=True).encode()).hexdigest()
+
+
+def load_interview(build: str) -> dict:
+    """Parse data/workbench/interviews/<build>.json once. error is None when
+    valid; a malformed file still returns whatever parsed, with error set."""
+    out = {"path": None, "title": None, "context": None, "topics": [], "file_sha256": None, "error": None}
+    try:
+        path = _interview_path(build)
+    except ValueError as e:
+        out["error"] = str(e)
+        return out
+    out["path"] = str(path)
+    try:
+        raw = path.read_bytes()
+    except OSError as e:
+        out["error"] = f"cannot read {path.name}: {e.strerror or e}"
+        return out
+    out["file_sha256"] = hashlib.sha256(raw).hexdigest()
+    try:
+        data = json.loads(raw)
+    except ValueError as e:
+        out["error"] = f"not valid JSON: {e}"
+        return out
+    out["error"] = _check_interview(data)
+    if out["error"] is None:
+        out["title"], out["context"] = data["title"], data["context"]
+        out["topics"] = [dict(t, sha256=_topic_hash(t)) for t in data["topics"]]
+    return out
+
+
+def _state_from(iv: dict, rows: list) -> dict:
+    """rows: this build's topic rows, oldest first."""
+    topics, n_open = [], 0
+    for t in iv["topics"]:
+        mine = [r for r in rows if r["choice"] == t["key"]]
+        same = [r for r in mine if r["doc_sha256"] == t["sha256"]]
+        last = same[-1] if same else None  # rows arrive ordered, so the last is newest
+        if last is None:
+            state, words = "open", None
+            n_open += 1
+        elif last["verdict"] == "not_applicable":
+            state, words = "waived", None
+        elif last["comment"]:
+            state, words = "answered", last["comment"]
+        else:
+            state, words = "confirmed", None
+        earlier = [r["comment"] for r in mine if r["doc_sha256"] != t["sha256"] and r["comment"]]
+        topics.append({"key": t["key"], "sha256": t["sha256"], "state": state, "words": words, "earlier": earlier})
+    return {"total": len(topics), "open": n_open, "malformed": False, "topics": topics}
+
+
+def _topic_rows(conn, build: str) -> list:
+    return conn.execute(
+        "SELECT * FROM decisions WHERE build_slug = ? AND kind = 'topic' "
+        "ORDER BY seq ASC, decided_at ASC",
+        (build,),
+    ).fetchall()
+
+
+def interview_state(build: str, db: "Path | str | None" = None, iv: "dict | None" = None) -> dict:
+    """Derived, never read off the last row. A malformed file reports
+    malformed True and open None (callers fail closed: not done). Pass the
+    caller's own load_interview result as iv so one read parses once."""
+    iv = iv or load_interview(build)
+    if iv["error"]:
+        return {"total": 0, "open": None, "malformed": True, "topics": [], "error": iv["error"]}
+    with _conn(db) as conn:
+        return _state_from(iv, _topic_rows(conn, build))
+
+
+def record_topic(
+    build: str,
+    key: str,
+    topic_sha: str,
+    action: str,
+    words: "str | None" = None,
+    db: "Path | str | None" = None,
+) -> dict:
+    """One topic click. Writes the interview row in the same transaction when
+    this click leaves no open topic."""
+    if action not in TOPIC_ACTIONS:
+        raise ValueError(f"bad action: {action!r}, expected one of {TOPIC_ACTIONS}")
+    if action == "answer":
+        words = (words or "").strip()
+        if not words:
+            raise ValueError("answer needs words")
+    else:
+        words = None
+    iv = load_interview(build)
+    if iv["error"]:
+        raise ValueError(f"interview file is malformed: {iv['error']}")
+    topic = next((t for t in iv["topics"] if t["key"] == key), None)
+    if topic is None:
+        raise ValueError(f"no topic {key!r} in {build}")
+    if topic["sha256"] != topic_sha:
+        raise StaleDocument(f"topic {key!r} changed since it was rendered")
+    verdict = "not_applicable" if action == "waive" else "approved"
+    snap = json.dumps({k: v for k, v in topic.items() if k != "sha256"}, sort_keys=True)
+    host = socket.gethostname()
+    insert = (
+        "INSERT INTO decisions "
+        "(id, seq, build_slug, kind, doc_path, doc_sha256, verdict, "
+        " choice, comment, snapshot, decided_at, origin_host) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)"
+    )
+    interview_row = None
+    try:
+        with _conn(db) as conn:
+            def next_seq():
+                return conn.execute(
+                    "SELECT COALESCE(MAX(seq), 0) + 1 FROM decisions WHERE build_slug = ?", (build,)
+                ).fetchone()[0]
+
+            conn.execute(insert, (str(uuid.uuid4()), next_seq(), build, "topic", iv["path"],
+                                  topic_sha, verdict, key, words, snap, host))
+            state = _state_from(iv, _topic_rows(conn, build))
+            if state["open"] == 0:
+                c = {s: sum(1 for t in state["topics"] if t["state"] == s) for s in ("confirmed", "answered", "waived")}
+                note = f"{state['total']} topics: {c['confirmed']} confirmed, {c['answered']} answered, {c['waived']} waived"
+                rid = str(uuid.uuid4())
+                conn.execute(insert, (rid, next_seq(), build, "interview", iv["path"],
+                                      iv["file_sha256"], "approved", None, note, None, host))
+                interview_row = dict(conn.execute("SELECT * FROM decisions WHERE id = ?", (rid,)).fetchone())
+    except sqlite3.IntegrityError as e:
+        if "CHECK constraint failed" in str(e):
+            raise SchemaOutdated("workbench db needs `python3 db/migrate.py up workbench`") from e
+        raise
+    return {
+        "topic_state": next(t for t in state["topics"] if t["key"] == key),
+        "open": state["open"],
+        "interview_row": interview_row,
+    }

@@ -74,11 +74,22 @@
     useEffect(() => {
       root.setAttribute("data-react-mounted", "checklists");
       U.boot();
+      // phone Lists drawer: hamburger opens, scrim or picking a list closes
+      const side = document.getElementById("clSidebar"), scrim = document.getElementById("clScrim"), tog = document.getElementById("clNavToggle");
+      const setDrawer = (open) => {
+        side.classList.toggle("is-open", open); scrim.hidden = !open;
+        if (tog) tog.setAttribute("aria-expanded", String(open));
+      };
+      const flip = () => setDrawer(!side.classList.contains("is-open")), shut = () => setDrawer(false);
+      tog?.addEventListener("click", flip); scrim.addEventListener("click", shut);
+      const pick = U.selectChecklist;
+      U.selectChecklist = (id) => { shut(); return pick(id); };
+      return () => { tog?.removeEventListener("click", flip); scrim.removeEventListener("click", shut); U.selectChecklist = pick; };
     }, []);
     const closeModal = React.useCallback(() => setModal(false), []);
     return (
       <React.Fragment>
-        <aside className="cl-sidebar">
+        <aside className="cl-sidebar" id="clSidebar">
           <div className="cl-sidebar-header">
             <span className="cl-sidebar-title">Lists</span>
             <span className="cl-sidebar-meta">Drag to reorder · group to organize</span>

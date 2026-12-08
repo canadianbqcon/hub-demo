@@ -1234,7 +1234,7 @@
         "updated": "newest",
         "last_seen": "max"
       },
-      "note": "Export rows are unique by file_name+grp; lists first seen by the pull have no file_name and are told apart by spotify_id. The pull runs on the active_machine only, so a spotify_id filled on one side alone is the PC's link and should win."
+      "note": "Export rows are unique by file_name+grp; lists first seen by the pull have no file_name and are told apart by spotify_id. The pull runs on the wheel holder only, so a spotify_id filled on one side alone is the PC's link and should win."
     },
     "playlist_tracks": {
       "strategy": "keyed",
@@ -1347,6 +1347,276 @@
       "key": [
         "at"
       ]
+    },
+    "schema_migrations": {
+      "strategy": "skip"
+    },
+    "sqlite_sequence": {
+      "strategy": "skip"
+    }
+  },
+  "clash": {
+    "account": {
+      "strategy": "keyed",
+      "key": [
+        "tag"
+      ],
+      "resolve": {
+        "updated_at": "newest"
+      }
+    },
+    "api_cache": {
+      "strategy": "rebuild",
+      "note": "Clash API response cache; take ours and let the next fetch refill it."
+    },
+    "blog_post": {
+      "strategy": "keyed",
+      "key": [
+        "slug"
+      ]
+    },
+    "boost_window": {
+      "strategy": "keyed",
+      "key": [
+        "tag",
+        "facility",
+        "kind",
+        "starts_at"
+      ]
+    },
+    "calendar_event": {
+      "strategy": "keyed",
+      "key": [
+        "slug",
+        "name"
+      ]
+    },
+    "calendar_post": {
+      "strategy": "keyed",
+      "key": [
+        "slug"
+      ]
+    },
+    "event": {
+      "strategy": "keyed",
+      "key": [
+        "name"
+      ]
+    },
+    "gamedata_change": {
+      "strategy": "keyed",
+      "key": [
+        "name",
+        "level",
+        "kind",
+        "from_version"
+      ]
+    },
+    "gamedata_check": {
+      "strategy": "ours",
+      "note": "Singleton (id=1) health of this machine's game-data check; machine-local."
+    },
+    "gamedata_generation": {
+      "strategy": "ours",
+      "note": "Which game-data files this machine activated (holds a local path); machine-local."
+    },
+    "gamedata_rejection": {
+      "strategy": "keyed",
+      "key": [
+        "version",
+        "rejected_at"
+      ]
+    },
+    "helper": {
+      "strategy": "keyed",
+      "key": [
+        "tag",
+        "data_id"
+      ],
+      "fk": {
+        "recur_upgrade_id": "upgrade"
+      }
+    },
+    "import_run": {
+      "strategy": "keyed",
+      "key": [
+        "tag",
+        "pasted_at"
+      ]
+    },
+    "layout": {
+      "strategy": "keyed",
+      "key": [
+        "tag",
+        "th_level",
+        "created_at"
+      ]
+    },
+    "leak_post": {
+      "strategy": "keyed",
+      "key": [
+        "id"
+      ]
+    },
+    "modifier": {
+      "strategy": "keyed",
+      "key": [
+        "tag",
+        "facility"
+      ]
+    },
+    "ore_setting": {
+      "strategy": "keyed",
+      "key": [
+        "tag"
+      ]
+    },
+    "patch_change": {
+      "strategy": "keyed",
+      "key": [
+        "slug",
+        "pos"
+      ]
+    },
+    "patch_fetch": {
+      "strategy": "keyed",
+      "key": [
+        "source"
+      ],
+      "resolve": {
+        "ok_at": "max"
+      }
+    },
+    "patch_note": {
+      "strategy": "keyed",
+      "key": [
+        "slug",
+        "pos"
+      ]
+    },
+    "queue_item": {
+      "strategy": "keyed",
+      "key": [
+        "tag",
+        "data_id",
+        "from_level",
+        "facility"
+      ],
+      "fk": {
+        "after_q": "queue_item",
+        "after_u": "upgrade"
+      },
+      "note": "Two copies of one building queued from the same level share a key; db-merge pairs them in rowid order."
+    },
+    "speedup": {
+      "strategy": "keyed",
+      "key": [
+        "upgrade_id",
+        "kind",
+        "starts_at"
+      ],
+      "fk": {
+        "upgrade_id": "upgrade"
+      }
+    },
+    "structure": {
+      "strategy": "keyed",
+      "key": [
+        "tag",
+        "data_id",
+        "level"
+      ],
+      "resolve": {
+        "observed_at": "newest"
+      }
+    },
+    "upgrade": {
+      "strategy": "keyed",
+      "key": [
+        "tag",
+        "data_id",
+        "from_level",
+        "finishes_at"
+      ],
+      "note": "Matches the table's declared UNIQUE."
+    },
+    "war_plan": {
+      "strategy": "keyed",
+      "key": [
+        "war_key",
+        "attacker_tag"
+      ]
+    },
+    "meta_snapshot": {
+      "strategy": "keyed",
+      "key": [
+        "source",
+        "source_date",
+        "th"
+      ],
+      "resolve": {
+        "fetched_at": "max"
+      }
+    },
+    "meta_army": {
+      "strategy": "keyed",
+      "key": [
+        "snapshot_id",
+        "slug"
+      ],
+      "fk": {
+        "snapshot_id": "meta_snapshot"
+      }
+    },
+    "creator_army": {
+      "strategy": "keyed",
+      "key": [
+        "video_id",
+        "link"
+      ],
+      "resolve": {
+        "first_seen": "min",
+        "last_seen": "max"
+      }
+    },
+    "schema_migrations": {
+      "strategy": "skip"
+    },
+    "sqlite_sequence": {
+      "strategy": "skip"
+    }
+  },
+  "idleslayer": {
+    "event": {
+      "strategy": "keyed",
+      "key": [
+        "at",
+        "kind"
+      ]
+    },
+    "node": {
+      "strategy": "keyed",
+      "key": [
+        "id"
+      ]
+    },
+    "owned": {
+      "strategy": "keyed",
+      "key": [
+        "node_id",
+        "ua_no"
+      ],
+      "note": "Matches the table's declared UNIQUE."
+    },
+    "state": {
+      "strategy": "keyed",
+      "key": [
+        "id"
+      ],
+      "resolve": {
+        "sp_as_of": "newest"
+      },
+      "note": "Singleton row (id=1)."
     },
     "schema_migrations": {
       "strategy": "skip"

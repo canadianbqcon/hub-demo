@@ -198,11 +198,18 @@ def render_spec(text: str) -> str | None:
                     n_b = sum(t.startswith("sam") for t in tags)
                     n_d = sum(t.startswith("from disk") for t in tags)
                     summary = summary or f"{len(topics)} topics" + (f": {n_b} from Sam, {n_d} from disk" if n_b + n_d else "")
-            elif low == "check":
-                n = len(re.findall(r"(?m)^\d+\. ", body))
+            elif low == "what":
+                # a bounded spec (build SKILL "what, data, page, risks, Check list") has no Interview: What is its goal
+                goal = goal or gist(body, 240)
+            elif low in ("check", "check list"):
+                n = len(re.findall(r"(?m)^\d+\. ", body)) or len(bullets(body))
                 if n:
                     chips_html = chip(n)
                     stats.append(chip(f"{n} checks"))
+            elif low == "risks" and bullets(body):
+                n = len(bullets(body))
+                chips_html = chip(n)
+                stats.append(chip(f"{n} risks"))
             elif low.startswith("failure modes"):
                 n = max(0, len(re.findall(r"(?m)^\|", body)) - 2)
                 if n:

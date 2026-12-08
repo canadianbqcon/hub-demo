@@ -756,3 +756,12 @@ def test_every_seeded_location_maps_to_a_walk_area():
 
     for name, loc in seed_lowboy_location.LOCATIONS.items():
         assert barback_db._area_for(loc) != "Unsorted", f"{name} -> {loc}"
+
+
+def test_grab_sweep_stops_follow_the_walk_order():
+    """Mark 2026-11-11-081909 #1: right fridge, left fridge, keg fridge, lowboy, back rack, metal shelf."""
+    locs = ["Left metal shelf · top", "Lowboy · top", "Keg fridge · top", "Back rack · top",
+            "Left fridge · top", "Right fridge · top", "Kitchen table · top"]
+    got = [s.split(" ·")[0] for s in sorted(locs, key=barback_db._stop_key)]
+    assert got == ["Right fridge", "Left fridge", "Keg fridge", "Lowboy", "Back rack",
+                   "Left metal shelf", "Kitchen table"], got

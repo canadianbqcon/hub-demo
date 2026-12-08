@@ -65,6 +65,35 @@
     inflight[path] = native(path, { credentials: "same-origin" }).catch(function () { return null; });
   });
 
+  // A 409 carrying {wheel, error} means this machine lacks the wheel (wheel/routes.py):
+  // one shared toast says so, on every page. Reads a clone so the page still gets its body.
+  var toastTimer;
+  function wheelToast(text) {
+    if (!document.body) return;
+    var old = document.querySelector(".hub-toast[data-wheel]");
+    if (old) old.remove();
+    clearTimeout(toastTimer);
+    var el = document.createElement("div");
+    el.className = "hub-toast";
+    el.setAttribute("data-wheel", "");
+    el.setAttribute("role", "alert");
+    el.textContent = text;
+    document.body.appendChild(el);
+    toastTimer = setTimeout(function () { el.remove(); }, 6000);
+  }
+  function watch409(p) {
+    return p.then(function (r) {
+      if (r && r.status === 409) {
+        try {
+          r.clone().json().then(function (b) {
+            if (b && b.wheel && typeof b.error === "string") wheelToast(b.error);
+          }).catch(function () {});
+        } catch (e) {}
+      }
+      return r;
+    });
+  }
+
   window.fetch = function (input, init) {
     var get = plainGet(input, init);
     // A write means any later read must see it, so a replay still waiting would
@@ -74,12 +103,13 @@
     if (!get) wrote = true;
     if (!get || Date.now() - t0 > ADOPT_MS) inflight = {};
     var path = get && sameOriginPath(input);
-    if (!path) return native(input, init);
+    // A background write (header X-Hub-Background) refused for the wheel stays quiet: nobody pressed save.
+    if (!path) return init && init.headers && init.headers["X-Hub-Background"] ? native(input, init) : watch409(native(input, init));
     var early = inflight[path];
     delete inflight[path];
     var p = early
       ? early.then(function (r) { return r || native(input, init); })
       : native(input, init);
-    return p.then(function (r) { remember(path, r); return r; });
+    return watch409(p.then(function (r) { remember(path, r); return r; }));
   };
 })();

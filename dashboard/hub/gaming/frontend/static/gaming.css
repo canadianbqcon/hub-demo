@@ -18,8 +18,10 @@ body {
 
 /* per-game tint sets: League is Rift, CS2 is orange over steel */
 .g-league { --ga: #00d0e2; --gh1: 0 208 226; --gh3: 59 88 118; --gon: #031a1d; --gfill: 19 25 31; }
+.g-tft { --ga: #f8b33f; --gh1: 248 179 63; --gh3: 70 60 110; --gon: #2a1a00; --gfill: 24 22 34; }
 .g-cs2 { --ga: #f0a53a; --gh1: 240 165 58; --gh3: 62 78 94; --gon: #261500; --gfill: 24 27 32; }
-.g-clash { --ga: #f2c230; --gh1: 242 194 48; --gh3: 70 96 60; --gon: #2a1d00; --gfill: 26 30 24; }
+.g-clash { --ga: #f2c230; --gh1: 80 130 210; --gh3: 52 92 160; --gon: #2a1d00; --gfill: 22 28 40; }
+.g-idleslayer { --ga: #e0a458; --gh1: 224 164 88; --gh3: 96 52 62; --gon: #2a1500; --gfill: 30 22 26; }
 .g-other { --ga: var(--accent); --gh1: 150 150 160; --gh3: 70 70 85; --gon: #fff; --gfill: 28 28 34; }
 
 .gx { display: flex; flex-direction: column; gap: 12px; font-family: var(--font); color: var(--fg); font-variant-numeric: tabular-nums; }
@@ -28,7 +30,7 @@ body {
 .gx .k { font-size: var(--fs-footnote); color: var(--fg-dim); font-weight: 500; }
 .gx .b { font-weight: 600; }
 .gx-page { padding: 4px 4px 2px; }
-.gx-page h1 { font: 700 30px/1.1 var(--font); letter-spacing: -.02em; }
+.gx-page h1 { font: 700 var(--fs-large-title)/1.1 var(--font); letter-spacing: -.02em; }
 .gx-page p { color: var(--fg-dim); font-size: var(--fs-footnote); margin-top: 4px; }
 .gx-err { padding: 10px 14px; border-radius: 14px; background: var(--bg-elev); color: var(--fg); font-size: var(--fs-footnote); }
 
@@ -38,22 +40,35 @@ body {
 .gx-go.on-band { background: #f2f4f7; color: #14202a !important; }
 .g-cs2 .gx-go.on-band { background: #1e202f; color: #fff !important; }
 
+/* the village's page tabs (every /clash page) */
+.cxn { flex-direction: row; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.cxn a { padding: 8px 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg-elev); font-weight: 600; font-size: var(--fs-footnote); }
+.cxn a.sel { background: var(--ga); color: var(--gon); border-color: transparent; }
+.cxn a:focus-visible { outline: 2px solid var(--ga); outline-offset: 2px; }
+
 /* bands */
 .gb { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 18px 24px; padding: 20px 24px; border-radius: 28px; color: #fff; box-shadow: var(--lq-slab-shade); }
 .g-league.gb { background: linear-gradient(135deg, #0a2530, #0f4350 60%, #123a4a); }
+.g-tft.gb { background: linear-gradient(135deg, #1a1830, #2d2a5a 55%, #231f45); }
 .g-cs2.gb { background: linear-gradient(90deg, #e38717 0, #e38717 30%, #7d6a58 62%, #3e4e5e); }
-.g-clash.gb { background: linear-gradient(135deg, #3a5a2a, #5c7a34 55%, #2f4a2a); }
+.g-clash.gb { background: linear-gradient(135deg, #1d3f7a, #2f63b3 55%, #1b3568); }
+.g-idleslayer.gb { background: linear-gradient(135deg, #5a3a2a, #7a2f3c 55%, #3e2230); }
 .gm { display: block; width: auto; max-width: 100%; }
 .gm-league { height: 52px; }
-.gm-clash { height: 64px; }
+.gm-tft { height: 52px; }
+.gm-clash { height: 64px; filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
 .gm-cs2 { height: 64px; border-radius: 8px; }
-.gb-id h2 { font: 700 24px/1.1 var(--font); }
+.gm-idleslayer { height: 40px; filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
+.gb-id h2 { font: 700 var(--fs-title)/1.1 var(--font); }
 .gb-id p { opacity: .75; font-size: var(--fs-footnote); margin-top: 4px; }
-.gb-n { display: flex; gap: 28px; justify-content: center; }
+.gb-n { display: flex; gap: 28px; justify-content: flex-end; }
 .gb-n div { display: flex; flex-direction: column; gap: 2px; }
 .gb-n p { font-size: var(--fs-footnote); opacity: .75; }
-.gb-n b { font-size: 20px; }
-.gb-n span { font-size: var(--fs-footnote); opacity: .75; }
+.gb-n b { font-size: var(--fs-title); }
+.gb-n .has-img { display: grid; grid-template-columns: auto auto; column-gap: 10px; align-items: center; }
+.gb-sp { display: flex; align-items: center; gap: 5px; font-size: var(--fs-footnote); opacity: .85; }
+.gb-sp img { width: 26px; height: 26px; image-rendering: pixelated; filter: drop-shadow(1px 0 0 #120610) drop-shadow(-1px 0 0 #120610) drop-shadow(0 1px 0 #120610) drop-shadow(0 -1px 0 #120610); }
+.gb-n .has-img img { grid-row: 1 / 3; width: 52px; height: 52px; object-fit: contain; }
 
 /* list slabs: game-tinted; dark text in light, light text in dark */
 .gx-slab { color: var(--fg);
@@ -71,11 +86,18 @@ body {
 
 /* ---- phone. Last on purpose: source order is the win over the rules above. ---- */
 @media (max-width: 640px) {
-  .gaming-shell { grid-template-rows: auto 1fr auto; }
-  .gaming-body { padding: var(--s-4) var(--s-4) var(--s-5); }
-  .gx-page h1 { font-size: 26px; }
+  /* the document scrolls, not the body inside a 100vh frame: on iOS 100vh outruns the
+     visible screen, so the page and .gaming-body both scrolled (2026-11-11 recording) */
+  /* minmax(0,1fr): with overflow visible the lone column grew to its widest child, so on /clash the
+     page and the top bar ran 72px past the phone edge (mark 050058 #4) */
+  .hub-shell.gaming-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; height: auto; min-height: calc(100dvh - var(--dock-h, 0px)); overflow: visible; }
+  .gaming-body { padding: var(--s-4) var(--s-4) var(--s-5); overflow: visible; }
+  /* side inset = the phone top bar's 12px, so the slabs line up under the Hub logo as on Home
+     (mark 050058 #4 send-back: "the hub symbol not sitting properly"; the liquid rule above held 18) */
+  [data-theme="liquid"] .gaming-body { padding-inline: 12px; }
+  .gx-page h1 { font-size: var(--fs-title); }
   .gb { grid-template-columns: auto 1fr; padding: 18px; }
   .gb-n { grid-column: 1 / -1; justify-content: space-between; gap: 10px; }
-  .gb-n b { font-size: 16px; }
+  .gb-n b { font-size: var(--fs-subhead); }
   .gb .gx-go { grid-column: 1 / -1; }
 }

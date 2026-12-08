@@ -75,8 +75,9 @@
   }
   function layout(b) {
     var g = geo(b), rail = b.rail;
-    // a scroller that left the page, or no longer overflows, loses its rail
-    if (!g.r.height || !b.sc.isConnected || g.max <= 4) { rail.style.display = "none"; return null; }
+    // a scroller that left the page, sits sideways off screen (home's phone columns past the right edge,
+    // whose fixed rail widened the page), or no longer overflows, loses its rail
+    if (!g.r.height || !b.sc.isConnected || g.max <= 4 || g.r.left >= innerWidth || g.r.right <= 0) { rail.style.display = "none"; return null; }
     rail.style.display = "";
     // a card's rail is centred on the card's right rim (its 18px grip straddles the edge)
     var left = b.cd ? b.cd.getBoundingClientRect().right - 9 : g.r.right + (b.out ? 2 : -14);

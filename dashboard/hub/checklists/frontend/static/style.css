@@ -888,3 +888,14 @@
 
 [data-theme="liquid"] .cl-add-item-ghost { width: 22px; height: 22px; }
 .cl-item .cl-add-item-input { padding: 0; }
+
+/* ── Phone: Lists is a drawer behind a hamburger (mark 2026-11-11-050326) ──────
+   Same shape as the tabbed-3-pane drawer on /automations/. Full height, so the
+   list box no longer ends in a hard cut above + New checklist (mark 050312). */
+/* the toggle, scrim and drawer shell come from the tabbed-3-pane origin (hub-t3p-*); only the sizes
+   the page's own phone sidebar rule would otherwise override, and the liquid inset, live here */
+@media (max-width: 768px) {
+  .cl-layout > .cl-sidebar { width: min(80vw, 320px); max-height: none; }
+  [data-theme="liquid"] .cl-layout > .cl-sidebar { inset: 8px auto calc(74px + var(--dock-gap, 12px)) 8px; border-radius: 32px; }
+}
+@media (max-width: 768px) and (prefers-reduced-motion: reduce) { .cl-layout > .cl-sidebar { transition: none; } }

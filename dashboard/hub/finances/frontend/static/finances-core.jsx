@@ -127,7 +127,7 @@ window.FinancesUI = window.FinancesUI || {};
     const t = state.data;
     return (
       <section className="totals" id="totals">
-        {[["week", "past week"], ["month", "past month"], ["ytd", "year to date"]].map(([scope, title]) => {
+        {[["pay", "last pay week"], ["month", "past month"], ["ytd", "year to date"]].map(([scope, title]) => {
           const s = !state.loading && t ? t[scope] : null;
           let figs = <span className="figs-loading">loading...</span>;
           if (s) {
@@ -146,6 +146,7 @@ window.FinancesUI = window.FinancesUI || {};
             <div className="total-card" data-scope={scope} key={scope}>
               <h3>{title}</h3>
               <div className="figs">{figs}</div>
+              {scope === "pay" && s?.period_end ? <span className="sub">ending {s.period_end.slice(5).replace("-", "/")}</span> : null}
             </div>
           );
         })}
@@ -761,8 +762,31 @@ window.FinancesUI = window.FinancesUI || {};
   const TABS = ["earnings", "spending", "debt", "owed", "stocks", "transactions"];
   U.TABS = TABS;
 
+  // Reload on every tab: one SimpleFIN pull (same POST as the Transactions tab's "sync now",
+  // same one-an-hour rule), then a full page reload so every panel reads the fresh book.
+  function ReloadButton() {
+    const [msg, setMsg] = useState("");
+    const hhmm = iso => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const pull = () => {
+      setMsg("pulling…");
+      fetch("/finances/api/book/sync", { method: "POST" }).then(r => r.json().then(d => {
+        if (r.ok) { location.reload(); return; }
+        if (r.status === 429) setMsg(`pulled under an hour ago; next at ${hhmm(Date.now() + d.retry_after * 1000)}`);
+        else setMsg(d.error || `pull failed (${r.status})`);
+      })).catch(e => { console.error("[finances] reload pull failed", e); setMsg("pull failed"); });
+    };
+    return (
+      <React.Fragment>
+        <button className="hub-btn fin-reload" type="button" id="fin-reload" disabled={msg === "pulling…"}
+                title="pull new bank transactions from SimpleFIN, then reload" onClick={pull}>reload</button>
+        {msg ? <p className="pay-note fin-reload-msg" role="status">{msg}</p> : null}
+      </React.Fragment>
+    );
+  }
+
   function Tabs({ tab, select }) {
     return (
+      <div className="fin-tabbar">
       <div className="hub-tabs fin-tabs" role="tablist" aria-label="finances sections"
            onKeyDown={e => {
              if (e.key === "Home") { e.preventDefault(); select(TABS[0], true); return; }
@@ -776,6 +800,8 @@ window.FinancesUI = window.FinancesUI || {};
           <button className="hub-tab fin-tab" type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`}
                   aria-selected={t === tab} tabIndex={t === tab ? 0 : -1} key={t}
                   onClick={() => select(t, false)}>{t}</button>))}
+      </div>
+      <ReloadButton />
       </div>
     );
   }

@@ -12,12 +12,74 @@
   const JSON_HEADERS = { "Content-Type": "application/json" };
   const msgOf = (e) => String((e?.message) || e);
 
+  /* mark 053022 #1: a fix note is lines, not a paragraph. "+ " gained, "- " lost or a cost, "~ " neutral (moved,
+     unchanged, how it works); any other line is plain prose above the list. Drawn as one tile split in three,
+     one column per kind with a count chip (his pick on Workbench set wb-what-changed, "One split tile"). */
+  const NOTE_MARK = { "+": ["wb-note--pos", "gained"], "-": ["wb-note--neg", "lost"], "~": ["wb-note--neu", "neutral"] };
+  // a URL in a note is a link (an option set's "pick one" link, 2026-11-13)
+  const linked = (s) => s.split(/(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)])/).map((p, i) =>
+    i % 2 ? <a key={i} href={p} target="_blank" rel="noopener">{p}</a> : p);
+  /* asks: a held mark's question is prose, not a change list, so its lines drop any +/-/~ marker and read
+     as paragraphs (mark 091751 #1: a question drawn as "0 gained / 0 lost / 3 neutral"). A change list
+     shows only the kinds it has. The li text sits in one span: bare text plus an <a> were two grid items,
+     which pushed the link into the 12px bullet column, one character per line. */
+  /* mark 054558 #1: a question whose lines are numbered "1. ..." is a pick, not prose. Those lines
+     leave the note and draw as choice buttons with a note box (AskChoices); "(my pick)" or
+     "(Recommended)" marks Claude's pick. A closing "Answer 1, 2 or 3." line goes with them. */
+  const CHOICE = /^(\d+)[.)]\s+(.*)$/, PICK = /\s*\((?:my pick|recommended)\)\s*/i;
+  /* A leading "**Label**" (the strip's `1. **Label (Recommended)** upside, downside` form) becomes
+     label, drawn bold; full is the plain line a recorded answer carries. */
+  const choicesOf = (text) => String(text || "").split(/\n+/).map((l) => l.trim().match(CHOICE)).filter(Boolean)
+    .map((m) => {
+      const t = m[2].replace(PICK, " ").replace(/\s+\*\*/, "**").trim(), b = t.match(/^\*\*(.+?)\*\*\s*(.*)$/);
+      const label = b ? b[1].trim() : null, rest = b ? b[2] : t;
+      return { n: m[1], label: label, text: rest, full: label ? `${label}${rest ? ": " + rest : ""}` : rest, rec: PICK.test(m[2]) };
+    });
+
+  function AskChoices({ choices, onSend }) {
+    const [pick, setPick] = useState(null);
+    const [note, setNote] = useState("");
+    const t = note.trim();
+    return <div className="wb-pick">
+      <div className="wb-pick-list" role="radiogroup" aria-label="your answer">
+        {choices.map((c) => <button key={c.n} type="button" role="radio" aria-checked={pick === c.n}
+          className={`hub-btn wb-pick-opt${c.rec ? " is-rec" : ""}`} onClick={() => { setPick(pick === c.n ? null : c.n); }}>
+          <span className="wb-pick-n">{c.n}</span>
+          <span className="wb-pick-t">{c.rec ? <span className="wb-pick-rec">Claude's pick</span> : null}{c.label ? <strong>{c.label} </strong> : null}{linked(c.text)}</span>
+        </button>)}
+      </div>
+      <textarea className="hub-input wb-pick-note" rows={2} placeholder="notes (optional)…" value={note}
+        onChange={(e) => { setNote(e.target.value); }} />
+      <div className="hub-btn-row"><button type="button" className="hub-btn hub-btn--accent" disabled={pick == null && !t}
+        onClick={() => { onSend(pick == null ? t : `${pick}${t ? ", " + t : ""}`); }}>send answer</button></div>
+    </div>;
+  }
+
+  function FixNote({ label, text, asks }) {
+    let lines = String(text).split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    if (asks && lines.some((l) => CHOICE.test(l))) lines = lines.filter((l) => !CHOICE.test(l) && !/^answer\s+\d/i.test(l));
+    const lead = [], items = { "+": [], "-": [], "~": [] };
+    lines.forEach((l, i) => {
+      const k = l[1] === " " ? (l[0] === "\u2212" ? "-" : l[0]) : null;
+      if (items[k] && !asks) items[k].push(<li key={i}><span>{linked(l.slice(2))}</span></li>);
+      else lead.push(<p key={i} className="wb-note-lead">{linked(items[k] ? l.slice(2) : l)}</p>);
+    });
+    const kinds = Object.entries(items).filter(([, li]) => li.length);
+    return <div className="wb-fixnote"><p className="wb-note-label">{label}</p>{lead}
+      {kinds.length ? <div className="wb-note">{kinds.map(([k, li]) =>
+        <section key={k} className={NOTE_MARK[k][0]}>
+          <p className="wb-note-chip">{(k === "-" ? "\u2212" : k) + " " + li.length + " " + NOTE_MARK[k][1]}</p>
+          <ul>{li}</ul>
+        </section>)}</div> : null}</div>;
+  }
+
   /* POST a held write. fetch rejects only when no response came back: on this box that is the Hub
      restarting (other sessions restart it often; it takes ~10 s to listen again). A write that hit
      that gap used to revert with one line in the status bar, which read as the pick resetting
      (2026-11-11, league-overlay-card F). So it retries every 2 s for a minute before giving up.
      An HTTP error is an answer, never retried. */
   const RETRY_MS = 2000, RETRY_FOR_MS = 60000;
+
   function post(url, body, label) {
     const t0 = Date.now();
     const once = () => fetch(url, { method: "POST", headers: JSON_HEADERS, keepalive: true, body: JSON.stringify(body) })
@@ -136,7 +198,9 @@
       if (r.status === 409) {
         // the same pick again is "already approved", not a changed set
         return r.json().catch(() => ({})).then((e) => {
-          if (/already approved/.test(e.error || "")) setStatus(`pick ${choice} is already recorded`); else staleSet(at);
+          if (/already approved/.test(e.error || "")) setStatus(`pick ${choice} is already recorded`);
+          else if (/already recorded|sent back at this version|abandoned/.test(e.error || "")) setStatus(e.error);
+          else staleSet(at);
           return null;
         });
       }
@@ -154,8 +218,9 @@
      the lock and the card share one request each. A failure is not kept, so retry refetches. */
   function fetchStep(s) {
     const memo = S.memo;
+    if (s.kind === "interview" && s.error) return Promise.resolve(null);  // malformed: the card names s.error
     if (memo[s.key]) return memo[s.key];
-    const url = s.kind === "design" ? `${API}/option?set=${encodeURIComponent(s.key)}` : `${API}/doc?path=${encodeURIComponent(s.path)}`;
+    const url = s.kind === "interview" ? `${API}/interview?build=${encodeURIComponent(s.slug)}` : s.kind === "design" ? `${API}/option?set=${encodeURIComponent(s.key)}` : `${API}/doc?path=${encodeURIComponent(s.path)}`;
     return (memo[s.key] = fetch(url).then((r) => {
       if (!r.ok) throw new Error(s.key);
       return r.json();
@@ -170,15 +235,16 @@
     }).then((rows) => { S.history = (rows || []).concat(S.pend); }).catch((e) => { delete memo["#ledger"]; throw e; }));
   }
 
-  /* Order lock: unlocked only when every earlier step is approved (an approval is final, edits
+  /* Order lock: unlocked only when every earlier step is closed, picked or abandoned (an approval is final, edits
      after it do not relock). A ledger fetch that fails keeps it locked (the server never checks
      earlier steps, so missing data must not open it). */
   function lockFor(b, step) {
     const before = b.steps.slice(0, b.steps.indexOf(step));
     return fetchLedger().then(() => {
       for (const s of before) {
-        const name = s.kind === "design" ? s.title || s.slug : s.key;
-        if (UI.latestRow(s.kind, s.path)?.verdict !== "approved") return { locked: true, note: `approve the ${name} first` };
+        if (s.kind === "interview") { if (!UI.interviewClosed(s)) return { locked: true, note: "answer the interview first" }; continue; }
+        const note = s.kind === "design" ? `pick an option on "${s.title || s.slug}" first` : `approve the ${s.key} first`;
+        if (!UI.isClosed(UI.latestRow(s.kind, s.path)?.verdict, s.kind)) return { locked: true, note: note };
       }
       return { locked: false, note: "" };
     }, () => ({ locked: true, failed: true, note: "couldn't check the earlier steps" }));
@@ -201,7 +267,42 @@
     Array.prototype.forEach.call(bar.children, (b, i) => { b.setAttribute("aria-selected", String(i === k)); });
   }
 
-  function OptionCards({ set, step, st, at, locked: orderLocked }) {
+  // Changes only (his pick 2026-11-16, the default view): inside a live frame, keep what the option names in
+  // data-focus (a CSS selector list) plus the chain of boxes holding it, and hide every sibling along that chain.
+  // CSS hides siblings a re-render adds; the observer re-marks when the named part itself is re-rendered.
+  // Nothing found yet (the page still loading) shows the full page, never a blank frame.
+  const FOCUS_CSS = "html.wb-focus .wb-fp>:not(.wb-fp):not(.wb-fx):not(#wb-guard-note):not([class*=toast]){display:none!important}";
+  function focusFrame(fr) {
+    const sel = fr.dataset.focus, doc = fr.contentDocument;
+    if (!sel || !doc || !doc.documentElement || doc.location.href === "about:blank") return;
+    const html = doc.documentElement, on = !fr.closest(".opt")?.classList.contains("wb-full");
+    if (!doc.getElementById("wb-focus-css")) {
+      const s = doc.createElement("style");
+      s.id = "wb-focus-css";
+      s.textContent = FOCUS_CSS;
+      (doc.head || html).appendChild(s);
+    }
+    let queued = false;
+    const mark = () => {
+      queued = false;
+      let hits;
+      try { hits = doc.querySelectorAll(sel); } catch (e) { return; } // a bad selector leaves the full page
+      doc.querySelectorAll(".wb-fp, .wb-fx").forEach((el) => { el.classList.remove("wb-fp", "wb-fx"); });
+      hits.forEach((el) => {
+        el.classList.add("wb-fx");
+        for (let p = el.parentElement; p; p = p.parentElement) p.classList.add("wb-fp");
+      });
+      const was = html.classList.contains("wb-focus");
+      html.classList.toggle("wb-focus", on && hits.length > 0);
+      if (!was && html.classList.contains("wb-focus") && doc.scrollingElement) doc.scrollingElement.scrollTop = 0;
+    };
+    if (fr.__wbMo) fr.__wbMo.disconnect();
+    fr.__wbMo = new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(mark); } });
+    fr.__wbMo.observe(html, { childList: true, subtree: true });
+    mark();
+  }
+
+  function OptionCards({ set, step, st, at, locked: orderLocked, lockNote }) {
     const [n, setN] = useState(0);
     const strip = UI.useStrip(["fork", "back"]);
     const bodyRef = useRef(null);
@@ -218,7 +319,9 @@
     }
     const picked = pickedRef.current;
     // an approval is final: a picked set takes no fork, delete, send back or second pick
-    const locked = orderLocked || !!picked;
+    // a closed set is finished too: a send-back there reaches no one (2026-11-13, hub-notify-stacks)
+    const closed = !!UI.latestRow && UI.isClosed(UI.latestRow("design", set.path)?.verdict, "design");
+    const locked = orderLocked || !!picked || closed;
     const lockRef = useRef(locked);
     lockRef.current = locked;
     // one card is a before/after review, not a choice: no letters, ticks, fork or delete, just approve / send back
@@ -226,7 +329,7 @@
     const htmlRef = useRef(null);
     if (htmlRef.current === null) {
       htmlRef.current = "<style>" + set.styles + "</style>" +
-        '<div class="wb-rig' + (review ? " wb-review" : "") + '">' + set.head + '<div class="wb-grid" id="optGrid">' + set.options + "</div></div>";
+        '<div class="wb-rig' + (review ? " wb-review" : "") + '">' + set.head + (set.mark || "") + '<div class="wb-grid" id="optGrid">' + set.options + "</div></div>";
     }
     const pickA = () => {
       const h = grid().querySelector(".opt h2");
@@ -331,20 +434,28 @@
       // Each frame boots a whole Hub page (~42 requests), so src waits until the frame is near the
       // viewport and on its open tab (a hidden tab is display:none, which never intersects): all 12 at
       // once was 22 s and 664 requests on 2026-11-03.
+      // wb_preview=1 makes the Hub put its save blocker first in the frame's <head> (workbench/preview_guard.py)
+      const previewSrc = (u) => { const [p, h] = u.split("#"); return p + (p.includes("?") ? "&" : "?") + "wb_preview=1" + (h !== undefined ? "#" + h : ""); };
       const lazy = new IntersectionObserver((en) => {
         en.forEach((e) => {
-          if (!e.isIntersecting) return;
-          lazy.unobserve(e.target);
-          e.target.src = e.target.dataset.src;
+          if (e.isIntersecting && !e.target.dataset.on) { e.target.dataset.on = "1"; e.target.src = previewSrc(e.target.dataset.src); }
         });
       }, { rootMargin: "400px 0px" });
-      observers.push(lazy);
+      // and unloads it once it is far off screen or on a closed tab (display:none never intersects): only the
+      // frames near the view keep a Hub page running. Coming back reloads it, so what was tried there resets.
+      const far = new IntersectionObserver((en) => {
+        en.forEach((e) => {
+          if (!e.isIntersecting && e.target.dataset.on) { delete e.target.dataset.on; e.target.src = "about:blank"; }
+        });
+      }, { rootMargin: "1600px 0px" });
+      observers.push(lazy, far);
       Array.prototype.forEach.call(g.querySelectorAll("iframe.wb-live[data-src]"), (fr) => {
         const asset = (p) => `${API}/option/asset?set=${encodeURIComponent(set.slug)}&path=${encodeURIComponent(p)}`;
         const list = (a) => (fr.dataset[a] || "").split(/\s+/).filter(Boolean);
         fr.addEventListener("load", () => {
           const doc = fr.contentDocument;
-          if (!doc) return;
+          if (!doc || !fr.dataset.on || doc.location.href === "about:blank") return;
+          focusFrame(fr);
           list("css").forEach((p) => {
             const l = doc.createElement("link");
             l.rel = "stylesheet";
@@ -359,6 +470,19 @@
           });
         });
         lazy.observe(fr);
+        far.observe(fr);
+      });
+      // Changes / Full page: a card whose frames name the part they change (data-focus) opens on Changes
+      Array.prototype.forEach.call(g.querySelectorAll(".opt"), (opt) => {
+        const wrap = opt.querySelector(".stage-wrap");
+        if (!wrap || !opt.querySelector("iframe.wb-live[data-focus]")) return;
+        const bar = document.createElement("div");
+        bar.className = "hub-tabs hub-tabs--segmented wb-view-tabs";
+        bar.setAttribute("role", "tablist");
+        bar.setAttribute("aria-label", "preview view");
+        bar.innerHTML = `<button type="button" class="hub-tab" role="tab" data-view="focus" aria-selected="true">Changes only</button>` +
+          `<button type="button" class="hub-tab" role="tab" data-view="full" aria-selected="false">Full page</button>`;
+        wrap.parentNode.insertBefore(bar, wrap);
       });
       totalRef.current = g.querySelectorAll(".opt").length;
 
@@ -370,6 +494,14 @@
       const onClick = (e) => {
         const t = e.target.closest("[data-lgx]");
         if (t) { showFrame(t.parentNode, +t.dataset.lgx); return; }
+        const v = e.target.closest("[data-view]");
+        if (v) {
+          const opt = v.closest(".opt");
+          Array.prototype.forEach.call(v.parentNode.children, (b) => { b.setAttribute("aria-selected", String(b === v)); });
+          opt.classList.toggle("wb-full", v.dataset.view === "full");
+          Array.prototype.forEach.call(opt.querySelectorAll("iframe.wb-live"), focusFrame);
+          return;
+        }
         const f = e.target.closest("[data-fold]");
         if (f) {
           const opt = f.closest(".opt"), L = opt.id.slice(4).toUpperCase(), folded = opt.classList.toggle("folded");
@@ -426,8 +558,18 @@
 
     // the order lock also gates the Pick buttons and note boxes the decoration added
     useLayoutEffect(() => {
-      Array.prototype.forEach.call(grid().querySelectorAll("[data-pick], [data-note], [data-del], [data-fork]"), (p) => { p.disabled = locked; });
-    }, [locked]);
+      // the reason rides in every card (note box placeholder, button tooltip): the set-top note is
+      // out of sight once he scrolls (mark 030000 #1, "why is this greyed out")
+      const why = !locked ? "" : picked ? `locked: ${picked.choice || "an option"} is picked, the set is final`
+        : closed ? "locked: this set is closed" : `locked: ${lockNote || "an earlier step isn't approved"}`;
+      Array.prototype.forEach.call(grid().querySelectorAll("[data-pick], [data-note], [data-del], [data-fork]"), (p) => {
+        p.disabled = locked;
+        if (p.matches("[data-note]")) {
+          if (p.dataset.ph === undefined) p.dataset.ph = p.placeholder;
+          p.placeholder = why || p.dataset.ph;
+        } else p.title = why;
+      });
+    }, [locked, lockNote]);
 
     /* Carousel: one card at a time, full screen. The rig itself goes to the top layer as a popover,
        so no card moves in the DOM: moving an iframe reloads it, and the card listeners stay wired. */
@@ -520,6 +662,8 @@
         label: "reason", placeholder: "what should change…", confirmLabel: "send",
         onConfirm: (cmt) => {
           if (!cmt) { setStatus("a comment is required to send back"); return; }
+          // close on send: the box left open with his words in it read as refused (2026-11-13, sent twice)
+          strip.hide();
           decideSet(set, at, "sent_back", cmt, null);
         },
       },
@@ -553,6 +697,106 @@
     );
   }
 
+  // ── interview cards ──────────────────────────────────────────────────────
+
+  const TAGS = { you: ["You", "you said it"], disk: ["Disk", "read from files on disk"], proposed: ["Proposed", "Claude's proposal, not yet decided"] };
+  const TagPill = ({ t }) => <span className={`wb-tag wb-tag--${t}`}>{TAGS[t] ? TAGS[t][0] : t}</span>;
+  const IV_STATE = { open: ["open", "hub-pill hub-pill--dashed"], confirmed: ["right as is", "hub-pill is-good"],
+    answered: ["answered", "hub-pill is-good"], waived: ["waived", "hub-pill is-warn"] };
+  const StatePill = ({ s }) => { const p = IV_STATE[s] || [s, "hub-pill hub-pill--dashed"]; return <span className={p[1]}>{p[0]}</span>; };
+
+  /* One topic: Right as is / Answer / Waive (or choice buttons + Waive), each posting once to /interview/answer. The draft lives in this
+     card (keyed by topic key), so a reload of the interview never touches the other cards' boxes. */
+  function TopicCard({ t, build, reload }) {
+    const strip = UI.useStrip(["answer"]);
+    const [busy, setBusy] = useState(false);
+    const [changed, setChanged] = useState(false);
+    const [editing, setEditing] = useState(false);
+    function send(action, words) {
+      if (busy) return;
+      setBusy(true); setChanged(false);
+      setStatus(`recording ${t.title}…`);
+      post(`${API}/interview/answer`, { build: build, key: t.key, sha256: t.sha256, action: action, words: words || "" }, t.title).then((r) => {
+        if (r.status === 409) {
+          // the topic moved under him: his words stay in the box, the card reloads to the new text
+          setChanged(true);
+          if (action === "answer") strip.show("answer", null);
+          return reload(`${t.title} changed; reloaded, nothing recorded`);
+        }
+        if (!r.ok) return r.json().catch(() => ({})).then((e) => { throw new Error(e.error || "failed"); });
+        return r.json().then(() => {
+          if (action === "answer") { strip.hide(); strip.setVal("answer", ""); }
+          setEditing(false);
+          return reload(`${t.title} recorded`);
+        });
+      }).catch((e) => { setStatus(msgOf(e)); }).then(() => { setBusy(false); });
+    }
+    const defs = {
+      answer: {
+        label: "your answer", placeholder: "what is right instead…", confirmLabel: "send my answer",
+        onConfirm: (w) => { if (!w) { setStatus("write your answer first"); return; } send("answer", w); },
+      },
+    };
+    /* A settled card (confirmed, answered, waived) shows its answer and one Change; the live buttons
+       come back only after Change. Numbered "1. ..." answer lines make a pick-one topic: they draw as
+       AskChoices buttons in place of Right as is / Answer, and record "N. <choice>[, note]". */
+    const lines = t.answer || [];
+    const choices = choicesOf(lines.join("\n"));
+    const facts = choices.length ? lines.filter((a) => !CHOICE.test(a.trim())) : lines;
+    const settled = t.state !== "open" && !editing;
+    const pickWords = (w) => {
+      const s = String(w), i = s.indexOf(","), c = choices.find((x) => x.n === (i < 0 ? s : s.slice(0, i)));
+      return c ? `${c.n}. ${c.full}${i < 0 ? "" : s.slice(i)}` : s;
+    };
+    const waive = <ActBtn key="w" label="Waive" disabled={busy || t.state === "waived"} onClick={() => { send("waive"); }} />;
+    const acts = settled ? [<ActBtn key="e" label="Change" disabled={busy} onClick={() => { setEditing(true); }} />]
+      : choices.length ? [waive]
+      : [
+          <ActBtn key="c" label="Right as is" cls="hub-btn--accent" disabled={busy || t.state === "confirmed"} onClick={() => { send("confirm"); }} />,
+          <ActBtn key="a" label="Answer" disabled={busy} onClick={(e) => {
+            if (!strip.vals.answer && t.words) strip.setVal("answer", t.words);
+            strip.show("answer", e.currentTarget);
+          }} />,
+          waive,
+        ];
+    return (
+      <PlateCard title={t.title} sum={<StatePill s={t.state} />} bodyClass="wb-card-body wb-doc" strip={<CardStrip strip={strip} defs={defs} />}
+                 acts={acts}>
+        {changed ? <p className="wb-lock-note">This topic changed while you were reading it. The card is reloaded; your words are kept in the box above, send them again if they still fit.</p> : null}
+        <p className="wb-iv-tags">{(t.tags || []).map((g) => <TagPill key={g} t={g} />)}</p>
+        {facts.length ? <ul className="wb-iv-ans">{facts.map((a, i) => <li key={i}>{a}</li>)}</ul> : null}
+        {choices.length && !settled ? <AskChoices choices={choices} onSend={(w) => { send("answer", pickWords(w)); }} /> : null}
+        {t.state === "answered" && t.words ? <div className="wb-iv-said"><p className="wb-note-label">Your answer</p><p>{t.words}</p></div> : null}
+        {(t.earlier || []).length ? <div className="wb-iv-earlier"><p className="wb-note-label">You said before</p>
+          <ul>{t.earlier.map((w, i) => <li key={i}>{w}</li>)}</ul></div> : null}
+      </PlateCard>
+    );
+  }
+
+  /* d = GET /interview for this build; null = malformed or unreadable, so the card names the problem
+     (the fresh step, since a reload may have found the file broken after this stage opened). */
+  function InterviewCards({ d, step, at }) {
+    if (!d) {
+      const fresh = (UI.buildOf(step.slug)?.steps || []).find((x) => x.kind === "interview") || step;
+      return (
+        <PlateCard title="This interview can't be read" sum={<span className="hub-pill is-alert">error</span>} extra="wb-iv-err" bodyClass="wb-card-body wb-doc">
+          <p>{fresh.error || "The interview file could not be loaded."}</p>
+          <p className="wb-note-label">Fix the file in data/workbench/interviews, then this page picks it up.</p>
+        </PlateCard>
+      );
+    }
+    const reload = (msg) => UI.reloadInterview(at).then(() => UI.refresh(at, msg));
+    return (
+      <React.Fragment>
+        <PlateCard title={d.title || step.title} sum={`${d.open} of ${d.total} open`} bodyClass="wb-card-body wb-doc">
+          {d.context ? <p>{d.context}</p> : null}
+          <p className="wb-iv-tags">{Object.keys(TAGS).map((g) => <span key={g} className="wb-iv-key"><TagPill t={g} />{TAGS[g][1]}</span>)}</p>
+        </PlateCard>
+        {d.topics.map((t) => <TopicCard key={t.key} t={t} build={d.build} reload={reload} />)}
+      </React.Fragment>
+    );
+  }
+
   /* The cards of a drawn stage: the order-lock note first, then the doc cards or the option set.
      lock is local so a retry that flips it only re-renders this stage. */
   function StageCards({ stage }) {
@@ -566,8 +810,9 @@
             lockFor(stage.build, step).then((l2) => { if (stage.gen === S.gen) setLock(l2); });
           }} /></React.Fragment> : null}
         </div>
-        {step.kind === "design" && d
-          ? <OptionCards set={d} step={step} st={cur} at={at} locked={lock.locked} />
+        {step.kind === "interview" ? <InterviewCards d={d} step={step} at={at} />
+          : step.kind === "design" && d
+          ? <OptionCards set={d} step={step} st={cur} at={at} locked={lock.locked} lockNote={lock.note} />
           : <DocCards d={d} step={step} st={cur} at={at} locked={lock.locked} />}
       </React.Fragment>
     );
@@ -582,7 +827,7 @@
         {UI.GROUPS.map(([g, label]) => {
           const members = stages.filter((x) => UI.groupOf(x) === g);
           if (!members.length) return null;
-          const s = UI.groupSummary(g, members), active = members.some((x) => x.key === key && !x.disabled);
+          const s = UI.groupSummary(members), active = members.some((x) => x.key === key && !x.disabled);
           return (
             <button type="button" key={g} data-key={g} disabled={!!s.disabled}
                     className={["hub-tab", s.done && "is-done", s.now && "is-now", active && "active"].filter(Boolean).join(" ")}
@@ -617,57 +862,117 @@
 
   // ── marks walk-through: ?walk=<session>, one card per fixed mark, his Close / Send back ──
 
-  // "HUB · mail" -> "Mail"; a mark saved without a title falls back to the url's first segment
+  // the view each mark was made on, from its url: /workbench/?walk=... -> "Workbench walk-through"
+  const WALK_VIEWS = { walk: "walk-through", build: "option sets", history: "history" };
   function walkPages(marks) {
     const names = marks.map((m) => {
-      const t = (m.title || "").split("·").pop().trim() || (m.url || "/").split(/[/?]/)[1] || "home";
-      return t.charAt(0).toUpperCase() + t.slice(1);
+      const [path, query] = (m.url || "/").split(/[?#]/), seg = path.split("/")[1] || (m.title || "").split("·").pop().trim() || "home";
+      const v = Object.keys(WALK_VIEWS).find((k) => new URLSearchParams(query || "").has(k));
+      return seg.charAt(0).toUpperCase() + seg.slice(1) + (v ? ` ${WALK_VIEWS[v]}` : "");
     });
     return names.filter((x, i) => names.indexOf(x) === i);
   }
-  // an answer still in its undo window already counts as answered
-  const fixedOf = (marks) => marks.filter((m) => m.status === "fixed" && !S.markHeld[`${S.walk && S.walk.session}:${m.n}`]).length;
-
-  function WalkPill({ marks }) {
-    return <span className="hub-pill"><em>{fixedOf(marks)}</em>{` of ${marks.length} to check`}</span>;
+  // one state per mark: check waits on him (an answer in its undo window counts as given), closed is done, the rest is on Claude
+  function walkState(m) {
+    const held = S.markHeld[`${S.walk && S.walk.session}:${m.n}`];
+    if (held) return held === "close" ? "closed" : "fixing";
+    if (m.status === "closed" || m.status === "done") return "closed";
+    return m.status === "fixed" || (m.status === "fixing" && m.fix_note && !m.reply && !m.options) ? "check" : "fixing";
   }
+  const WALK_RANK = { check: 0, fixing: 1, closed: 2 };
+  const WALK_F = [["all", "All", "All"], ["check", "To check", "Check"], ["fixing", "Fixing", "Fixing"], ["closed", "Closed", "Closed"]];
+  const walkShown = (m) => !S.walkF || S.walkF === "all" || walkState(m) === S.walkF;
+  const ICON = {
+    clock: <React.Fragment><circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.3 1.5" /></React.Fragment>,
+    pc: <React.Fragment><rect x="2" y="3" width="12" height="8" rx="1.5" /><path d="M6 13.5h4" /></React.Fragment>,
+    code: <path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5" />,
+    pin: <React.Fragment><circle cx="8" cy="7" r="2.2" /><path d="M8 14s-4.5-4-4.5-7a4.5 4.5 0 0 1 9 0c0 3-4.5 7-4.5 7z" /></React.Fragment>,
+    flag: <path d="M3.5 14V2.5h8l-1.6 3 1.6 3h-8" />,
+    stack: <React.Fragment><path d="M8 2 14 5 8 8 2 5z" /><path d="m2 8 6 3 6-3M2 11l6 3 6-3" /></React.Fragment>,
+    check: <React.Fragment><circle cx="8" cy="8" r="6.2" /><path d="m5.4 8.2 1.8 1.8 3.4-3.6" /></React.Fragment>,
+    you: <React.Fragment><circle cx="8" cy="5.5" r="2.6" /><path d="M3 14c.6-2.8 2.6-4.2 5-4.2s4.4 1.4 5 4.2" /></React.Fragment>,
+  };
+  const Chips = ({ rows }) => (
+    <ul className="wb-wh-chips">
+      {rows.map((r) => (
+        <li key={r[0]} title={`${r[1]}: ${r[2]}`}>
+          <svg className="wb-wh-ic" viewBox="0 0 16 16" aria-hidden="true">{ICON[r[0]]}</svg>
+          <span className="wb-wh-k">{r[1]}</span><span className="wb-wh-v">{r[2]}</span>
+        </li>))}
+    </ul>
+  );
 
-  /* The walk page's head, sized like a build's (mark 231818 #1): three tiles where the stage track sits
-     (the page, what waits on him, what is still on Claude), then a bottom strip with when, where, which code. */
-  function WalkHead({ walk }) {
-    const ms = walk.marks, n = fixedOf(ms);
-    const urls = ms.map((m) => m.url).filter((u, i, a) => a.indexOf(u) === i);
-    const on = ms.filter((m) => m.status !== "fixed");
-    const count = (k, label) => (k ? `${k} ${label}` : "");
-    const busy = [count(on.filter((m) => m.status === "open").length, "new"),
-      count(on.filter((m) => m.options).length, "in an option set"),
-      count(on.filter((m) => m.status !== "open" && !m.options).length, "sent back")].filter(Boolean).join(" · ");
-    const tile = (dot, t, sub, now) => (
-      <div className={`hub-tab wb-walk-tile${now ? " is-now" : ""}`}>
-        <span className="hub-e3p-stage-dot" data-n={dot} aria-hidden="true"></span>
-        <span className="wb-stage-t">{t}</span>
-        <span className="hub-e3p-stage-sub wb-stage-sub" title={sub}>{sub}</span>
+  /* The option-set page's head (wb-build-head pick, Question as the title): the open step's question is the title,
+     the build and the step's place in it sit in the eyebrow with step arrows, the meta as the walk head's chips,
+     and Spec / Options / Plan as its full-width bar. It stands in for the stage tiles and the set carousel. */
+  function BuildHead({ track, name }) {
+    const { stages, key, slug } = track, open = stages.filter((x) => !x.disabled);
+    const i = open.findIndex((x) => x.key === key), cur = open[i];
+    if (!cur) return null;
+    const sets = open.filter((x) => UI.groupOf(x) === "options"), at = sets.indexOf(cur), g = UI.groupOf(cur);
+    const pos = g === "options" ? (sets.length > 1 ? `Set ${at + 1} of ${sets.length}` : "Option set") : g === "interview" ? "Interview" : g === "spec" ? "Spec" : "Plan";
+    const { done, waiting, back } = UI.headCounts(open);
+    const groups = UI.GROUPS.map(([k, label]) => ({ k, label, ms: stages.filter((x) => UI.groupOf(x) === k) })).filter((x) => x.ms.length);
+    const meta = [["flag", "Stage", groups.filter((x) => x.k === g)[0]?.label + (g === "options" && sets.length > 1 ? ` ${at + 1} of ${sets.length}` : "")],
+      ["stack", "Sets", sets.length ? `${sets.length} ${sets.length === 1 ? "set" : "sets"}` : ""], ["check", "Approved", `${done} of ${open.length}`],
+      ["you", "Waiting", waiting ? `${waiting} on you` : back ? `${back} with Claude` : ""]].filter((r) => r[2]);
+    const go = (s) => (s ? () => { UI.selectBuild(slug, s.key, true); } : undefined);
+    return (
+      <div className="wb-wh wb-bh">
+        <div className="wb-wh-eyebrow wb-bh-eyebrow">
+          <span className="wb-bh-b">{name}</span><span aria-hidden="true">·</span><span>{pos}</span>
+          <span className="wb-bh-arrs">
+            <button type="button" className="wb-bh-arr" aria-label="previous step" disabled={!open[i - 1]} onClick={go(open[i - 1])}>‹</button>
+            <button type="button" className="wb-bh-arr" aria-label="next step" disabled={!open[i + 1]} onClick={go(open[i + 1])}>›</button>
+          </span>
+        </div>
+        <div className="wb-wh-t wb-bh-t">{cur.step?.title || cur.label}</div>
+        <Chips rows={meta} />
+        {groups.length > 1 ? (
+          <div className="wb-wh-seg" role="tablist" aria-label="stages" style={{ gridTemplateColumns: `repeat(${groups.length}, minmax(0, 1fr))` }}>
+            {groups.map((x) => {
+              const s = UI.groupSummary(x.ms);
+              return (
+                <button key={x.k} type="button" role="tab" aria-selected={x.k === g} disabled={!!s.disabled} onClick={s.to ? go({ key: x.ms.some((m) => m.key === key) ? key : s.to }) : undefined}>
+                  <span>{x.label}</span><em>{s.disabled ? "–" : s.done ? "✓" : x.k === "interview" ? s.sub : `${s.closed}/${s.n}`}</em>
+                </button>);
+            })}
+          </div>) : null}
       </div>
     );
-    const at = walk.started ? new Date(walk.started).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+  }
+  function walkWhen(started) {
+    const t = started && new Date(started); if (!t) return "";
+    const h = Math.round((Date.now() - t) / 36e5), clock = t.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    const day = new Date().toDateString() === t.toDateString() ? "today" : t.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    return `${day} at ${clock}${h >= 1 && h < 48 ? ` (${h} h ago)` : ""}`;
+  }
+
+  /* The walk page's head (wb-walk-head pick, Large title and scope bar): the page the marks are on as the title,
+     the meta as icon chips, and a full-width filter over the cards; the cards below sort waiting-on-him first. */
+  function WalkHead({ walk }) {
+    const ms = walk.marks, n = { all: ms.length, check: 0, fixing: 0, closed: 0 };
+    ms.forEach((m) => { n[walkState(m)]++; });
+    const meta = [["clock", "Marked", walkWhen(walk.started)], ["pc", "Machine", walk.machine], ["code", "Code", walk.code_commit],
+      ["pin", "Marks", `${ms.length} ${ms.length === 1 ? "mark" : "marks"}`]].filter((r) => r[2]);
+    const f = S.walkF || "all";
     return (
-      <React.Fragment>
-        <div className="hub-tabs hub-e3p-stages wb-walk-track">
-          {tile(ms.length, urls.length > 1 ? `${urls.length} pages` : "Page", `${count(ms.length, ms.length > 1 ? "marks on" : "mark on")} ${urls.join(" · ")}`)}
-          {tile(n, "To check", n ? `${n} fixed, waiting on your Close or Send back` : "nothing waiting on you", n > 0)}
-          {tile(on.length, "Fixing", busy || "nothing left to fix")}
+      <div className="wb-wh">
+        <div className="wb-wh-eyebrow">Marks on</div>
+        <div className="wb-wh-t" title={walk.session}>{walkPages(ms).join(", ")}</div>
+        <Chips rows={meta} />
+        <div className="wb-wh-seg" role="tablist" aria-label="filter marks">
+          {WALK_F.map((g) => (
+            <button key={g[0]} type="button" role="tab" aria-selected={f === g[0]} onClick={() => { S.walkF = g[0]; UI.rerender(); }}>
+              <span className="wb-wh-l1">{g[1]}</span><span className="wb-wh-l2">{g[2]}</span><em>{n[g[0]]}</em>
+            </button>))}
         </div>
-        <div className="wb-walk-foot">
-          <span className="wb-walk-foot-l">Marked</span>
-          <span className="wb-walk-foot-v">{[at, walk.machine, walk.code_commit && `code ${walk.code_commit}`].filter(Boolean).join(" · ")}</span>
-          <span className="wb-walk-foot-n">{walk.session}</span>
-        </div>
-      </React.Fragment>
+      </div>
     );
   }
 
   function WalkCard({ session, m }) {
-    const strip = UI.useStrip(["back", "opts"]);
+    const strip = UI.useStrip(["back", "opts", "answer"]);
     // once answered the plate shows the result in place of its buttons
     // fixed: his buttons; sent back: his words; still open: nothing to answer until Claude fixes it
     const asked = <span className="hub-pill">options requested</span>;
@@ -677,13 +982,22 @@
       : <VerdictPill v="sent_back" />);
     // the head carries only the pill; his words go in the body as You said (a long reply in the head ran three lines)
     // an answer held in its undo window (he left and came back) draws as given, not as Close again
+    // held: Claude set it aside with a question (fix_note) and waits on his answer here, not in the terminal
+    const held = m.status === "fixing" && m.fix_note && !m.reply && !m.options;
+    const choices = held ? choicesOf(m.fix_note) : [];
     const [result, setResult] = useState(S.markHeld[hk] ? pillOf(S.markHeld[hk])
-      : m.status === "fixed" ? null
+      : m.status === "fixed" || held ? null
       : m.options ? asked
       : m.reply ? <VerdictPill v="sent_back" />
       : <span className="hub-pill">not fixed yet</span>);
     const [said, setSaid] = useState(m.reply || m.answered || m.comment);
-    const first = (m.reply || m.answered) ? m.comment : "";
+    const [showPrev, setShowPrev] = useState(false);
+    // every round of his words (api: first comment + ledger send-backs), minus the one quoted as You said; newest first
+    // a bare Make options click is a button, not words: quote the last words he wrote instead
+    const quote = /^make options:?\s*$/i.test(said || "") && m.notes && m.notes.length ? m.notes[m.notes.length - 1].text : said;
+    const earlier = (m.notes && m.notes.length ? m.notes : [{ label: "First mark", text: m.comment }])
+      .filter((x) => x.text && x.text !== quote).reverse();
+    const whenOf = (at) => { const d = new Date(at); return isNaN(d) ? "" : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); };
     // the options rig's three preview kinds: a still, the live page he drives, the live page playing the fix's motion
     const hub = /^\/(?!\/)/.test(m.url || "");
     const views = [["still", "Static"]].concat(hub ? [["live", "Motion interaction"]] : [], hub && m.play ? [["play", "Motion play"]] : []);
@@ -736,6 +1050,13 @@
           send("send_back", t);
         },
       },
+      answer: {
+        label: "answer", placeholder: "your answer…", confirmLabel: "send",
+        onConfirm: (t) => {
+          if (!t) { setStatus("type your answer"); return; }
+          send("send_back", t);
+        },
+      },
       // his note rides along to the option set; empty is fine
       opts: {
         label: "note", placeholder: "optional note for the options…", confirmLabel: "make options",
@@ -745,16 +1066,36 @@
     return (
       <PlateCard title={`Mark ${m.n}`} sum={result} bodyClass="wb-card-body wb-doc"
                  strip={<CardStrip strip={strip} defs={defs} />}
-                 acts={result ? null : [
-                   <ActBtn key="c" label="close" cls="hub-btn--accent" onClick={() => { send("close"); }} />,
-                   <ActBtn key="s" label="send back" cls="hub-btn--danger" onClick={(e) => { strip.show("back", e.currentTarget); }} />,
+                 acts={result ? null : held ? (choices.length ? null : [
+                   <ActBtn key="a" label="answer" icon="answer" cls="hub-btn--accent" onClick={(e) => { strip.show("answer", e.currentTarget); }} />,
+                 ]) : [
+                   <ActBtn key="c" label="close" icon="check" cls="hub-btn--accent" onClick={() => { send("close"); }} />,
+                   <ActBtn key="s" label="send back" icon="back" cls="hub-btn--danger" onClick={(e) => { strip.show("back", e.currentTarget); }} />,
                    // a full Workbench option set for this element instead of one fix; /marks runs it in its own tab
-                   <ActBtn key="o" label="make options" onClick={(e) => { strip.show("opts", e.currentTarget); }} />,
+                   <ActBtn key="o" label="make options" icon="options" onClick={(e) => { strip.show("opts", e.currentTarget); }} />,
                  ]}>
         {/* after a send-back, what he said is his latest words; the first comment stays below for context */}
-        <p><b>You said:</b> {said || "(no comment)"}</p>
-        {first && first !== said ? <p className="wb-dim"><b>First mark:</b> {first}</p> : null}
-        {m.fix_note ? <p><b>What changed:</b> {m.fix_note}</p> : null}
+        {/* his words as a quote box that leads the card like a header without being one (mark 053022 #4) */}
+        {/* earlier rounds sit under the quote as stacked sheets with an "N earlier" chip; a click drops them out below, newest first (pick wb-said-history A, "open downwards") */}
+        {earlier.length
+          ? <div className={`wb-said-stack${showPrev ? " is-open" : ""}`}>
+              <figure className="wb-said is-expandable" role="button" tabIndex={0} aria-expanded={showPrev}
+                onClick={() => { setShowPrev(v => !v); }}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setShowPrev(v => !v); } }}>
+                <figcaption>You said<span className="wb-said-more"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>{earlier.length} earlier</span></figcaption>
+                <blockquote>{quote || "(no comment)"}</blockquote>
+              </figure>
+              {showPrev
+                ? <div className="wb-said-prev">{earlier.map((x, i) => (
+                    <div key={i} className="wb-said-old"><p className="wb-said-lab">{x.label}{x.at ? <time>{whenOf(x.at)}</time> : null}</p><p>{x.text}</p></div>))}</div>
+                : <>
+                    <span className="wb-said-sheet" aria-hidden="true"></span>
+                    {earlier.length > 1 ? <span className="wb-said-sheet is-back" aria-hidden="true"></span> : null}
+                  </>}
+            </div>
+          : <figure className="wb-said"><figcaption>You said</figcaption><blockquote>{quote || "(no comment)"}</blockquote></figure>}
+        {m.fix_note ? <FixNote label={held ? "Claude asks:" : "What changed:"} text={m.fix_note} asks={held} /> : null}
+        {held && !result && choices.length ? <AskChoices choices={choices} onSend={(t) => { send("send_back", t); }} /> : null}
         {views.length > 1 ? (
           <div className="hub-tabs hub-tabs--segmented wb-walk-tabs" role="tablist">
             {views.map(([k, label]) => <button key={k} type="button" className="hub-tab" role="tab" aria-selected={view === k} onClick={() => { setView(k); }}>{label}</button>)}
@@ -768,6 +1109,6 @@
   }
 
   Object.assign(UI, {
-    decide, decideSet, deleteCards, staleSet, fetchStep, fetchLedger, lockFor, StageCards, StageTrack, Carousel, WalkCard, WalkHead, WalkPill, walkPages,
+    decide, decideSet, deleteCards, staleSet, fetchStep, fetchLedger, lockFor, StageCards, StageTrack, Carousel, WalkCard, WalkHead, BuildHead, walkPages, walkState, walkShown, WALK_RANK,
   });
 })();

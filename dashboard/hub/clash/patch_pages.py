@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import json
 import os
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from flask import jsonify, request
 
 from vault_path import vault_root
 
-from . import db, patch
+from . import db, gamedata, patch, updates
 from .api import _err, _shell, bp
 from .war_pages import _age
 
@@ -24,6 +25,14 @@ def _get():
 
 def _client():
     return patch.make_client()
+
+
+def _gd_json():
+    return updates.fetch_json
+
+
+def _get_bytes():
+    return patch.http_get_bytes
 
 
 @bp.route("/patch")
@@ -73,6 +82,34 @@ def api_patch_refresh():
             return _err("a refresh is already running", 409)
         # ponytail: runs inside the request (up to ~1 minute with 5 classify calls); a background thread if it ever times out
         with db.conn() as c:
-            return jsonify(patch.run(c, _get(), _client()))
+            res = patch.run(c, _get(), _client())
+        try:  # a tracker failure must not fail the patch refresh
+            gd = updates.check(_gd_json(), _get_bytes(), db.now())
+        except Exception as e:
+            gd = {"status": "error", "reason": str(e)}
+        return jsonify({**res, "gamedata": gd})
     finally:
         os.close(fd)
+
+
+@bp.route("/api/gamedata")
+def api_gamedata():
+    """Installed version, last good check, last error (a rejection or a failed fetch, whichever is newer) and the
+    changes newest version first; release-notes rows (unconfirmed, no version yet) form the first group."""
+    with db.conn() as c:
+        chk = c.execute("SELECT ok_at, error, error_at FROM gamedata_check WHERE id=1").fetchone()
+        rej = c.execute("SELECT version, reason, rejected_at FROM gamedata_rejection ORDER BY id DESC LIMIT 1").fetchone()
+        errs = [{"kind": "fetch", "reason": chk["error"], "at": chk["error_at"]}] if chk and chk["error"] else []
+        errs += [{"kind": "rejected", "version": rej["version"], "reason": rej["reason"], "at": rej["rejected_at"]}] if rej else []
+        groups: dict = {}
+        for r in c.execute("SELECT * FROM gamedata_change ORDER BY to_version IS NOT NULL, id"):
+            g = groups.setdefault(r["to_version"], [])
+            g.append({"data_id": r["data_id"], "level": r["level"], "kind": r["kind"], "name": r["name"],
+                      "category": r["category"], "old": json.loads(r["old_json"]) if r["old_json"] else None,
+                      "new": json.loads(r["new_json"]) if r["new_json"] else None, "from_version": r["from_version"],
+                      "source": r["source"], "confirmed": bool(r["confirmed"]),
+                      "icon": gamedata.icon(r["data_id"], r["level"]) if r["data_id"] else None})
+        order = sorted((v for v in groups if v), key=lambda v: tuple(int(x) for x in v.split(".")), reverse=True)
+        return jsonify({"version": gamedata.version().split()[0], "last_check_ok_at": chk and chk["ok_at"],
+                        "last_error": max(errs, key=lambda e: e["at"]) if errs else None,
+                        "changes": [{"version": v, "rows": groups[v]} for v in ([None] if None in groups else []) + order]})

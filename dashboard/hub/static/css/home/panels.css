@@ -447,7 +447,7 @@
 .lh-main .lp .day-label { font-size: var(--title-3); }
 /* small labels in sentence case, every theme (no uppercase eyebrows on home) */
 .lh-main :is(.tb-rail-t, .tb-day-hr-label, .tb-day-allday-k, .tb-day-skip-label, .wx-k, .wx-trip-k, .wx-week-d,
-  .tb-card-name, .gt-btn, .tb-pill, .tb-li-tag, .trip-days-unit, .news-count-unit, .cc-status,
+  .tb-card-name, .gt-btn, .tb-pill, .tb-li-tag, .trip-days-unit, .news-count-unit, .news-lead-k, .cc-status,
   .task-section-head, .task-section-name, .task-section-count, .task-section-caret) { text-transform: none; letter-spacing: 0; }
 .lh-main :is(.tb-rail-t, .task-section-count) { font-size: var(--fs-footnote); color: var(--fg-dim); }
 .lh-main .task-section-count { font-weight: 600; }

@@ -67,6 +67,50 @@ def index():
 # ── docs listing ─────────────────────────────────────────────────────────
 
 
+def _doc_slug(path: Path) -> str:
+    m = _DATE_RE.match(path.stem)
+    slug = path.stem[m.end():] if m else path.stem
+    return slug[: -len("-design")] if slug.endswith("-design") else slug
+
+
+_SET_DONE = ("approved", "not_applicable", "abandoned")
+
+
+def signoff_block(slug: str, kind: str, path: Path) -> str | None:
+    """Why this spec or plan cannot be approved now, or None. A sign-off counts only for the
+    file its open build registered (build_mode.py create --spec / set-plan), and a plan only
+    once every option set tagged with the build (build.txt) is picked or abandoned.
+    2026-11-12: a draft plan no build had registered sat approvable and was approved 15 s
+    after a design pick, before the plan was rewritten for that pick."""
+    if kind not in _LIST_KINDS:
+        return None
+    root = store.vault_root()
+    try:
+        marker = json.loads((root / ".claude" / ".build-mode" / f"{slug}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return f"no open build has registered this {kind}"
+    registered = marker.get(f"{kind}_path")
+    if not registered:
+        return f"the build has not registered its {kind} yet"
+    if (root / registered).resolve() != Path(path).resolve():
+        return f"the build registered a different {kind} file ({registered})"
+    if kind == "plan":
+        opts = store._roots()["design"]
+        for d in sorted(opts.iterdir()) if opts.is_dir() else []:
+            if (_read(d / "build.txt") or "").strip() != slug:
+                continue
+            row = store.current(d.name, "design")
+            if not row or row["verdict"] not in _SET_DONE:
+                return f"option set {d.name} has no pick yet"
+    if kind == "spec" and (root / "data" / "workbench" / "interviews" / f"{slug}.json").is_file():
+        st = store.interview_state(slug)  # malformed counts as open: fail closed
+        if st["malformed"]:
+            return f"the interview file is broken ({st.get('error')}), so its topics count as open"
+        if st["open"]:
+            return f"the interview has {st['open']} open topics"
+    return None
+
+
 def _doc_summary(kind: str, path: Path) -> dict:
     # path is already under the resolved root: a per-file resolve() cost ~9 lstats
     # each on /mnt/c, which was a third of the list's 2s.
@@ -75,9 +119,7 @@ def _doc_summary(kind: str, path: Path) -> dict:
     stem = path.stem
     m = _DATE_RE.match(stem)
     date = m.group(1) if m else None
-    slug = stem[m.end():] if m else stem
-    if slug.endswith("-design"):
-        slug = slug[: -len("-design")]
+    slug = _doc_slug(path)
     title_m = _TITLE_RE.search(text)
     item = {
         "filename": path.name,
@@ -85,8 +127,9 @@ def _doc_summary(kind: str, path: Path) -> dict:
         "slug": slug,
         "title": title_m.group(1).strip() if title_m else stem,
         "date": date,
-        "_mtime": path.stat().st_mtime,
+        "mtime": path.stat().st_mtime,  # when it last changed: the inbox age, since the filename date has no hour
         "sha256": hashlib.sha256(raw).hexdigest(),
+        "blocked": signoff_block(slug, kind, path),
     }
     if kind == "plan":
         runs_m = _RUNS_AS_RE.search(text)
@@ -109,9 +152,7 @@ def api_docs():
     # threads, not a loop: each open/stat is ~5ms of /mnt/c latency, not CPU.
     with ThreadPoolExecutor(max_workers=16) as pool:
         items = list(pool.map(lambda f: _doc_summary(kind, f), paths))
-    items.sort(key=lambda d: (d["date"] or "", d["_mtime"]), reverse=True)
-    for d in items:
-        del d["_mtime"]
+    items.sort(key=lambda d: (d["date"] or "", d["mtime"]), reverse=True)
     return jsonify(items)
 
 
@@ -150,6 +191,7 @@ def api_doc():
         "kind": kind,
         "html": html,
         "sha256": store.doc_hash(resolved),
+        "blocked": signoff_block(_doc_slug(resolved), kind, resolved),
     }
     if kind == "plan":
         gates_path = resolved.with_name(resolved.stem + "-gates.md")
@@ -176,6 +218,8 @@ def api_decide():
         return jsonify({"error": "slug required"}), 400
     if kind not in store.KINDS:
         return jsonify({"error": f"kind must be one of {store.KINDS}"}), 400
+    if kind in ("interview", "topic"):
+        return jsonify({"error": f"kind {kind} is written only by /api/interview/answer"}), 400
     if verdict not in store.VERDICTS:
         return jsonify({"error": f"verdict must be one of {store.VERDICTS}"}), 400
     if verdict == "sent_back" and not comment:
@@ -187,6 +231,13 @@ def api_decide():
             doc_path = store._validate_doc_path(kind, path)
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
+
+    if verdict == "approved" and kind in _LIST_KINDS:
+        if doc_path is None:
+            return jsonify({"error": f"path required to approve a {kind}"}), 400
+        block = signoff_block(slug, kind, doc_path)
+        if block:
+            return jsonify({"error": f"not approvable: {block}"}), 409
 
     try:
         row = store.record(
@@ -206,6 +257,64 @@ def api_decide():
         return jsonify({"error": str(exc)}), 503
 
     return jsonify(row), 201
+
+
+# ── interview ────────────────────────────────────────────────────────────
+
+
+@bp.route("/api/interviews", methods=["GET"])
+def api_interviews():
+    d = store.vault_root() / "data" / "workbench" / "interviews"
+    out = []
+    for f in sorted(d.glob("*.json")) if d.is_dir() else []:
+        iv = store.load_interview(f.stem)
+        st = store.interview_state(f.stem, iv=iv)
+        try:
+            mtime = f.stat().st_mtime
+        except OSError:
+            mtime = None
+        out.append({
+            "slug": f.stem, "path": str(f), "title": iv["title"] or f.stem, "mtime": mtime,
+            "sha256": iv["file_sha256"], "total": st["total"], "open": st["open"],
+            "error": st.get("error"),
+        })
+    return jsonify(out)
+
+
+@bp.route("/api/interview", methods=["GET"])
+def api_interview():
+    build = request.args.get("build")
+    if not build:
+        return jsonify({"error": "build required"}), 400
+    iv = store.load_interview(build)
+    if iv["error"]:
+        return jsonify({"error": iv["error"]}), 400
+    st = store.interview_state(build, iv=iv)
+    by_key = {t["key"]: t for t in st["topics"]}
+    topics = [
+        dict(t, **{k: by_key[t["key"]][k] for k in ("state", "words", "earlier")}) for t in iv["topics"]
+    ]
+    return jsonify({
+        "build": build, "title": iv["title"], "context": iv["context"], "topics": topics,
+        "total": st["total"], "open": st["open"], "sha256": iv["file_sha256"],
+    })
+
+
+@bp.route("/api/interview/answer", methods=["POST"])
+def api_interview_answer():
+    data = request.get_json(force=True, silent=True) or {}
+    build, key, sha = data.get("build"), data.get("key"), data.get("sha256")
+    if not build or not key or not sha:
+        return jsonify({"error": "build, key and sha256 required"}), 400
+    try:
+        res = store.record_topic(build, key, sha, data.get("action"), data.get("words"))
+    except store.StaleDocument:
+        return jsonify({"error": "this topic changed, reload"}), 409
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except store.SchemaOutdated as exc:
+        return jsonify({"error": str(exc)}), 503
+    return jsonify({"state": res["topic_state"]["state"], "open": res["open"]})
 
 
 # ── history ──────────────────────────────────────────────────────────────
@@ -247,7 +356,8 @@ def api_short_titles():
 
 # ── options (UI option sets from /workbench) ──────────────────────────────
 
-_OPTION_FILES = ("head.html", "styles.css", "options.html")
+# mark.html: the mark this set was made from (M to-options), shown under the head
+_OPTION_FILES = ("head.html", "styles.css", "options.html", "mark.html")
 _H1_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.DOTALL)
 
 
@@ -381,9 +491,11 @@ def _option_item(d: Path, real_root: Path) -> dict:
         "path": str(real_root / d.name),
         "title": title,
         "cards": cards,
-        # shot_set.py stamps ready.txt on a passing check: a set still being written (or edited since)
-        # stays out of Waiting on you. Sets last written before the stamp existed count as ready.
-        "ready": cards > 0 and (ready_at >= newest if ready_at is not None else newest < READY_STAMP_SINCE),
+        # ready.txt is the handed-over stamp: a set still being written (or edited since) stays out of Waiting on you.
+        # The vault Stop hook vault-workbench-ready-stamp.py writes it at the end of the turn that wrote the set, so it
+        # no longer depends on the session remembering (forgotten 2026-11-13 wb-walk-head, clash-helper-tile;
+        # 2026-11-14 conductor-page-final, mark 095733 #1). Sets last written before the stamp existed count as ready.
+        "ready": cards > 0 and ((ready_at is not None and ready_at >= newest) or newest < READY_STAMP_SINCE),
         "mtime": newest,
         "sha256": sha256,
     }

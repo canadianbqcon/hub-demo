@@ -3,8 +3,8 @@
    Picked on Workbench 2026-11-09 (gaming-page-look, option A).
    Data: /gaming/api/summary. */
 
-const MARKS = { league: "/gaming/static/lol.svg", cs2: "/gaming/static/cs2o.svg",
-  clash: "/clash/static/icons/i-town-hall.png" };
+const MARKS = { league: "/gaming/static/lol.svg", tft: "/gaming/static/tft.svg", cs2: "/gaming/static/cs2o.svg",
+  clash: "/clash/static/icons/coc-logo.png", idleslayer: "/gaming/static/idleslayer-logo.png" };
 
 function Go({ launch, band }) {
   if (!launch) return null;
@@ -17,8 +17,11 @@ function Band({ g }) {
       <img className={"gm gm-" + g.id} src={MARKS[g.id]} alt={g.name} />
       <div className="gb-id"><h2>{g.name}</h2><p>{g.sub}</p></div>
       <div className="gb-n">
-        <div><p>Modules</p><b>{g.count}</b><span>{g.count === 1 ? "Hub page" : "Hub pages"}</span></div>
-        {g.headline && <div><p>{g.headline.label}</p><b>{g.headline.value}</b><span>live</span></div>}
+        {g.headline && <div className={g.headline.img ? "has-img" : ""}>
+          {g.headline.img && <img src={g.headline.img} alt="" />}
+          <p>{g.headline.label}</p><b>{g.headline.value}</b>
+          {g.headline.sp && <span className="gb-sp"><img src="/gaming/static/idleslayer-sp.png" alt="SP" />{g.headline.sp}</span>}
+        </div>}
       </div>
       <Go launch={g.launch} band />
     </section>

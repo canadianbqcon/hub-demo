@@ -45,6 +45,7 @@ from urllib.parse import quote
 from flask import Blueprint, Response, current_app, jsonify, request, send_from_directory
 
 from . import draft_feed, notes_read, opgg_me
+from .bake_identity import norm
 from .bake_stats import POOL, ROLES, item_rows
 
 if str(Path(__file__).resolve().parents[2]) not in sys.path:
@@ -940,13 +941,14 @@ def draft():
     return send_from_directory(_FRONTEND, "draft.html")
 
 
-def _post_gate():
-    """(error response | None, remote) for a loopback-only POST, one rule for all three.
-    The Host check stops a DNS-rebound web page posting through his browser."""
+def _post_gate(body=True):
+    """(error response | None, remote) for a loopback-only call, one rule for every
+    poster and the overlay's GET (`body=False` skips the length rule).
+    The Host check stops a DNS-rebound web page reaching it through his browser."""
     if request.host.rsplit(":", 1)[0] not in ("127.0.0.1", "localhost", "[::1]"):
         return (jsonify({"ok": False, "error": "loopback host only"}), 403), ""
     proxied = "X-Forwarded-For" in request.headers or "Tailscale-User-Login" in request.headers
-    bad = draft_feed.check_post(request.content_length, proxied, request.remote_addr)
+    bad = draft_feed.check_post(request.content_length if body else 0, proxied, request.remote_addr)
     if bad:
         return (jsonify({"ok": False, "error": bad[1]}), bad[0]), ""
     return None, request.remote_addr or ""
@@ -958,8 +960,30 @@ def api_draft_session():
     bad, remote = _post_gate()
     if bad:
         return bad
-    code, msg = draft_feed.accept(request.get_json(silent=True), remote, time.time())
+    body = request.get_json(silent=True)
+    now = time.time()
+    code, msg = draft_feed.accept(body, remote, now)
+    if code < 300 and isinstance(body, dict) and body.get("status") == "draft":
+        try:
+            st = draft_feed.state(now)
+            sess = body.get("session")
+            _remember_build(st.get("draft"), now, sess.get("gameId") if isinstance(sess, dict) else None)
+        except Exception:  # noqa: BLE001 - the overlay's build must never fail the poller's post
+            current_app.logger.exception("remember build failed")
     return jsonify({"ok": code < 300, "message": msg}), code
+
+
+def _remember_build(draft, now, game_key=None):
+    """Keep the overlay's build while he is in a locked draft."""
+    me = (draft or {}).get("me") or {}
+    if not me.get("championId"):
+        return
+    advice = _draft_advice(draft, draft_feed.picks())
+    build = advice.get("build") or {}
+    rows = sorted([*(build.get("items") or []), *([build["boots"]] if build.get("boots") else [])],
+                  key=lambda x: x.get("slot") or 0)
+    if build.get("champ") and rows:
+        draft_feed.set_last_build(build["champ"], [x["itemId"] for x in rows], now, game_key)
 
 
 @bp.route("/api/draft/ingame", methods=["POST"])
@@ -1041,6 +1065,52 @@ def api_draft_mock():
            "replay": False, "error": None}
     out.update(_draft_advice(draft, picks))
     return jsonify(out)
+
+
+_OVERLAY_MAX_AGE = 2 * 3600   # spec Design 2: a lock over 2 h old is "no build"
+
+
+@bp.route("/api/overlay", methods=["GET"])
+def api_overlay():
+    """The in-game overlay's read: his locked build and gold to the next item.
+    Loopback only (the overlay runs on the same PC)."""
+    bad, _remote = _post_gate(body=False)
+    if bad:
+        return bad
+    now = time.time()
+    cat = _catalog()
+    by_id = {str(i["id"]): i for i in cat.get("items") or []}
+    last = draft_feed.get_last_build()
+    champion = request.args.get("champion", "")
+    fresh = (last and norm(str(last["champion"] or "")) == norm(champion)
+             and now - last["lockedAt"] <= _OVERLAY_MAX_AGE)
+    ids = [str(i) for i in last["items"]] if fresh else []
+    owned = [x for x in request.args.get("items", "").split(",") if x.strip().isascii() and x.strip().isdigit()]
+    out = {"gameKey": last.get("gameKey") if fresh else None, "champion": champion,
+           "build": [{"id": int(i), "name": by_id.get(i, {}).get("n", ""),
+                      "cost": by_id.get(i, {}).get("g", 0), "icon": f"{i}.png"} for i in ids] if fresh else None,
+           "next": draft_feed.next_item(ids, [x.strip() for x in owned], by_id) if fresh else None,
+           "ddragon": cat.get("ver"), "builtAt": int(now)}
+    roster = [x.strip() for x in request.args.get("roster", "").split(",") if "#" in x][:10]
+    got = opgg_me.roster_tags(roster) if roster else {"state": "pending", "tags": {}}
+    out["tags"], out["tagsState"] = got["tags"], got["state"]
+    return jsonify(out)
+
+
+@bp.route("/api/draft/roster", methods=["POST"])
+def api_draft_roster():
+    """The poller's ten Riot IDs when the game starts, so the tag fetch begins before
+    Live Client answers. Loopback only."""
+    bad, _remote = _post_gate()
+    if bad:
+        return bad
+    body = request.get_json(silent=True)
+    ids = [x for x in (body.get("riotIds") if isinstance(body, dict) else None) or []
+           if isinstance(x, str) and "#" in x]
+    if not ids:
+        return jsonify({"ok": False, "message": "expected {riotIds: [Name#TAG, ...]}"}), 400
+    opgg_me.roster_tags(ids[:10])   # warms the cache the overlay's GET reads
+    return jsonify({"ok": True, "message": "started"})
 
 
 @bp.route("/api/draft/roles", methods=["GET"])
@@ -1137,6 +1207,7 @@ def _draft_advice(draft, picks=None, players=None) -> dict:
         ingame = _ingame_matches(draft, stores, players)
         advice = draft_engine.run(draft, stores, picks or None, ingame or None)
         _seat_archetypes(advice, draft, stores)
+        advice["mino"] = build_engine.mino_guide(advice.get("me"), advice["teams"]["enemyRoles"], stores)
         build = None
         me = draft.get("me") or {}
         if me.get("championId") and advice.get("me") and draft.get("queueId") in draft_engine.MAYHEM_QUEUES:

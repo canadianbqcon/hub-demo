@@ -91,6 +91,19 @@ MODULES = [
         ),
     },
     {
+        "name": "machines",
+        "desc": "who has the wheel, claude tab slots and relay chains, merges.",
+        "meta": "→ /machines",
+        "href": "/machines/",
+        "tier": "today",
+        # A baton: two straight strokes and a crossbar, all on the 1.2n + 0.6 sequence, left edge at 5.4, centered on 12.6.
+        "icon": (
+            '<path d="M5.4 7.8 H19.8"/>'
+            '<path d="M5.4 12.6 H19.8"/>'
+            '<path d="M5.4 17.4 H12.6"/>'
+        ),
+    },
+    {
         "name": "mail",
         "desc": "inbox by sender: read, sort, summarize and draft. never sends.",
         "meta": "→ /mail",

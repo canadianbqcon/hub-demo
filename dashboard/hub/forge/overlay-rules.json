@@ -1,0 +1,181 @@
+{
+ "objectives": {
+  "dragon": {
+   "first": {
+    "value": 300,
+    "source": "secondary guides, spec 2026-11-10 (unconfirmed until a real game matches)",
+    "patch": "26.22 (unconfirmed)",
+    "fetched": "2026-11-11"
+   },
+   "respawn": {
+    "value": 300,
+    "source": "secondary guides, spec 2026-11-10 (unconfirmed until a real game matches)",
+    "patch": "26.22 (unconfirmed)",
+    "fetched": "2026-11-11"
+   }
+  },
+  "elder": {
+   "spawn_after_fourth": {
+    "value": 360,
+    "source": "secondary guides, spec 2026-11-10 (unconfirmed until a real game matches)",
+    "patch": "26.22 (unconfirmed)",
+    "fetched": "2026-11-11"
+   },
+   "respawn": {
+    "value": 360,
+    "source": "secondary guides, spec 2026-11-10 (unconfirmed until a real game matches)",
+    "patch": "26.22 (unconfirmed)",
+    "fetched": "2026-11-11"
+   }
+  },
+  "grubs": {
+   "first": {
+    "value": 480,
+    "source": "secondary guides, spec 2026-11-10 (unconfirmed until a real game matches)",
+    "patch": "26.22 (unconfirmed)",
+    "fetched": "2026-11-11"
+   },
+   "despawn": {
+    "value": 840,
+    "source": "secondary guides, spec 2026-11-10 (unconfirmed until a real game matches); despawn time is a guess",
+    "patch": "26.22 (unconfirmed)",
+    "fetched": "2026-11-11"
+   }
+  },
+  "herald": {
+   "first": {
+    "value": 900,
+    "source": "secondary guides, spec 2026-11-10 (unconfirmed until a real game matches)",
+    "patch": "26.22 (unconfirmed)",
+    "fetched": "2026-11-11"
+   },
+   "despawn": {
+    "value": 1185,
+    "source": "secondary guides, spec 2026-11-10 (unconfirmed until a real game matches)",
+    "patch": "26.22 (unconfirmed)",
+    "fetched": "2026-11-11"
+   }
+  },
+  "baron": {
+   "first": {
+    "value": 1200,
+    "source": "secondary guides, spec 2026-11-10 (unconfirmed until a real game matches)",
+    "patch": "26.22 (unconfirmed)",
+    "fetched": "2026-11-11"
+   },
+   "respawn": {
+    "value": 360,
+    "source": "secondary guides, spec 2026-11-10 (unconfirmed until a real game matches)",
+    "patch": "26.22 (unconfirmed)",
+    "fetched": "2026-11-11"
+   }
+  },
+  "inhibitor": {
+   "respawn": {
+    "value": 300,
+    "source": "secondary guides, spec 2026-11-10 (unconfirmed until a real game matches)",
+    "patch": "26.22 (unconfirmed)",
+    "fetched": "2026-11-11"
+   }
+  }
+ },
+ "spells": {
+  "Flash": {
+   "value": 300,
+   "source": "Data Dragon 16.22.1 summoner.json",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  },
+  "Teleport": {
+   "value": 300,
+   "source": "Data Dragon 16.22.1 summoner.json",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  },
+  "Cleanse": {
+   "value": 240,
+   "source": "Data Dragon 16.22.1 summoner.json",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  },
+  "Exhaust": {
+   "value": 240,
+   "source": "Data Dragon 16.22.1 summoner.json",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  },
+  "Ghost": {
+   "value": 240,
+   "source": "Data Dragon 16.22.1 summoner.json",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  },
+  "Heal": {
+   "value": 240,
+   "source": "Data Dragon 16.22.1 summoner.json",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  },
+  "Barrier": {
+   "value": 180,
+   "source": "Data Dragon 16.22.1 summoner.json",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  },
+  "Ignite": {
+   "value": 180,
+   "source": "Data Dragon 16.22.1 summoner.json",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  },
+  "Smite": {
+   "value": 15,
+   "source": "Data Dragon 16.22.1 summoner.json",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  }
+ },
+ "haste": {
+  "cosmic": {
+   "value": 18,
+   "source": "League wiki, read 2026-11-10",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  },
+  "lucidity": {
+   "value": 10,
+   "source": "League wiki, read 2026-11-10",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  },
+  "lucidity_ids": {
+   "value": [
+    3158,
+    3171
+   ],
+   "source": "catalog.json 16.22.1: Ionian Boots of Lucidity and Crimson Lucidity",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  }
+ },
+ "items": {
+  "oracle_lens": {
+   "value": 3364,
+   "source": "catalog.json 16.22.1",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  },
+  "farsight": {
+   "value": 3363,
+   "source": "catalog.json 16.22.1",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  },
+  "control_ward": {
+   "value": 2055,
+   "source": "catalog.json 16.22.1",
+   "patch": "16.22.1",
+   "fetched": "2026-11-11"
+  }
+ }
+}

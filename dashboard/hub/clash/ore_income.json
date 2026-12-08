@@ -1,0 +1,358 @@
+{
+ "source": {
+  "title": "Ore Income Bible, by CallMeTee, Ver. 2.0 - Public",
+  "sheet_id": "1BqNCHjFxwjWCQKvo2Pi2EIUwiEvzm0hcXDzSy4Zp9ho",
+  "url": "https://docs.google.com/spreadsheets/d/1BqNCHjFxwjWCQKvo2Pi2EIUwiEvzm0hcXDzSy4Zp9ho",
+  "version": "2.0",
+  "read_at": "2026-11-14",
+  "snapshot": "Downloads/clash-hub-sources/ore-*.tsv",
+  "star_bonus_table": "New (Dashboard K9)"
+ },
+ "war_win": {
+  "cells": "Fixed Numbers B4:B14, E4:E14, H4:H14 (Win); tie = win * 0.75, loss = win / 2 (C, D, F, G, I, J)",
+  "tie_factor": 0.75,
+  "loss_factor": 0.5,
+  "by_th": {
+   "8": {
+    "shiny": 380,
+    "glowy": 15,
+    "starry": 0
+   },
+   "9": {
+    "shiny": 410,
+    "glowy": 18,
+    "starry": 0
+   },
+   "10": {
+    "shiny": 460,
+    "glowy": 21,
+    "starry": 3
+   },
+   "11": {
+    "shiny": 560,
+    "glowy": 24,
+    "starry": 3
+   },
+   "12": {
+    "shiny": 610,
+    "glowy": 27,
+    "starry": 4
+   },
+   "13": {
+    "shiny": 710,
+    "glowy": 30,
+    "starry": 4
+   },
+   "14": {
+    "shiny": 810,
+    "glowy": 33,
+    "starry": 5
+   },
+   "15": {
+    "shiny": 960,
+    "glowy": 36,
+    "starry": 5
+   },
+   "16": {
+    "shiny": 1110,
+    "glowy": 39,
+    "starry": 6
+   },
+   "17": {
+    "shiny": 1110,
+    "glowy": 39,
+    "starry": 6
+   },
+   "18": {
+    "shiny": 1110,
+    "glowy": 39,
+    "starry": 6
+   }
+  }
+ },
+ "league": {
+  "cells": "Fixed Numbers A18:D51",
+  "by_league": {
+   "1": {
+    "shiny": 790,
+    "glowy": 39,
+    "starry": 0
+   },
+   "2": {
+    "shiny": 795,
+    "glowy": 39,
+    "starry": 0
+   },
+   "3": {
+    "shiny": 800,
+    "glowy": 39,
+    "starry": 0
+   },
+   "4": {
+    "shiny": 850,
+    "glowy": 44,
+    "starry": 0
+   },
+   "5": {
+    "shiny": 855,
+    "glowy": 44,
+    "starry": 0
+   },
+   "6": {
+    "shiny": 860,
+    "glowy": 44,
+    "starry": 0
+   },
+   "7": {
+    "shiny": 910,
+    "glowy": 49,
+    "starry": 0
+   },
+   "8": {
+    "shiny": 915,
+    "glowy": 49,
+    "starry": 1
+   },
+   "9": {
+    "shiny": 920,
+    "glowy": 49,
+    "starry": 1
+   },
+   "10": {
+    "shiny": 970,
+    "glowy": 52,
+    "starry": 1
+   },
+   "11": {
+    "shiny": 975,
+    "glowy": 52,
+    "starry": 1
+   },
+   "12": {
+    "shiny": 980,
+    "glowy": 52,
+    "starry": 1
+   },
+   "13": {
+    "shiny": 1030,
+    "glowy": 57,
+    "starry": 1
+   },
+   "14": {
+    "shiny": 1035,
+    "glowy": 57,
+    "starry": 1
+   },
+   "15": {
+    "shiny": 1040,
+    "glowy": 57,
+    "starry": 1
+   },
+   "16": {
+    "shiny": 1090,
+    "glowy": 60,
+    "starry": 1
+   },
+   "17": {
+    "shiny": 1095,
+    "glowy": 60,
+    "starry": 1
+   },
+   "18": {
+    "shiny": 1100,
+    "glowy": 60,
+    "starry": 1
+   },
+   "19": {
+    "shiny": 1150,
+    "glowy": 63,
+    "starry": 1
+   },
+   "20": {
+    "shiny": 1155,
+    "glowy": 63,
+    "starry": 1
+   },
+   "21": {
+    "shiny": 1165,
+    "glowy": 63,
+    "starry": 1
+   },
+   "22": {
+    "shiny": 1170,
+    "glowy": 65,
+    "starry": 1
+   },
+   "23": {
+    "shiny": 1175,
+    "glowy": 66,
+    "starry": 1
+   },
+   "24": {
+    "shiny": 1180,
+    "glowy": 66,
+    "starry": 1
+   },
+   "25": {
+    "shiny": 1190,
+    "glowy": 69,
+    "starry": 1
+   },
+   "26": {
+    "shiny": 1195,
+    "glowy": 69,
+    "starry": 1
+   },
+   "27": {
+    "shiny": 1200,
+    "glowy": 69,
+    "starry": 1
+   },
+   "28": {
+    "shiny": 1210,
+    "glowy": 70,
+    "starry": 1
+   },
+   "29": {
+    "shiny": 1215,
+    "glowy": 70,
+    "starry": 1
+   },
+   "30": {
+    "shiny": 1220,
+    "glowy": 70,
+    "starry": 1
+   },
+   "31": {
+    "shiny": 1230,
+    "glowy": 71,
+    "starry": 2
+   },
+   "32": {
+    "shiny": 1235,
+    "glowy": 71,
+    "starry": 2
+   },
+   "33": {
+    "shiny": 1240,
+    "glowy": 71,
+    "starry": 2
+   },
+   "34": {
+    "shiny": 1250,
+    "glowy": 72,
+    "starry": 2
+   }
+  }
+ },
+ "free_weekly_glowy": {
+  "cells": "Fixed Numbers E18 = (10*52)/365",
+  "per_week": 10
+ },
+ "raid_medal_pack": {
+  "cells": "Fixed Numbers F22:G24 (medals, ore per weekly pack)",
+  "shiny": {
+   "medals": 350,
+   "ore": 500
+  },
+  "glowy": {
+   "medals": 300,
+   "ore": 50
+  },
+  "starry": {
+   "medals": 350,
+   "ore": 5
+  }
+ },
+ "gem_pack": {
+  "cells": "Fixed Numbers B54:C56 (ore, gems per weekly pack)",
+  "shiny": {
+   "ore": 300,
+   "gems": 150
+  },
+  "glowy": {
+   "ore": 60,
+   "gems": 150
+  },
+  "starry": {
+   "ore": 15,
+   "gems": 275
+  }
+ },
+ "event_pass": {
+  "cells": "Fixed Numbers A62:D65 (ore per pass)",
+  "by_choice": {
+   "Free, No Extra": {
+    "shiny": 5000,
+    "glowy": 400,
+    "starry": 0
+   },
+   "Free, Max Ore": {
+    "shiny": 5000,
+    "glowy": 460,
+    "starry": 40
+   },
+   "Paid, No Extra": {
+    "shiny": 5000,
+    "glowy": 1000,
+    "starry": 80
+   },
+   "Paid, Max Ore": {
+    "shiny": 8850,
+    "glowy": 1600,
+    "starry": 160
+   }
+  }
+ },
+ "shop": {
+  "cells": "Fixed Numbers A69:C72 (ore per monthly pack)",
+  "shop_blue": {
+   "ore": 6000,
+   "ore_type": "shiny",
+   "usd": 6.99
+  },
+  "shop_blue_12k": {
+   "ore": 12000,
+   "ore_type": "shiny",
+   "usd": 9.99
+  },
+  "shop_purple": {
+   "ore": 750,
+   "ore_type": "glowy",
+   "usd": 6.99
+  },
+  "shop_orange": {
+   "ore": 75,
+   "ore_type": "starry",
+   "usd": 6.99
+  }
+ },
+ "prospector_unit": {
+  "cells": "Variables H18:J18 (ore per day used, Gold Pass only)",
+  "shiny": 2000,
+  "glowy": 120,
+  "starry": 2
+ },
+ "ore_wars": {
+  "cells": "Variables H14:J14 = war * 3 * 12 / 365",
+  "wars_per_month": 3
+ },
+ "boost_4x": {
+  "cells": "Variables I19 = days + 5; Fixed Numbers K70 = I19 * 3; L70:N71 = league * K70 / 365",
+  "base_days": 5,
+  "multiplier": 3
+ },
+ "piece_cost": {
+  "cells": "Fixed Numbers J17:L18 (one piece, level 1 to max)",
+  "Common": {
+   "shiny": 27260,
+   "glowy": 1920,
+   "starry": 0
+  },
+  "Epic": {
+   "shiny": 56060,
+   "glowy": 3720,
+   "starry": 480
+  }
+ }
+}

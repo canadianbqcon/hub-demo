@@ -343,23 +343,7 @@ def _transit_staleness(when: str, out: list) -> dict:
 
 
 _MOTIS_DATA = os.path.expanduser(os.environ.get("MOTIS_DATA", "~/motis/data"))
-_FEED_ENDS: dict = {}
-
-
-def _feed_end(path: str) -> str:
-    """Last service day (YYYY-MM-DD) in one GTFS zip, cached per file mtime."""
-    import csv, io, zipfile  # noqa: E401 - only this check needs them
-    key = (path, os.path.getmtime(path))
-    if key not in _FEED_ENDS:
-        days = []
-        with zipfile.ZipFile(path) as z:
-            names = z.namelist()
-            for f, col in (("calendar.txt", "end_date"), ("calendar_dates.txt", "date")):
-                if f in names:
-                    days += [r[col] for r in csv.DictReader(io.TextIOWrapper(z.open(f), "utf-8-sig"))]
-        d = max(days) if days else ""
-        _FEED_ENDS[key] = f"{d[:4]}-{d[4:6]}-{d[6:8]}" if d else ""
-    return _FEED_ENDS[key]
+from .motis_reload import _feed_end  # noqa: E402 - lives with the reload job, which has no Hub imports
 
 
 def _ended_feeds(asked: str) -> list:

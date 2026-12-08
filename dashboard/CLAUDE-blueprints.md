@@ -173,7 +173,7 @@ or the roster is a deliberate, reviewable line in a diff — never a way to sile
 check.
 
 **Before deleting any rule the override check flags, read what the page's template
-actually links.** Only `food`, `purchases`, `ledger`, `recipes` and `blueprints` link
+actually links.** Only `food`, `purchases`, `armory`, `recipes` and `blueprints` link
 `chrome.css`; `jobs`, `finances`, `trips` and `jc` link `base.css` and nothing else;
 the six `forge` templates link neither, and load no `theme-switch.js`. So a module
 rule and its "identical twin" in the shared layer routinely **never load on the same
@@ -317,6 +317,10 @@ child of `<body>` (the viewport lock keys on that), link the origin file right a
 qualified, never a bare origin-class restyle. `python -m blueprints.resolve <origin-id>`
 prints the origin the way it prints a component; the layouts tab shows it live, blank, in a
 demo frame, with the current derivatives and their page-mods line counts underneath.
+
+## No chip floods, ever [BINDING]
+
+A list of more than about a dozen items is never drawn as a grid of chips or pills. Use a table, a list with one row per item, a canvas with tooltips, or a folded `<details>`. Two occurrences: the `batch_prep` picker, then the Idle Slayer tree (2026-11-12 send-back).
 
 ## See also
 

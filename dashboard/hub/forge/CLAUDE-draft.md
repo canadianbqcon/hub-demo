@@ -6,8 +6,9 @@ Spec: `docs/specs/2026-10-29-league-draft-design.md` (vault). This file holds th
 
 ## Draft rules
 
-- The live draft comes only from the Windows poller (`lcu_poller.py`) posting to the Hub over loopback. No Riot web API, no auto-pick, no lock-in, no pushing runes or items into the client.
+- The live draft comes only from the Windows poller (`lcu_poller.py`) posting to the Hub over loopback. No Riot web API, no auto-pick, no lock-in, no item push. The one write: a rune page is written at his lock-in, again on a trade or archetype change, as a page named `Forge: ...`, verified by read-back, with a toast (`RuneJob` in `lcu_poller.py`; it never deletes a page).
 - The poller runs as Task Scheduler task `forge-poller` (at logon, restart every minute on failure), registered by `register-poller-task.ps1`. Its row is in the vault's `data/inventory/demo-desktop/manual.json`. A page stuck on offline: `schtasks.exe /Query /TN forge-poller`, then rerun the script.
+- Mino's guide on enemy seats (Viego only, `build_engine.mino_guide`, `advice.mino`): `bake_mino.py` also reads `its-mino.com/guide` into `forge-mino.json` `guide` (54 matchups in five tiers with style, invade / 1v1 / tempo 1 to 5, danger hint, upgrade item, advice; 36 possessions in four tiers). The likely enemy jungler shows its matchup tier, every enemy its possession tier, and a `Mino` fold holds chips, pips and his advice as bullets. A /guide page that changed shape keeps the last good `guide` and never blocks the build table (Sam, 2026-11-14: matchups and possessions, not runes).
 - coachless and lolalytics numbers sit side by side and are never merged into one number. Mino's table and coachless data are never republished outside the Hub.
 - The rune card's keystone is the resolved archetype's, so it always matches the seat's chip. Most-played is the base only when no archetype resolved or neither source holds that keystone.
 - Enemy roles are read off the whole team at once (`likely_roles`): every seating of the locked enemies in distinct roles is scored as the product of each champion's odds, and the best wins, so a later pick can move an earlier one and nobody is left unseated. Odds are OP.GG's lane-meta share where it lists one (`roleShares`, meta roles only: Yorick is top and nothing else), else `OFF_ROLE` times a Data Dragon class prior (`CLASS_ROLE`, catalog `champs[].c`). A seat's own ban (`draft_feed` ties each ban to its `actorCellId`) multiplies its banned champion's main role by `BAN_HINT`, since players ban their lane opponent; the page shows `banned X` under every seat, on empty enemy slots too. Sam, 2026-11-10: "if yorick top is your prediction, but then kayle gets chosen, yorick is probably jungle or support, not unknown". The greedy biggest-share-first version left Yorick "role unclear".
@@ -29,6 +30,16 @@ Spec: `docs/specs/2026-10-29-league-draft-design.md` (vault). This file holds th
 - Browsers run headless only, for every bake.
 
 CC split (published 2026-11-05 on 16.22): `hardCC` stays, and `airborneCC` (knockups, knockbacks, pulls), `suppressCC` and `tenacityCC` (hard CC tenacity shortens plus soft CC such as slows) split it. Jarvan IV reads 1.5 s airborne, Malzahar 2.5 s suppress. Per cast `hard` is the longest hard CC word, so a spell that stuns 1.5 s and knocks up 0.75 s reads 0.75 s of tenacityCC (known undercount).
+
+## Overlay (`overlay.py`)
+
+Spec: `docs/specs/2026-11-10-league-overlay-design.md` (vault). Pure Win32 plus Pillow, no browser engine, click-through, always on while a game runs.
+
+- Cards: enemy card (champions, summoner timers, tag rows that fold to "Tags: n" after 90 s), objectives card (dragon, grubs, herald, baron, inhibitors, each with the game's minimap symbol after the name, fetched from Community Dragon; Summoner's Rift only), items card (gold lead, next build item with gold to go, reminders: Sweeper and Control Ward at level 6 for jungle and support, Farsight and Control Ward at 9 for the rest). Practice Tool and blind games report position "NONE"; Smite then counts as jungle (`role_of`). The in-game shop queue is not in the Live Client API, so next item comes from the Hub's locked build only. Data: Live Client Data API on 2999 plus `/forge/api/overlay` (locked build, roster tags); item costs from Data Dragon `item.json`.
+- Hotkeys: numpad 1 top, 2 mid, 3 jungle, 0 bot, `.` support start that enemy's Flash timer; Shift plus the same key starts the other spell. A second press within 3 s cancels.
+- Numbers (objective timers, cooldowns, one-trick minimum) live in `overlay-rules.json` with source and patch per entry; `overlay.py --refresh-rules` refreshes summoner cooldowns from Data Dragon. `--move` nudges the cards (saved to `%LOCALAPPDATA%\forge-poller\overlay.json`), `--demo` paints on DISPLAY2.
+- Runs as Task Scheduler task `forge-overlay` (at logon, restart every minute on failure), registered by `register-overlay-task.ps1`; row in the vault's `manual.json`. Log: `%LOCALAPPDATA%\forge-poller\overlay.log`. After a code change, `Stop-ScheduledTask forge-overlay`, wait until the process is gone, then `Start-ScheduledTask` (a start sent while the old one is still exiting is dropped by `IgnoreNew`).
+- Card windows are layered as well as transparent: transparent alone does not pass clicks through a top-level window (checked with `WindowFromPoint`, 2026-11-11).
 
 ## Rubric rules (rubricVersion 3)
 

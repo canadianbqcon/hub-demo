@@ -113,8 +113,11 @@ def _view(body, clan_tag, key, plans):
         members.append({"tag": m["tag"], "name": m["name"], "pos": m.get("mapPosition"), "th": m.get("townhallLevel"),
                         "stars": sum(a.get("stars", 0) for a in atk), "attacks_used": len(atk),
                         "attacks_left": max(0, body.get("attacksPerMember", 2) - len(atk)), "plan": plan})
-    return {"key": key, "state": body.get("state"), "us": {k: us.get(k) for k in ("tag", "name", "stars", "destructionPercentage")},
-            "them": {k: them.get(k) for k in ("tag", "name", "stars", "destructionPercentage")},
+    side = lambda s: {**{k: s.get(k) for k in ("tag", "name", "stars", "destructionPercentage")},
+                      "level": s.get("clanLevel"), "badge": (s.get("badgeUrls") or {}).get("medium")}
+    return {"key": key, "state": body.get("state"), "us": side(us), "them": side(them),
+            "per": body.get("attacksPerMember", 2), "size": body.get("teamSize") or len(members),
+            "prep": body.get("preparationStartTime"), "start": body.get("startTime"), "end": body.get("endTime"),
             "members": members,
             "targets": [{"tag": t["tag"], "name": t["name"], "pos": t.get("mapPosition"), "th": t.get("townhallLevel")}
                         for t in sorted(roster.values(), key=lambda t: t.get("mapPosition", 0))]}
@@ -164,7 +167,8 @@ def api_war():
             out["log_status"] = "ok"
             out["log"] = [{"result": w.get("result"), "end": w.get("endTime"), "size": w.get("teamSize"),
                            "us": (w.get("clan") or {}).get("stars"), "them": (w.get("opponent") or {}).get("stars"),
-                           "opponent": (w.get("opponent") or {}).get("name")} for w in log.get("items", [])[:10]]
+                           "opponent": (w.get("opponent") or {}).get("name"),
+                           "badge": ((w.get("opponent") or {}).get("badgeUrls") or {}).get("small")} for w in log.get("items", [])[:10]]
         elif log_err:
             out["log_status"] = "private" if log_err == "not_in_war" else "error"
         return jsonify(out)

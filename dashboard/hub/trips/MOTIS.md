@@ -53,13 +53,16 @@ each NYC feed zip's last service day (`_ended_feeds`) and returns `feeds_ended`;
 Home card drops those routes and names the timetable that ran out. Re-imported
 2026-11-03: subway now runs to 2027-05-15, MTA buses still 2027-01-02.
 
-**PATH is the exception, and it is stale right now.** Its last service day is
-**2026-06-01**, so it was already past its horizon before the 2026-09-16 refresh and
-re-downloading it changed nothing — Trillium's mirror is serving an expired feed.
-Any Newark journey whose last leg is PATH will therefore answer with a date in the
-past, and `api_transit`'s stale check only compares the date of the *itinerary*, so
-it does catch this. Nothing depends on it until a trip departs from Newark; the fix
-is a live source for PATH, not a re-import.
+**PATH comes from the Port Authority itself, not Trillium.** Trillium's mirror
+(`data.trilliumtransit.com/gtfs/path-nj-us/`) froze on a feed ending 2026-06-01 and
+the Mobility Database marks that entry inactive. The live source is
+`https://www.panynj.gov/content/dam/path/gtfs/PATH_GTFS.zip` (found through
+Transitland's feed record; PANYNJ's own download page still lists a 2017 file).
+Switched 2026-11-14: the feed published 2026-11-13 runs to **2027-01-01**, and
+Newark Penn to Journal Square answered dated PATH legs for 2026-11-29 and
+2026-12-20. PANYNJ publishes only about seven weeks ahead, the shortest horizon on
+the board, so it leans on the weekly reload more than any other feed. Its route
+short names are colours (`RED` is Newark to WTC), where Trillium's were all `PATH`.
 
 ## THE OTHER THING: New Jersey needs BOTH a timetable and ground
 
@@ -146,17 +149,30 @@ Sam's own OSM account, so it is his to make, not something to do for him.
 
 ## Re-import (refresh the feeds)
 
+**The timetables refresh themselves.** The Hub scheduler's `transit-reload` job
+(Mondays 04:00, `trips/motis_reload.py`) downloads all twelve feeds into
+`data/incoming/`, and re-imports only when one differs from the loaded zip. A feed
+whose last service day is earlier than the loaded one (a mirror serving an old file) or
+that fails to download or parse keeps its old zip. Before a swap the old zip goes
+to `data/prev/`; a failed import puts those back and imports again, and the router
+is started in either case. A timetable-only import took 85 s end to end on
+2026-11-14 (the street graph is cached), so the router is down about a minute. The
+run record (status, changed, refused, `feed_ends`) lands in the scheduler log.
+
+It never touches the OSM extract. The by-hand steps below remain for that, and for
+a feed source that moved:
+
 ```sh
 cd ~/motis
 for f in gtfs_subway gtfs_b gtfs_q gtfs_m gtfs_bx gtfs_si gtfs_busco gtfsmnr gtfslirr; do
   curl -sL -o data/$f.zip https://rrgtfsfeeds.s3.amazonaws.com/$f.zip
 done
 # The New Jersey three. NJ Transit answers curl fine through its redirects; PATH
-# comes off Trillium's mirror. Neither needs a token.
+# comes straight from PANYNJ. Neither needs a token.
 curl -sL -o data/gtfs_njt_rail.zip https://www.njtransit.com/rail_data.zip
 curl -sL -o data/gtfs_njt_bus.zip  https://www.njtransit.com/bus_data.zip
 curl -sL -o data/gtfs_path.zip \
-  https://data.trilliumtransit.com/gtfs/path-nj-us/path-nj-us.zip
+  https://www.panynj.gov/content/dam/path/gtfs/PATH_GTFS.zip
 
 # The OSM extract only needs refreshing if the street network matters to you;
 # it changes far more slowly than the timetables. If you DO refresh it, fetch

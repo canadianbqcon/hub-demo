@@ -1,0 +1,26 @@
+/* /machines shell. The conductor pane keeps its own page styles; its root drops the page padding the shell already has. */
+.mc .mc-pane[hidden] { display: none; }
+.mc .mc-pane .cd { padding: 0; max-width: none; margin: 0; }
+
+/* Wheel tab (wheel-tab option B). The glyph, .wbx-q/.wbx-sub/.wbx-act and the warn ink come from topbar.jsx's wheel rules. */
+.mc #machines-wheel { --wbx-good-fill: color-mix(in oklab, var(--good) 62%, black); }
+.mc .wbx-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); align-items: stretch; }
+.mc .wbx-pair .hub-plate-card { display: flex; flex-direction: column; }
+.mc .wbx-mc { padding: 18px; display: grid; gap: 12px; align-content: start; flex: 1; }
+.mc .wbx-hd { display: flex; align-items: center; gap: 12px; }
+.mc .wbx-hd .wbx-pill { margin-left: auto; }
+.mc .wbx-tile { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--accent); color: #fff; flex: none; }
+.mc .wbx-tile .wbx-g { width: 20px; height: 20px; stroke-width: 1.6; }
+.mc .wbx-tile.is-off { background: var(--lq-tile); color: var(--fg-dim); }
+.mc .wbx-mname { font: 600 var(--fs-title2, var(--fs-headline))/1.15 var(--font); color: var(--fg); }
+.mc .wbx-pill { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; font: 600 var(--fs-footnote)/1 var(--font); white-space: nowrap; }
+.mc .wbx-pill.is-hold { background: var(--wbx-good-fill); color: #fff; }
+.mc .wbx-pill.is-view { background: var(--lq-tile); color: var(--fg-dim); }
+.mc .wbx-pill.is-ask { background: color-mix(in oklab, var(--warn) 22%, transparent); color: var(--wbx-warn-ink); }
+.mc .wbx-kv { display: grid; }
+.mc .wbx-kv > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line-soft); font-size: var(--fs-subhead); color: var(--fg-dim); }
+.mc .wbx-kv b { color: var(--fg); font-weight: 600; text-align: right; }
+.mc .wbx-foot { padding: 14px 18px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--lq-hair); }
+.mc .wbx-foot .wbx-sub { flex: 1 1 220px; }
+.mc .wbx-foot:has(.wbx-sub + .wbx-sub) .wbx-sub { flex-basis: 100%; }  /* two lines stack, buttons below */
+@media (max-width: 900px) { .mc .wbx-pair { grid-template-columns: 1fr; gap: var(--s-3); } }

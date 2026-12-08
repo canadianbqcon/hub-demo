@@ -66,8 +66,11 @@
 .tb-day-grid { position: relative; }
 /* one hour line + its gutter label */
 .tb-day-hr { position: absolute; left: 0; right: 0; height: 0; }
+/* 16px tall at top -8px: centred on its line, and the last one ends inside the grid's 8px foot.
+   An inherited ~20px line hung it 4px below the grid, which today-day.jsx read as overflow and
+   shrank the hours 1px per pass down to the 24px floor (mark 2026-11-22-215122 #1). */
 .tb-day-hr-label {
-  position: absolute; left: 0; top: -8px; width: 44px; text-align: right;
+  position: absolute; left: 0; top: -8px; width: 44px; line-height: 16px; text-align: right;
   font-family: var(--font-display); font-size: var(--fs-footnote); font-weight: 600; letter-spacing: 0.02em;
   color: var(--fg-mute); text-transform: uppercase;
 }
@@ -161,7 +164,7 @@
 .tb-li::before { content: ""; flex: none; width: 6px; height: 6px; margin-top: 6px; background: var(--accent); border-radius: var(--r); }
 .tb-card-alert .tb-li::before { background: var(--alert); }
 .tb-li-when { font-weight: 700; color: var(--accent); letter-spacing: 0.02em; }
-.tb-li-src { color: var(--fg-faint); font-style: italic; font-size: var(--fs-footnote); }
+.tb-li-src { color: var(--fg-dim); font-style: italic; font-size: var(--fs-footnote); }
 .tb-cl-link { color: var(--fg-dim); }
 /* the due card's next seven days, under today's items */
 .tb-soon { margin-top: var(--s-3); }
@@ -174,8 +177,7 @@
 .tb-soon-k ~ * + * { border-top: 1px dashed var(--line-soft); }
 .tb-soon-more > summary { list-style: none; cursor: pointer; }
 .tb-soon-more > summary::-webkit-details-marker { display: none; }
-.tb-soon-more > summary .tb-soon-t { text-decoration: underline dotted var(--fg-faint); text-underline-offset: 3px; }
-.tb-soon-more[open] > summary .tb-soon-t { color: var(--fg); text-decoration: none; }
+.tb-soon-more[open] > summary .tb-soon-t { color: var(--fg); }
 .tb-soon-desc { padding: 0 0 var(--s-2) calc(6px + var(--s-2)); font-size: var(--fs-footnote); color: var(--fg-mute); line-height: 1.45; overflow-wrap: anywhere; }
 [data-theme="liquid"] .lh-main .lp-glance .tb-li { font-size: var(--fs-body); padding: 6px 0; }
 [data-theme="liquid"] .lh-main .lp-glance .tb-soon-k { padding-top: var(--s-2); border-top: 1px solid var(--line-soft); }
@@ -256,10 +258,11 @@
 .ws-where-at { color: var(--fg-dim); min-width: 0; overflow-wrap: anywhere; }
 .ws-where .hub-btn.ws-back { all: unset; box-sizing: border-box; flex: none; padding: 7px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 78%, #000); color: #fff; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .ws-where .hub-btn.ws-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ws-d { font-size: var(--fs-footnote); line-height: 1.2; color: var(--fg-dim); }
+/* the weekday shrinks with its chip like the number: "mon" ran 2px past a 27px chip at 320 wide */
+.ws-d { font-size: min(var(--fs-footnote), 44cqi); line-height: 1.2; color: var(--fg-dim); white-space: nowrap; }
 /* chips run 21-28px wide between 900 and 1050 (narrow today column); the number shrinks with its chip
    (container-type on .ws-chip above) so two digits never touch */
-.ws-n { margin-top: 3px; font-size: min(var(--fs-title), 85cqi); line-height: 1; font-weight: 600; }
+.ws-n { margin-top: 3px; font-size: min(var(--fs-title), 70cqi); line-height: 1; font-weight: 600; }
 /* "today" is 34px of text; in a narrower chip today shows its weekday like the rest, the dot still marks it */
 .ws-wd { display: none; }
 @container (max-width: 35px) { .ws-today { display: none; } .ws-wd { display: inline; } }

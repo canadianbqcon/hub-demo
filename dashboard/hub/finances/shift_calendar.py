@@ -56,6 +56,16 @@ JOB_CALENDAR_PATTERNS = {
 WORK_MARKER = r"\bShift\b|^\s*Role:\s*\S"
 
 DB_PATH = vault_root() / "data" / "earnings.db"
+# SpotOn event ids he has dropped as one-off exceptions (a JSON list). The
+# mirror never copies these, so a deleted rostered shift stays deleted.
+SKIP_PATH = vault_root() / "data" / "shift-skips.json"
+
+
+def _skipped() -> set[str]:
+    try:
+        return set(json.loads(SKIP_PATH.read_text()))
+    except FileNotFoundError:
+        return set()
 
 
 def _conn():
@@ -213,8 +223,10 @@ def mirror_spoton(now: datetime | None = None) -> dict:
             if not page:
                 return out
 
+    skip = _skipped()
     src = [e for c in cals for e in window(c["id"])
-           if e.get("status") != "cancelled" and "dateTime" in e["start"]]
+           if e.get("status") != "cancelled" and "dateTime" in e["start"]
+           and e["id"] not in skip]
     mine = [e for e in window("primary")
             if source_for(e.get("summary", ""), e.get("description"), e.get("location"))]
     by_id = {e.get("extendedProperties", {}).get("private", {}).get("spoton_id"): e for e in mine}

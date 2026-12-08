@@ -259,9 +259,44 @@ def _home_area_scope(home_pt: tuple[float, float], relevant: dict[str, set[int]]
             _want(relevant, hb["id"], None)
 
 
-def _hits_trip(a: dict, relevant: dict[str, set[int]], riding: list[str]) -> bool:
-    if set(a["lines"]) & set(riding):
-        return True
+def _norm(name: str) -> str:
+    return "".join(c for c in name.lower() if c.isalnum())
+
+
+def _seg_boxes(segs: list[tuple[str, str, str]]) -> dict[str, list[tuple[float, float, float, float]]]:
+    """line -> lat/lng boxes spanning the stretch he rides on it (board to alight stop).
+    ponytail: a padded box, not the line's stop order; a line that bows far off the
+    straight path between two stops could drop a stop it passes. Upgrade to GTFS
+    stop_times order if a real alert on his stretch goes missing."""
+    pad = 0.006  # about 0.4 mi
+    boxes: dict[str, list] = {}
+    for line, a, b in segs:
+        on = [s for s in stations() if line in s["lines"]]
+        pa = next((s for s in on if _norm(s["name"]) == _norm(a)), None)
+        pb = next((s for s in on if _norm(s["name"]) == _norm(b)), None)
+        if pa and pb:
+            boxes.setdefault(line, []).append((
+                min(pa["lat"], pb["lat"]) - pad, max(pa["lat"], pb["lat"]) + pad,
+                min(pa["lng"], pb["lng"]) - pad, max(pa["lng"], pb["lng"]) + pad))
+    return boxes
+
+
+def _hits_trip(a: dict, relevant: dict[str, set[int]], riding: list[str],
+               boxes: dict[str, list] | None = None) -> bool:
+    """A riding line counts end to end, except an alert tied to one station (an
+    entrance closure, a skipped stop): that counts only when the station sits on the
+    stretch he rides (2026-11-11 mark: a 5 Av/53 St entrance alert on the F showed for
+    a Bergen St to Delancey ride)."""
+    by_id = {s["id"]: s for s in stations()} if boxes else {}
+    for route, stop, _d in a["sel"]:
+        if route not in riding:
+            continue
+        bx = (boxes or {}).get(route)
+        st = by_id.get((stop or "").rstrip("NS")) if bx else None
+        if not stop or not bx or not st:
+            return True
+        if any(la0 <= st["lat"] <= la1 and lo0 <= st["lng"] <= lo1 for la0, la1, lo0, lo1 in bx):
+            return True
     for _route, stop, direction in a["sel"]:
         if stop in relevant:
             dirs = relevant[stop]
@@ -270,9 +305,10 @@ def _hits_trip(a: dict, relevant: dict[str, set[int]], riding: list[str]) -> boo
     return False
 
 
-def _trip_alerts(relevant: dict[str, set[int]], riding: list[str], watched: list[str]) -> list[dict]:
+def _trip_alerts(relevant: dict[str, set[int]], riding: list[str], watched: list[str],
+                 boxes: dict[str, list] | None = None) -> list[dict]:
     if relevant or riding:
-        return [a for a in alerts() if _hits_trip(a, relevant, riding)]
+        return [a for a in alerts() if _hits_trip(a, relevant, riding, boxes)]
     # geocode unavailable: fall back to the old whole-line watch so nothing is hidden.
     for ln in HOME_LINES:
         _watch(watched, ln)
@@ -298,7 +334,10 @@ def view(destinations: list[str], riding: list[str] | None = None, day: str = ""
     nearest-station scope below still runs, and still carries the answer on the
     first paint, before any route has come back.
     """
-    riding = [ln for ln in (riding or []) if ln]
+    # each entry is a line, or "line|board stop|alight stop" once the card has the route
+    parts = [r.split("|") for r in (riding or []) if r]
+    riding = list(dict.fromkeys(p[0] for p in parts if p[0]))
+    boxes = _seg_boxes([(p[0], p[1], p[2]) for p in parts if len(p) == 3])
     org = origin(day)  # `day`: a later day starts from where he is staying that day
     home_pt = (org["lat"], org["lng"]) if org["lat"] is not None else None
 
@@ -317,7 +356,7 @@ def view(destinations: list[str], riding: list[str] | None = None, day: str = ""
     for ln in riding:
         _watch(watched, ln)
 
-    hits = _trip_alerts(relevant, riding, watched)
+    hits = _trip_alerts(relevant, riding, watched, boxes)
 
     return {"origin": org, "watched": watched, "destinations": dests, "alerts": hits,
             "stops": sorted(relevant), "fetched": int(time.time() * 1000)}
@@ -490,6 +529,13 @@ if __name__ == "__main__":
     r = view(["Union Square, New York, NY"], riding=["7"])
     assert "7" in r["watched"], r["watched"]
     assert all(set(a["lines"]) & set(r["watched"]) for a in r["alerts"]), r["alerts"]
+    # a station-tied alert on a riding line counts only on the stretch he rides
+    fake = {"lines": ["F"], "sel": [("F", "F12", None)]}  # 5 Av/53 St
+    bx = _seg_boxes([("F", "Bergen St", "Delancey St- Essex St")])
+    assert bx.get("F"), bx
+    assert not _hits_trip(fake, {}, ["F"], bx)
+    assert _hits_trip({"lines": ["F"], "sel": [("F", "F18", None)]}, {}, ["F"], bx)  # York St
+    assert _hits_trip({"lines": ["F"], "sel": [("F", None, None)]}, {}, ["F"], bx)
     stops = set(v["stops"])
     assert stops, v  # a real destination must produce trip stops to filter on
     for a in v["alerts"]:

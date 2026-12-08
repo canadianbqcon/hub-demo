@@ -30,6 +30,19 @@ def http_get(url: str) -> str:
         return r.read().decode("utf-8", "replace")
 
 
+MAX_BYTES = 50 * 1024 * 1024  # the npm package is ~2 MB; anything near this is wrong
+
+
+def http_get_bytes(url: str, limit: int = MAX_BYTES) -> bytes:
+    """Binary GET with the same timeout; refuses a body over `limit` rather than truncating it."""
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        body = r.read(limit + 1)
+    if len(body) > limit:
+        raise ValueError(f"response over {limit} bytes")
+    return body
+
+
 _TOKEN = re.compile(
     r'data-test-id="publish-date-text"[^>]*>([^<]+)<'
     r'|<a\b[^>]*\bhref="(/en/games/clashofclans/blog/([^/"]+)/([^/"]+)/)"[^>]*>(.*?)</a>', re.S)
@@ -369,7 +382,8 @@ def split_change(text: str) -> tuple[str, str | None]:
 def icon_for(unit: str, of_name: str | None) -> str | None:
     """`i-<slug>.png` for the unit's first name, then of_name, only when the file exists.
     Own icon first (Fire Heart, not Dragon Duke) to match the approved design; delta 5 listed of_name first."""
-    for name in ((unit or "").split(" and ")[0], of_name):
+    first = (unit or "").split(" and ")[0]
+    for name in (first, re.sub(r"^Super ", "", first), of_name):  # Super Yeti has no art of its own: base troop
         slug = re.sub(r"[^a-z0-9]+", "-", (name or "").lower().replace(".", "")).strip("-")
         hit = slug and gamedata.icon_file(f"i-{slug}.png")  # cached folder listing, not a stat per entry
         if hit:
@@ -537,11 +551,31 @@ def make_client():
     return anthropic.Anthropic(api_key=key)
 
 
+def fetch_calendar(conn, get, now: str) -> dict:
+    """Read the month calendar out of each season post (posted in a month's first three days, last 62 days),
+    once per post. Supercell publishes it on the 1st of every month on this same blog."""
+    from . import modifiers
+    res = {"posts": 0, "rows": 0}
+    for slug, url, posted_on in conn.execute(
+            "SELECT slug, url, posted_on FROM blog_post WHERE CAST(substr(posted_on, 9, 2) AS INTEGER) <= 3"
+            " AND posted_on >= date(?, '-62 days') AND slug NOT IN (SELECT slug FROM calendar_post)",
+            (now[:10],)).fetchall():
+        rows = modifiers.parse_calendar([b["text"] for b in blocks(get(url))], posted_on)
+        with conn:
+            conn.executemany("INSERT OR REPLACE INTO calendar_event (slug, name, kind, starts_at, ends_at) VALUES (?,?,?,?,?)",
+                             [(slug, r["name"], r["kind"], r["starts_at"], r["ends_at"]) for r in rows])
+            conn.execute("INSERT INTO calendar_post (slug, read_at, rows) VALUES (?,?,?)", (slug, now, len(rows)))
+        res["posts"] += 1
+        res["rows"] += len(rows)
+    return res
+
+
 def run(conn, get, client) -> dict:
-    """blog, leaks, classify in that order; one raising leaves the other two to run."""
+    """blog, calendar, leaks, classify in that order; one raising leaves the others to run."""
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     out = {}
-    for name, step in (("blog", lambda: fetch_blog(conn, get, now)), ("leaks", lambda: fetch_leaks(conn, get, now)),
+    for name, step in (("blog", lambda: fetch_blog(conn, get, now)), ("calendar", lambda: fetch_calendar(conn, get, now)),
+                       ("leaks", lambda: fetch_leaks(conn, get, now)),
                        ("classify", lambda: classify(conn, get, client, now=now))):
         try:
             out[name] = step()

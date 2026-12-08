@@ -147,7 +147,8 @@ function Body() {
   // trips: null while loading, else the summary rows; err: the message when the load failed
   const [trips, setTrips] = useState(null);
   const [err, setErr] = useState(null);
-  const [pastOpen, setPastOpen] = useState(false);
+  // null until he clicks: then the default applies, past open when 3 or fewer trips are active
+  const [pastOpen, setPastOpen] = useState(null);
 
   const boot = () => {
     tripSummary().then((rows) => { setErr(null); setTrips(rows); }).catch((e) => {
@@ -171,15 +172,16 @@ function Body() {
     });
     upcoming.sort((a, b) => String(a.start_date).localeCompare(String(b.start_date)));
     past.sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
+    const open = pastOpen === null ? upcoming.length <= 3 : pastOpen;
     return (
       <div className="spine">
         {/* the first upcoming trip is the one the page is really about */}
         {upcoming.map((t, i) => <Node key={t.id} trip={t} today={today} isNext={i === 0} />)}
         {past.length > 0 && <>
-          <button type="button" className="past-toggle" id="pastToggle" aria-expanded={pastOpen ? "true" : "false"}
-            aria-controls="pastList" onClick={() => setPastOpen(!pastOpen)}>
+          <button type="button" className="past-toggle" id="pastToggle" aria-expanded={open ? "true" : "false"}
+            aria-controls="pastList" onClick={() => setPastOpen(!open)}>
             <span className="past-caret">{"›"}</span> past · {past.length}</button>
-          <div id="pastList"><HubCollapse open={pastOpen}>{past.map((t) => <Node key={t.id} trip={t} today={today} isNext={false} />)}</HubCollapse></div>
+          <div id="pastList"><HubCollapse open={open}>{past.map((t) => <Node key={t.id} trip={t} today={today} isNext={false} />)}</HubCollapse></div>
         </>}
       </div>
     );

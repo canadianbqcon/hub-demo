@@ -465,8 +465,8 @@ def save_form_fields(app_id: int, fields: list[dict]) -> list[dict]:
             cur = conn.execute(
                 """INSERT INTO form_fields
                    (application_id, ord, label, name, field_type, required,
-                    options_json, is_demographic)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    options_json, is_demographic, max_length)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     app_id,
                     f.get("ord", i),
@@ -476,6 +476,7 @@ def save_form_fields(app_id: int, fields: list[dict]) -> list[dict]:
                     int(bool(f.get("required"))),
                     options,
                     int(bool(f.get("is_demographic"))),
+                    f.get("max_length"),
                 ),
             )
             saved.append({**f, "id": cur.lastrowid, "application_id": app_id})
@@ -487,7 +488,7 @@ def get_form(app_id: int) -> list[dict]:
     with _conn() as conn:
         rows = conn.execute(
             """SELECT ff.id, ff.application_id, ff.ord, ff.label, ff.name, ff.field_type,
-                      ff.required, ff.options_json, ff.is_demographic,
+                      ff.required, ff.options_json, ff.is_demographic, ff.max_length,
                       a.value AS answer, a.draft AS draft, a.rewritten AS rewritten
                FROM form_fields ff
                LEFT JOIN answers a ON a.form_field_id = ff.id

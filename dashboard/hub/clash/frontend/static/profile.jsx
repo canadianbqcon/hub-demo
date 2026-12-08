@@ -23,16 +23,6 @@ function ProfileBody({ d }) {
   const p = d.player;
   return (
     <>
-      <section className="gx-slab g-clash">
-        <div className="gx-hd"><p className="k">{p.name} {p.tag}</p><p className="k">{p.clan ? p.clan.name : "No clan"}</p></div>
-        <div className="wp-facts">
-          <p><span className="k">Town Hall</span><b>{p.townHallLevel}</b></p>
-          <p><span className="k">Trophies</span><b>{p.trophies}</b></p>
-          <p><span className="k">Best</span><b>{p.bestTrophies}</b></p>
-          <p><span className="k">War stars</span><b>{p.warStars}</b></p>
-          <p><span className="k">Donations</span><b>{p.donations}</b></p>
-        </div>
-      </section>
       {WP_SECTIONS.map(([k, label]) => d.items[k].length > 0 && (
         <section key={k} className="gx-slab g-clash">
           <div className="gx-hd"><p className="k">{label}</p><p className="k">level / Town Hall {p.townHallLevel} max</p></div>
@@ -43,9 +33,29 @@ function ProfileBody({ d }) {
   );
 }
 
+// The account's own header: Town Hall, name, tag, level and clan, then its numbers (mark 2026-11-14-020826 #1).
+function ProfileHero(d) {
+  const p = d.player;
+  if (!p) return null;
+  const facts = [["Trophies", p.trophies], ["Best", p.bestTrophies], ["War stars", p.warStars], ["Donations", p.donations], ["Attack wins", p.attackWins]];
+  return (
+    <header className="wp-hero">
+      <img className="th" src={wpTh(p.townHallLevel)} alt={"Town Hall " + p.townHallLevel} />
+      <div className="who">
+        <h1>{p.name}</h1>
+        <p className="meta"><span>{p.tag}</span><span>Town Hall {p.townHallLevel}</span>{p.expLevel != null && <span>Level {p.expLevel}</span>}</p>
+        <p className="clan">{p.clan ? <>{p.clan.badgeUrls && <img src={p.clan.badgeUrls.small} alt="" />}<b>{p.clan.name}</b><span>Clan level {p.clan.clanLevel}</span></> : <span>No clan</span>}</p>
+      </div>
+      <div className="wp-facts">
+        {facts.map(([k, v]) => v != null && <p key={k}><span className="k">{k}</span><b>{Number(v).toLocaleString("en-US")}</b></p>)}
+      </div>
+    </header>
+  );
+}
+
 function ProfileApp() {
   const w = useWp("/clash/api/profile");
-  return <WpPage crumb="clash profile" title="Profile" sub="Heroes, troops, spells and equipment against your Town Hall max" w={w}>
+  return <WpPage crumb="clash profile" title="Profile" sub="Heroes, troops, spells and equipment against your Town Hall max" w={w} hero={ProfileHero}>
     <ProfileBody d={w.d} />
   </WpPage>;
 }

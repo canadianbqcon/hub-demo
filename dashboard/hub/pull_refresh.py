@@ -1,10 +1,11 @@
 """Pull down at the top of any Hub page on a phone to reload it (Sam's pick, 2026-10-08).
 
 The Hub runs as a home-screen app, where iOS gives no pull-to-reload of its own.
-The look is Workbench pick "Line carries the logo halves in"
-(data/workbench/options/hub-pull-to-refresh): a line grows in from both edges
-carrying the two halves of the Hub mark, they lock in the middle at the trigger
-point, and the mark turns half-turns while the page reloads.
+The look is Workbench pick F "The page sinks behind frosted glass" (2026-11-11,
+data/workbench/options/hub-pull-to-refresh-liquid, replacing the 2026-10-08 line-and-halves
+pick): the page under the top bar blurs, dims and sinks as you pull, the Hub mark sits bare
+in the gap and lights at the trigger point, then turns half-turns while the page reloads.
+The top bar stays put; the dock and wallpaper no longer ride along.
 
 Injected into every HTML response like zoom_lock, so a new template cannot miss it.
 Touch screens only. A pull starts only when nothing under the finger is scrolled
@@ -15,27 +16,32 @@ a map pan. Opt a region out with data-no-ptr.
 _TAG = b"""<script data-hub-ptr>(function(){
 if(!matchMedia("(pointer:coarse)").matches)return;
 var TRIG=141,REST=73,MAX=200,SPRING="cubic-bezier(.34,1.56,.64,1)",d=document,html=d.documentElement;
-var ind,mk,l1,l2,tick,hit=false,y0=null,pull=0,live=false,busy=false;
+var ind,tick,hit=false,y0=null,pull=0,live=false,busy=false;
+try{["px","p","t"].forEach(function(k){CSS.registerProperty({name:"--ptr-"+k,syntax:"<number>",inherits:true,initialValue:"0"})})}catch(e){}
+// Page under the top bar sinks behind frosted glass; the Hub mark sits bare in the gap (Workbench pick F, 2026-11-11,
+// data/workbench/options/hub-pull-to-refresh-liquid). Pages without .hub-shell move their body children instead.
 function build(){
- ind=d.createElement("div");
- ind.style.cssText="position:fixed;left:0;right:0;top:0;height:0;overflow:hidden;z-index:2147483646;pointer-events:none;background:var(--bg,#fff)";
- ind.innerHTML='<style>.hub-ptr-hl{position:absolute;top:calc(35px + var(--ptr-y,0px));height:calc(3px + var(--ptr-t,0)*4px);margin-top:calc(var(--ptr-t,0)*-2px);width:calc(var(--ptr-p)*50% - 22px);background:var(--accent,#1d4ed8)}'+
-  '.hub-ptr-mk{position:absolute;left:50%;top:calc(17px + var(--ptr-y,0px));width:39px;height:39px;margin-left:-19.5px;overflow:visible;color:var(--accent,#1d4ed8);fill:currentColor;stroke:currentColor;stroke-width:calc(var(--ptr-t,0)*6);transition:color .15s}'+
-  '.hub-ptr-hl{transition:background .15s,opacity .2s}'+
-  '.hub-ptr-ease .hub-ptr-hl{transition:top .45s cubic-bezier(.34,1.56,.64,1),height .3s,margin-top .3s,background .15s,opacity .2s}'+
-  '.hub-ptr-ease .hub-ptr-mk{transition:top .45s cubic-bezier(.34,1.56,.64,1),stroke-width .3s,color .15s}'+
-  '.hub-ptr-go .hub-ptr-hl{opacity:0}'+
-  '.hub-ptr-ok,.hub-ptr-bad{--ptr-c:var(--good,#1d7a3f)}.hub-ptr-bad{--ptr-c:var(--alert,#c0291f)}'+
-  '.hub-ptr-ok .hub-ptr-hl,.hub-ptr-bad .hub-ptr-hl{background:var(--ptr-c);opacity:1;animation:hub-ptr-flash .3s ease-out}'+
-  '.hub-ptr-ok .hub-ptr-mk,.hub-ptr-bad .hub-ptr-mk{color:var(--ptr-c);animation:hub-ptr-flash .3s ease-out}'+
-  '@keyframes hub-ptr-flash{0%{opacity:.25}100%{opacity:1}}'+
-  '.hub-ptr-go .hub-ptr-mk{animation:hub-ptr-spin 1.2s cubic-bezier(.6,0,.2,1) infinite}'+
-  '@keyframes hub-ptr-spin{0%{transform:rotate(0)}50%{transform:rotate(180deg)}100%{transform:rotate(360deg)}}'+
-  '@media (prefers-reduced-motion:reduce){.hub-ptr-go .hub-ptr-mk{animation:none}}</style>'+
-  '<i class="hub-ptr-hl" style="left:0"></i><i class="hub-ptr-hl" style="right:0"></i>'+
-  '<svg class="hub-ptr-mk" viewBox="0 0 64 64"><path d="M8 8 H40 V20 H20 V40 H8 Z"/><path d="M56 56 H24 V44 H44 V24 H56 Z"/></svg>';
+ var st=d.createElement("style"),mv=d.querySelector(".hub-shell")?".hub-shell>:not(.topbar)":"body>:not(script,style,.topbar)";
+ st.textContent="html.hub-ptr-ease{transition:--ptr-px .45s "+SPRING+",--ptr-p .45s "+SPRING+",--ptr-t .3s ease}"+
+  "html[data-ptr] "+mv+"{translate:0 calc(var(--ptr-px)*1px);filter:blur(calc(var(--ptr-p)*3px + var(--ptr-t)*3px)) brightness(calc(1 - var(--ptr-p)*.22));scale:calc(1 - var(--ptr-p)*.035);transform-origin:50% 0}"+
+  ".hub-ptr{position:fixed;left:0;right:0;top:var(--ptr-top,0px);height:calc(var(--ptr-px)*1px);pointer-events:none;z-index:2147483000;--cy:calc(min(var(--ptr-px),73)*.5px + max(var(--ptr-px) - 73,0)*.5px)}"+
+  ".hub-ptr-mk{position:absolute;left:50%;top:calc(var(--cy) - 17px);width:34px;height:34px;margin-left:-17px;overflow:visible;fill:currentColor;color:var(--fg,#fff);opacity:calc(var(--ptr-p)*.9);scale:calc(.6 + var(--ptr-p)*.4 + var(--ptr-t)*.12);filter:drop-shadow(0 2px 6px rgba(0,0,0,.45));transition:color .2s,filter .2s}"+
+  ".hub-ptr-armed .hub-ptr-mk{color:var(--accent,#1d4ed8);opacity:1;filter:drop-shadow(0 0 10px color-mix(in srgb,var(--accent,#1d4ed8) 80%,transparent))}"+
+  "html[data-ptr=go] .hub-ptr-mk{color:var(--accent,#1d4ed8);opacity:1;animation:hub-ptr-spin 1.2s cubic-bezier(.6,0,.2,1) infinite}"+
+  "html[data-ptr=ok]{--pc:var(--good,#1d7a3f)}html[data-ptr=bad]{--pc:var(--alert,#c0291f)}"+
+  "html:is([data-ptr=ok],[data-ptr=bad]) .hub-ptr-mk{color:var(--pc);opacity:1;filter:drop-shadow(0 0 10px var(--pc))}"+
+  "html[data-ptr=bad] .hub-ptr-mk{animation:hub-ptr-no .4s}@keyframes hub-ptr-no{25%{translate:-4px 0}75%{translate:4px 0}}"+
+  "@keyframes hub-ptr-spin{0%{rotate:0deg}50%{rotate:180deg}100%{rotate:360deg}}"+
+  "@media (prefers-reduced-motion:reduce){html.hub-ptr-ease{transition:none}.hub-ptr *{animation:none!important}}";
+ d.head.appendChild(st);
+ ind=d.createElement("div");ind.className="hub-ptr";ind.setAttribute("aria-hidden","true");
+ ind.innerHTML='<svg class="hub-ptr-mk" viewBox="0 0 64 64"><path d="M8 8 H40 V20 H20 V40 H8 Z"/><path d="M56 56 H24 V44 H44 V24 H56 Z"/></svg>';
  html.appendChild(ind);
- var p=ind.querySelectorAll("path");l1=p[0];l2=p[1];mk=ind.querySelector("svg");
+}
+// the phone island floats in a clear bar, so the gap opens under the island, not under the bar box
+function anchorTop(){
+ var bar=d.querySelector(".topbar"),a=bar&&innerWidth<=640?d.querySelector(".topbar-l")||bar:bar;
+ html.style.setProperty("--ptr-top",(a?Math.round(a.getBoundingClientRect().bottom):0)+"px");
 }
 function blocked(t){
  for(var e=t;e&&e!==html;e=e.parentElement){
@@ -45,19 +51,14 @@ function blocked(t){
  }
  return (d.scrollingElement||html).scrollTop>0;
 }
-function draw(px,ease,p){
+function set(px,p,t,state,ease){
  if(!ind)build();
- // released: spring past the target and settle; dragging: follow the finger exactly
- p=busy?1:(p||0);var tr=ease?"transform .45s "+SPRING:"none";
- ind.style.transition=ease?"height .45s "+SPRING:"none";
- l1.style.transition=l2.style.transition=tr;
- ind.style.height=px+"px";ind.style.setProperty("--ptr-p",p);ind.classList.toggle("hub-ptr-ease",!!ease);
- if(ease)ind.style.setProperty("--ptr-t",0);
- // once the gap shows the whole animation (REST), it drifts down at half the page's rate
- ind.style.setProperty("--ptr-y",Math.max(px-REST,0)*.5+"px");
- l1.style.transform="translateX("+(-280*(1-p))+"px)";l2.style.transform="translateX("+(280*(1-p))+"px)";
- d.body.style.transition=tr;d.body.style.transform=px?"translateY("+px+"px)":"";
+ html.classList.toggle("hub-ptr-ease",!!ease);
+ html.style.setProperty("--ptr-px",px.toFixed(2));html.style.setProperty("--ptr-p",p.toFixed(3));html.style.setProperty("--ptr-t",t.toFixed(3));
+ if(state)html.setAttribute("data-ptr",state);
+ ind.classList.toggle("hub-ptr-armed",p>=1);
 }
+function clear(){html.removeAttribute("data-ptr");html.classList.remove("hub-ptr-ease")}
 d.addEventListener("touchstart",function(e){
  if(busy||e.touches.length!==1||blocked(e.target)){y0=null;return}
  y0=e.touches[0].clientY;pull=0;live=false;hit=false;
@@ -65,23 +66,22 @@ d.addEventListener("touchstart",function(e){
 d.addEventListener("touchmove",function(e){
  if(y0===null||busy)return;
  var dy=e.touches[0].clientY-y0;
- if(!live){if(dy<=0){y0=null;return}live=true}
+ if(!live){if(dy<=0){y0=null;return}live=true;if(!ind)build();anchorTop()}
  e.preventDefault();
  // Trigger and travel are separate: the reload fires at TRIG px of thumb (2026-10-08: 336 -30%, then -40%),
  // while the page moves on a rubber band: easy at first, stiffer the further you go, never past MAX.
  // Elasticity halved 2026-10-08: the page closes half the gap between the band and the thumb.
  // ponytail: tune .5 for how much the band holds back, .571 for its curve, TRIG for when it fires
  pull=Math.max(dy,0);var band=MAX*(1-1/(pull*.571/MAX+1));
- draw(pull-(pull-band)*.5,false,Math.min(pull/TRIG,1));
+ // tension: past the trigger only, the mark swells a little, flattening toward a cap
+ set(pull-(pull-band)*.5,Math.min(pull/TRIG,1),pull>TRIG?1-1/((pull-TRIG)/150+1):0,"pull",false);
  if(pull>=TRIG&&!hit){hit=true;buzz()}else if(pull<TRIG)hit=false;
- // tension: past the trigger only, line and brackets thicken, flattening toward a cap
- ind.style.setProperty("--ptr-t",pull>TRIG?1-1/((pull-TRIG)/150+1):0);
 },{passive:false});
 function end(){
  if(!live){y0=null;return}
  live=false;y0=null;
- if(pull>=TRIG){busy=true;ind.classList.add("hub-ptr-go");draw(REST,true);check()}
- else draw(0,true);
+ if(pull>=TRIG){busy=true;set(REST,1,0,"go",true);check()}
+ else{set(0,0,0,"pull",true);setTimeout(clear,520)}
 }
 // One tick when the pull crosses the trigger. Android: vibrate. iOS Safari has no vibrate,
 // but since iOS 18 toggling a switch-style checkbox gives the system tick, so click a hidden one.
@@ -101,15 +101,15 @@ function check(){
  },function(){clearTimeout(t);flash(false)});
 }
 function flash(ok){
- ind.classList.remove("hub-ptr-go");ind.classList.add(ok?"hub-ptr-ok":"hub-ptr-bad");
+ set(REST,1,0,ok?"ok":"bad",true);
  setTimeout(function(){
   if(ok){location.reload();return}
-  ind.classList.remove("hub-ptr-bad");busy=false;draw(0,true);
+  set(0,0,0,"bad",true);setTimeout(function(){clear();busy=false},520);
  },ok?600:1100);
 }
 d.addEventListener("touchend",end);d.addEventListener("touchcancel",function(){pull=0;end()});
 // a reload restored from the back/forward cache comes back mid-spin
-addEventListener("pageshow",function(e){if(e.persisted&&ind){busy=false;ind.classList.remove("hub-ptr-go","hub-ptr-ok","hub-ptr-bad");draw(0,false)}});
+addEventListener("pageshow",function(e){if(e.persisted&&ind){busy=false;set(0,0,0,null,false);clear()}});
 })();</script>"""
 
 

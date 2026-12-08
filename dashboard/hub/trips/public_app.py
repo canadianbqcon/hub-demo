@@ -225,6 +225,8 @@ _STATIC_ALLOW = frozenset({
     # here, every guest page 404'd on the script (2026-11-03)
     "css/liquid-scrollbar.css",
     "js/liquid-scrollbar.js",
+    "js/liquid-select.js",  # theme-switch.js injects it on every page (liquid select menu)
+    "js/hub-tooltip.js",  # theme-switch.js injects it on every page (hover tooltip)
     # the shared top bar is React (topbar.jsx, served by its own route below)
     "vendor/react.production.min.js",
     "vendor/react-dom.production.min.js",

@@ -31,6 +31,8 @@ from __future__ import annotations
 import ast
 import json
 import os
+import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -128,13 +130,11 @@ def decode(text: str) -> dict:
     return out
 
 
-def call(tool: str, timeout: float = TIMEOUT, **args) -> dict:
-    """One JSON-RPC tool call, decoded. Raises on anything that is not an answer."""
-    game_name, _, tag_line = RIOT_ID.partition("#")
+def rpc(tool: str, timeout: float = TIMEOUT, **args) -> str:
+    """One JSON-RPC tool call, undecoded: the first content text. Raises on anything that is not an answer."""
     body = json.dumps({
         "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {"name": tool, "arguments": dict(
-            game_name=game_name, tag_line=tag_line, region=REGION, **args)},
+        "params": {"name": tool, "arguments": args},
     }).encode()
     req = urllib.request.Request(ENDPOINT, data=body, headers={
         "Content-Type": "application/json",
@@ -144,7 +144,88 @@ def call(tool: str, timeout: float = TIMEOUT, **args) -> dict:
         payload = json.loads(r.read().decode())
     if "error" in payload:
         raise RuntimeError(payload["error"].get("message", "op.gg error"))
-    return decode(payload["result"]["content"][0]["text"])
+    result = payload["result"]
+    text = next((c.get("text") for c in result.get("content") or [] if isinstance(c, dict) and c.get("type", "text") == "text" and c.get("text") is not None), None)
+    if result.get("isError") or text is None:
+        raise RuntimeError(text or "op.gg error")
+    return text
+
+
+def call(tool: str, timeout: float = TIMEOUT, **args) -> dict:
+    """One JSON-RPC tool call for the League summoner, decoded."""
+    game_name, _, tag_line = RIOT_ID.partition("#")
+    return decode(rpc(tool, timeout, **{"game_name": game_name, "tag_line": tag_line, "region": REGION, **args}))
+
+
+_TAG_FIELDS = ["data.summoner.level", "data.summoner.league_stats[].{game_type,win,lose}"]
+_TAG_MATCH_FIELDS = ["data.game_history[].game_type",
+                     "data.game_history[].participants[].champion_name",
+                     "data.game_history[].participants[].stats.result"]
+_RANKED = ("SOLORANKED", "FLEXRANKED")
+_TAG_TIMEOUT = 5
+_TAG_RETRY = 60          # a roster whose every lookup failed is tried again after this many seconds
+_tags: dict = {}         # sorted roster -> {"state", "tags", "at", "thread"}; ponytail: newest few kept
+_tags_lock = threading.Lock()
+
+
+def _tag_profile(riot_id: str) -> dict:
+    """Two calls for the tag rule: the profile (level, season ranked record) and the last
+    20 games of any queue, of which the ranked ones feed streak and one-trick."""
+    name, _, tag = riot_id.partition("#")
+    s = (call("lol_get_summoner_profile", timeout=_TAG_TIMEOUT, game_name=name, tag_line=tag,
+              desired_output_fields=_TAG_FIELDS).get("data") or {}).get("summoner") or {}
+    solo = next((r for r in s.get("league_stats") or [] if r.get("game_type") == "SOLORANKED"), {})
+    win, lose = solo.get("win") or 0, solo.get("lose") or 0
+    games = (call("lol_list_summoner_matches", timeout=_TAG_TIMEOUT, game_name=name, tag_line=tag,
+                  limit=20, desired_output_fields=_TAG_MATCH_FIELDS).get("data") or {}).get("game_history") or []
+    ranked = [(g.get("participants") or [{}])[0] for g in games if g.get("game_type") in _RANKED]
+    return {"level": s.get("level") if s.get("level") is not None else 999,
+            "ranked_games": win + lose, "ranked_wins": win,
+            "recent_results": ["W" if (p.get("stats") or {}).get("result") == "WIN" else "L" for p in ranked],
+            "recent_champs": [p.get("champion_name") for p in ranked]}
+
+
+def _tags_job(entry: dict, ids: list) -> None:
+    try:
+        _tags_run(entry, ids)
+    except Exception as e:  # noqa: BLE001 - never leave the roster 'pending' forever
+        print(f"opgg tags: job failed: {type(e).__name__}", file=sys.stderr)
+        entry.update(tags={i: ["?"] for i in ids}, state="failed", at=time.time())
+
+
+def _tags_run(entry: dict, ids: list) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from . import overlay_rules
+
+    def one(rid):
+        try:
+            return overlay_rules.tags(_tag_profile(rid))
+        except Exception as e:  # noqa: BLE001 - one player's failure is "?" for that player only
+            print(f"opgg tags: one player failed: {type(e).__name__}", file=sys.stderr)
+            return ["?"]
+    with ThreadPoolExecutor(max(len(ids), 1)) as pool:
+        out = dict(zip(ids, pool.map(one, ids)))
+    entry["tags"] = out
+    entry["state"] = "failed" if all(v == ["?"] for v in out.values()) else "done"
+    entry["at"] = time.time()
+
+
+def roster_tags(riot_ids) -> dict:
+    """{"state": pending|done|failed, "tags": {riotId: [tag]}} for a roster. The first
+    request for a roster starts a background fetch (one call per player, 5 s each);
+    later requests read the cache and make no calls."""
+    ids = sorted({str(i) for i in riot_ids if i})
+    key = tuple(ids)
+    with _tags_lock:
+        e = _tags.get(key)
+        if e is None or (e["state"] == "failed" and time.time() - e["at"] > _TAG_RETRY):
+            _tags.pop(key, None)
+            while len(_tags) >= 4:
+                _tags.pop(next(iter(_tags)))
+            e = _tags[key] = {"state": "pending", "tags": {}, "at": time.time()}
+            e["thread"] = threading.Thread(target=_tags_job, args=(e, ids), daemon=True)
+            e["thread"].start()
+        return {"state": e["state"], "tags": dict(e["tags"])}
 
 
 def _pct(win, lose):

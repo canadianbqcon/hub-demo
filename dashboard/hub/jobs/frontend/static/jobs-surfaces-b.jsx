@@ -224,6 +224,12 @@
     }, () => {});
   }
 
+  // live length against the form's cap; red once over (the form cuts the paste there)
+  function CharCount({ n, max }) {
+    if (!max) return null;
+    return <span className="rts-opt" style={n > max ? { color: "var(--danger, #d33)" } : undefined}>{`${n.toLocaleString()} / ${max.toLocaleString()} chars${n > max ? ` (${(n - max).toLocaleString()} over)` : ""}`}</span>;
+  }
+
   // { showCancel } is false for a still-blank required field: there's nothing to
   // restore, so a cancel button there would just reopen the same empty editor
   function AnswerControl({ a, f, showCancel }) {
@@ -269,6 +275,7 @@
       <div className="rts-choices">
         <textarea className="field-textarea" rows={Math.min(14, Math.max(2, Math.ceil(text.length / 90)))} placeholder="type your answer" aria-label={questionText(f)}
                   value={text} onChange={(e) => setText(e.target.value)} />
+        <CharCount n={text.trim().length} max={f.max_length} />
         <button type="button" className="hub-btn hub-btn--accent"
                 onClick={() => {
                   const v = text.trim();
@@ -501,7 +508,7 @@
         body = <div className="rts-a"><AnswerControl a={a} f={f} showCancel={true} /></div>;
       } else {
         body = (
-          <div className={`rts-a${ans ? "" : " is-muted"}`}>{ans || "left blank (optional)"}</div>
+          <div className={`rts-a${ans ? "" : " is-muted"}`}>{ans || "left blank (optional)"}{ans ? <CharCount n={ans.length} max={f.max_length} /> : null}</div>
         );
       }
       rows.push(

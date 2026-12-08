@@ -1,228 +1,206 @@
-/* recipes — module styles.
-   Tokens only: no color, spacing, or radius literal appears below. Per DESIGN.md the
-   accent carries action/selection/state and never decoration. */
+/* recipes — the gaming liquid build, same shell as /clash/ and /armory/.
+   gaming.css supplies the shell (.gaming-shell 3-row grid, .gaming-body scroller), the .gb
+   band and the .gx-slab content slabs; this file adds the blue tint (.g-rx)
+   and lays out what sits inside the slabs. Glass is the bar and the band; content
+   stays solid on the slabs. */
 
-/* base.css carries no `body` selector on purpose — it is theme-agnostic shared
-   behaviour only, so every module owns its own page skeleton (food.css:15,
-   jobs.css:12, trips.css:12 all do this). Without these two rules the page renders
-   in the browser's default serif on white and #recipes-root's overflow never
-   constrains, so the 123-card grid becomes one 7,700px wall. */
+/* Page skeleton the module owns (recipes/CLAUDE.md): base.css carries no `body` selector, so
+   without this the page renders in the browser's serif. gaming.css also sets one; this repeats
+   it so verify_frontend's SKELETON_PROBE holds even if that file changes. */
 body {
-  background: var(--bg); color: var(--fg);
+  margin: 0;
+  color: var(--fg);
   font-family: var(--font-body);
   font-feature-settings: var(--feat-text);
-  font-size: var(--fs-subhead); line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-  overflow: hidden;
-  transition: background 220ms ease-out, color 220ms ease-out;
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 
-.shell { grid-template-rows: auto minmax(0, 1fr); height: 100dvh; }
-#recipes-root { flex: 1 1 auto; overflow-y: auto; padding: var(--s-5) var(--s-6) var(--s-7); }
-
-/* ── shared ─────────────────────────────────────────────────────────────── */
-
-/* The JS toggles .rx-tray / .rx-grid / .rx-chips with the `hidden` property, and each
-   of those sets `display` below — an author `display` beats the UA [hidden] rule at any
-   specificity, so all three rendered while "hidden": an empty tray pinned to the bottom of
-   every index, and the full 123-card grid still under the pantry matcher. One backstop
-   here rather than a :not([hidden]) on each rule, so a future toggled element is covered. */
+/* The JS toggles .rx-tray / .rx-grid / .rx-chips with the `hidden` property, and each of
+   those sets `display` below; an author `display` beats the UA [hidden] rule at any
+   specificity, so they rendered while "hidden". One backstop for every toggled element. */
 [hidden] { display: none !important; }
 
-.rx-bar {
-  display: flex; align-items: center; gap: var(--s-3);
-  flex-wrap: wrap; margin-bottom: var(--s-5);
-}
-.rx-search {
-  flex: 1 1 260px; min-width: 0;
-  background: var(--bg-elev); color: var(--fg);
-  border: 1px solid var(--line); border-radius: var(--r);
-  padding: var(--s-2) var(--s-3); font: inherit;
-}
-.rx-search::placeholder { color: var(--fg-ghost); }
-.rx-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* ── tint: the Hub default blue ──────────────────────────────────────── */
+/* mark 051844 send-backs "use default blue" then "wheres the purple ish tint gradient": the
+   Hub default, no wallpaper retint. Same pair as liquid.css --lq-card (blue --lg-hue-1 into
+   indigo --lq-card-h2 94 92 230); the cards take --lq-card itself */
+.g-rx { --ga: #0a84ff; --gh1: 10 132 255; --gh3: 94 92 230; --gon: #ffffff; --gfill: 28 28 30; }
+.g-rx.gb { background: var(--lq-card); }   /* mark 051844 third send-back: "so saturated, I said the default": the band wears the plain Hub card, not a full-strength gradient */
 
-.rx-count { color: var(--fg-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rx { max-width: 1480px; margin: 0 auto; width: 100%; }
 
-.rx-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-bottom: var(--s-5); }
-.rx-chip {
-  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
-  height: var(--ctl-h, 28px); padding: 0 10px; white-space: nowrap;
-  background: var(--bg-elev-2, var(--bg-elev)); color: var(--fg-dim);
-  border: 0; border-radius: var(--r-pill); font: inherit; font-size: var(--fs-footnote); line-height: 1;
-  cursor: pointer; transition: background 160ms ease-out, color 160ms ease-out;
-}
-.rx-chip:hover { background: var(--bg-hover); color: var(--fg); }
-.rx-chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
-.rx-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.rx-chip .n { opacity: .65; margin-left: var(--s-1); font-variant-numeric: tabular-nums; }
+/* ── band ───────────────────────────────────────────────────────────────── */
+.rx-band { grid-template-columns: minmax(0, 1fr) auto; }
+.rx-band .gb-id p { max-width: 52ch; }
+.rx-band .gb-n { justify-content: flex-end; gap: 32px; }
+.rx-band .gb-n b { font-size: var(--fs-title); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rx-band .gb-n span { white-space: nowrap; }
 
-.rx-btn {
-  background: var(--bg-elev); color: var(--fg);
-  border: 1px solid var(--line); border-radius: var(--r);
-  padding: var(--s-2) var(--s-3); font: inherit; cursor: pointer;
-  transition: background 160ms ease-out;
-}
-.rx-btn:hover { background: var(--bg-hover); }
-.rx-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.rx-btn[data-primary] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
-.rx-btn[disabled] { opacity: .45; cursor: default; }
-
-.rx-empty { color: var(--fg-dim); padding: var(--s-7) 0; max-width: 65ch; }
-
-/* ── index grid ─────────────────────────────────────────────────────────── */
-
-.rx-grid {
-  display: grid; gap: var(--s-4);
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-}
-.rx-card {
-  display: flex; flex-direction: column;
-  background: var(--bg-elev); border: 1px solid var(--line);
-  border-radius: var(--r-card); overflow: hidden;
-  text-decoration: none; color: inherit; position: relative;
-  transition: background 160ms ease-out, border-color 160ms ease-out;
-}
-.rx-card:hover { background: var(--bg-hover); border-color: var(--line-strong); }
-.rx-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.rx-card[data-selected="true"] { border-color: var(--accent); }
-
-.rx-thumb {
-  aspect-ratio: 4 / 3; width: 100%; object-fit: cover;
-  background: var(--bg-elev-2); display: block;
-}
-.rx-thumb-none { aspect-ratio: 4 / 3; background: var(--bg-elev-2); display: block; }
-.rx-card-body {
-  padding: var(--s-3); display: flex; flex-direction: column; gap: var(--s-1);
-  flex: 1 1 auto;
-}
-/* min-content floor is the longest unbreakable token — "Chickpea/Garbanzo" pushed a
-   163px card to 181px at 390px wide. Breaking anywhere lowers the floor; a min-width
-   would not. */
-.rx-card-title { font-family: var(--font-display); line-height: 1.25; overflow-wrap: anywhere; }
-.rx-card-meta {
-  margin-top: auto; padding-top: var(--s-1);
-  color: var(--fg-dim); font-size: var(--fs-footnote);
-  font-variant-numeric: tabular-nums; display: flex; gap: var(--s-2); flex-wrap: wrap;
-}
-
-.rx-pick {
-  position: absolute; top: var(--s-2); right: var(--s-2);
-  width: var(--ctl-h, 28px); height: var(--ctl-h, 28px); border-radius: var(--r-pill);
-  border: 0; background: var(--bg-elev-2, var(--bg-elev));
-  color: var(--fg-dim); cursor: pointer; line-height: 1;
-  display: flex; align-items: center; justify-content: center;
-}
-.rx-pick[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
-.rx-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* selection tray — appears only when something is picked */
-.rx-tray {
-  position: sticky; bottom: 0; margin-top: var(--s-5);
-  display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap;
-  background: var(--bg-elev-2); border: 1px solid var(--line-strong);
-  border-radius: var(--r-card); padding: var(--s-3) var(--s-4);
-}
-.rx-tray strong { font-variant-numeric: tabular-nums; }
-
-/* ── detail ─────────────────────────────────────────────────────────────── */
-
-/* Full bleed and left-anchored, same as the index grid and the topbar above it. A
-   900px column centred in a 2560 window is a strip stranded in white space; capped
-   at 900 and pinned left it wastes the other 1660. The measure is held by the text
-   itself instead, below. */
-.rx-detail { width: 100%; }
-.rx-back { color: var(--fg-dim); text-decoration: none; font-size: var(--fs-subhead); }
+/* detail band: the photo, then the dish name with its numbers under it */
+.rx-dband { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.rx-dband.no-photo { grid-template-columns: minmax(0, 1fr); }
+.rx-hero { width: 200px; aspect-ratio: 1; object-fit: cover; border-radius: 20px; display: block;
+  box-shadow: 0 6px 24px rgb(0 0 0 / .35); }
+.rx-title { font: 700 var(--fs-large-title)/1.1 var(--font); letter-spacing: -.015em; margin: 0; overflow-wrap: anywhere; }
+/* the note's raw title, under the dish name: present, not shouting */
+.rx-origtitle { opacity: .78; font-size: var(--fs-footnote); line-height: 1.35; margin-top: 6px; max-width: 70ch; }
+.rx-dband .rx-sub { justify-content: flex-start; flex-wrap: wrap; gap: 10px 28px; margin-top: 16px; }
+.rx-dband .rx-sub b { font-size: var(--fs-body); white-space: normal; }
+.rx-back { display: inline-block; color: var(--fg-dim); font-size: var(--fs-footnote); padding: 2px 4px; }
 .rx-back:hover { color: var(--fg); }
 
-.rx-title { font-family: var(--font-display); margin: var(--s-3) 0 var(--s-2); line-height: 1.15; }
-/* the note's raw title, under the dish name on the detail page — present, not shouting */
-.rx-origtitle {
-  color: var(--fg-dim); font-size: var(--fs-subhead); line-height: 1.35;
-  margin: calc(var(--s-1) * -1) 0 var(--s-3); max-width: 65ch;
+/* ── controls ───────────────────────────────────────────────────────────── */
+.rx-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rx-tools .rx-chips { margin-top: 12px; }
+.rx-search {
+  flex: 1 1 260px; min-width: 0; height: 40px; box-sizing: border-box;
+  background: rgb(8 6 4 / .38); color: var(--fg);
+  border: 1px solid rgb(var(--gh1) / .30); border-radius: 14px; padding: 0 14px;
 }
+.rx-search::placeholder { color: var(--fg-faint); }
+.rx-search:focus-visible { outline: 2px solid var(--ga); outline-offset: 1px; }
+.rx-count { color: var(--fg-dim); font-size: var(--fs-footnote); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-.rx-sub {
-  color: var(--fg-dim); display: flex; gap: var(--s-3); flex-wrap: wrap;
-  font-variant-numeric: tabular-nums; margin-bottom: var(--s-4);
+.rx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.rx-chip {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  height: 30px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 999px;
+  background: rgb(var(--gh1) / .14); color: var(--fg-dim); font-size: var(--fs-footnote); line-height: 1;
+  cursor: pointer; transition: background 160ms ease-out, color 160ms ease-out;
 }
-.rx-hero { width: 100%; max-width: 520px; border-radius: var(--r-card); display: block; margin-bottom: var(--s-5); }
+.rx-chip:hover { background: rgb(var(--gh1) / .26); color: var(--fg); }
+.rx-chip[aria-pressed="true"], .rx-chip.is-on { background: var(--ga); color: var(--gon); font-weight: 600; }
+.rx-more { font-family: inherit; padding-right: 8px; }
+.rx-chip:focus-visible { outline: 2px solid var(--ga); outline-offset: 2px; }
+.rx-chip .n { opacity: .65; margin-left: 6px; font-variant-numeric: tabular-nums; }
 
-.rx-scaler {
-  display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap;
-  background: var(--bg-elev); border: 1px solid var(--line);
-  border-radius: var(--r-card); padding: var(--s-3); margin-bottom: var(--s-5);
+.rx-btn {
+  height: 40px; box-sizing: border-box; padding: 0 14px; border: 0; border-radius: 14px;
+  background: rgb(var(--gh1) / .18); color: var(--fg); font-weight: 500; cursor: pointer;
+  transition: background 160ms ease-out;
 }
-.rx-scaler label { color: var(--fg-dim); }
-.rx-scaler input[type="number"] {
-  width: 5em; background: var(--bg); color: var(--fg);
-  border: 1px solid var(--line); border-radius: var(--r);
-  padding: var(--s-1) var(--s-2); font: inherit; font-variant-numeric: tabular-nums;
+.rx-btn:hover { background: rgb(var(--gh1) / .30); }
+.rx-btn:focus-visible { outline: 2px solid var(--ga); outline-offset: 1px; }
+.rx-btn[data-primary] { background: var(--ga); color: var(--gon); font-weight: 600; }
+.rx-btn[disabled] { opacity: .45; cursor: default; }
+
+.rx-empty { color: var(--fg-dim); padding: 24px 4px; max-width: 65ch; }
+
+/* ── index grid: each card is a small slab with the photo on top ────────── */
+.rx-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.rx-card {
+  --fg: #eef2f6; --fg-dim: rgb(238 242 246 / .74);
+  display: flex; flex-direction: column; position: relative; overflow: hidden;
+  border-radius: 22px; color: var(--fg); box-shadow: var(--lq-slab-shade);
+  background: var(--lq-card);
+  transition: transform 160ms ease-out, box-shadow 160ms ease-out;
 }
-.rx-note { color: var(--fg-dim); font-size: var(--fs-footnote); flex-basis: 100%; }
+.gx a.rx-card { color: var(--fg); }
+.rx-card:hover { transform: translateY(-2px); }
+/* detail crumb is a link back to the index: crumb colour, no UA purple underline */
+.shell .crumb a { color: inherit; text-decoration: none; }
+.shell .crumb a:hover { color: var(--ga, inherit); }
+.rx-card:focus-visible { outline: 2px solid var(--ga); outline-offset: 2px; }
+.rx-card[data-selected="true"] { box-shadow: var(--lq-slab-shade), inset 0 0 0 2px var(--ga); }
+/* One card anatomy on both branches: the photo or an empty tinted slot on top, the title
+   and meta in .rx-card-body. Never put the title in the thumb slot. */
+.rx-thumb { aspect-ratio: 4 / 3; width: 100%; object-fit: cover; display: block; background: rgb(255 255 255 / .05); }
+.rx-thumb-none { aspect-ratio: 4 / 3; display: block;
+  background: rgb(255 255 255 / .05); }
+.rx-card-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; }
+/* min-content floor is the longest unbreakable token ("Chickpea/Garbanzo" pushed a 163px
+   card to 181px at 390px); breaking anywhere lowers the floor, a min-width would not */
+.rx-card-title { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.rx-card-meta { margin-top: auto; padding-top: 4px; color: var(--fg-dim); font-size: var(--fs-footnote);
+  font-variant-numeric: tabular-nums; display: flex; gap: 10px; flex-wrap: wrap; }
 
-.rx-cols { display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
-  gap: var(--s-6); align-items: start; }
-/* Directions are prose: the column may be 1600px, the line must not be. */
-.rx-steps { max-width: 80ch; }
-.rx-h { font-family: var(--font-display); margin: 0 0 var(--s-3); }
-
-.rx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-1); }
-.rx-item { display: flex; gap: var(--s-2); align-items: flex-start; padding: var(--s-1) 0; cursor: pointer; }
-.rx-item input { margin-top: .3em; accent-color: var(--accent); flex: 0 0 auto; }
-.rx-item[data-done="true"] span { color: var(--fg-ghost); text-decoration: line-through; }
-.rx-steps { counter-reset: step; }
-.rx-steps .rx-item::before {
-  counter-increment: step; content: counter(step);
-  color: var(--fg-ghost); font-variant-numeric: tabular-nums;
-  min-width: 1.6em; flex: 0 0 auto;
+.rx-pick {
+  position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; border-radius: 999px; border: 0;
+  background: rgb(12 9 6 / .62); color: #fff; cursor: pointer; line-height: 1; font-size: var(--fs-body);
+  display: flex; align-items: center; justify-content: center;
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
 }
+.rx-pick[aria-pressed="true"] { background: var(--ga); color: var(--gon); font-weight: 700; }
+.rx-pick:focus-visible { outline: 2px solid var(--ga); outline-offset: 2px; }
 
-/* a quantity the scaler could not fully account for — visible, never silent */
-.rx-flag {
-  color: var(--warn); border-bottom: 1px dotted var(--warn);
-  cursor: help; margin-left: var(--s-1); font-size: var(--fs-footnote);
+/* selection tray: appears only when something is picked; glass, like the bar */
+.rx-tray {
+  position: sticky; bottom: 12px; z-index: 2;
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 10px 12px 10px 18px; border-radius: 22px; color: #fff;
+  background: rgb(30 22 16 / .72); box-shadow: var(--lq-slab-shade), inset 0 0 0 1px rgb(var(--gh1) / .45);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
 }
-
-.rx-notes { margin-top: var(--s-6); max-width: 65ch; white-space: pre-wrap; color: var(--fg-dim); }
-.rx-src { margin-top: var(--s-5); font-size: var(--fs-subhead); }
-.rx-src a { color: var(--accent); }
+.rx-tray strong { font-variant-numeric: tabular-nums; color: var(--ga); }
 
 /* ── pantry ─────────────────────────────────────────────────────────────── */
-
+.rx-pantry { display: flex; flex-direction: column; gap: 12px; }
 .rx-pantry textarea {
-  width: 100%; min-height: 5em; resize: vertical;
-  background: var(--bg-elev); color: var(--fg);
-  border: 1px solid var(--line); border-radius: var(--r);
-  padding: var(--s-3); font: inherit;
+  width: 100%; box-sizing: border-box; min-height: 6em; resize: vertical;
+  background: rgb(var(--gfill) / .80); color: var(--fg); box-shadow: var(--lq-slab-shade);
+  border: 1px solid rgb(var(--gh1) / .30); border-radius: 22px; padding: 14px 16px;
 }
-.rx-pantry textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.rx-cov { font-variant-numeric: tabular-nums; color: var(--accent); }
+.rx-pantry textarea:focus-visible { outline: 2px solid var(--ga); outline-offset: 1px; }
+.rx-cov { font-variant-numeric: tabular-nums; color: var(--ga); font-weight: 600; }
+
+/* ── detail ─────────────────────────────────────────────────────────────── */
+.rx-detail { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+.rx-scaler { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rx-scaler label { color: var(--fg-dim); }
+.rx-scaler input[type="number"] {
+  width: 5em; height: 40px; box-sizing: border-box; padding: 0 10px; border-radius: 12px;
+  background: rgb(8 6 4 / .38); color: var(--fg); border: 1px solid rgb(var(--gh1) / .30);
+  font-variant-numeric: tabular-nums;
+}
+.rx-scaler input[type="number"]:focus-visible { outline: 2px solid var(--ga); outline-offset: 1px; }
+.rx-note { color: var(--fg-dim); font-size: var(--fs-footnote); flex-basis: 100%; margin-top: 6px; }
+
+.rx-cols { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.rx-h { margin: 0 0 10px; font-size: var(--fs-caption); letter-spacing: .09em; text-transform: uppercase;
+  color: var(--ga); font-weight: 600; }
+
+.rx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rx-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; cursor: pointer;
+  border-top: 1px solid rgb(var(--gh1) / .18); line-height: 1.5; }
+.rx-item:first-child { border-top: 0; }
+.rx-item input { margin-top: .3em; accent-color: var(--ga); flex: 0 0 auto; }
+.rx-item[data-done="true"] span { color: var(--fg-faint); text-decoration: line-through; }
+/* Directions are prose: the column may be 1100px, the line must not be */
+.rx-steps { counter-reset: step; max-width: 80ch; }
+.rx-steps .rx-item::before {
+  counter-increment: step; content: counter(step);
+  color: var(--ga); font-weight: 600; font-variant-numeric: tabular-nums; min-width: 1.6em; flex: 0 0 auto;
+}
+
+/* a quantity the scaler could not fully account for: visible, never silent */
+.rx-flag { color: var(--ga); cursor: help; margin-left: 4px; font-size: var(--fs-footnote); }
+
+.rx-tail { display: flex; flex-direction: column; gap: 14px; }
+.rx-notes { max-width: 72ch; white-space: pre-wrap; color: var(--fg-dim); line-height: 1.6; }
+.rx-src { font-size: var(--fs-footnote); color: var(--fg-dim); }
+.gx .rx-src a { color: var(--ga); }
 
 /* ── responsive ─────────────────────────────────────────────────────────────
-   Breakpoints fire where a column stops FITTING, not where it stops feeling roomy.
-   The two-column detail needs 240px of ingredients + var(--s-6) + a readable
-   directions measure; below ~760px that no longer holds, so it stacks.
-   Per wiki/patterns/dashboard-responsive-layout: on a phone the DOCUMENT scrolls —
-   no inner pane keeps its own scrollbar. */
-
+   Breakpoints fire where a column stops FITTING. The two-column detail needs 260px of
+   ingredients plus a readable directions measure; below ~760px it stacks. On a phone the
+   DOCUMENT scrolls (gaming.css releases the shell at 640px). */
 @media (max-width: 760px) {
-  .rx-cols { grid-template-columns: 1fr; gap: var(--s-5); }
+  .rx-cols { grid-template-columns: minmax(0, 1fr); }
 }
-
-@media (max-width: 560px) {
-  #recipes-root { padding: var(--s-4) var(--s-4) var(--s-6); overflow-y: visible; }
-  body { overflow: auto; }
-  .shell { height: auto; min-height: 100%; }
-  .rx-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s-3); }
-  .rx-hero { max-width: 100%; }
+@media (max-width: 640px) {
+  .rx-band { grid-template-columns: minmax(0, 1fr); }
+  .rx-band .gb-n { justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .rx-band .gb-n b { font-size: var(--fs-body); }
+  .rx-dband { grid-template-columns: minmax(0, 1fr); }
+  .rx-hero { width: 100%; aspect-ratio: 4 / 3; }
+  .rx-title { font-size: var(--fs-title); }
+  .rx-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
   /* cook mode on a phone: bigger tap targets, the one place density loses */
-  .rx-item { padding: var(--s-2) 0; }
+  .rx-item { padding: 11px 0; }
   .rx-item input { width: 1.15em; height: 1.15em; }
-  .rx-tray { position: sticky; bottom: var(--s-2); }
 }
-
 @media (prefers-reduced-motion: reduce) {
   .rx-chip, .rx-card, .rx-btn { transition: none; }
+  .rx-card:hover { transform: none; }
 }

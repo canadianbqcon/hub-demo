@@ -61,7 +61,8 @@
       if (S.cards !== c) return;
       const sig = stageSig(cur, lock, c.step);
       if (sig === c.sig) { rerender(); return; }
-      S.cards = Object.assign({}, c, { gen: ++S.gen, build: b, cur: cur, lock: lock, sig: sig });
+      // the interview keeps its gen: a remount would drop the unsent words in the other cards' boxes
+      S.cards = Object.assign({}, c, { gen: c.step.kind === "interview" ? c.gen : ++S.gen, build: b, cur: cur, lock: lock, sig: sig });
       rerender();
     });
   }
@@ -70,13 +71,31 @@
      spec sign-off). Coming back to the tab reloads, and reopens the build at its default
      stage when its steps changed; otherwise the open card (and any typed comment) is kept. */
   function stepsSig(b) { return b ? b.steps.map((s) => s.path).join("|") : ""; }
+  /* Also the list's live refresh (mark 053022 #2): every 15 s while the tab is visible, on window
+     focus and on a hub:notify event, the same cadence as the bell. */
+  const ivOf = (slug) => { const b = UI.buildOf(slug); return b && b.steps.find((s) => s.kind === "interview"); };
+  /* Refetch the open interview and patch its cards in place (same gen, so each card keeps its own
+     unsent words). A failed or malformed read patches d to null; the card then names the error. */
+  function reloadInterview(at) {
+    return fetch(`${API}/interview?build=${encodeURIComponent(at.slug)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((d) => {
+      const c = S.cards;
+      if (c && c.kind === "stage" && c.step.kind === "interview" && isAt(at) && !S.hist) { S.cards = Object.assign({}, c, { d: d }); rerender(); }
+    });
+  }
   function onVisible() {
     if (document.hidden || S.busy) return;
     const before = S.cur && stepsSig(UI.buildOf(S.cur.slug));
-    loadAll().then(() => {
+    const iv0 = S.cur && ivOf(S.cur.slug), iv = iv0 && { path: iv0.path, sha256: iv0.sha256, open: iv0.open };
+    loadAll(true).then(() => {
+      refreshWalk();
       if (!S.cur || S.hist) return;
       if (stepsSig(UI.buildOf(S.cur.slug)) !== before) selectBuild(S.cur.slug, null, false);
-      else renderRail();
+      else {
+        // the track's subs ("N left") come from the list just reloaded, not from the open cards
+        if (S.track && S.track.slug === S.cur.slug) paintTrack(UI.buildOf(S.cur.slug), S.track.key);
+        renderRail();
+        if (S.cur.key === "interview" && UI.interviewChanged(iv, ivOf(S.cur.slug))) reloadInterview(S.cur);
+      }
     });
   }
 
@@ -146,10 +165,11 @@
 
   /* Four fetches in parallel. A failed one keeps what loaded before (empty on the
      first load) and is named in the status bar, so a half-loaded page says so. */
-  function loadAll() {
-    setStatus("loading builds…");
+  /* quiet: the background refresh, which leaves the status bar alone unless a fetch failed */
+  function loadAll(quiet) {
+    if (!quiet) setStatus("loading builds…");
     const src = [["specs", `${API}/docs?kind=spec`], ["plans", `${API}/docs?kind=plan`],
-      ["options", `${API}/options`], ["history", `${API}/history`], ["marks", "/marks/api/walk/sessions"]];
+      ["interviews", `${API}/interviews`], ["options", `${API}/options`], ["history", `${API}/history`], ["marks", "/marks/api/walk/sessions"]];
     return Promise.all(src.map((s) => fetch(s[1]).then((r) => {
       if (!r.ok) throw new Error(s[0]);
       return r.json();
@@ -158,12 +178,13 @@
       src.forEach((s, i) => {
         if (res[i]) S[s[0]] = res[i]; else missing.push(s[0]);
       });
-      if (res[3]) S.history = S.history.concat(S.pend);
+      if (res[4]) S.history = S.history.concat(S.pend);
       S.failed = missing;
       UI.groupBuilds();
       rerender();
       loadNames();
-      setStatus(missing.length ? `failed to load ${missing.join(", ")}` : "");
+      if (missing.length) setStatus(`failed to load ${missing.join(", ")}`);
+      else if (!quiet) setStatus("");
     });
   }
 
@@ -309,6 +330,29 @@
 
   // ── marks walk-through: ?walk=<session>, one card per fixed mark, his Close / Send back ──
 
+  /* The live refresh for an open walk: the sidebar moved a mark to Waiting while its card still said
+     "not fixed yet", drawn before Claude set it (mark 024104 #1). Re-reads the marks in place, keeping
+     their order; only a card whose state changed remounts (its key carries walkSig), so a typed answer elsewhere stays. */
+  function refreshWalk() {
+    const c = S.cards;
+    if (!c || c.kind !== "walk") return;
+    fetch(`/marks/api/walk?session=${encodeURIComponent(c.session)}`).then((r) => r.json()).then((d) => {
+      if (S.cards !== c || d.error) return;
+      const by = {};
+      d.marks.forEach((m) => { by[m.n] = m; });
+      const ms = c.marks.filter((m) => by[m.n]).map((m) => by[m.n]).concat(d.marks.filter((m) => !c.marks.some((o) => o.n === m.n)));
+      if (ms.map(walkSig).join("\n") === c.marks.map(walkSig).join("\n")) return;
+      S.walk = d; S.cards = { ...c, marks: ms };
+      rerender();
+      walkStatus(c.session, d.marks);
+    }).catch(() => {});
+  }
+  function walkStatus(session, marks) {
+    const n = marks.filter((m) => (m.status === "fixed" || (m.status === "fixing" && m.fix_note && !m.reply && !m.options)) && !S.markHeld[`${session}:${m.n}`]).length;
+    setStatus(n ? `${n} marks waiting on you` : "not fixed yet, nothing to check");
+  }
+  const walkSig = (m) => [m.n, m.status, m.fix_note, m.reply, m.options].join("\u0001");
+
   function showWalk(session) {
     clearSelection();
     const gen = S.gen;
@@ -322,13 +366,14 @@
       if (gen !== S.gen) return;
       if (d.error) { showEmpty(d.error); return; }
       if (!d.marks.length) { showEmpty("nothing left to look at", "every mark in this round is closed"); return; }
-      S.cards = { kind: "walk", gen: gen, session: session, marks: d.marks };
+      S.walk = d; S.walkF = "all";
+      // waiting on him first, sorted once at load so a card he just answered does not jump away
+      const ms = d.marks.slice().sort((a, b) => UI.WALK_RANK[UI.walkState(a)] - UI.WALK_RANK[UI.walkState(b)] || a.n - b.n);
+      S.cards = { kind: "walk", gen: gen, session: session, marks: ms };
       // the head names the page(s) the marks are on; the date moves to the head's bottom strip
       S.head = { sub: "Marks walk-through", title: UI.walkPages(d.marks).join(", "), tip: session };
-      S.walk = d;
       rerender();
-      const n = d.marks.filter((m) => m.status === "fixed" && !S.markHeld[`${session}:${m.n}`]).length;
-      setStatus(n ? `${n} marks waiting on you` : "not fixed yet, nothing to check");
+      walkStatus(session, d.marks);
     }).catch(() => { showEmpty("couldn't load the walk-through"); });
   }
 
@@ -360,7 +405,7 @@
     return true;
   }
 
-  Object.assign(UI, { isAt, reopen, refresh, redraw, selectBuild, selectRow });
+  Object.assign(UI, { isAt, reopen, refresh, redraw, reloadInterview, selectBuild, selectRow });
 
   // ── the page ─────────────────────────────────────────────────────────────
 
@@ -369,7 +414,7 @@
     if (!c) return null;
     if (c.kind === "history") return <UI.HistoryView rows={c.rows} />;
     if (c.kind === "idle") return <UI.IdleCards />;
-    if (c.kind === "walk") return c.marks.map((m) => <UI.WalkCard key={`${c.gen}-${m.n}`} session={c.session} m={m} />);
+    if (c.kind === "walk") return c.marks.filter(UI.walkShown).map((m) => <UI.WalkCard key={`${c.gen}-${walkSig(m)}`} session={c.session} m={m} />);
     return <UI.StageCards key={c.gen} stage={c} />;
   }
 
@@ -383,6 +428,9 @@
     useEffect(() => {
       $("wb-root").setAttribute("data-react-mounted", "workbench");
       document.addEventListener("visibilitychange", onVisible);
+      window.addEventListener("focus", onVisible);
+      document.addEventListener("hub:notify", onVisible);
+      const iv = setInterval(onVisible, 15000);
       window.addEventListener("popstate", fromUrl);
       loadAll().then(() => {
         const q = new URLSearchParams(location.search);
@@ -399,6 +447,9 @@
       });
       return () => {
         document.removeEventListener("visibilitychange", onVisible);
+        window.removeEventListener("focus", onVisible);
+        document.removeEventListener("hub:notify", onVisible);
+        clearInterval(iv);
         window.removeEventListener("popstate", fromUrl);
       };
     }, []);
@@ -431,10 +482,10 @@
                   <span tabIndex={-1} ref={(el) => { refs.headWrap = el; }}><span className="hub-e3p-head-sub" id="headSub">{S.head.sub}</span><span className="hub-e3p-head-sep" aria-hidden="true"></span><span className="hub-e3p-head-t" id="headTitle" title={S.head.tip || undefined}>{S.head.title}</span></span>
                   <div className="hub-e3p-head-acts" id="headActs">
                     {S.track ? <span className={`hub-pill${done === stages.length ? " is-good" : ""}`}><em>{done}</em>{` of ${stages.length} approved`}</span> : null}
-                    {S.walk && !S.hist ? <UI.WalkPill marks={S.walk.marks} /> : null}
                   </div>
                 </div>
                 {S.walk && !S.hist ? <UI.WalkHead walk={S.walk} /> : null}
+                {S.track && !S.walk && !S.hist ? <UI.BuildHead track={S.track} name={S.head.title} /> : null}
                 <div className="hub-tabs hub-e3p-stages" id="stages" hidden={S.hist || !S.track}>
                   {S.track ? <UI.StageTrack track={S.track} /> : null}
                 </div>

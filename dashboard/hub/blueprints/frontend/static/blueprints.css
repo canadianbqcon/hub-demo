@@ -126,9 +126,11 @@ body {
 .el-tokens { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--s-2); }
 .el-token {
   font-family: ui-monospace, monospace; font-size: var(--fs-caption);
-  color: var(--accent); border: 1px solid var(--line-soft);
-  border-radius: var(--r-pill); padding: 1px 7px;
+  color: var(--accent);
 }
+/* a plain comma list, not pills: a component can name 15+ tokens ("No chip floods, ever") */
+.el-tokens { gap: 2px 0; }
+.el-token:not(:last-child)::after { content: ","; color: var(--fg-faint); margin-right: .5em; }
 .el-copy {
   font-family: var(--font-body); font-size: var(--fs-caption);
   box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;

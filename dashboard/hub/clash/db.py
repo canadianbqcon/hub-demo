@@ -28,6 +28,7 @@ def accounts(c) -> list[dict]:
     return [dict(r) for r in c.execute("SELECT tag, name, th_level FROM account ORDER BY position, name COLLATE NOCASE, tag")]
 
 FACILITIES = ("builder", "lab", "pet_house")
+TOWN_HALL = 1000001  # game-data id; a hall upgrade on the timeline gates the next hall's levels (mark 2026-11-16-015441 #1)
 
 
 class FacilityFull(Exception):
@@ -90,10 +91,12 @@ def apply_due(c: sqlite3.Connection, now: str) -> list[dict]:
 
 
 def start_upgrade(c: sqlite3.Connection, tag: str, data_id: int, from_level: int, facility: str,
-                  finishes_at: str, source: str = "tap") -> int:
-    """Start a timer; FacilityFull when the facility has no free slot."""
+                  finishes_at: str, source: str = "tap", extra: int = 0) -> int:
+    """Start a timer; FacilityFull when the facility has no free slot. extra=1: the goblin slot."""
     if facility not in FACILITIES:
         raise ValueError(f"unknown facility {facility!r}")
+    if extra and facility == "pet_house":
+        raise ValueError("the pet house has no goblin slot")
     _begin(c)
     limit = 1
     if facility == "builder":
@@ -101,15 +104,29 @@ def start_upgrade(c: sqlite3.Connection, tag: str, data_id: int, from_level: int
         if row is None:
             raise ValueError(f"unknown account {tag!r}")
         limit = row["builders"]
-    busy = c.execute("SELECT COUNT(*) FROM upgrade WHERE tag=? AND facility=?", (tag, facility)).fetchone()[0]
+    if extra:  # its own slot, one per facility, beside the regular ones
+        busy = c.execute("SELECT COUNT(*) FROM upgrade WHERE tag=? AND facility=? AND extra=1", (tag, facility)).fetchone()[0]
+        limit = 1
+    else:
+        busy = c.execute("SELECT COUNT(*) FROM upgrade WHERE tag=? AND facility=? AND extra=0", (tag, facility)).fetchone()[0]
     if busy >= limit:
-        raise FacilityFull(f"{facility} full ({busy}/{limit})")
+        raise FacilityFull(f"{facility} {'goblin slot ' if extra else ''}full ({busy}/{limit})")
     uid = c.execute(
-        "INSERT INTO upgrade (tag, data_id, from_level, facility, finishes_at, source) VALUES (?,?,?,?,?,?)",
-        (tag, data_id, from_level, facility, finishes_at, source),
+        "INSERT INTO upgrade (tag, data_id, from_level, facility, finishes_at, source, extra, slot) VALUES (?,?,?,?,?,?,?,?)",
+        (tag, data_id, from_level, facility, finishes_at, source, extra, None if extra else free_slot(c, tag, facility)),
     ).lastrowid
     notify_glue.scheduled({"tag": tag, "data_id": data_id, "from_level": from_level, "finishes_at": finishes_at})
     return uid
+
+
+def free_slot(c: sqlite3.Connection, tag: str, facility: str, want=None, skip=None) -> int:
+    """The builder row a new timer takes (2026-11-16 builder lock): `want` (the row its queued plan was locked to)
+    when no other running timer holds it, else the lowest row no running timer holds. `skip`: the timer itself."""
+    held = {r[0] for r in c.execute("SELECT slot FROM upgrade WHERE tag=? AND facility=? AND extra=0 "
+                                    "AND slot IS NOT NULL AND id IS NOT ?", (tag, facility, skip))}
+    if isinstance(want, int) and want >= 0 and want not in held:
+        return want
+    return next(i for i in range(len(held) + 1) if i not in held)
 
 
 def edit_finish(c: sqlite3.Connection, upgrade_id: int, finishes_at: str, keep_boosts: bool = False) -> None:
@@ -171,31 +188,222 @@ def speed_up(c: sqlite3.Connection, upgrade_id: int, rate: int, now: str, secs: 
     return fin
 
 
-def schedule(queue: list[dict], running: list[dict], builders: int, now: str) -> list[dict]:
-    """Place queued items (in position order, each with facility and secs) on lanes. Lane i of a facility
-    starts free at its i-th running upgrade's finish (running sorted by finishes_at, as the timeline draws
-    them), or now; each item takes the lane that frees first. Returns the items with lane, start, end."""
+def live_boosts(c: sqlite3.Connection, tag: str, facility: str, now: str) -> list:
+    """The facility's potion and snack windows still running at `now` (not helpers, which work one timer), clipped to
+    now: [(kind, start, end, extra)]. Read off boost_window, which outlives the timers a potion first touched."""
     t0 = parse(now).timestamp()
+    return sorted((r["kind"], max(parse(r["starts_at"]).timestamp(), t0), parse(r["until"]).timestamp(), r["extra"])
+                  for r in c.execute("SELECT * FROM boost_window WHERE tag=? AND facility=? AND until > ?", (tag, facility, now)))
+
+
+def inherit_boosts(c: sqlite3.Connection, upgrade_id: int, now: str) -> str | None:
+    """A timer started mid-boost runs under what is left of the facility's potions and snacks; None when none is live."""
+    u = c.execute("SELECT tag, facility, finishes_at FROM upgrade WHERE id=?", (upgrade_id,)).fetchone()
+    t0 = parse(now).timestamp()
+    wins = live_boosts(c, u["tag"], u["facility"], now)
+    if not wins:
+        return None
+    iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime(FMT)  # noqa: E731
+    for kind, a, b, x in wins:
+        c.execute("INSERT INTO speedup (upgrade_id, kind, extra, starts_at, until) VALUES (?, ?, ?, ?, ?)",
+                  (upgrade_id, kind, x, iso(a), iso(b)))
+    work = max(0.0, parse(u["finishes_at"]).timestamp() - t0)
+    fin = iso(round(_finish([(a, b, x) for _, a, b, x in wins], t0, work)))
+    edit_finish(c, upgrade_id, fin, keep_boosts=True)
+    return fin
+
+
+def unboost(c: sqlite3.Connection, speedup_id: int, now: str) -> bool:
+    """Take one boost window back (mark 2026-11-11-062119 #2): the work left when the window began (or now, if it
+    has not begun) is re-run without it. False when the window is gone (finished timer, typed-in time)."""
+    w = c.execute("SELECT * FROM speedup WHERE rowid=?", (speedup_id,)).fetchone()
+    if w is None:
+        return False
+    row = c.execute("SELECT finishes_at FROM upgrade WHERE id=?", (w["upgrade_id"],)).fetchone()
+    if row is None:
+        return False
+    rows = c.execute("SELECT rowid AS rid, * FROM speedup WHERE upgrade_id=?", (w["upgrade_id"],)).fetchall()
+    win = lambda r: (parse(r["starts_at"]).timestamp(), parse(r["until"]).timestamp(), r["extra"])  # noqa: E731
+    t = min(parse(now).timestamp(), parse(w["starts_at"]).timestamp())
+    work = _work([win(r) for r in rows], t, max(t, parse(row["finishes_at"]).timestamp()))
+    fin = _finish([win(r) for r in rows if r["rid"] != speedup_id], t, work)
+    c.execute("DELETE FROM speedup WHERE rowid=?", (speedup_id,))
+    edit_finish(c, w["upgrade_id"], datetime.fromtimestamp(round(fin), timezone.utc).strftime(FMT), keep_boosts=True)
+    return True
+
+
+# A helper works 1 hour, then rests 23 hours counted from when it was assigned (Supercell patch notes: "1 hour
+# every 23 hours ... Once the Builder's Apprentice has been assigned to help, the 23-hour cooldown begins").
+COOLDOWN = 23 * 3600
+
+
+def helper_plan(wins: list, now: float, fin: float, ready: float, extra: int) -> dict:
+    """A recurring helper (mark 2026-11-11-043645 #1), simulated: one hour at extra+1 x each time it is ready
+    (ready, then every 23 hours) until the timer is done. Returns each use's start, the projected finish, the seconds
+    the last use wastes (the timer ends inside its hour) and when the second-last use starts."""
+    wins, uses, t = list(wins), [], max(now, ready)
+    saved = 0.0
+    while t < fin:
+        work = _work(wins, t, fin)
+        wins.append((t, t + 3600, extra))
+        new = _finish(wins, t, work)
+        uses.append(t)
+        saved, fin, t = fin - new, new, t + COOLDOWN
+    return {"uses": uses, "finish": fin, "waste": round(extra * 3600 - saved) if uses else 0,
+            "second_last": uses[-2] if len(uses) > 1 else None}
+
+
+def helper_due(c: sqlite3.Connection, now: str, rate_of) -> int:
+    """Apply every recurring helper hour that came due (back-dated to its ready time), stepping ready_at 23 hours
+    each. rate_of(data_id, level) gives the helper's work rate. Run before apply_due. Returns uses applied."""
+    _begin(c)
+    n, t_now = 0, parse(now).timestamp()
+    iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime(FMT)  # noqa: E731
+    for h in c.execute("SELECT h.*, u.finishes_at FROM helper h JOIN upgrade u ON u.id = h.recur_upgrade_id").fetchall():
+        rate = rate_of(h["data_id"], h["level"])
+        t = parse(h["ready_at"]).timestamp() if h["ready_at"] else t_now
+        if not rate or t > t_now:
+            continue
+        fin = parse(h["finishes_at"]).timestamp()
+        while t <= t_now:
+            if t < fin:
+                fin = parse(speed_up(c, h["recur_upgrade_id"], rate + 1, iso(t), kind="helper")).timestamp()
+                n += 1
+            t += COOLDOWN
+        c.execute("UPDATE helper SET ready_at=? WHERE tag=? AND data_id=?", (iso(t), h["tag"], h["data_id"]))
+    return n
+
+
+def schedule(queue: list[dict], running: list[dict], builders: int, now: str,
+             have: dict | None = None, secs_at=None, boosts: dict | None = None) -> list[dict]:
+    """Place queued items (in position order, each with facility and secs) on lanes. Lane i of a facility
+    starts free at the finish of the running upgrade whose `slot` is i, or now. An item upgrading a structure from level L needs a copy at L: an idle one (`have` maps
+    (data_id, level) to copies, upgrading ones included), or the copy a running or earlier queued L-1 upgrade
+    finishes. It never starts before that copy is ready, and takes the lane where it can start first: the
+    same builder right after, or another one held until then. A pinned item (after_q: right after that queued
+    item on its lane; after_u: first on the lane that running upgrade frees; pin_lane: first on that idle lane)
+    keeps that lane instead, waiting for it if it is later. Items sharing a `group` (a crafted defense's
+    modules) never overlap: one waits for the other. `secs_at(item, start_iso)` gives an item's duration at its
+    projected start (event and Gold Pass discounts); without it an item takes its own `secs`. `boosts` maps a facility
+    to its live potion and snack windows [(start, end, extra)]: an item starting inside one runs under what is left
+    of it, as a real start does (inherit_boosts). Returns the items with lane, start, end."""
+    t0 = parse(now).timestamp()
+    busy: dict = {}  # group -> time the group's running or placed upgrade ends
+    for u in running:
+        if u.get("group"):
+            busy[u["group"]] = max(busy.get(u["group"], t0), parse(u["finishes_at"]).timestamp())
     free = {}
+    # a goblin timer still makes its copy (ready below) but holds no lane
+    lanes_of = [u for u in running if not u.get("extra")]
+    ulane = {}  # running upgrade id -> its lane, for items pinned after it
     for f in FACILITIES:
-        fins = sorted(max(t0, parse(u["finishes_at"]).timestamp()) for u in running if u["facility"] == f)
-        n = max(builders, len(fins)) if f == "builder" else max(1, len(fins))
-        free[f] = fins + [t0] * (n - len(fins))
+        mine = sorted((u for u in lanes_of if u["facility"] == f), key=lambda u: parse(u["finishes_at"]).timestamp())
+        # builder lock (2026-11-16): a timer sits on its stored row (`slot`); one without (old rows, a duplicate)
+        # fills the lowest row nobody holds, in finish order
+        held = {u["slot"] for u in mine if isinstance(u.get("slot"), int)}
+        rows: dict = {}
+        for u in mine:
+            s = u.get("slot")
+            if not isinstance(s, int) or s in rows:
+                s = next(k for k in range(len(mine) + len(held) + 1) if k not in rows and k not in held)
+            rows[s] = u
+        ulane.update((u["id"], k) for k, u in rows.items() if "id" in u)
+        n = max([builders if f == "builder" else 1, len(mine)] + [k + 1 for k in rows])
+        free[f] = [max(t0, parse(rows[k]["finishes_at"]).timestamp()) if k in rows else t0 for k in range(n)]
+    # goblin lane: one per facility (builder, lab), free once that facility's running goblin timer ends
+    gfree = {f: max([t0] + [parse(u["finishes_at"]).timestamp() for u in running
+                            if u.get("extra") and u["facility"] == f]) for f in ("builder", "lab")}
+    placed: dict = {}  # queued id -> lane it got
+    key = lambda x, up=0: (x.get("data_id"), x.get("from_level", 0) + up)  # noqa: E731
+    ready: dict = {}  # (data_id, level) -> times a copy at that level is free to upgrade
+    for k, cnt in (have or {}).items():
+        ready[k] = [t0] * max(0, cnt - sum(key(u) == k for u in running))
+    made_on: dict = {}  # (level key, ready time) -> lane that makes that copy, so its next level stays on that builder
+    for u in running:
+        if "data_id" in u:
+            t = max(t0, parse(u["finishes_at"]).timestamp())
+            ready.setdefault(key(u, 1), []).append(t)
+            if u.get("id") in ulane:
+                made_on[(key(u, 1), t)] = ulane[u["id"]]
     out = []
     iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime(FMT)  # noqa: E731
-    for q in queue:
-        lanes = free[q["facility"]]
-        i = min(range(len(lanes)), key=lambda k: (lanes[k], k))
-        s = lanes[i]
-        lanes[i] = s + q["secs"]
-        out.append({**q, "lane": i, "start": iso(s), "end": iso(lanes[i])})
-    return out
+    # an item flagged needs_th levels past the current Town Hall: it starts no earlier than the hall upgrade's finish
+    hall = max([parse(u["finishes_at"]).timestamp() for u in running if u.get("data_id") == TOWN_HALL], default=None)
+    # `gate` (building, level): the item waits until that level exists; reach maps each level the timeline makes to when
+    reach = {key(u, 1): max(t0, parse(u["finishes_at"]).timestamp()) for u in running if "data_id" in u}
+    pending = list(enumerate(queue))
+    while pending:
+        # queue order, except a level waits for the queued item that produces its copy
+        # ponytail: O(n^2) over the queue; a village queues tens of items at most
+        # an item pinned after another queued item also waits for that one to be placed
+        wait = {p.get("id") for _, p in pending}
+        halls = any(p.get("data_id") == TOWN_HALL for _, p in pending)
+        ok = lambda q: ((ready.get(key(q))  # noqa: E731
+                         or not any(key(p, 1) == key(q) for _, p in pending))
+                        and not (q.get("needs_th") and halls)
+                        and not (q.get("gate") and tuple(q["gate"]) not in reach
+                                 and any(key(p, 1) == tuple(q["gate"]) for _, p in pending)))
+        j = next((j for j, (_, q) in enumerate(pending) if ok(q) and q.get("after_q") not in wait), None)
+        if j is None:
+            # a stored pin that puts level L after its own higher level can never be met: level order wins, pin dropped
+            hi = lambda q: any(p.get("id") == q.get("after_q") and p.get("data_id") == q.get("data_id")  # noqa: E731
+                               and p.get("from_level", 0) > q.get("from_level", 0) for _, p in pending)
+            j = next((j for j, (_, q) in enumerate(pending) if ok(q) and hi(q)), None)
+            if j is None:
+                j = 0
+            else:
+                pending[j] = (pending[j][0], {**pending[j][1], "after_q": None})
+        n, q = pending.pop(j)
+        pool = ready.get(key(q))
+        r = pool.pop(pool.index(min(pool))) if pool else t0
+        same = made_on.get((key(q), r)) if pool is not None else None
+        r = max(r, busy.get(q.get("group"), t0))
+        if q.get("needs_th") and hall:
+            r = max(r, hall)
+        if q.get("gate") and tuple(q["gate"]) in reach:
+            r = max(r, reach[tuple(q["gate"])])
+        if q.get("not_before"):  # a Town Hall not released yet: the bar sits at its release, gapped after now
+            r = max(r, parse(q["not_before"]).timestamp())
+        # a goblin row on a facility with no goblin lane (pet_house, refused by the routes) is placed as a plain item
+        goblin = bool(q.get("goblin")) and q["facility"] in gfree
+        lanes = [gfree[q["facility"]]] if goblin else free[q["facility"]]
+        # a pinned item keeps the lane he dropped it on: after a queued item, after a running timer, or an idle lane
+        pin = placed.get(q.get("after_q"))
+        if goblin:
+            pin = 0  # its one lane; after_u and pin_lane do not apply
+        elif pin is None and q.get("after_q") is None:
+            pin = ulane.get(q.get("after_u")) if q.get("after_u") is not None else q.get("pin_lane")
+        i = pin if isinstance(pin, int) and 0 <= pin < len(lanes) \
+            else min(range(len(lanes)), key=lambda k: (max(lanes[k], r), k != same, k))  # tie: the builder of its level below
+        s = max(lanes[i], r)
+        lanes[i] = _finish((boosts or {}).get(q["facility"], []), s, 0 if q.get("instant") else (secs_at(q, iso(s)) if secs_at else q["secs"]))
+        if goblin:
+            gfree[q["facility"]] = lanes[i]
+        if q.get("group"):
+            busy[q["group"]] = lanes[i]
+        ready.setdefault(key(q, 1), []).append(lanes[i])
+        if not goblin:
+            placed[q.get("id")] = i
+            made_on[(key(q, 1), lanes[i])] = i
+        reach.setdefault(key(q, 1), lanes[i])
+        if q.get("data_id") == TOWN_HALL:
+            hall = max(hall or 0, lanes[i])
+        out.append((n, {**q, "lane": "g" if goblin else i, "seq": len(out), "start": iso(s), "end": iso(lanes[i])}))
+    return [x for _, x in sorted(out, key=lambda t: t[0])]
 
 
-def boost(c: sqlite3.Connection, tag: str, facility: str, rate: int, now: str, kind: str = "") -> int:
-    """Speed up every running timer of one facility; returns how many moved."""
+def boost(c: sqlite3.Connection, tag: str, facility: str, rate: int, now: str, kind: str = "", secs: int = 3600) -> int:
+    """Speed up every running timer of one facility for `secs` (an hour, or what is left of a potion already running
+    when he pasted) and record the window on the facility, so a timer started inside
+    it gets what is left (inherit_boosts). A second of the same kind runs after the first. Returns how many moved."""
+    kind = kind or f"x{rate}"
     ids = [r["id"] for r in c.execute("SELECT id FROM upgrade WHERE tag=? AND facility=? AND finishes_at > ?",
                                       (tag, facility, now))]
     for i in ids:
-        speed_up(c, i, rate, now, kind=kind)
+        speed_up(c, i, rate, now, secs=secs, kind=kind)
+    s0 = max([now] + [r[0] for r in c.execute("SELECT until FROM boost_window WHERE tag=? AND facility=? AND kind=? "
+                                              "AND until > ?", (tag, facility, kind, now))])
+    end = datetime.fromtimestamp(parse(s0).timestamp() + secs, timezone.utc).strftime(FMT)
+    c.execute("INSERT INTO boost_window (tag, facility, kind, extra, starts_at, until) VALUES (?, ?, ?, ?, ?, ?)",
+              (tag, facility, kind, rate - 1, s0, end))
     return len(ids)

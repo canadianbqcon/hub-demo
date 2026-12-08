@@ -11,6 +11,7 @@ is not reused. Design: docs/specs/2026-10-12-hub-mark-mode-design.md §3-5.
 
 from __future__ import annotations
 
+import time
 import fcntl
 import hashlib
 import json
@@ -175,20 +176,180 @@ def _find(data, n):
     raise KeyError(f"no mark {n}")
 
 
-def set_status(session, n, status, root=None, **fields) -> None:
+# ---- lanes: which Claude session owns a mark --------------------------------
+# A mark's `owner` is {pid, start, label} of the claude process working it. Claims
+# run under the session flock, so two tabs never both win a mark; a dead owner
+# frees its marks. Hub-side verdicts (decide without `me`) are never blocked.
+
+def _proc(pid):
+    """(comm, start) of a live pid, else None. start is /proc's boot-relative
+    start time (None off Linux), so a reused pid does not inherit a lane."""
+    try:
+        r = subprocess.run(["ps", "-o", "ppid=,comm=", "-p", str(int(pid))],  # noqa: S607
+                           capture_output=True, text=True, timeout=5)
+    except (TypeError, ValueError, OSError, subprocess.SubprocessError):
+        return None
+    parts = r.stdout.split(None, 1)
+    if r.returncode or len(parts) < 2:
+        return None
+    try:
+        start = Path(f"/proc/{int(pid)}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        start = None
+    return int(parts[0]), os.path.basename(parts[1].strip()), start
+
+
+def lane_alive(owner) -> bool:
+    if not isinstance(owner, dict):
+        return False
+    p = _proc(owner.get("pid"))
+    return bool(p) and p[1] == "claude" and owner.get("start") in (None, p[2])
+
+
+def watching_lanes() -> set:
+    """claude pids with a `cli.py watch` running under them right now. A lane that
+    owns marks but is not watching (parked on a question, or between wakes) never
+    takes new marks: 2026-11-13 two new /clash marks were routed to a tab parked
+    on a spec sign-off and sat there unworked."""
+    try:
+        r = subprocess.run(["ps", "-eo", "pid=,ppid=,comm=,args="],  # noqa: S607
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    up, comm, watchers = {}, {}, []
+    for line in r.stdout.splitlines():
+        f = line.split(None, 3)
+        if len(f) < 3:
+            continue
+        pid, ppid = int(f[0]), int(f[1])
+        up[pid], comm[pid] = ppid, f[2]
+        args = f[3] if len(f) > 3 else ""
+        if "marks/cli.py" in args and " watch" in args and f[2] != "timeout":
+            watchers.append(pid)
+    out = set()
+    for pid in watchers:
+        while pid > 1 and pid in up:
+            if comm.get(pid) == "claude":
+                out.add(pid)
+                break
+            pid = up[pid]
+    return out
+
+
+def lane_of(pid, label=None):
+    """The lane for a live claude pid (a hand-over target), else None."""
+    p = _proc(pid)
+    return {"pid": int(pid), "start": p[2], "label": label} if p and p[1] == "claude" else None
+
+
+def my_lane(label=None):
+    """Walk up from this process to the claude session running it; None outside Claude."""
+    pid = os.getpid()
+    while pid > 1:
+        p = _proc(pid)
+        if not p:
+            return None
+        if p[1] == "claude":
+            return {"pid": pid, "start": p[2], "label": label}
+        pid = p[0]
+    return None
+
+
+def same_lane(a, b) -> bool:
+    return bool(a and b) and a.get("pid") == b.get("pid") and a.get("start") == b.get("start")
+
+
+_HANDOFF_MARK_RE = re.compile(r"(\d{4}-\d{2}-\d{2}-\d{6}-[A-Za-z0-9._-]+?):(\d+)")
+
+
+def handoff_held(me=None, handoff_dir=None) -> set:
+    """(session, n) pairs an open .handoff/ file still names, so the watch leaves
+    them for the tab that resumes it. Open = `unresumed` (no resumer yet), or
+    `resumed` by a live claude other than `me`; a resumed file whose owner died
+    is stranded and holds nothing."""
+    d = Path(handoff_dir) if handoff_dir else vault_root() / ".handoff"
+    held = set()
+    for f in d.glob("*.md") if d.is_dir() else ():
+        text = f.read_text(errors="replace")
+        head = dict(re.findall(r"(?m)^(status|owner_pid):[ \t]*(\S*)", text.split("\n---", 1)[0]))
+        status, pid = head.get("status"), head.get("owner_pid", "")
+        if status == "resumed":
+            p = _proc(pid) if pid.isdigit() else None
+            if not (p and p[1] == "claude") or (me and int(pid) == me.get("pid")):
+                continue
+        elif status != "unresumed":
+            continue
+        held |= {(s, int(n)) for s, n in _HANDOFF_MARK_RE.findall(text)}
+    return held
+
+
+def _free_for(m, me) -> bool:
+    o = m.get("owner")
+    return not o or same_lane(o, me) or not lane_alive(o)
+
+
+class Owned(Exception):
+    """Another live Claude session owns the mark."""
+
+    def __init__(self, n, owner):
+        self.n, self.owner = n, owner
+        who = f'pid {owner.get("pid")}' + (f' ({owner["label"]})' if owner.get("label") else "")
+        super().__init__(f"mark {n} belongs to another live Claude session, {who}")
+
+
+def _check(m, me):
+    """Under the lock: refuse when another live lane owns m, else take it for me."""
+    if me is None:
+        return
+    if not _free_for(m, me):
+        raise Owned(m["n"], m["owner"])
+    m["owner"] = me
+
+
+def claim(session, ns, me, to=None, root=None) -> dict:
+    """Take marks `ns` for lane `me`, or hand them to lane `to`. A mark moves only
+    when it is free (no owner, owned by me, or its owner is dead). Returns
+    {"claimed": [n...], "refused": [{"n", "owner"}...]}; a missing n is refused with owner None."""
+    folder = _folder(session, root)
+    out = {"claimed": [], "refused": []}
+    with _locked(folder):
+        data = _read(folder)
+        for n in ns:
+            try:
+                m = _find(data, n)
+            except KeyError:
+                out["refused"].append({"n": n, "owner": None})
+                continue
+            if _free_for(m, me):
+                m["owner"] = to or me
+                out["claimed"].append(n)
+            else:
+                out["refused"].append({"n": n, "owner": m["owner"]})
+        if out["claimed"]:
+            _write(folder, data)
+    return out
+
+
+def set_status(session, n, status, root=None, me=None, **fields) -> None:
     """fields ride along on the mark: fix_note (what changed, shown on the
-    Workbench walk-through) and reply (his send-back words)."""
+    Workbench walk-through) and reply (his send-back words). With `me`, refuse
+    (Owned) a mark another live lane owns, and take it otherwise."""
     folder = _folder(session, root)
     with _locked(folder):
         data = _read(folder)
-        _find(data, n).update(fields, status=status)
+        m = _find(data, n)
+        _check(m, me)
+        m.update(fields, status=status)
         _write(folder, data)
 
 
-def save_after(session, n, png, root=None) -> None:
+def save_after(session, n, png, root=None, me=None) -> None:
     folder = _folder(session, root)
     with _locked(folder):
-        _find(_read(folder), n)
+        data = _read(folder)
+        m = _find(data, n)
+        if me is not None and not _free_for(m, me):
+            raise Owned(n, m["owner"])
         (folder / f"{n:02d}-after.png").write_bytes(png)
 
 
@@ -215,7 +376,7 @@ def close(session, n, root=None) -> list:
         return _close_locked(folder, data, n)
 
 
-def decide(session, n, verdict, reply=None, record=None, root=None) -> list:
+def decide(session, n, verdict, reply=None, record=None, root=None, me=None) -> list:
     """His answer to a fixed mark, ledger row first. Under the session lock:
     refuse unless the mark is `fixed` (NotWaiting), build the snapshot, call
     `record` (a failure raises LedgerError with the mark untouched), then
@@ -224,7 +385,9 @@ def decide(session, n, verdict, reply=None, record=None, root=None) -> list:
     or "make options: <his note>" when he typed one (a
     sent_back row, so the ledger needs no new verdict and `watch` wakes on it
     unchanged). Returns the files a close could not delete; the row stands and
-    the mark stays `fixed`, so a repeat Close finishes and adds a second row."""
+    the mark stays `fixed`, so a repeat Close finishes and adds a second row.
+    `me` is set only by the terminal's close: another live lane's mark raises
+    Owned. His Hub clicks pass no `me` and keep the owner, so a send-back wakes only that lane."""
     if record is None:
         # package import: a bare "import store" would collide with marks' own store
         from workbench import store as wb_store
@@ -233,7 +396,12 @@ def decide(session, n, verdict, reply=None, record=None, root=None) -> list:
     with _locked(folder):
         data = _read(folder)
         m = _find(data, n)
-        if m.get("status") != "fixed":
+        if me is not None and not _free_for(m, me):
+            raise Owned(n, m["owner"])
+        # a held mark (fixing, Claude's question in fix_note, no reply yet) takes his answer as a send-back,
+        # so a question set aside for him is answered on Workbench, not in the terminal (2026-11-11)
+        held = m.get("status") == "fixing" and m.get("fix_note") and not m.get("reply") and verdict == "send_back"
+        if m.get("status") != "fixed" and not held:
             raise NotWaiting(f"mark {n} is {m.get('status')}, not fixed")
         after = folder / f"{n:02d}-after.png"
         snapshot = {"v": 1, "n": n, **{k: m.get(k) for k in ("url", "comment", "kind", "fix_note")},
@@ -248,9 +416,55 @@ def decide(session, n, verdict, reply=None, record=None, root=None) -> list:
             raise LedgerError(str(e)) from e
         if close_it:
             return _close_locked(folder, data, n)
-        m.update(status="fixing", reply=reply, options=verdict == "options" or None)
+        m.update(status="fixing", reply=reply, options=verdict == "options" or None,
+                 sent_at=time.time())  # the conductor keys a send-back on this, so equal words twice still wake
         _write(folder, data)
         return []
+
+
+def to_options(session, n, set_dir, words, record, root=None, me=None) -> list:
+    """The mark becomes the option set at set_dir: never two items for one build
+    (mark 084807 #1). Under the session lock: copy its crop and full shot into
+    set_dir/assets/mark-{crop,full}.png, write set_dir/mark.html (his words,
+    newest first, and the shots) for the set page, record an approved ledger
+    row naming the set, then delete the mark the way a close does. Any status
+    goes: his Make options click left it `fixing`. Returns what close could not delete."""
+    import html as _html
+    import shutil
+    folder = _folder(session, root)
+    set_dir = Path(set_dir)
+    with _locked(folder):
+        data = _read(folder)
+        m = _find(data, n)
+        if me is not None and not _free_for(m, me):
+            raise Owned(n, m["owner"])
+        # a set already handed over stays handed over: these writes postdate its ready.txt and would
+        # drop it off his Waiting list (2026-11-14, clash-queue-complete, mark 095733 #1)
+        stamp = set_dir / "ready.txt"
+        fresh = stamp.is_file() and stamp.stat().st_mtime >= max(
+            (p.stat().st_mtime for p in set_dir.rglob("*") if p.is_file() and p.name not in ("ready.txt", "build.txt")),
+            default=0)
+        (set_dir / "assets").mkdir(parents=True, exist_ok=True)
+        pics = ""
+        for kind, label in (("crop", "What you marked"), ("full", "The whole page")):
+            p = folder / f"{n:02d}-{kind}.png"
+            if p.is_file():
+                shutil.copyfile(p, set_dir / "assets" / f"mark-{kind}.png")
+                src = f"/workbench/api/option/asset?set={set_dir.name}&path=mark-{kind}.png"
+                pics += f'<figure><img src="{src}" alt="{label}" loading="lazy"><figcaption>{label}</figcaption></figure>'
+        said = "".join(f"<blockquote>{_html.escape(w)}</blockquote>" for w in reversed(words) if w)
+        (set_dir / "mark.html").write_text(
+            f'<section class="rig-mark"><h3>From mark {n}</h3>{said}<div class="rig-mark-pics">{pics}</div></section>\n',
+            encoding="utf-8")
+        if fresh:
+            stamp.touch()
+        snapshot = {"v": 1, "n": n, **{k: m.get(k) for k in ("url", "comment", "kind", "fix_note", "reply")},
+                    "status_before": m["status"], "option_set": set_dir.name}
+        try:
+            record(session, n, "approved", f"became option set {set_dir.name}", snapshot)
+        except Exception as e:
+            raise LedgerError(str(e)) from e
+        return _close_locked(folder, data, n)
 
 
 def _close_locked(folder, data, n) -> list:

@@ -10,11 +10,25 @@
   doc <session> <n>             for a mark over a PDF in the Hub (jobs resume or cover letter viewer): the
                                 file, its editable .html source, the page, and the text under the mark
   close <session> <n>           record his close in the ledger, delete the mark's PNGs and entry; exit 1 naming any file that stuck
-  wait <session> <n>...         block until each of these fixed marks has his Workbench answer, then print
+  to-options <session> <n> <slug>
+                                the mark becomes Workbench option set <slug> (written first): its words and shots go
+                                into the set's mark.html, an approved ledger row names the set, the mark is deleted
+  wait <session> <n>...       block until each of these fixed marks has his Workbench answer, then print
                                 {"closed": [n...], "sent_back": [{n, comment, reply}...]}
-  watch [--skip SESSION:N ...]  block until any mark, in any session, is open or sent back, then print
-                                [{session, n, status, comment, reply, options}...]; the /marks cycle's wake-up
-                                (options true: his Make options click, run /workbench in its own tab)
+  claim SESSION:N ... [--to PID] [--label TEXT]
+                                take these marks for this Claude session's lane, or hand them to the live
+                                claude PID given; a mark moves only when free (no owner, ours, or a dead owner).
+                                Prints {"claimed": [...], "refused": [{mark, owner}...]}; exit 1 if any refused
+  watch [--own-only] [--label TEXT]
+                                block until a mark this lane owns is open or sent back, or a free mark appears
+                                (claimed for this lane before printing; one on a page another live lane works
+                                goes to that lane), then print [{session, n, status, comment, reply, options}...];
+                                the /marks cycle's wake-up (options true: his Make options click, run /workbench
+                                in its own tab). --own-only takes no free marks
+
+Lanes: a mark's `owner` is the claude process working it, found by walking up from this process.
+set, aftershot and close exit 5 naming the owner when another live Claude session owns the mark,
+and take a free mark for this lane. His Hub clicks are never blocked and keep the owner.
 
 Nothing else deletes marks. Design: docs/specs/2026-10-12-hub-mark-mode-design.md §5.
 """
@@ -28,6 +42,7 @@ import sqlite3
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from marks import render, store  # noqa: E402
@@ -76,29 +91,74 @@ def wait(session, ns, poll=10, root=None):
     }
 
 
-def watch(skip=(), poll=10, root=None):
-    """Block until some mark needs Claude: a new one (`open`) or one he sent
-    back (`fixing` with his reply). `skip` holds SESSION:N marks another tab owns
-    (an option set); a skip holds only while the mark is as it was when the watch
-    started, so his next send-back on it still wakes the watch. A mark set aside
-    for him is answered on the mark instead (`set ... fixing --note`), which clears
-    his reply; 2026-11-03, two skipped marks sat unanswered on his side for hours."""
-    held = {}
+def _page(m):
+    return urlsplit(m.get("url") or "").path
+
+
+def watch(me, own_only=False, poll=10, root=None):
+    """Block until some mark needs this lane (`me`): new (`open`) or sent back
+    (`fixing` with his reply). Returns only marks this lane owns, plus free ones
+    (no owner, or a dead owner) it claimed under the lock before returning, so
+    two watching tabs never get the same mark. A free mark on a page another
+    live lane is working (and this lane is not) is handed to that lane instead,
+    but only while that lane has a watch running (store.watching_lanes).
+    `own_only` takes no free marks (an option-set tab, a split's second tab).
+    A mark set aside for him is answered on the mark (`set ... fixing --note`),
+    which clears his reply, so it stays quiet until he answers."""
     while True:
-        due = []
-        for s in store.list_sessions(open_only=True, root=root):
+        alive = {}
+
+        def live(o):
+            k = (o.get("pid"), o.get("start"))
+            if k not in alive:
+                alive[k] = store.lane_alive(o)
+            return alive[k]
+        sessions = store.list_sessions(open_only=True, root=root)
+        watching = store.watching_lanes()
+        held = store.handoff_held(me)   # free marks a handoff still lists wait for its resumer
+        mine, theirs = set(), {}
+        for s in sessions:
             for m in s["marks"]:
-                key = f'{s["session"]}:{m["n"]}'
-                state = (m.get("status"), m.get("reply"), m.get("options"))
-                if key in skip and held.setdefault(key, state) == state:   # first poll fixes what "as it was" means
-                    continue
+                o = m.get("owner")
+                if store.same_lane(o, me):
+                    mine.add(_page(m))
+                elif o and live(o) and o.get("pid") in watching and not (o.get("label") or "").startswith("options "):
+                    # an option-set tab works one mark; same-page marks never route to it.
+                    # Only a lane with a watch running gets handed marks; a parked one would sit on them.
+                    theirs.setdefault(_page(m), o)
+        due = []
+        for s in sessions:
+            own, take, give = [], [], []
+            for m in s["marks"]:
                 if not (m.get("status") == "open" or (m.get("status") == "fixing" and m.get("reply"))):
                     continue
-                due.append({"session": s["session"], "n": m["n"], "status": m.get("status"),
-                            "comment": m.get("comment"), "reply": m.get("reply"), "options": bool(m.get("options"))})
+                o = m.get("owner")
+                if store.same_lane(o, me):
+                    own.append(m)
+                elif (o and live(o)) or (s["session"], m["n"]) in held:
+                    continue
+                elif _page(m) in theirs and _page(m) not in mine:
+                    give.append(m)
+                elif not own_only:
+                    take.append(m)
+            for m in give:
+                store.claim(s["session"], [m["n"]], me, to=theirs[_page(m)], root=root)
+            got = set(store.claim(s["session"], [m["n"] for m in take], me, root=root)["claimed"]) if take else set()
+            due += [{"session": s["session"], "n": m["n"], "status": m.get("status"), "comment": m.get("comment"),
+                     "reply": m.get("reply"), "options": bool(m.get("options"))}
+                    for m in own + [m for m in take if m["n"] in got]]
         if due:
             return due
         time.sleep(poll)
+
+
+def _pairs(items):
+    """SESSION:N ... -> {session: [n, ...]}"""
+    out = {}
+    for it in items:
+        s, _, n = it.rpartition(":")
+        out.setdefault(s, []).append(int(n))
+    return out
 
 
 _PDF_TAG = re.compile(r'data-pdf="([^"]+)"[^>]*?data-page="(\d+)"')
@@ -186,12 +246,34 @@ def main(argv=None) -> int:
     p.add_argument("n", type=int)
     p.add_argument("status", choices=STATUSES)
     p.add_argument("--note")
+    p = sub.add_parser("to-options")
+    p.add_argument("session")
+    p.add_argument("n", type=int)
+    p.add_argument("slug")
     p = sub.add_parser("wait")
     p.add_argument("session")
     p.add_argument("n", type=int, nargs="+")
-    # extend: "--skip a --skip b" keeps both (plain nargs kept only the last, so a skipped mark woke the watch)
-    sub.add_parser("watch").add_argument("--skip", nargs="*", action="extend", default=[])
+    p = sub.add_parser("claim")
+    p.add_argument("marks", nargs="+", metavar="SESSION:N")
+    p.add_argument("--to", type=int, metavar="PID")
+    p.add_argument("--label")
+    p = sub.add_parser("watch")
+    p.add_argument("--own-only", action="store_true")
+    p.add_argument("--label")
     a = ap.parse_args(argv)
+    me = store.my_lane(getattr(a, "label", None))
+    if a.cmd in ("claim", "watch") and me is None:
+        print(f"{a.cmd} needs a lane: run it from inside a Claude session", file=sys.stderr)
+        return 6
+    try:
+        return _run(a, me)
+    except store.Owned as e:
+        print(f"{e}; nothing changed. Leave it to that session, or ask it to hand the mark over "
+              f"(M claim {a.session}:{a.n} --to <your pid>)", file=sys.stderr)
+        return 5
+
+
+def _run(a, me) -> int:
 
     if a.cmd == "list":
         out = [dict(s, marks=[_with_paths(s["session"], m) for m in s["marks"]])
@@ -212,12 +294,12 @@ def main(argv=None) -> int:
         m = _mark(a.session, a.n)
         look = dict(m.get("look") or {}, **{k: v for k, v in (("theme", a.theme), ("surface", a.surface)) if v})
         shot = render.shoot(m["url"], m["viewport"], m.get("scroll") or {"x": 0, "y": 0}, m["rect"], look=look, store=m.get("store"),
-                            highlight=False, click=a.click or render.view_click(m))
+                            highlight=False, click=a.click or render.view_click(m), phone=m.get("phone"))
         if shot is None:
             print("aftershot failed: render returned nothing (Hub down, Chrome missing or a /login landing)",
                   file=sys.stderr)
             return 1
-        store.save_after(a.session, a.n, shot[1])
+        store.save_after(a.session, a.n, shot[1], me=me)
         print(_with_paths(a.session, _mark(a.session, a.n))["after"])
         return 0
     if a.cmd == "set":
@@ -228,17 +310,49 @@ def main(argv=None) -> int:
             m = _mark(a.session, a.n)
             extra = {"fix_note": a.note, "reply": None, "options": None,
                      "answered": m.get("reply") if m.get("reply") and not m.get("options") else m.get("answered")}
-        store.set_status(a.session, a.n, a.status, **extra)
+        store.set_status(a.session, a.n, a.status, me=me, **extra)
         return 0
     if a.cmd == "wait":
         print(json.dumps(wait(a.session, a.n)))
         return 0
+    if a.cmd == "claim":
+        to = None
+        if a.to is not None:
+            to = store.lane_of(a.to, a.label)
+            if to is None:
+                print(f"pid {a.to} is not a live Claude session, nothing handed over", file=sys.stderr)
+                return 6
+        out = {"claimed": [], "refused": []}
+        for s, ns in _pairs(a.marks).items():
+            r = store.claim(s, ns, me, to=to)
+            out["claimed"] += [f"{s}:{n}" for n in r["claimed"]]
+            out["refused"] += [{"mark": f"{s}:{x['n']}", "owner": x["owner"]} for x in r["refused"]]
+        print(json.dumps(out))
+        return 1 if out["refused"] else 0
     if a.cmd == "watch":
-        print(json.dumps(watch(set(a.skip))))
+        print(json.dumps(watch(me, own_only=a.own_only)))
         return 0
     from workbench import store as wb_store  # package import: bare "store" is marks'
+    if a.cmd == "to-options":
+        set_dir = wb_store._roots()["design"] / a.slug
+        if not (set_dir / "head.html").is_file():
+            print(f"no option set {a.slug} (head.html missing): write the set first", file=sys.stderr)
+            return 2
+        m = _mark(a.session, a.n)
+        words = [m.get("comment") or m.get("quote") or ""]
+        for _at, w in wb_store.mark_sendbacks(a.session).get(str(a.n), []):
+            w = re.sub(r"^make options:?\s*", "", w) if w.startswith("make options") else w
+            words.append(w.strip())
+        try:
+            stuck = store.to_options(a.session, a.n, set_dir, words, wb_store.record_mark, me=me)
+        except store.LedgerError:
+            print("could not record the verdict, nothing changed", file=sys.stderr)
+            return 3
+        for p in stuck:
+            print(f"could not delete {p}; mark {a.n} kept", file=sys.stderr)
+        return 1 if stuck else 0
     try:
-        stuck = store.decide(a.session, a.n, "close", reply=None,
+        stuck = store.decide(a.session, a.n, "close", reply=None, me=me,
                              record=lambda s, n, v, _w, snap: wb_store.record_mark(s, n, v, "closed from terminal", snap))
     except store.NotWaiting:
         print(f"mark {a.n} is not fixed, nothing changed", file=sys.stderr)

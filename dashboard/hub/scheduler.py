@@ -23,7 +23,7 @@ Safety boundary (load-bearing):
 Cross-machine overlap (PC Hub firing while a live Mac session exists) is not
 solvable by a vault lock — the machines sync manually and rarely, and the race
 is on the shared auth token, not vault state. It is handled by single-writer
-discipline: only the machine named in config `active_machine` runs the schedule.
+discipline: only the machine that holds the wheel (wheel.holds()) runs the schedule.
 """
 
 import fcntl
@@ -40,6 +40,7 @@ from datetime import datetime
 from pathlib import Path
 
 import demo_views
+import wheel
 import window_chain
 from finances import shift_calendar
 from vault_path import vault_root
@@ -53,6 +54,16 @@ CONFIG_PATH = HUB_DIR / "scheduler-config.json"
 VAULT = Path(vault_root())
 LOCK_PATH = VAULT / ".pending" / "scheduler.lock"
 RUN_LOG = VAULT / "log" / "scheduler-runs.jsonl"
+# Every lock a job can hold; a handover waits on all of them. Test-checked against the code.
+LOCK_PATHS = [LOCK_PATH] + [VAULT / ".pending" / f"{n}.lock" for n in (
+    "transit-reload", "gmail-lane", "voice-memo", "news-digest", "file-sort",
+    "downloads-tidy", "demo-refresh", "clash-patch", "clash-meta", "clash-gamedata")]
+# The notify sources the machine without the wheel still reconciles (Tasks 9 and 12 add them).
+NON_HOLDER_SOURCES = ("wheel", "merges")
+# Skill jobs running as a child process, by skill: {"name", "pid", "since"}. The wheel API reads it to
+# stop one at "hand over now"; "interrupted" is set there so the runner leaves the run record to it.
+# In-process jobs (_locked_run) never appear: they cannot be signalled.
+RUNNING = {}
 
 # Absolute path to the claude binary. The systemd unit's minimal PATH may not
 # include ~/.local/bin, so resolve it explicitly rather than relying on PATH.
@@ -80,24 +91,22 @@ def _now():
 def load_config():
     """Read scheduler-config.json. Missing file -> an empty, inert schedule."""
     if not CONFIG_PATH.exists():
-        return {"active_machine": None, "jobs": []}
+        return {"jobs": []}
     with open(CONFIG_PATH) as fh:
         cfg = json.load(fh)
-    cfg.setdefault("active_machine", None)
     cfg.setdefault("jobs", [])
     return cfg
 
 
-def is_active_machine(cfg):
-    """Single-writer discipline: only the named machine runs the schedule.
+def job_may_start():
+    """The wheel is ours and no handover is draining. Checked before a lock and again after."""
+    return wheel.holds() and wheel.local_state().get("state") != "releasing"
 
-    A null active_machine means "no machine owns the schedule yet" -> nothing
-    fires anywhere (safe default), so an un-configured Hub never races.
-    """
-    active = cfg.get("active_machine")
-    if not active:
-        return False
-    return active == socket.gethostname()
+
+def _wheel_skip(base):
+    rec = {**base, "status": "skipped", "mode": "wheel", "outcome": "skipped: wheel"}
+    _write_run_record(rec)
+    return rec
 
 
 def _enforce_boundary(job):
@@ -207,11 +216,13 @@ def _locked_run(name, job, work, lock_path=None):
     the shared one never skips it (the API lanes).
     """
     started = _now()
+    base = {"job": name, "scheduled_time": job.get("time", ""), "date": started.isoformat()}
+    if not job_may_start():
+        return _wheel_skip(base)
     lock_path = Path(lock_path or LOCK_PATH)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     lock_fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o644)
     try:
-        base = {"job": name, "scheduled_time": job.get("time", ""), "date": started.isoformat()}
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -223,6 +234,8 @@ def _locked_run(name, job, work, lock_path=None):
             }
             _write_run_record(rec)
             return rec
+        if not job_may_start():  # the state can flip while we waited for the lock
+            return _wheel_skip(base)
         try:
             rec = {**base, **work()}
         except Exception as exc:
@@ -505,6 +518,20 @@ def run_vault_map_refresh_job(job):
     return _locked_run("vault-map-refresh", job, work)
 
 
+def run_transit_reload_job(job):
+    """Download fresh transit timetables and re-import the router when one changed.
+
+    Weekly, not monthly: the MTA republishes on its own schedule, and the
+    2026-10-31 subway run-out sat three days before a hand reload. A run where
+    nothing changed costs twelve downloads and no router downtime.
+    """
+    def work():
+        from trips import motis_reload
+        return motis_reload.reload()
+
+    return _locked_run("transit-reload", job, work, VAULT / ".pending" / "transit-reload.lock")
+
+
 RELOGIN_TASK = "Log in to Spotify again for the music pull"
 
 
@@ -735,6 +762,43 @@ def run_clash_patch_job(job):
     return _locked_run("clash-patch", job, work, VAULT / ".pending" / "clash-patch.lock")
 
 
+def run_clash_meta_job(job):
+    """Daily: attack-army meta from TrophyCoach, clasher.app and creator feeds (clash/meta.py), on its own lock."""
+    def work():
+        from clash import db as clash_db, meta
+        if clash_db._db_path is None:
+            clash_db.init(VAULT / "data" / "clash.db")
+        with clash_db.conn() as c:
+            res = meta.run(c)
+        errors = [k for k, v in res.items() if "error" in v]
+        # ponytail: failed only when all three sources errored; one bad source is "ok" with errors listed
+        return {"status": "failed" if len(errors) == len(res) else "ok", "errors": errors, **res}
+
+    return _locked_run("clash-meta", job, work, VAULT / ".pending" / "clash-meta.lock")
+
+
+def run_clash_gamedata_job(job):
+    """Daily: game-data tracker (clash/updates.py). The job lock below only stops two scheduler runs overlapping;
+    check() still takes the gamedata lock it shares with the Refresh button and clash.cli. A rejected build is a
+    failed run: the same version is picked and rejected every day until it is fixed, and the data stays old."""
+    def work():
+        from clash import db as clash_db, patch, peek, updates
+        if clash_db._db_path is None:
+            clash_db.init(VAULT / "data" / "clash.db")
+        res = updates.check(updates.fetch_json, patch.http_get_bytes, clash_db.now())
+        try:  # the wiki's next-Town-Hall levels; a wiki failure never fails the package check
+            pk = peek.refresh()
+        except Exception as e:
+            pk = {"error": str(e)}
+        try:  # after a new generation or overlay: running timers longer than their level's new time are cut to it
+            cut = updates.cut_running(clash_db.now())
+        except Exception as e:
+            cut = {"error": str(e)}
+        return {"status": "failed" if res["status"] in ("error", "rejected") else "ok", "gamedata": res, "peek": pk, "time_cuts": cut}
+
+    return _locked_run("clash-gamedata", job, work, VAULT / ".pending" / "clash-gamedata.lock")
+
+
 # Job name in scheduler-config.json -> the Python function that runs it. These are
 # the jobs whose decisions are all Python; everything else goes through run_skill.
 # shift-sync shells out to claude once for its report-only audit, but nothing that
@@ -744,10 +808,13 @@ PYTHON_JOBS = {
     "forge-rebake": run_forge_rebake_job,
     "clash-api": run_clash_api_job,
     "clash-patch": run_clash_patch_job,
+    "clash-gamedata": run_clash_gamedata_job,
+    "clash-meta": run_clash_meta_job,
     "owed-payments": run_owed_payments_job,
     "book-sync": run_book_sync_job,
     "orders-scan": run_orders_scan_job,
     "vault-map-refresh": run_vault_map_refresh_job,
+    "transit-reload": run_transit_reload_job,
     "music-pull": run_music_pull_job,
     "gmail-lane": run_gmail_lane_job,
     "voice-memo": run_voice_memo_job,
@@ -817,6 +884,10 @@ def run_skill(job):
         _write_run_record(rec)
         return rec
 
+    skill_base = {"skill": skill, "scheduled_time": scheduled_time, "date": started.isoformat(),
+                  "exit_code": None}
+    if not job_may_start():
+        return _wheel_skip(skill_base)
     LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
     lock_fd = os.open(str(LOCK_PATH), os.O_CREAT | os.O_RDWR, 0o644)
     try:
@@ -836,6 +907,8 @@ def run_skill(job):
             }
             _write_run_record(rec)
             return rec
+        if not job_may_start():
+            return _wheel_skip(skill_base)
 
         mode = "draft-only" if skill in IRREVERSIBLE_SKILLS else "full"
         env = _build_env()
@@ -870,18 +943,26 @@ def run_skill(job):
                    "--permission-mode", "dontAsk", "--allowedTools",
                    ",".join(t.replace("{code}", str(CODE_DIR)) for t in allowed_tools)]
         try:
-            proc = subprocess.run(
+            proc = subprocess.Popen(
                 cmd,
                 cwd=str(VAULT),
                 env=env,
                 stdin=subprocess.DEVNULL,  # never inherit a TTY; matches headless rule
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
-                timeout=job.get("timeout_seconds", 1800),
+                start_new_session=True,  # own process group, so a handover can stop it
             )
+            RUNNING[skill] = {"name": skill, "pid": proc.pid, "since": started.isoformat()}
+            try:
+                out, err = proc.communicate(timeout=job.get("timeout_seconds", 1800))
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                raise
             exit_code = proc.returncode
             status = "ok" if exit_code == 0 else "failed"
-            outcome = (proc.stdout or "").strip()[-500:] or (proc.stderr or "").strip()[-500:]
+            outcome = (out or "").strip()[-500:] or (err or "").strip()[-500:]
         except subprocess.TimeoutExpired:
             exit_code = None
             status = "failed"
@@ -890,6 +971,9 @@ def run_skill(job):
             exit_code = None
             status = "failed"
             outcome = f"launch error: {exc}"
+        if RUNNING.pop(skill, {}).get("interrupted"):
+            # "hand over now" stopped it and already logged "interrupted: handover".
+            return {"skill": skill, "status": "interrupted", "outcome": "interrupted: handover"}
 
         ended = _now()
         rec = {
@@ -1003,6 +1087,23 @@ def _run_forge_rank(job):
         _forge_rank_lock.release()
 
 
+_tft_refresh_lock = threading.Lock()
+
+
+def _run_tft_refresh(job):
+    """Trigger-based job: refreshes the TFT meta comps, TFT Academy tiers and his
+    recent games (tft/sources.py); each source keeps its own TTL."""
+    if not _tft_refresh_lock.acquire(blocking=False):
+        return
+    try:
+        from tft import sources
+        sources.refresh_all()
+    except Exception:
+        logger.exception("tft-refresh run failed")
+    finally:
+        _tft_refresh_lock.release()
+
+
 def _run_sitesearch_alerts(job):
     """Trigger-based job: cadence, quiet hours and the overlap lock live in
     sitesearch/alerts.py. Lazy import and catch-all so a headless-browser or
@@ -1014,7 +1115,7 @@ def _run_sitesearch_alerts(job):
         logger.exception("sitesearch-alerts run failed")
 
 
-def _run_notify_push(job):
+def _run_notify_push(job, only=None):
     """Trigger-based job: sync the bell's source rows (notify/sources.py), then push due
     Hub notifications marked push. A non-blocking
     flock skips an overlapping tick; catch-all so the scheduler never dies."""
@@ -1030,7 +1131,9 @@ def _run_notify_push(job):
             conn = notify_db.connect()
             try:
                 from notify import sources as notify_sources
-                notify_sources.reconcile(conn)  # rows for what waits on him; each source fails on its own
+                srcs = None if only is None else {  # names not built yet are skipped quietly
+                    n: notify_sources.SOURCES[n] for n in only if n in notify_sources.SOURCES}
+                notify_sources.reconcile(conn, srcs)  # rows for what waits on him; each source fails on its own
                 notify_db.sweep(conn)
             finally:
                 conn.close()
@@ -1050,7 +1153,8 @@ def _run_notify_push(job):
 # one place.
 TRIGGER_JOBS = {"window-chain": _run_window_chain, "news-poll": _run_news_poll,
                 "sitesearch-alerts": _run_sitesearch_alerts, "mail-sync": _run_mail_sync,
-                "forge-rank": _run_forge_rank, "notify-push": _run_notify_push}
+                "forge-rank": _run_forge_rank, "tft-refresh": _run_tft_refresh,
+                "notify-push": _run_notify_push}
 
 
 def _dispatch_job(job: dict, hhmm: str, day: str) -> tuple[str, dict] | None:
@@ -1126,8 +1230,15 @@ class SkillScheduler:
 
     def _tick(self):
         cfg = load_config()
-        if not is_active_machine(cfg):
-            return  # not the schedule owner, or no owner set -> nothing fires
+        if not wheel.holds():
+            # No wheel: only notify-push fires, and it reconciles just the sources that stay true here.
+            for job in cfg.get("jobs", []):
+                if job.get("enabled") and job.get("job") == "notify-push":
+                    threading.Thread(target=_run_notify_push, args=(job, NON_HOLDER_SOURCES),
+                                     name="skill-run:notify-push", daemon=True).start()
+            return
+        if not job_may_start():
+            return  # releasing: nothing new starts
         now = _now()
         hhmm = now.strftime("%H:%M")
         day = now.date().isoformat()

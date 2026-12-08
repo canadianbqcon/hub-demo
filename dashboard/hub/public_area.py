@@ -35,6 +35,8 @@ SHARED_STATIC = frozenset({
     "js/theme-switch.js",
     "css/liquid-scrollbar.css",  # theme-switch.js injects both on every page, login included
     "js/liquid-scrollbar.js",
+    "js/liquid-select.js",  # theme-switch.js injects it on every page (liquid select menu)
+    "js/hub-tooltip.js",  # theme-switch.js injects it on every page (hover tooltip)
     "js/early-fetch.js",      # injected into every head, login included; holds no data
     "vendor/react.production.min.js",
     "vendor/react-dom.production.min.js",

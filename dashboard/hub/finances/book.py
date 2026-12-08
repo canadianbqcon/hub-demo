@@ -35,7 +35,7 @@ _CARD_PAYMENT = re.compile(r"payment to \w+ card|card (?:online )?payment|\be-?p
 
 # Payees that look recurring but aren't subscriptions
 _NOISE = re.compile(
-    r"\b(mta|mbta|metro|subway|lirr|amtrak|lyft|uber|taxi|"
+    r"\b(mta|mbta|metro|subway|lirr|amtrak|lyft|uber|empower|taxi|"
     r"affirm|klarna|afterpay|sezzle|"
     r"united|delta|american airlines|southwest|jetblue|spirit)\b"
     r"|transfer\s*:",

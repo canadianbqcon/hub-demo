@@ -164,10 +164,26 @@ def api_storage_item_reparent(item_id: int):
     """Move an item to another section."""
     payload = request.get_json(silent=True) or {}
     section_id = payload.get("section_id")
+    before_id = payload.get("before_id")
     if not isinstance(section_id, int):
         return _err("section_id (int) required", 400)
+    if before_id is not None and not isinstance(before_id, int):
+        return _err("before_id must be an int", 400)
     try:
-        return _ok(db.reparent_item(item_id, section_id))
+        return _ok(db.reparent_item(item_id, section_id, before_id))
+    except ValueError as e:
+        return _err(str(e), 400)
+
+
+@bp.route("/api/batch/storage/item/<int:item_id>/refill", methods=["PUT"])
+def api_storage_item_refill(item_id: int):
+    """Set the back-stock shelf a lowboy item is refilled from (null clears it)."""
+    payload = request.get_json(silent=True) or {}
+    section_id = payload.get("section_id")
+    if section_id is not None and not isinstance(section_id, int):
+        return _err("section_id must be an int or null", 400)
+    try:
+        return _ok(db.set_item_refill(item_id, section_id))
     except ValueError as e:
         return _err(str(e), 400)
 

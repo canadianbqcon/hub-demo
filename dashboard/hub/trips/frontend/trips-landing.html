@@ -65,7 +65,7 @@
      only when a rule uses the family) and makes a live theme switch fetch-free.
      See static/vendor/fonts/fonts.css; regenerate with tools/vendor-fonts.py. -->
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
-<link rel="stylesheet" href="/trips/static/trips-landing.css?v=8">
+<link rel="stylesheet" href="/trips/static/trips-landing.css?v=10">
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
 <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
@@ -128,7 +128,7 @@ window.TRIP_VIEWER = {{ viewer | default("") | tojson }};</script>
 <script src="/trips/static/triptime.js?v=3"></script>
 <script src="/trips/static/trips-cost.js?v=5"></script>
 <script defer src="/jsx/trips/frontend/static/trips-cost.jsx?v=1"></script>
-<script defer src="/jsx/trips/frontend/static/trips-landing.jsx?v=1"></script>
+<script defer src="/jsx/trips/frontend/static/trips-landing.jsx?v=2"></script>
 <script>
 /* load fallback: trips-landing.jsx marks main#landing once React has mounted */
 window.addEventListener("load", function () {

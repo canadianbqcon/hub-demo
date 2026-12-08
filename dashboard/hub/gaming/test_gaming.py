@@ -11,13 +11,14 @@ def _by_id(d):
 def test_games_and_their_modules():
     d = api.summary()
     g = _by_id(d)
-    assert [x["id"] for x in d["games"]] == ["league", "cs2", "clash"]
+    assert [x["id"] for x in d["games"]] == ["league", "tft", "cs2", "clash", "idleslayer"]
     assert [m["url"] for m in g["league"]["modules"]] == [
         "/forge/", "/forge/patch", "/forge/stats", "/forge/draft", "/forge/edit"]
-    assert [m["url"] for m in g["cs2"]["modules"]] == ["/ledger/"]
-    assert [m["url"] for m in g["clash"]["modules"]] == [
-        "/clash/", "/clash/profile", "/clash/war", "/clash/plan", "/clash/layouts"]
-    assert g["league"]["launch"][1] == "/forge/" and g["cs2"]["launch"][1] == "/ledger/"
+    assert [m["url"] for m in g["tft"]["modules"]] == ["/tft/"]
+    assert [m["url"] for m in g["cs2"]["modules"]] == ["/armory/"]
+    assert [m["url"] for m in g["clash"]["modules"]] == ["/clash/"]
+    assert [m["url"] for m in g["idleslayer"]["modules"]] == ["/idleslayer/"]
+    assert g["league"]["launch"][1] == "/forge/" and g["cs2"]["launch"][1] == "/armory/"
     assert all(x["count"] == len(x["modules"]) for x in d["games"])
     # modules are Hub pages, never outside artifact links
     assert all(m["url"].startswith("/") for x in d["games"] for m in x["modules"])
@@ -44,6 +45,10 @@ def test_rank_reads_the_cached_profile(monkeypatch, tmp_path):
                                             '"division": 1, "lp": 66, "win": 120, "lose": 111}]}')
     monkeypatch.setattr(api, "_DATA", tmp_path)
     assert api._solo_rank() == {"rank": "Gold 1 66 LP", "record": "120W 111L"}
+    (tmp_path / "forge-me.json").write_text('{"ranks": [{"queue": "SOLORANKED", "tier": "GOLD", "division": 1, "lp": 66, '
+                                            '"win": 1, "lose": 1, "emblem": "https://x/gold.png"}]}')
+    assert api._solo_rank()["emblem"] == "https://x/gold.png"  # the band shows the rank emblem
+    assert api._headline("league", api._solo_rank(), {})["img"] == "https://x/gold.png"
     (tmp_path / "forge-me.json").write_text('{"ranks": []}')
     assert api._solo_rank() == {}
 
@@ -64,7 +69,7 @@ def test_a_failing_source_leaves_stat_blank_not_a_500(monkeypatch, which):
     r = hub_app.app.test_client().get("/gaming/api/summary")
     assert r.status_code == 200
     d = r.get_json()
-    assert [x["id"] for x in d["games"]] == ["league", "cs2", "clash"]
+    assert [x["id"] for x in d["games"]] == ["league", "tft", "cs2", "clash", "idleslayer"]
     assert all(m["stat"] == "" for x in d["games"] for m in x["modules"]
                if x["id"] == {"_league_stats": "league", "_cs2_stats": "cs2", "_clash_stats": "clash"}[which])
 
@@ -98,8 +103,8 @@ def test_artifacts_page_keeps_every_row_including_games():
 
 def test_clash_band_listed():
     g = _by_id(api.summary())["clash"]
-    assert g["name"] == "Clash of Clans" and g["count"] == 5
-    assert [m["title"] for m in g["modules"]] == ["Tracker", "Profile", "War", "Plan", "Layouts"]
+    assert g["name"] == "Clash of Clans" and g["count"] == 1
+    assert [m["title"] for m in g["modules"]] == ["Village"]
 
 
 def test_clash_stat_blank_when_db_missing(monkeypatch, tmp_path):
@@ -128,3 +133,67 @@ def test_clash_stat_counts_busy_builders(monkeypatch, tmp_path):
     g = _by_id(api.summary())["clash"]
     assert g["headline"] == {"label": "Builders busy", "value": "2 of 6"}
     assert g["modules"][0]["stat"].startswith("2 of 6 builders busy, next in 4h")
+
+
+def _idle_db(tmp_path):
+    """A one-node idleslayer.db built from the real migration: Factory open, 100 SP banked."""
+    import sqlite3
+    from pathlib import Path
+    from idleslayer import db as idb
+    mig = Path(__file__).resolve().parents[3] / "db" / "migrations" / "idleslayer" / "001_init.sql"
+    sql = mig.read_text().split("-- +migrate down")[0]
+    c = sqlite3.connect(tmp_path / "idleslayer.db")
+    c.executescript(sql)
+    cols = {r[1] for r in c.execute("PRAGMA table_info(node)")}
+    row = {"id": "base:factory", "phase": "base", "section": "Tier 1", "name": "Factory", "wiki_cost": 140000,
+           "effect": "x", "requires_raw": "", "requires_json": "[]", "requires_all": 1, "requires_flag": 0,
+           "reset": "ua", "astral_locked": 0, "gate": None, "grade": "S", "why": "best"}
+    row = {k: v for k, v in row.items() if k in cols}
+    c.execute(f"INSERT INTO node({','.join(row)}) VALUES({','.join('?' * len(row))})", list(row.values()))
+    c.execute("UPDATE state SET sp_banked=100 WHERE id=1")
+    if not c.execute("SELECT 1 FROM state").fetchone():
+        c.execute("INSERT INTO state(id, sp_banked) VALUES(1, 100)")
+    c.commit(); c.close()
+
+
+def test_idleslayer_band_headline_is_the_target(monkeypatch, tmp_path):
+    _idle_db(tmp_path)
+    monkeypatch.setattr(api, "_DATA", tmp_path)
+    g = _by_id(api.summary())["idleslayer"]
+    assert g["name"] == "Idle Slayer" and g["launch"][1] == "/idleslayer/"
+    assert g["headline"] == {"label": "Target", "value": "Save for Factory", "sp": "139,900 more"}  # drawn with the SP icon
+    assert g["modules"][0]["stat"] == "100 SP banked"
+
+
+def test_idleslayer_band_blank_when_db_missing(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, "_DATA", tmp_path)
+    g = _by_id(api.summary())["idleslayer"]
+    assert not (tmp_path / "idleslayer.db").exists()
+    assert g["headline"] is None and g["modules"][0]["stat"] == ""
+
+
+def test_tft_band(monkeypatch):
+    monkeypatch.setattr(api, "_tft_stats", lambda: {"rank": "Emerald IV 73 LP", "avg20": "5.35"})
+    g = _by_id(api.summary())["tft"]
+    assert g["name"] == "Teamfight Tactics" and g["launch"] == ["Open TFT", "/tft/"]
+    assert g["headline"] == {"label": "Rank", "value": "Emerald IV 73 LP"}
+    assert g["modules"][0]["stat"] == "Last 20: 5.35 avg"
+
+
+def test_tft_band_missing_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, "_DATA", tmp_path)
+    g = _by_id(api.summary())["tft"]
+    assert g["headline"] is None and g["modules"][0]["stat"] == ""
+
+
+def test_tft_stats_read_the_cache(monkeypatch, tmp_path):
+    import json, time
+    games = [{"id": str(i), "t": 0, "place": 1 if i < 10 else 8} for i in range(30)]
+    f = tmp_path / "tft-me.json"
+    f.write_text(json.dumps({"data": {"rank": {"tier": "Emerald IV", "lp": 73}, "games": games},
+                             "last_success_at": time.time()}))
+    monkeypatch.setattr(api, "_DATA", tmp_path)
+    assert api._tft_stats() == {"rank": "Emerald IV 73 LP", "avg20": "4.50"}
+    f.write_text(json.dumps({"data": {"rank": {"tier": "EMERALD IV", "lp": 0}, "games": games},
+                             "last_success_at": time.time() - 3 * 86400}))
+    assert api._safe(api._tft_stats) == {}

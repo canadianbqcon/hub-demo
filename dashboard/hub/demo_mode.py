@@ -325,6 +325,29 @@ def _materialize(con: sqlite3.Connection, now: dt.datetime) -> None:
                     con.execute(f'UPDATE "{t}" SET "{c}"=? WHERE "{c}"=?', (_OFFSET.sub(sub, val), val))
 
 
+# The day the seeder dates its files from; must equal seed/sysdata_wb.ANCHOR.
+SEED_DAY = dt.date(2026, 11, 6)
+
+
+def _redate_viewer(src: Path, dst: Path, now: dt.datetime) -> None:
+    """Viewer items are dated by folder name (YYYYMMDD-HHMMSS-...), which @d tokens never
+    reach. Shift them from SEED_DAY to the reset day, or the Viewer's 30-day prune deletes
+    every seeded item once the seed is a month old."""
+    shutil.rmtree(dst, ignore_errors=True)
+    if not src.is_dir():
+        return
+    shift = now.astimezone().date() - SEED_DAY  # local: the Viewer dates ids with naive now()
+    for d in sorted(src.iterdir()):
+        t = dt.datetime.strptime(d.name[:15], "%Y%m%d-%H%M%S") + shift
+        name = t.strftime("%Y%m%d-%H%M%S") + d.name[15:]
+        shutil.copytree(d, dst / name)
+        meta_path = dst / name / "item.json"
+        meta = json.loads(meta_path.read_text())
+        meta["id"] = name
+        meta["created"] = (dt.datetime.fromisoformat(meta["created"]) + shift).isoformat(timespec="microseconds")
+        meta_path.write_text(json.dumps(meta, indent=1))
+
+
 def _restore(now: dt.datetime) -> None:
     root = vault()
     pristine = root / PRISTINE
@@ -368,6 +391,7 @@ def _restore(now: dt.datetime) -> None:
         else:
             shutil.rmtree(root / entry.name, ignore_errors=True)
             shutil.copytree(entry, root / entry.name)
+    _redate_viewer(pristine / "data" / "viewer", data / "viewer", now)
     _clear_caches()
     bad = []
     for db in sorted(data.glob("*.db")):
@@ -607,6 +631,12 @@ def finish(app) -> None:
     app.register_blueprint(guide_api.bp)
     if hub_modules.MODULES[0].get("href") != "/guide/":
         hub_modules.MODULES.insert(0, guide_api.MODULE)  # same list app.py serves
+    # Machines is the wheel, Claude tabs and PC/Mac merges: every data route under it is
+    # integration-class, so the page would be a column of refusals. Off the demo's nav.
+    hub_modules.MODULES[:] = [m for m in hub_modules.MODULES if m.get("name") != "machines"]
+    # One machine, no peer: the demo always holds the wheel, or every write is a 409.
+    import wheel
+    wheel.holds = lambda vault=None: True
 
     @app.route("/healthz")
     def healthz():

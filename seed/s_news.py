@@ -5,7 +5,6 @@ flag column, so the sample status is only in this docstring; items/clusters carr
 events from fictional outlets. Timestamps are ISO with T (the app compares them as strings),
 so they use "@d<N>T<time>+00:00" rather than the @t hour token.
 """
-import json
 
 DB = ("news", "news-cache")
 EXPECT = {"news.sources": 24, "news.topics": 4, "news.digests": 2, "news-cache.clusters": 35,

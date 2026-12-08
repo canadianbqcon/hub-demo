@@ -1,5 +1,6 @@
 from __future__ import annotations
 import json
+import re
 import logging
 import sys
 from pathlib import Path
@@ -31,16 +32,17 @@ _GAMES = [
         ("Draft", "Champion select helper with bans and matchups", "/forge/draft"),
         ("Build editor", "Edit a set's items, runes and order", "/forge/edit"),
     ]),
-    ("cs2", "Counter-Strike 2", "Inventory book and sell desk", ["Open Float & Ledger", "/ledger/"], [
-        ("Float & Ledger", "Marked value of the inventory, sell routes and per-item price history", "/ledger/"),
+    ("tft", "Teamfight Tactics", "Comp list, mid-game lookup and your games", ["Open TFT", "/tft/"], [
+        ("TFT Hub", "Comps by tier and top-4 rate, a holding-tray lookup and your last 50 games", "/tft/"),
     ]),
-    ("clash", "Clash of Clans", "Builder tracker, profile, war, upgrade plan and layouts", ["Open Tracker", "/clash/"], [
-        ("Tracker", "Builders, running upgrades and what finishes next", "/clash/"),
-        ("Profile", "Heroes, troops, spells and war stars from the game API", "/clash/profile"),
-        ("War", "Current war, attacks and target plan", "/clash/war"),
-        ("Plan", "What to upgrade next, with costs and builder time", "/clash/plan"),
-        ("Layouts", "Saved base layouts per Town Hall", "/clash/layouts"),
-        ("Patch", "Balance changes, blog posts and leaks", "/clash/patch"),
+    ("cs2", "Counter-Strike 2", "Inventory book and sell desk", ["Open Armory", "/armory/"], [
+        ("Armory", "Marked value of the inventory, sell routes and per-item price history", "/armory/"),
+    ]),
+    ("clash", "Clash of Clans", "Village, profile, war, upgrade plan, layouts and patch notes", ["Open Village", "/clash/"], [
+        ("Village", "Builders, profile, war, plan, layouts and patch notes, as tabs", "/clash/"),
+    ]),
+    ("idleslayer", "Idle Slayer", "Ascension tree, buy-next by value and history", ["Open Tree", "/idleslayer/"], [
+        ("Ascension tree", "What you own, what to buy next and every buy by ascension", "/idleslayer/"),
     ]),
 ]
 
@@ -85,12 +87,30 @@ def _solo_rank() -> dict:
     if not r or not r.get("tier"):
         return {}
     div = f" {r['division']}" if r.get("division") else ""
-    return {"rank": f"{r['tier'].title()}{div} {r.get('lp', 0)} LP", "record": f"{r['win']}W {r['lose']}L"}
+    return {"rank": f"{r['tier'].title()}{div} {r.get('lp', 0)} LP", "record": f"{r['win']}W {r['lose']}L",
+            **({"emblem": r["emblem"]} if r.get("emblem") else {})}
+
+
+def _tft_stats() -> dict:
+    """Rank and the mean of the newest 20 placements from the cached tft-me.json; never fetches."""
+    import time
+    me = json.loads((_DATA / "tft-me.json").read_text(encoding="utf-8"))
+    if time.time() - (me.get("last_success_at") or 0) > 2 * 86400:  # a stale cache blanks, never misleads
+        return {}
+    d = me.get("data") or {}
+    r = d.get("rank") or {}
+    out = {}
+    if r.get("tier"):
+        out["rank"] = f"{r['tier']} {r.get('lp') or 0} LP"  # tft/sources.py _rank formats the tier
+    places = [g["place"] for g in (d.get("games") or [])[:20] if g.get("place")]
+    if places:
+        out["avg20"] = f"{sum(places) / len(places):.2f}"
+    return out
 
 
 def _cs2_stats() -> dict:
-    from ledger import db, value
-    from ledger.api import _usd
+    from armory import db, value
+    from armory.api import _usd
     with db._conn() as conn:
         b = value.book(conn)
     return {"mark": _usd(b["mark_cents"]), "items": len(b["rows"])}
@@ -117,6 +137,22 @@ def _clash_stats() -> dict:
     return {"busy": busy, "total": total, "next": nxt}
 
 
+def _idleslayer_stats() -> dict:
+    """SP banked and the page's own headline target, read-only."""
+    import sqlite3
+    from idleslayer.api import _state
+    path = _DATA / "idleslayer.db"
+    if not path.exists():  # sqlite would create an empty file on connect
+        raise FileNotFoundError(path)
+    c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    c.row_factory = sqlite3.Row
+    try:
+        s = _state(c)
+    finally:
+        c.close()
+    return {} if s.get("empty") else {"sp": s["state"]["sp_banked"], "target": s["headline"]["target"]}
+
+
 def _until(iso: str) -> str:
     from datetime import datetime, timezone
     secs = int((datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
@@ -134,14 +170,19 @@ def _safe(fn) -> dict:
         return {}
 
 
-def _stat(url: str, league: dict, cs2: dict, clash: dict | None = None) -> str:
+def _stat(url: str, league: dict, cs2: dict, clash: dict | None = None, idle: dict | None = None,
+          tft: dict | None = None) -> str:
+    if url == "/tft/" and tft and tft.get("avg20"):
+        return f"Last 20: {tft['avg20']} avg"
+    if url == "/idleslayer/" and idle:
+        return f"{idle['sp']:,} SP banked"
     if url == "/forge/" and "sets" in league:
         return f"{league['sets']} saved sets"
     if url == "/forge/patch" and league.get("patch"):
         return f"Patch {league['patch']}"
     if url == "/forge/stats" and league.get("record"):
         return league["record"]
-    if url == "/ledger/" and cs2:
+    if url == "/armory/" and cs2:
         return f"{cs2['mark']} across {cs2['items']} items"
     if url == "/clash/" and clash:
         nxt = f", next in {_until(clash['next'])}" if clash.get("next") else ""
@@ -149,9 +190,18 @@ def _stat(url: str, league: dict, cs2: dict, clash: dict | None = None) -> str:
     return ""
 
 
-def _headline(gid: str, league: dict, cs2: dict, clash: dict | None = None) -> dict | None:
+def _headline(gid: str, league: dict, cs2: dict, clash: dict | None = None, idle: dict | None = None,
+              tft: dict | None = None) -> dict | None:
+    if gid == "tft" and tft and tft.get("rank"):
+        return {"label": "Rank", "value": tft["rank"]}
+    if gid == "idleslayer" and idle and idle.get("target"):
+        m = re.fullmatch(r"(.+) \((.+) more\)", idle["target"])  # engine's "Save for X (N more)"
+        if not m:
+            return {"label": "Target", "value": idle["target"]}
+        n = m[2]
+        return {"label": "Target", "value": m[1], "sp": (f"{int(n):,}" if n.isdigit() else n) + " more"}
     if gid == "league" and league.get("rank"):
-        return {"label": "Solo / Duo", "value": league["rank"]}
+        return {"label": "Solo / Duo", "value": league["rank"], **({"img": league["emblem"]} if league.get("emblem") else {})}
     if gid == "league" and league.get("patch"):
         return {"label": "Patch", "value": str(league["patch"])}
     if gid == "cs2" and cs2:
@@ -162,12 +212,13 @@ def _headline(gid: str, league: dict, cs2: dict, clash: dict | None = None) -> d
 
 
 def summary() -> dict:
-    league, cs2, clash = _safe(_league_stats), _safe(_cs2_stats), _safe(_clash_stats)
+    league, cs2, clash, idle = _safe(_league_stats), _safe(_cs2_stats), _safe(_clash_stats), _safe(_idleslayer_stats)
+    tft = _safe(_tft_stats)
     games = []
     for gid, name, sub, launch, mods in _GAMES:
-        modules = [{"title": t, "desc": d, "url": u, "stat": _stat(u, league, cs2, clash)} for t, d, u in mods]
+        modules = [{"title": t, "desc": d, "url": u, "stat": _stat(u, league, cs2, clash, idle, tft)} for t, d, u in mods]
         games.append({"id": gid, "name": name, "sub": sub, "launch": launch, "modules": modules,
-                      "count": len(modules), "headline": _headline(gid, league, cs2, clash)})
+                      "count": len(modules), "headline": _headline(gid, league, cs2, clash, idle, tft)})
     return {"games": games}
 
 

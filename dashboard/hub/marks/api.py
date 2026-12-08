@@ -13,6 +13,7 @@ import json
 import os
 import re
 import socket
+import sqlite3
 from urllib.parse import urlsplit
 
 from flask import Blueprint, jsonify, render_template, request, send_from_directory
@@ -98,7 +99,7 @@ def save_mark():
             cookie = request.headers.get("Cookie") if os.environ.get("DASHBOARD_EXPOSED") == "1" else None
             try:
                 shot = render.shoot(meta["url"], meta["viewport"], meta["scroll"], meta["rect"], cookie, meta.get("look"), meta.get("store"),
-                                    click=render.view_click(meta))
+                                    click=render.view_click(meta), phone=meta.get("phone"))
             except (KeyError, TypeError):
                 shot = None
             if shot:
@@ -118,6 +119,17 @@ def save_mark():
 # ── walk-through (Workbench ?walk=<session>): his Close / Send back per fixed mark ──
 
 
+def _notes(m: dict, sendbacks: list) -> list:
+    """Every round of his words on a mark, oldest first, for the walk card's You said stack:
+    the first comment, then each send-back from the ledger. "make options" is a button, not words."""
+    notes = [{"label": "First mark", "at": m.get("created"), "text": m.get("comment") or m.get("quote") or ""}]
+    for at, words in sendbacks:
+        text = re.sub(r"^make options:?\s*", "", words) if words.startswith("make options") else words
+        if text.strip():
+            notes.append({"label": f"Send-back {len(notes)}", "at": at.replace(" ", "T") + "Z", "text": text})
+    return notes
+
+
 @bp.get("/api/walk")
 def walk():
     """Every mark in the session with its status (fixed ones wait on his answer),
@@ -130,6 +142,11 @@ def walk():
     except FileNotFoundError:
         data = {"marks": []}  # every mark closed: the folder goes with the last one
     out = []
+    try:
+        from workbench import store as wb_store  # package import: bare "store" is marks'
+        rounds = wb_store.mark_sendbacks(session)
+    except (FileNotFoundError, sqlite3.Error):
+        rounds = {}  # ponytail: no ledger, the card falls back to first and latest
     # open marks come too, so the Workbench Marks row always opens to something; only fixed ones get Close / Send back
     for m in data["marks"]:
         # ?v=<mtime>: a re-fix rewrites NN-after.png under the same name, and an open walk page
@@ -139,7 +156,8 @@ def walk():
         # NN-play.js: a script that plays the fix's motion in the live page (the walk card's Motion play view)
         if (store.marks_root() / session / f"{m['n']:02d}-play.js").exists():
             pics["play"] = f"/marks/api/png/{session}/{m['n']:02d}-play.js"
-        out.append({k: m.get(k) for k in ("n", "url", "title", "comment", "kind", "status", "fix_note", "reply", "options", "answered", "quote")} | pics)
+        out.append({k: m.get(k) for k in ("n", "url", "title", "comment", "kind", "status", "fix_note", "reply", "options", "answered", "quote")}
+                   | pics | {"notes": _notes(m, rounds.get(str(m["n"]), []))})
     # the session header feeds the walk page's head card (when, which machine, which code)
     return jsonify({"session": session, "marks": out} | {k: data.get(k) for k in ("started", "machine", "code_commit")})
 
@@ -150,7 +168,9 @@ def walk_sessions():
     Close / Send back, `open` are marks still on Claude (sent-back ones included)."""
     out = []
     for s in store.list_sessions():
-        n = sum(m.get("status") == "fixed" for m in s["marks"])
+        # waiting on him: fixed marks, plus held ones carrying Claude's question (fix_note, no reply yet)
+        n = sum(m.get("status") == "fixed" or bool(m.get("status") == "fixing" and m.get("fix_note") and not m.get("reply") and not m.get("options"))
+                for m in s["marks"])
         out.append({"session": s["session"], "waiting": n, "open": len(s["marks"]) - n})
     return jsonify([o for o in out if o["waiting"] or o["open"]])
 

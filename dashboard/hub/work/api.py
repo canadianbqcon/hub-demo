@@ -99,12 +99,13 @@ def summary(today: str | None = None) -> dict:
         n_items = w.execute("SELECT COUNT(*) FROM storage_item").fetchone()[0]
         n_areas = w.execute("SELECT COUNT(*) FROM storage_area").fetchone()[0]
     tools = [
-        ["Open", f"{items.get('opening_barback', 0)} tasks before doors"],
-        ["Close", f"{items.get('closing_barback', 0)} tasks at last call"],
-        ["Batch prep", f"{rec.get('batch', 0)} batches, {rec.get('prep', 0)} preps"],
-        ["Cocktails", f"{rec.get('cocktail', 0)} specs"],
-        ["Map", f"{n_items} items in {n_areas} areas"],
-        ["Stock", f"Low boy fill, {items.get('lowboy_fill', 0)} items"],
+        # [label, detail, /jc/ tab id]
+        ["Open", f"{items.get('opening_barback', 0)} tasks before doors", "open"],
+        ["Close", f"{items.get('closing_barback', 0)} tasks at last call", "close"],
+        ["Batch prep", f"{rec.get('batch', 0)} batches, {rec.get('prep', 0)} preps", "prep"],
+        ["Cocktails", f"{rec.get('cocktail', 0)} specs", "cocktails"],
+        ["Map", f"{n_items} items in {n_areas} areas", "map"],
+        ["Stock", f"Low boy fill, {items.get('lowboy_fill', 0)} items", "stock"],
     ]
     return {
         "today": today,

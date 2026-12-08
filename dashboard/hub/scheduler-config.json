@@ -1,5 +1,4 @@
 {
-  "active_machine": "demo-desktop",
   "jobs": [
     {
       "job": "forge-rebake",
@@ -124,9 +123,13 @@
     },
     {
       "job": "forge-rank",
-      "description": "Refreshes your OP.GG record so each new ranked game gets its LP",
-      "enabled": true,
-      "interval_minutes": 15
+      "description": "Refreshes your OP.GG record so each new ranked game gets its LP; it fetches only when its saved copy is out of date",
+      "enabled": true
+    },
+    {
+      "job": "tft-refresh",
+      "description": "Refreshes TFT meta comps, TFT Academy tiers and your recent TFT games for the /tft page; it fetches only when its saved copy is out of date",
+      "enabled": true
     },
     {
       "job": "sitesearch-alerts",
@@ -171,6 +174,18 @@
       "enabled": true
     },
     {
+      "job": "clash-gamedata",
+      "description": "Checks the npm registry for a new Clash game-data release, validates and activates it",
+      "time": "07:10",
+      "enabled": true
+    },
+    {
+      "job": "clash-meta",
+      "description": "Pulls attack-army meta from TrophyCoach, clasher.app and creator YouTube feeds",
+      "time": "06:00",
+      "enabled": true
+    },
+    {
       "job": "file-sort",
       "description": "Moves new files from Downloads, Desktop and the capture folders into Demo Files",
       "time": "06:00",
@@ -198,6 +213,15 @@
       "job": "branch-check",
       "description": "Parks one planner item per local branch whose work never reached main",
       "time": "08:00",
+      "days": [
+        "mon"
+      ],
+      "enabled": true
+    },
+    {
+      "job": "transit-reload",
+      "description": "Downloads fresh subway, bus and rail timetables and reloads the route finder when any changed",
+      "time": "04:00",
       "days": [
         "mon"
       ],

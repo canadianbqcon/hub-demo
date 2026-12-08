@@ -93,6 +93,17 @@ def search(query, subreddit=None, fetch=None):
         {"subreddit": sub, "query": query, "limit": 100})
     try:
         data = _get(url, fetch)
+    except HTTPFail as e:
+        # Full-text `query` keeps timing out server-side (422 "Timeout. Maybe slow down a bit")
+        # on big subs; the title index is cheap and still answers. Loses body-only matches.
+        if e.status != 422:
+            return _err("reddit", e, url)
+        url = ARCTIC + "/posts/search?" + urllib.parse.urlencode(
+            {"subreddit": sub, "title": query, "limit": 100})
+        try:
+            data = _get(url, fetch)
+        except Exception as e2:
+            return _err("reddit", e2, url)
     except Exception as e:
         return _err("reddit", e, url)
     want = terms(query)

@@ -20,7 +20,7 @@
 
 /* Form controls take the browser's font (Arial), not the page's, unless told to
    inherit. Several modules carried their own reset; the ones that didn't (checklists'
-   ✕/▼ buttons, controls on work, vault-map, ledger, blueprints) rendered
+   ✕/▼ buttons, controls on work, vault-map, armory, blueprints) rendered
    Arial under every theme. Family only, so module font-size and font: rules still win. */
 button, input, select, textarea { font-family: inherit; }
 
@@ -230,6 +230,8 @@ details[open]::details-content {
   letter-spacing: 0.02em;
   line-height: 1.2;
 }
+/* phone: no bottom status strip (clock, date, connectors), mark 2026-11-11-050058 #1 */
+@media (max-width: 640px) { .status { display: none !important; } }
 .status .clock {
   font-style: normal;
   font-family: var(--font-body);

@@ -66,7 +66,8 @@ def preserve_stub(src_heic: Path, period_start: str, period_end: str,
     date.fromisoformat(period_start)
     date.fromisoformat(period_end)
     base = f"jc-paystub-{period_start}_{period_end}"
-    heic_dst = PAYSTUBS_DIR / f"{base}.heic"
+    # Keep the source's own extension: stubs arrive as HEIC from iCloud or JPG from chat.
+    heic_dst = PAYSTUBS_DIR / f"{base}{Path(src_heic).suffix.lower() or '.heic'}"
     md_dst = PAYSTUBS_DIR / f"{base}.md"
     shutil.copy2(src_heic, heic_dst)
     if _md5(src_heic) != _md5(heic_dst):

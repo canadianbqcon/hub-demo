@@ -62,7 +62,7 @@
 .mk-sep { flex:none; width:1px; height:22px; margin:0 4px; background:var(--line); }
 .mk-cap { display:inline-flex; align-items:center; gap:6px; margin:0 6px 0 2px; font-size:var(--fs-footnote); color:var(--fg-dim); white-space:nowrap; }
 .mk-cap b { font-weight:inherit; }
-.mk-capbtn[hidden], .mk-cap[hidden] { display:none; }
+.mk-cap[hidden] { display:none; }
 .mk-dot { display:inline-block; flex:none; width:8px; height:8px; border-radius:50%; corner-shape:round; background:var(--good); box-shadow:0 0 0 3px color-mix(in srgb,var(--good) 25%,transparent); }
 .mk-dot--off { background:var(--fg-dim); box-shadow:0 0 0 3px color-mix(in srgb,var(--fg-dim) 25%,transparent); }
 .mk-count { margin-right:6px; font-size:var(--fs-footnote); color:var(--fg-dim); font-variant-numeric:tabular-nums; white-space:nowrap; }

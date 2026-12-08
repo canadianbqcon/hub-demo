@@ -18,6 +18,10 @@ cancel(key, *, conn=None) -> bool
 - `due_at` must be timezone-aware (datetime, or ISO string with an offset). Naive or malformed raises `ValueError`. It is stored as UTC `YYYY-MM-DDTHH:MM:SSZ`. None means now. A row shows in the bell and is pushed only once due.
 - `push=True` marks the row for an ntfy push. `post` returns the row id. `conn` is for tests; omit it in callers.
 - `cancel(key)` deletes the row only while it is not yet due and returns whether it did. A due row stays.
+- `clear(key)` deletes the row whatever its state, for a caller that knows it is stale (a started or removed clash queue item); `clear(prefix=...)` deletes every DUE row whose key starts with the prefix (a clash paste clears that village's fired `clash:<tag>:` rows). Returns the count. A cleared key posted again shows as new. (2026-11-12, mark 045815 #1.)
+- Clash rows carry the village name as `body`, so the bell says which account.
+
+The bell groups a source's rows (two or more) under a header he can fold; the fold is kept in localStorage `nb.fold` and glides open and shut through `HubCollapse`, as the pane does (mark 045815 #1; an iPhone-style newest-first stack set, `hub-notify-stacks`, was tried and dropped for this). It re-fetches every 15 s while visible and on a `hub:notify` document event, which a page fires right after it changes notification state (the clash paste does).
 
 Key table (`key` names one occurrence; namespace it by module, `clash:...`):
 
@@ -38,19 +42,22 @@ Key table (`key` names one occurrence; namespace it by module, `clash:...`):
 
 - Each source returns `{key: post() kwargs}` for what waits right now. Keys start with `<source>:`, and the source name is the Hub module whose icon the row shows. `reconcile()` runs at the start of every `notify-push` tick and hands each result to `db.sync()`.
 - `db.sync()` adds new keys, updates changed wording, and hard-deletes keys that are no longer waiting, tombstone included, so the same key waiting again later shows as new.
+- The machine without the wheel still runs `notify-push`, but reconciles and pushes only the `wheel` and `merges` sources (`scheduler.NON_HOLDER_SOURCES = ("wheel", "merges")`), so it can report an ask result or a split without duplicating the holder's mail, jobs and Workbench pushes. `notify.db` is per machine, so this writes nothing synced.
 - A source that raises (store missing, locked, a bad read) is logged and skipped for that tick. It is never synced as empty, which would wipe its rows.
 - The sources today:
   - `mail`: inbox and unread, not Promotions or Social, arrived after `MAIL_SINCE` and within the last 3 days.
   - `automations`: one row counting proposed rules, keyed by the newest id so a new proposal rings again. Links to `/automations/?tab=rules`.
   - `trips`: pending code requests and pending trip submissions.
   - `jobs`: fit over 7.5 (`fit_score` > 75), not applied, cut, ignored or rejected, created in the last 30 days.
+  - `wheel`: a handover ask waiting on the holder ("Mac wants the wheel. Hand over?"), with a phone push, plus the answer and halfway-scan results on the asker. Links to `/machines/?tab=wheel`.
+  - `merges`: one row per open split between the machines (an `unsent/` branch not yet in `main`, or a take stopped by a text clash), link `/machines/?tab=merges`. See `hub/merges/CLAUDE.md`.
   - `workbench`: a port of the Workbench inbox (`workbench-docs.jsx` `inboxRows`): each build's first unapproved step that waits on him, plus marks sessions with fixes to check. Change both together.
 
 Delete: `POST /notify/api/delete` takes `{"ids": [...]}` and answers with the list, with no confirm. It tombstones the row (`deleted_at`, read set, a pending push skipped), so a source still reporting the key does not bring it back. Every list query skips tombstones.
 
 ## No network in post [BINDING]
 
-`post` only writes the store. Pushes go out from the `notify-push` trigger job (`scheduler.py` `_run_notify_push`, every 30 s tick, only on the `active_machine`, a non-blocking flock skips an overlapping tick):
+`post` only writes the store. Pushes go out from the `notify-push` trigger job (`scheduler.py` `_run_notify_push`, every 30 s tick, all sources only on the machine that holds the wheel, a non-blocking flock skips an overlapping tick):
 
 - A row is claimed (`pending` to `sending`, committed) before the send and never resent; a raise marks it `failed`, never retried. A `sending` row older than 5 minutes turns `failed`.
 - A pending row more than 6 hours past due is `skipped` (it still shows in the bell).

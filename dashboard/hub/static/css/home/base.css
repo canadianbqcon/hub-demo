@@ -351,12 +351,14 @@ input::placeholder { color: var(--fg-faint); font-style: italic; }
    (mark 2026-11-11 "options", Workbench pick "December calendar") */
 .trip-facts { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr; gap: var(--s-4); align-items: start; padding-top: var(--s-4); border-top: 1px solid var(--line); }
 .trip-cals { display: grid; gap: var(--s-3); }
-.trip-cal-m { font-family: var(--font-body); font-size: var(--fs-caption); color: var(--fg-dim); letter-spacing: .14em; text-transform: uppercase; margin-bottom: 4px; }
-.trip-cal-g { display: grid; grid-template-columns: repeat(7, 20px); gap: 2px; font-family: var(--font-body); font-size: 10.5px; font-feature-settings: var(--feat-tnum); text-align: center; }
+.trip-cal-m { font-family: var(--font-body); font-size: var(--fs-caption); color: var(--fg-dim); font-weight: 600; margin-bottom: 4px; }
+.trip-cal-g { display: grid; grid-template-columns: repeat(7, 20px); gap: 2px; font-family: var(--font-body); font-size: var(--fs-caption); font-feature-settings: var(--feat-tnum); text-align: center; }
 .trip-cal-g span { height: 18px; line-height: 18px; border-radius: 5px; color: var(--fg-dim); }
-.trip-cal-g .trip-cal-h { color: var(--fg-faint); font-size: 9px; }
+.trip-cal-g .trip-cal-h { color: var(--fg-dim); font-size: var(--fs-caption); }
 .trip-cal-g .is-in { background: color-mix(in srgb, var(--hh, var(--accent)) 30%, transparent); color: var(--fg); font-weight: 600; }
-.trip-cal-g .is-fly { background: var(--accent); color: #fff; font-weight: 600; }
+.trip-cal-g .is-fly { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+/* white on liquid's #007aff is 4.0:1 at caption size; its deeper accent clears 4.5 */
+[data-theme="liquid"] .trip-cal-g .is-fly { background: var(--accent-dim); }
 .trip-legs { display: grid; gap: var(--s-2); min-width: 0; }
 .trip-fact { display: grid; gap: 1px; font-family: var(--font-body); font-size: var(--fs-footnote); color: var(--fg); font-feature-settings: var(--feat-tnum); min-width: 0; }
 .trip-fact-k { color: var(--fg-dim); font-size: var(--fs-caption); font-weight: 600; }

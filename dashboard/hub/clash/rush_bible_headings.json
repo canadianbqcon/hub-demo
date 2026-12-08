@@ -1,0 +1,706 @@
+[
+ {
+  "text": "CallMeTee’s Strategic Rush Bible",
+  "level": 0
+ },
+ {
+  "text": "Hero Journey Big Note",
+  "level": 2
+ },
+ {
+  "text": "How Do We Rush?",
+  "level": 1
+ },
+ {
+  "text": "No Actually, How Do We Rush?",
+  "level": 2
+ },
+ {
+  "text": "Rushing Goals",
+  "level": 2
+ },
+ {
+  "text": "#1 - Maximize the Value of Magic Items",
+  "level": 3
+ },
+ {
+  "text": "#2 - Maximize Offensive Power",
+  "level": 3
+ },
+ {
+  "text": "#3 - Minimize the Real Life Time it takes to Max",
+  "level": 3
+ },
+ {
+  "text": "Rushing Priorities",
+  "level": 2
+ },
+ {
+  "text": "#1 - Get to TH11 / TH16 ASAP",
+  "level": 3
+ },
+ {
+  "text": "#2A - Get 8 (/10) Maxed Equipment ASAP",
+  "level": 3
+ },
+ {
+  "text": "#2B - Get Our Heroes to 8d Range",
+  "level": 3
+ },
+ {
+  "text": "#3 - Maximize our CWL roster position",
+  "level": 3
+ },
+ {
+  "text": "Rushing Guidelines",
+  "level": 2
+ },
+ {
+  "text": "Hero Upgrade Strategy",
+  "level": 3
+ },
+ {
+  "text": "Which Hero To Keep Leveling Up",
+  "level": 4
+ },
+ {
+  "text": "How To Strategically Upgrade Your Heroes:",
+  "level": 4
+ },
+ {
+  "text": "Army Camps and Clan Castle",
+  "level": 3
+ },
+ {
+  "text": "Blacksmith",
+  "level": 3
+ },
+ {
+  "text": "Barracks, Spell Factories, Lab",
+  "level": 3
+ },
+ {
+  "text": "Pet House",
+  "level": 3
+ },
+ {
+  "text": "Resource Buildings",
+  "level": 3
+ },
+ {
+  "text": "Upgrading Your Town Hall",
+  "level": 3
+ },
+ {
+  "text": "Town Hall Specifics",
+  "level": 1
+ },
+ {
+  "text": "Low Level Town Halls (TH2 - TH12)",
+  "level": 2
+ },
+ {
+  "text": "Mid Level Town Halls (TH13 - TH15)",
+  "level": 2
+ },
+ {
+  "text": "High level Town Halls (TH16 - TH17)",
+  "level": 2
+ },
+ {
+  "text": "Max TH (Currently TH18)",
+  "level": 2
+ },
+ {
+  "text": "Don’t Forget The Giga!",
+  "level": 3
+ },
+ {
+  "text": "Magic Items",
+  "level": 1
+ },
+ {
+  "text": "Magic Item Income",
+  "level": 2
+ },
+ {
+  "text": "In Game Trader (Gems)",
+  "level": 3
+ },
+ {
+  "text": "Achievement Gems",
+  "level": 3
+ },
+ {
+  "text": "Equipment",
+  "level": 4
+ },
+ {
+  "text": "Book of Heroes",
+  "level": 4
+ },
+ {
+  "text": "The Assistants",
+  "level": 4
+ },
+ {
+  "text": "Raid Medal Shop",
+  "level": 3
+ },
+ {
+  "text": "Ore (900-1300 / week)",
+  "level": 4
+ },
+ {
+  "text": "Research Potions (200-600 / week)",
+  "level": 4
+ },
+ {
+  "text": "Hero and Power Potions (0-300 / week)",
+  "level": 4
+ },
+ {
+  "text": "Items to Sell For Gems (0-925 / week)",
+  "level": 4
+ },
+ {
+  "text": "Clock Tower Potions (0-300 / week)",
+  "level": 4
+ },
+ {
+  "text": "Raid Medal Recommendations",
+  "level": 4
+ },
+ {
+  "text": "Goblin Builder / Researcher",
+  "level": 3
+ },
+ {
+  "text": "Clan Games",
+  "level": 3
+ },
+ {
+  "text": "CWL Medals",
+  "level": 3
+ },
+ {
+  "text": "Builder Potions",
+  "level": 4
+ },
+ {
+  "text": "Hammer of Building",
+  "level": 4
+ },
+ {
+  "text": "Hammer of Fighting",
+  "level": 4
+ },
+ {
+  "text": "DO NOT BUY Hammer of Heroes",
+  "level": 4
+ },
+ {
+  "text": "Magic Item Usage",
+  "level": 2
+ },
+ {
+  "text": "Magic Item Value",
+  "level": 3
+ },
+ {
+  "text": "Equipment",
+  "level": 1
+ },
+ {
+  "text": "Acquiring New Equipment",
+  "level": 2
+ },
+ {
+  "text": "Spending",
+  "level": 1
+ },
+ {
+  "text": "Builders:",
+  "level": 6
+ },
+ {
+  "text": "Gold Pass:",
+  "level": 6
+ },
+ {
+  "text": "Event Pass:",
+  "level": 6
+ },
+ {
+  "text": "Cheap Shop Offers:",
+  "level": 6
+ },
+ {
+  "text": "Farming",
+  "level": 1
+ },
+ {
+  "text": "Competing Priorities",
+  "level": 1
+ },
+ {
+  "text": "Should I Upgrade a Hero before max TH or skip heroes?",
+  "level": 2
+ },
+ {
+  "text": "Event Pass",
+  "level": 2
+ },
+ {
+  "text": "Builders",
+  "level": 1
+ },
+ {
+  "text": "Builder Spacing",
+  "level": 3
+ },
+ {
+  "text": "Season Bank Loot",
+  "level": 4
+ },
+ {
+  "text": "Builder Priority",
+  "level": 3
+ },
+ {
+  "text": "Walls",
+  "level": 3
+ },
+ {
+  "text": "Heroes and Their Stuff",
+  "level": 1
+ },
+ {
+  "text": "Equipment Basics",
+  "level": 2
+ },
+ {
+  "text": "#1 Base Stats are still the majority of your hero’s power",
+  "level": 4
+ },
+ {
+  "text": "#2 Hero Equipment is Time Gated",
+  "level": 4
+ },
+ {
+  "text": "#3 A lot of the equipment are viable, so a strong base hero can compensate for weaker, situational equipment use",
+  "level": 4
+ },
+ {
+  "text": "Pets",
+  "level": 2
+ },
+ {
+  "text": "Clan War League",
+  "level": 1
+ },
+ {
+  "text": "The CWL BookendTM - CMT Special",
+  "level": 2
+ },
+ {
+  "text": "Troll Bases",
+  "level": 2
+ },
+ {
+  "text": "Builder Base",
+  "level": 1
+ },
+ {
+  "text": "Conclusion",
+  "level": 1
+ },
+ {
+  "text": "Why Do We Rush",
+  "level": 1
+ },
+ {
+  "text": "Why Would I Want To Rush?",
+  "level": 3
+ },
+ {
+  "text": "#1 - SRushers will use the majority of their magic items on the longest upgrade levels",
+  "level": 4
+ },
+ {
+  "text": "#2 - Get started on the Orange Ore Grind earlier",
+  "level": 4
+ },
+ {
+  "text": "#3 - Avoid bottlenecks of builder/lab time, resources",
+  "level": 4
+ },
+ {
+  "text": "#4 - Consistently get new toys",
+  "level": 4
+ },
+ {
+  "text": "#5 - Get into higher CWL rosters significantly earlier",
+  "level": 4
+ },
+ {
+  "text": "#6 - Keeping heroes down 24/7 consistently will provide max heroes significantly earlier in your career",
+  "level": 4
+ },
+ {
+  "text": "#7 - Higher TH level gives a larger boost to Hero/Power potion effectiveness",
+  "level": 4
+ },
+ {
+  "text": "What Are The Advantages of Rushing?",
+  "level": 3
+ },
+ {
+  "text": "Beefy Heroes",
+  "level": 4
+ },
+ {
+  "text": "Beefy Offense",
+  "level": 4
+ },
+ {
+  "text": "Beefy Math",
+  "level": 4
+ },
+ {
+  "text": "Beefy Magic Items",
+  "level": 4
+ },
+ {
+  "text": "What’s the TL;DR?",
+  "level": 5
+ },
+ {
+  "text": "The Rush Spectrum",
+  "level": 3
+ },
+ {
+  "text": "Haphazard Rushing",
+  "level": 4
+ },
+ {
+  "text": "Bare Minimum Strategic Rushing",
+  "level": 4
+ },
+ {
+  "text": "The Tee Rush",
+  "level": 4
+ },
+ {
+  "text": "The Semi Hussle",
+  "level": 4
+ },
+ {
+  "text": "The Maxer",
+  "level": 4
+ },
+ {
+  "text": "Summary of Rush Spectrums",
+  "level": 4
+ },
+ {
+  "text": "A Little More About Equipment, Yet Again",
+  "level": 1
+ },
+ {
+  "text": "Priority #1",
+  "level": 4
+ },
+ {
+  "text": "Priority #2",
+  "level": 4
+ },
+ {
+  "text": "Priority #3",
+  "level": 4
+ },
+ {
+  "text": "Lab Priorities",
+  "level": 1
+ },
+ {
+  "text": "TH2-TH6:",
+  "level": 5
+ },
+ {
+  "text": "TH7-TH10:",
+  "level": 5
+ },
+ {
+  "text": "TH11+:",
+  "level": 5
+ },
+ {
+  "text": "Farming:",
+  "level": 6
+ },
+ {
+  "text": "Donations:",
+  "level": 6
+ },
+ {
+  "text": "War Troops",
+  "level": 6
+ },
+ {
+  "text": "Defensive Priorities",
+  "level": 2
+ },
+ {
+  "text": "A Note On Defense Exceptions",
+  "level": 3
+ },
+ {
+  "text": "*Spell Towers",
+  "level": 4
+ },
+ {
+  "text": "**Archer Towers and Cannons",
+  "level": 4
+ },
+ {
+  "text": "Gigaweapon - aka Always Be Giga’ing",
+  "level": 4
+ },
+ {
+  "text": "Merge Tower Prep",
+  "level": 4
+ },
+ {
+  "text": "***The Eagle Awaits",
+  "level": 4
+ },
+ {
+  "text": "How to minimize loot loss",
+  "level": 3
+ },
+ {
+  "text": "Frequently Asked Questions",
+  "level": 1
+ },
+ {
+  "text": "Should I put off upgrades in order to “maximize” my value for permanent time reductions?",
+  "level": 3
+ },
+ {
+  "text": "Is it still worth upgrading heroes at all anymore?",
+  "level": 3
+ },
+ {
+  "text": "I’m a special butterfly, should I use a book to upgrade my TH?",
+  "level": 3
+ },
+ {
+  "text": "I’ve got a TH## account, should I start rushing it?",
+  "level": 3
+ },
+ {
+  "text": "Should I save CWL medals for Hammer Jam or use them on Hammers of Building?",
+  "level": 3
+ },
+ {
+  "text": "My <highest hero> is only at the <Less Than 8 Day> upgrade timer. I have >1 BoH in storage and <#> still in the <Gold Pass / Clan Games / Event>. Should I let the one(s) in <Gold Pass / Clan Games / Event> go to waste?",
+  "level": 3
+ },
+ {
+  "text": "I’ve been maxing my account, did I [ruin it]/[waste time], and should I restart?",
+  "level": 3
+ },
+ {
+  "text": "I’ve got X/X/X/X heroes and my <Hero> is almost maxed, should I upgrade?",
+  "level": 3
+ },
+ {
+  "text": "When should I start using <Magic Item>?",
+  "level": 3
+ },
+ {
+  "text": "Literally anything to do with a Trophies/Cups",
+  "level": 3
+ },
+ {
+  "text": "Should I upgrade my heroes during CWL?",
+  "level": 3
+ },
+ {
+  "text": "Isn’t it better to stay at lower TH to learn attacks easier?",
+  "level": 3
+ },
+ {
+  "text": "Should I wait to upgrade my TH for <defense>?",
+  "level": 3
+ },
+ {
+  "text": "Should I wait for X?",
+  "level": 3
+ },
+ {
+  "text": "Should I finish the Starter Challenges in TH2-6?",
+  "level": 3
+ },
+ {
+  "text": "Can you update the guide for <temporary thing>?",
+  "level": 3
+ },
+ {
+  "text": "What trophy range should I farm at?",
+  "level": 3
+ },
+ {
+  "text": "I’m farming too much and my storages are overflowing???",
+  "level": 3
+ },
+ {
+  "text": "Can you check your DMs?",
+  "level": 3
+ },
+ {
+  "text": "Can you look at my base and tell me what to upgrade?",
+  "level": 3
+ },
+ {
+  "text": "How do you find a clan?",
+  "level": 3
+ },
+ {
+  "text": "I’ve been rushing, but now I want to max, when is a good time to max?",
+  "level": 3
+ },
+ {
+  "text": "Once I have a hero in the 8d range, can I still upgrade them normally?",
+  "level": 3
+ },
+ {
+  "text": "Should I upgrade my workshop?",
+  "level": 3
+ },
+ {
+  "text": "What is the meaning of life?",
+  "level": 3
+ },
+ {
+  "text": "About CallMeTee",
+  "level": 1
+ },
+ {
+  "text": "APPENDIX AND MATH SECTION",
+  "level": 1
+ },
+ {
+  "text": "A Bit More About Ore Income",
+  "level": 1
+ },
+ {
+  "text": "Ore Income, by TH, in Wars, per attack",
+  "level": 4
+ },
+ {
+  "text": "Daily Star Bonus Ore Income by League:",
+  "level": 4
+ },
+ {
+  "text": "Ore Income Bottlenecks, Value",
+  "level": 4
+ },
+ {
+  "text": "Blue Ore",
+  "level": 5
+ },
+ {
+  "text": "Purple Ore",
+  "level": 5
+ },
+ {
+  "text": "Orange Ore",
+  "level": 5
+ },
+ {
+  "text": "Apprentice Builder Math",
+  "level": 2
+ },
+ {
+  "text": "Hero Hammer Math",
+  "level": 2
+ },
+ {
+  "text": "Hero Hammers:",
+  "level": 3
+ },
+ {
+  "text": "Builder Potions:",
+  "level": 3
+ },
+ {
+  "text": "Hammer of Fighting / Building:",
+  "level": 3
+ },
+ {
+  "text": "Medal Use Conclusion",
+  "level": 2
+ },
+ {
+  "text": "Why Archer Queen First",
+  "level": 2
+ },
+ {
+  "text": "Why Upgrade Any Hero Before Max TH",
+  "level": 2
+ },
+ {
+  "text": "Issue The First - How Much Time Does That Actually Save Me",
+  "level": 3
+ },
+ {
+  "text": "Issue The Second - Where Does That Leave You",
+  "level": 3
+ },
+ {
+  "text": "Issue The Third - BoH Waste",
+  "level": 3
+ },
+ {
+  "text": "Issue the Fourth - Quality of Life",
+  "level": 3
+ },
+ {
+  "text": "Outdated Advice",
+  "level": 2
+ },
+ {
+  "text": "Builder Apprentice",
+  "level": 3
+ },
+ {
+  "text": "Staying at THMAX-1 to “catch up”",
+  "level": 3
+ },
+ {
+  "text": "Upgrading Core Defenses Before Reaching Current Max TH",
+  "level": 3
+ },
+ {
+  "text": "Maxing Vs Rushing",
+  "level": 2
+ },
+ {
+  "text": "Testimonials",
+  "level": 1
+ },
+ {
+  "text": "Image Index",
+  "level": 1
+ },
+ {
+  "text": "Change Log",
+  "level": 1
+ },
+ {
+  "text": "TO BE ADDED / ADJUSTED / DONE / RE-DONE",
+  "level": 1
+ }
+]

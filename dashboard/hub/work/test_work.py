@@ -30,4 +30,5 @@ def test_summary_endpoint_shape():
     d = r.get_json()
     assert set(d) == {"today", "up", "last_pay", "ytd", "paid", "tools"}
     assert [t[0] for t in d["tools"]] == ["Open", "Close", "Batch prep", "Cocktails", "Map", "Stock"]
+    assert [t[2] for t in d["tools"]] == ["open", "close", "prep", "cocktails", "map", "stock"]
     assert all(u["date"] >= d["today"] for u in d["up"])

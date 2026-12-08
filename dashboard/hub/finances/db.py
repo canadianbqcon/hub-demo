@@ -392,7 +392,7 @@ def _scope_bounds(scope: str, today: str) -> tuple[str, str]:
     # Rolling, not calendar (his mark 2026-11-03): on a Tuesday the week runs from
     # last Tuesday to today, and the month from this date last month.
     d = date.fromisoformat(today)
-    if scope == "week":
+    if scope in ("week", "pay"):  # "pay" is re-anchored in totals()
         return (d - timedelta(days=7)).isoformat(), d.isoformat()
     if scope == "month":
         from .budget import _add_months  # budget imports db at module load
@@ -404,6 +404,16 @@ def _scope_bounds(scope: str, today: str) -> tuple[str, str]:
 
 def totals(scope: str, today: str) -> dict:
     lo, hi = _scope_bounds(scope, today)
+    if scope == "pay":
+        # Pay posts days after the work week, so a rolling past week read $0 (mark
+        # 2026-11-11-050520): this is the week ending on the latest stub's period_end.
+        with _conn() as conn:
+            hi = conn.execute("SELECT MAX(period_end) FROM earnings WHERE period_end <= ?",
+                              (today,)).fetchone()[0]
+        if not hi:
+            return {"gross": 0.0, "net": 0.0, "hours": 0.0, "cash_tips": 0.0, "cc_tips_net": 0.0,
+                    "withheld": 0.0, "effective_hourly": 0.0, "period_end": None}
+        lo = (date.fromisoformat(hi) - timedelta(days=6)).isoformat()
     with _conn() as conn:
         r = conn.execute(
             "SELECT "
@@ -425,6 +435,7 @@ def totals(scope: str, today: str) -> dict:
         "cc_tips_net": round(r["cc_tips_net"], 2),
         "withheld": round(r["tax_withheld"], 2),
         "effective_hourly": round(gross / hours, 2) if hours else 0.0,
+        **({"period_end": hi} if scope == "pay" else {}),
     }
 
 

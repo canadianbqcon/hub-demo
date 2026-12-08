@@ -47,7 +47,6 @@ bp = Blueprint(
 )
 
 _HUB_DIR = Path(__file__).resolve().parent.parent
-_SCHEDULER_CONFIG = _HUB_DIR / "scheduler-config.json"
 
 _MAIN_SECTIONS = ("economy", "politics", "world", "nyc", "tech")
 _ALL_SECTIONS = _MAIN_SECTIONS + ("topics",)
@@ -438,11 +437,9 @@ def api_status():
 
 
 def _polling_machine() -> str | None:
-    try:
-        cfg = json.loads(_SCHEDULER_CONFIG.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
-        return None
-    return cfg.get("active_machine")
+    import wheel
+    r = wheel.read_record(wheel.default_vault() / "data" / "wheel.json")
+    return r["holder"] if r else None
 
 
 # ── Topics ──────────────────────────────────────────────────────────────────

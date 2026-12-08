@@ -42,7 +42,7 @@ def api_earning(eid: int):
 def api_totals():
     today = date.today().isoformat()
     return jsonify({
-        "week": db.totals("week", today),
+        "pay": db.totals("pay", today),
         "month": db.totals("month", today),
         "ytd": db.totals("ytd", today),
         "by_source": db.by_source(),

@@ -1,0 +1,25 @@
+# CLAUDE.md — dashboard/hub/conductor/ (tab conductor)
+
+Scoped rules for the conductor module. Cross-module rules are in `dashboard/CLAUDE.md`, which loads too. Design: `docs/specs/2026-11-14-hub-conductor-design.md` in the vault; plan: `docs/plans/2026-11-14-hub-conductor.md`.
+
+## Never [BINDING]
+
+- No headless run of the CLI (its `-p` / `--print` flags) and no `anthropic` SDK import. The conductor sends work to interactive Claude tabs, never a headless run.
+- No focused tab with text in its box: never type into, close or steal the tab he is looking at while it is focused and something is typed in its prompt box. A focused idle owner whose box is empty (`herdr.box_empty`: the detection read shows a bare prompt glyph) does get a click delivered (his 2026-11-19 call; tab w1:tZ3 held a click 12:41Z to 13:47Z). Doubt about the box reads as not empty. Closing a focused tab is still never done.
+- No git of any kind.
+- herdr only: the one process the conductor starts is `herdr`, and only through `herdr.py`. No other subprocess.
+
+## Owner rule [BINDING]
+
+An item with an owning session goes to that session's own tab (`owners.py` resolves it); the conductor never opens a second tab for work a live session owns, and never resends a delivery that may have landed (`uncertain` is settled by a later tick, not by a resend). A build's owner is found through its pending file's `Slug:` or through the pending file its build marker (`.claude/.build-mode/<slug>.json`, `pending_file`) names, since the capture slug often differs from the build slug (`owners.build_pending`; 2026-11-22, pending `catchup-skill` vs build `catchup` sent the plan click to a new tab while the owner lived). A fresh handoff (under 10 min) whose writer, its `handed_from` PID, is still a live claude belongs to that writer: its spawn.sh tab or its own /clear resume is seconds away, so the conductor waits (`sources._writer_delivering`; 2026-11-22, a tick between the Write and spawn.sh opened a second resume tab for jc-recipe-book-sync).
+
+## Where state lives
+
+- `data/conductor.db` (gitignored, per machine, PC only): `items`, `slots`, `settings` (`enabled`, `cap`, `quota_stop`, `last_tick`, `last_delivery`, `highwater:<source>`). Schema in `db/migrations/conductor/`.
+- `data/conductor.lock`: flock held for the process life; a second `start()` in the host gets None and never ticks.
+- Thread: `conductor`, 20 s tick, one try/except per tick, logger `conductor`. Runs only on the machine that holds the wheel (`wheel.holds()`; shell check `python3 dashboard/hub/wheel/holds.py`, exit 0 holds, 1 not, 3 could not tell), and `conductor.loop.start` refuses the real tick in a sandbox Hub. A sandbox Hub is one whose `VAULT_PATH` is not the pointer file's vault (`vault_path.is_sandbox()` in `dashboard/vault_path.py`): it starts no scheduler, conductor, job submitter or inventory scan (2026-11-22, after a sandbox Hub run as wheel holder opened 7 real Claude tabs), and still gets a fake `herdr` and `claude` first on PATH (`tests/test_wheel_boot.py`, `test_sandbox_hub_holding_the_wheel_starts_no_workers`). Every Hub pytest run also puts a stand-in `herdr` (logs, exits 1) first on PATH from `tests/conftest.py`, for the test process and every sandbox Hub it starts (2026-11-22, after a merges Run test reached the real herdr and opened 5 tabs; `tests/test_no_live_herdr.py`); a test that needs herdr answers injects `herdr.RUN`.
+- Quota: `~/.claude/.window-reset`, read by `budget.quota()`.
+
+## Sign in again (`/conductor/reauth`)
+
+Both login notifications link here (mark 054558 #1). One click: the route opens a plain shell tab through `herdr.shell_tab` (herdr-tab's `HERDR_TAB_CMD`, so the tab does not start Claude) running `claude auth login` with `BROWSER=conductor/reauth-open.sh`, which writes the sign-in link to `~/.cache/hub-reauth-url`; the route redirects his browser there. That link's callback is the login's own localhost port, so the sign-in finishes by itself: never `BROWSER=true` or the printed fallback link, which is a code-paste flow (his 2026-11-16 "idk what this paste shit is"). The tab closes itself when the command exits. A request from off the PC (not loopback, e.g. the phone tapping the pushed "login needed" alert) gets a 409 "sign in from the PC" and starts nothing, since the callback is the PC's localhost. Setting `reauth_pane` marks the waiting login; a load while that pane lives reuses its link, since a fresh login voids the open one. The expiry he renews is `refreshTokenExpiresAt` in `~/.claude/.credentials.json` (`/conductor/api/reauth/status`). Each loop tick `route.login_renewed` compares that expiry with the last one seen (setting `login_expires_ms`): a later date means he signed in, so both login notifications are cleared and new tabs turn back on (mark 022427 #2). Those two login alerts are the only things the conductor posts to the bell; item holds and parks show on `/conductor` only (mark 022427 #1). A finished conductor tab closes after `CLOSE_AFTER_S` (2 min, his 2026-11-16 call).

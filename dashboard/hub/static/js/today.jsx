@@ -174,7 +174,8 @@ function TodayHeader({ view, now, schedule, wx, todayIso }) {
     const bring = mergedBring(a.bring, fwx).map((b) => b.label);
     fetch("/api/briefing/snapshot", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      // background: on the machine without the wheel the guard refuses it and no toast shows
+      headers: { "Content-Type": "application/json", "X-Hub-Background": "1" },
       // the day's own hourly row rides along, so a past day can show it (kept 31 days)
       body: JSON.stringify({ forecast: { ...fwx, hours: BL.dayRail(wx.hours, tIsoNow).hours }, bring, prep: a.prep }),
     }).catch(() => {});
@@ -460,9 +461,12 @@ function GettingThere({ view, now }) {
      good service on the N while the route rode the 2 and the F. Subway only: the
      alert feed is the subway's, so a bus number in this list would be watched by
      nothing and still say "good service". */
+  // "line|board|alight": the stretch rides with it, so a station-tied alert elsewhere
+  // on the line stays off the card (2026-11-11 mark, a 5 Av/53 St entrance on the F)
   const riding = routes && isToday
     ? Array.from(new Set(routes.flatMap((it) =>
-        it.legs.filter((l) => l.transit && l.mode === "SUBWAY" && l.line).map((l) => l.line))))
+        it.legs.filter((l) => l.transit && l.mode === "SUBWAY" && l.line)
+          .map((l) => (l.from && l.to ? `${l.line}|${l.from}|${l.to}` : l.line)))))
     : [];
   const ridingKey = riding.join(",");
   // fetched on today and later days (a later day needs the geo for its ride links), polled
@@ -848,9 +852,9 @@ function TodayPrepCap({ view, onRefresh }) {
             onToggle={toggleDone}
           />
         ))}
+        {/* 2026-11-11 mark: the "<name> checklist ↗" header link above these was removed */}
         {clGroups.map(([n, cl]) => (
           <React.Fragment key={`cl:${n}`}>
-            <a className="tb-li tb-li-src tb-cl-link" href={`/checklists/?id=${cl.id}`}>{n.toLowerCase()} checklist ↗</a>
             {cl.items.map((t) => (
               <CheckItem key={`cl:${n}:${t}`} itemKey={`cl:${n}:${t}`} label={t} tag="pack"
                 done={done.has(`cl:${n}:${t}`)} onToggle={toggleDone} />

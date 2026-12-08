@@ -17,7 +17,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
      The rest is what the plain page painted by hand: head (title block), track (painted stage list),
      rail (decision log rows), cards (what #cards holds), idle, empty. */
   const S = {
-    specs: [], plans: [], options: [], history: [], pend: [], builds: [], visible: [], cur: null, hist: false, gen: 0, memo: {},
+    specs: [], plans: [], interviews: [], options: [], history: [], pend: [], builds: [], visible: [], cur: null, hist: false, gen: 0, memo: {},
     names: {}, failed: [], rowKey: null, active: null, busy: 0, q: "", listScroll: 0,
     head: { sub: "", title: "", tip: "" }, track: null, rail: null, cards: null, idle: false,
     empty: { text: "", sub: "", shown: false },
@@ -106,18 +106,58 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     return row ? row.verdict : null;
   }
 
+  /* Nothing more to do on this step: approved, abandoned or not needed. */
+  function isFinished(v) { return v === "approved" || v === "abandoned" || v === "not_applicable"; }
+  UI.isFinished = isFinished;
+
+  /* A step the order lock lets past: an approved one, one marked not needed, or an option set closed with
+     nothing to pick (api.py _SET_DONE). 2026-11-16: an abandoned set held clash-th19-coverage's plan out of
+     Waiting on you; an abandoned spec must still hold its plan, a not-needed one must not. */
+  function isClosed(v, kind) { return v === "approved" || v === "not_applicable" || (kind === "design" && v === "abandoned"); }
+  UI.isClosed = isClosed;
+
+  /* The only test of the interview step: topics left, never the ledger (an old interview row outlives a reopen).
+     null (malformed file) is not closed. */
+  function interviewClosed(step) { return step.open === 0; }
+  UI.interviewClosed = interviewClosed;
+  /* The background refresh rule: the open interview is refetched when its file changed (sha256) or its topics
+     left changed (open), on the same path. A different path is a different stage, not a refresh. */
+  function interviewChanged(a, b) { return !!a && !!b && a.path === b.path && (a.sha256 !== b.sha256 || a.open !== b.open); }
+  UI.interviewChanged = interviewChanged;
+  // a step's verdict for counts and pips: the interview's comes from its topics
+  function stepV(s) { return s.kind === "interview" ? (interviewClosed(s) ? "approved" : "none") : s.verdict; }
+
   function VerdictPill({ v }) {
     if (!v) return <span className="hub-pill hub-pill--dashed">none</span>;
     if (v === "approved") return <span className="hub-pill is-good">approved</span>;
     if (v === "sent_back") return <span className="hub-pill is-warn">sent back</span>;
     if (v === "abandoned") return <span className="hub-pill is-alert">abandoned</span>;
+    if (v === "not_applicable") return <span className="hub-pill hub-pill--dashed">not needed</span>;
     return <span className="hub-pill hub-pill--dashed">{v}</span>;
   }
 
   // ── action helpers ───────────────────────────────────────────────────────
 
-  function ActBtn({ label, cls, onClick, disabled }) {
-    return <button type="button" className={`hub-btn${cls ? ` ${cls}` : ""}`} onClick={onClick} disabled={disabled}>{label}</button>;
+  // icon: a 24-grid stroke path; the label then rides as hover title and aria-label (mark 053022 #7)
+  // solid where the shape allows (squares, bubble), heavy strokes otherwise (his 053022 #7 send-back: "too skinny, not full enough")
+  const ICONS = {
+    check: "M4.5 12.5l5 5L19.5 6.5",
+    back: "M9 15L3.5 9.5 9 4M3.5 9.5H15a5.5 5.5 0 0 1 0 11h-4",
+    // a stack of sheets, versions of one thing; the 2x2 grid is his modules launcher glyph (053022 #7 second send-back)
+    options: [["M12 2.8l9 4.7-9 4.7-9-4.7z", 1], ["M3 12.2l9 4.7 9-4.7M3 16.6l9 4.7 9-4.7", 0]],
+    answer: "M21.5 11.5a9.5 8.5 0 0 1-13.4 7.7L3 20.5l1.4-4.3A9.5 8.5 0 1 1 21.5 11.5z",
+  };
+  const SOLID = { answer: 1 };
+  function ActBtn({ label, cls, onClick, disabled, icon }) {
+    const c = `hub-btn${cls ? ` ${cls}` : ""}${icon ? " wb-ic-btn" : ""}`;
+    if (!icon) return <button type="button" className={c} onClick={onClick} disabled={disabled}>{label}</button>;
+    return (
+      <button type="button" className={c} onClick={onClick} disabled={disabled} aria-label={label} title={label}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className={SOLID[icon] ? "is-solid" : ""}>{Array.isArray(ICONS[icon])
+          ? ICONS[icon].map(([d, solid], i) => <path key={i} d={d} style={solid ? { fill: "currentColor" } : null} />)
+          : <path d={ICONS[icon]} />}</svg>
+      </button>
+    );
   }
 
   /* A card's comment strip: one box per card, one panel shown at a time. show() opens a panel and
@@ -139,6 +179,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
         if (label != null) setLabels((s) => Object.assign({}, s, { [k]: label }));
         setActive(k); setNonce((n) => n + 1);
       },
+      // the words stay, so an undo inside the 5 s hold can reopen and edit them
       hide: () => { setActive(null); },
       cancel: () => {
         setActive(null);
@@ -216,19 +257,23 @@ window.WorkbenchUI = window.WorkbenchUI || {};
         label: "reason", placeholder: "what should change…", confirmLabel: "send",
         onConfirm: (cmt) => {
           if (!cmt) { setStatus("a comment is required to send back"); return; }
+          // close on send: an open box with his words still in it read as refused, and he sent twice
+          strip.hide();
           UI.decide(d, step, at, "sent_back", cmt);
         },
       },
     };
     // an approval is final: no send back on an approved doc, new work is a new build
     const backOff = locked || !d || !!st.done;
+    // the server refuses an approval the build has not registered (api.signoff_block): no button to press
+    const blocked = !st.done && d?.blocked;
     return (
       <React.Fragment>
-        <PlateCard title={step.title || step.slug} sum={st.sub} bodyClass="wb-card-body wb-doc" bodyRef={docRef}
+        <PlateCard title={step.title || step.slug} sum={blocked ? `not approvable: ${blocked}` : st.sub} bodyClass="wb-card-body wb-doc" bodyRef={docRef}
                    html={d ? d.html : undefined}
                    strip={<CardStrip strip={strip} defs={defs} />}
                    acts={[
-                     <ActBtn key="a" label={st.done ? "approved" : "approve"} cls="hub-btn--accent" disabled={backOff}
+                     <ActBtn key="a" label={st.done ? "approved" : "approve"} cls="hub-btn--accent" disabled={backOff || !!blocked}
                              onClick={() => { UI.decide(d, step, at, "approved"); }} />,
                      <ActBtn key="b" label="send back" cls="hub-btn--danger" disabled={backOff}
                              onClick={(e) => { strip.show("back", e.currentTarget); }} />,
@@ -352,7 +397,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
           <span className="wb-head-log-l">Last decision</span>
           <span className="wb-rail-kind">{r.kind}</span>
           <VerdictPill v={r.verdict} />
-          <span className="wb-head-log-when">{when(r.decided_at) + (r.choice ? ` · picked ${r.choice}` : "")}</span>
+          <span className="wb-head-log-when">{when(r.decided_at) + (r.choice ? (r.kind === "topic" ? ` · ${r.choice}` : ` · picked ${r.choice}`) : "")}</span>
           {rows.length > 1 ? <span className="wb-head-log-n">{`all ${rows.length}`}</span> : null}
         </summary>
         <div className="wb-head-log-list">{rows.map((x, i) => <LogRow r={x} key={i} />)}</div>
@@ -388,46 +433,63 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   function stagesOf(b) {
     const out = []; let clear = true;
     b.steps.forEach((s) => {
+      if (s.kind === "interview") {
+        const c = interviewClosed(s);
+        out.push({ key: "interview", label: "interview", step: s, done: c, closed: c,
+          sub: c ? "approved" : s.error ? "malformed" : `${s.open} left` });
+        clear = clear && c;
+        return;
+      }
       const v = latestRow(s.kind, s.path)?.verdict;
-      const done = v === "approved";
+      const done = v === "approved", closed = isClosed(v, s.kind);
       const sub = done ? "approved"
-        : v === "sent_back" ? "sent back" : v === "abandoned" ? "abandoned"
-        : clear ? "waiting on you" : "locked";
-      clear = clear && done;
-      out.push({ key: s.key, label: s.kind === "design" ? (s.title || s.slug) : s.key, step: s, done: done, sub: sub });
+        : v === "sent_back" ? "sent back" : v === "abandoned" ? "abandoned" : v === "not_applicable" ? "not needed"
+        : s.blocked ? "not ready" : clear ? "waiting on you" : "locked";
+      clear = clear && closed;
+      out.push({ key: s.key, label: s.kind === "design" ? (s.title || s.slug) : s.key, step: s, done: done, closed: closed, sub: sub });
     });
     if (b.steps.some((s) => s.kind === "spec") && !b.steps.some((s) => s.kind === "plan")) {
       out.push({ key: "plan", label: "plan", disabled: true, done: false, sub: "not written yet" });
     }
-    const now = out.filter((x) => !x.done)[0];
+    if (b.steps.some((s) => s.kind === "interview") && !b.steps.some((s) => s.kind === "spec")) {
+      out.push({ key: "spec", label: "spec", disabled: true, done: false, sub: "not written yet" });
+    }
+    const now = out.filter((x) => !x.closed)[0];
     if (now) now.now = true;
     return out;
   }
 
   function defaultStage(stages) {
     const open = stages.filter((x) => !x.disabled);
-    return (open.filter((x) => !x.done)[0] || open[open.length - 1])?.key;
+    return (open.filter((x) => !x.closed)[0] || open[open.length - 1])?.key;
   }
 
   /* The track is spec, options, plan, minus any the build has none of. Every option set sits
      under options, and when there is more than one the carousel under the track steps through them. */
-  const GROUPS = [["spec", "Spec"], ["options", "Options"], ["plan", "Plan"]];
-  function groupOf(st) { return st.key === "spec" || st.key === "plan" ? st.key : "options"; }
+  const GROUPS = [["interview", "Interview"], ["spec", "Spec"], ["options", "Options"], ["plan", "Plan"]];
+  function groupOf(st) { return st.key === "interview" || st.key === "spec" || st.key === "plan" ? st.key : "options"; }
 
-  function groupSummary(_g, members) {
-    const open = members.filter((x) => !x.disabled), done = open.filter((x) => x.done).length;
-    if (!open.length) return { disabled: true, sub: members.length ? members[0].sub : "none" };
+  function groupSummary(members) {
+    const open = members.filter((x) => !x.disabled), n = open.length;
+    if (!n) return { disabled: true, sub: members.length ? members[0].sub : "none" };
+    const done = open.filter((x) => x.done).length, closed = open.filter((x) => x.closed).length;
     // the stage a click opens: the one already open, else the first still waiting, else the first
-    const to = open.filter((x) => !x.done)[0] || open[0];
-    const sub = open.length === 1 ? open[0].sub : done === open.length ? `${open.length} sets approved` : `${open.length} sets, ${open.length - done} open`;
-    return { to: to.key, done: done === open.length, now: members.some((x) => x.now), sub: sub };
+    const to = open.filter((x) => !x.closed)[0] || open[0];
+    const sub = n === 1 ? open[0].sub : done === n ? `${n} sets approved` : closed === n ? `${n} sets closed` : `${n} sets, ${n - closed} open`;
+    return { to: to.key, done: closed === n, closed: closed, n: n, now: members.some((x) => x.now), sub: sub };
+  }
+
+  /* The build head's chips: approved steps, the one step waiting on him, and send-backs with Claude. */
+  function headCounts(open) {
+    return { done: open.filter((x) => x.done).length, waiting: open.filter((x) => x.sub === "waiting on you").length,
+      back: open.filter((x) => x.sub === "sent back").length };
   }
 
   // ── grouping ─────────────────────────────────────────────────────────────
 
   // finished-ness of a step's verdict; the lowest-ranked step gives the row's pip
-  const RANK = { none: 0, sent_back: 1, abandoned: 2, approved: 3 };
-  const PIP = { none: "is-waiting", sent_back: "is-sent-back", abandoned: "is-abandoned", approved: "is-approved" };
+  const RANK = { none: 0, sent_back: 1, abandoned: 2, approved: 3, not_applicable: 3 };
+  const PIP = { none: "is-waiting", sent_back: "is-sent-back", abandoned: "is-abandoned", approved: "is-approved", not_applicable: "is-approved" };
 
   // waiting on him: nothing decided yet
   function isWaiting(v) { return !v; }
@@ -443,12 +505,19 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   function groupBuilds() {
     const by = {}, order = [];
     function get(slug) {
-      if (!by[slug]) { by[slug] = { slug: slug, title: "", spec: null, plan: null, sets: [], times: [] }; order.push(slug); }
+      if (!by[slug]) { by[slug] = { slug: slug, title: "", spec: null, plan: null, interview: null, sets: [], times: [] }; order.push(slug); }
       return by[slug];
     }
     function step(key, kind, d) {
-      return { key: key, kind: kind, path: d.path, slug: d.slug, title: d.title, verdict: badgeFor(kind, d.path) };
+      return { key: key, kind: kind, path: d.path, slug: d.slug, title: d.title, verdict: badgeFor(kind, d.path), blocked: d.blocked || null };
     }
+    // a malformed file lists with open null and an error string; it stays a step so the build shows it
+    (S.interviews || []).forEach((d) => {
+      const b = get(d.slug);
+      b.interview = { key: "interview", kind: "interview", path: d.path, slug: d.slug, title: d.title, open: d.open == null ? null : d.open,
+        total: d.total, sha256: d.sha256 || null, error: d.error || null };
+      b.times.push((d.mtime || 0) * 1000);
+    });
     S.specs.forEach((d) => { const b = get(d.slug); b.spec = step("spec", "spec", d); b.times.push(stamp(d.date)); });
     S.plans.forEach((d) => { const b = get(d.slug); b.plan = step("plan", "plan", d); b.times.push(stamp(d.date)); });
     // /api/options is newest first; the chain reads oldest first
@@ -460,8 +529,8 @@ window.WorkbenchUI = window.WorkbenchUI || {};
 
     S.builds = order.map((slug) => {
       const b = by[slug];
-      const steps = [].concat(b.spec || [], b.sets, b.plan || []);
-      const title = (b.spec || b.plan || b.sets[0])?.title || slug;
+      const steps = [].concat(b.interview || [], b.spec || [], b.sets, b.plan || []);
+      const title = (b.spec || b.plan || b.sets[0] || b.interview)?.title || slug;
       const slugs = {}, paths = {};
       slugs[slug] = 1;
       steps.forEach((s) => { slugs[s.slug] = 1; paths[s.path] = 1; });
@@ -470,7 +539,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
         if (paths[r.doc_path] || slugs[r.build_slug]) b.times.push(stamp(r.decided_at));
       });
       // a spec with no plan file yet still owes one: count it so the row reads 1/2, not a finished 1/1
-      return { slug: slug, title: title, steps: steps, planDue: !!b.spec && !b.plan,
+      return { slug: slug, title: title, steps: steps, planDue: !!b.spec && !b.plan, specDue: !!b.interview && !b.spec,
         newest: Math.max.apply(null, b.times.concat(0)) };
     }).filter((b) => b.steps.length);
   }
@@ -480,14 +549,16 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   // ── build list ───────────────────────────────────────────────────────────
 
   function pipOf(b) {
-    let worst = b.planDue ? "none" : "approved";
-    b.steps.forEach((s) => { const v = s.verdict || "none"; if ((RANK[v] == null ? 0 : RANK[v]) < RANK[worst]) worst = RANK[v] == null ? "none" : v; });
+    let worst = b.planDue || b.specDue ? "none" : "approved";
+    // an abandoned step that a later approved step replaced is history, not a failure (his call 2026-11-19)
+    const last = b.steps.map(stepV).lastIndexOf("approved");
+    b.steps.forEach((s, i) => { const v = stepV(s) || "none"; if (v === "abandoned" && i < last) return; if ((RANK[v] == null ? 0 : RANK[v]) < RANK[worst]) worst = RANK[v] == null ? "none" : v; });
     return PIP[worst];
   }
 
   // the doc kind is already the stage track's job: "Hub mark mode — design" reads "Hub mark mode"
   function shortTitle(t) {
-    return String(t || "").replace(/\s*(?:[—–:-]\s*)?(?:design(?: spec)?|spec|implementation plan|plan)$/i, "").trim() || t;
+    return String(t || "").replace(/\s*(?:[—–:-]\s*)?(?:design(?: spec)?|spec|implementation plan|plan|interview)$/i, "").trim() || t;
   }
 
   /* Haiku's 2-4 word name for a build (names.py, cached server-side); the trimmed title
@@ -503,20 +574,26 @@ window.WorkbenchUI = window.WorkbenchUI || {};
       const b = S.builds.filter((x) => x.slug === slug)[0];
       return b ? nameOf(b) : slug;
     }
-    // the order lock keeps a step shut until every earlier one is approved: one row per chain, its first unapproved step
+    // the order lock keeps a step shut until every earlier one is closed: one row per chain, its first open step
     function isNext(slug, path) {
       const b = S.builds.filter((x) => x.slug === slug)[0];
-      const first = b && (b.steps || []).filter((s) => badgeFor(s.kind, s.path) !== "approved")[0];
+      const first = b && (b.steps || []).filter((s) => s.kind === "interview" ? !interviewClosed(s) : !isClosed(badgeFor(s.kind, s.path), s.kind))[0];
       return !first || first.path === path;
     }
+    (S.interviews || []).forEach((d) => {
+      if (!(d.open > 0)) return;
+      const n = name(d.slug);
+      rows.push({ key: `build:${d.slug}:interview`, source: "build", kind: "answer", verb: "Answer",
+        object: `the ${n} interview, ${d.open} left`, tag: n, time: (d.mtime || 0) * 1000, open: { build: d.slug, step: "interview" } });
+    });
     [["spec", S.specs], ["plan", S.plans]].forEach((g) => {
       g[1].forEach((d, i) => {
         // groupBuilds keeps the last doc per slug (a re-dated spec); only that one is a row
         if (g[1].some((o, j) => j > i && o.slug === d.slug)) return;
-        if (!waitsOnHim(g[0], d) || !isNext(d.slug, d.path)) return;
+        if (d.blocked || !waitsOnHim(g[0], d) || !isNext(d.slug, d.path)) return;
         const n = name(d.slug);
         rows.push({ key: `build:${d.slug}:${g[0]}`, source: "build", kind: "sign-off", verb: "Sign off",
-          object: `the ${n} ${g[0]}`, tag: n, time: stamp(d.date), open: { build: d.slug, step: g[0] } });
+          object: `the ${n} ${g[0]}`, tag: n, time: d.mtime ? d.mtime * 1000 : stamp(d.date), open: { build: d.slug, step: g[0] } });
       });
     });
     S.options.forEach((d) => {
@@ -533,7 +610,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
       const s = m.session, t = new Date(sessionStart(s));
       const h = t.getHours();
       rows.push({ key: `mark:${s}:walk`, source: "mark", kind: "check", verb: "Check",
-        object: `${w} fixed mark${w === 1 ? "" : "s"}`,
+        object: `${w} mark${w === 1 ? "" : "s"}`,
         tag: `Marks, ${h % 12 || 12}:${String(t.getMinutes()).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`,
         time: t.getTime(), open: { walk: s } });
     });
@@ -580,12 +657,13 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   }
 
   function BuildRow({ b, active, stop }) {
-    const signed = b.steps.filter((s) => s.verdict === "approved").length, total = b.steps.length + (b.planDue ? 1 : 0);
+    const signed = b.steps.filter((s) => stepV(s) === "approved").length, total = b.steps.length + (b.planDue ? 1 : 0) + (b.specDue ? 1 : 0);
     return (
       <div className={`hub-e3p-entry${active ? " active" : ""}`} role="option" aria-selected={String(active)}
            tabIndex={stop ? 0 : -1} data-key={`build:${b.slug}`} title={b.title}
            onClick={() => { UI.selectRow(`build:${b.slug}`, true); }}>
-        <span className="hub-e3p-entry-mark"><span className={`wb-pip ${pipOf(b)}`}></span></span>
+        {/* a build row is never waiting on him (that is an inbox row), so an undecided step is pending: its own pip, not the inbox blue (mark 053022 #3) */}
+        <span className="hub-e3p-entry-mark"><span className={`wb-pip ${pipOf(b) === "is-waiting" ? "is-pending" : pipOf(b)}`}></span></span>
         <span className="hub-e3p-entry-t">{nameOf(b)}</span>
         <span className="hub-e3p-entry-v"><span className={`hub-pill${signed < total ? " hub-pill--filled" : ""}`}>{`${signed}/${total}`}</span></span>
       </div>
@@ -607,7 +685,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
       <div className={`hub-e3p-entry${active ? " active" : ""}`} role="option" aria-selected={String(active)} title={s}
            tabIndex={stop ? 0 : -1} data-key={`mark:${s}:walk`}
            onClick={() => { UI.selectRow(`mark:${s}:walk`, true); }}>
-        <span className="hub-e3p-entry-mark"><span className="wb-pip"></span></span>
+        <span className="hub-e3p-entry-mark"><span className="wb-pip is-pending"></span></span>
         <span className="hub-e3p-entry-t">{when}</span>
         <span className="hub-e3p-entry-v"><span className="hub-pill">{`${m.open} open`}</span></span>
       </div>
@@ -625,7 +703,8 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     const asked = new Set(inbox.map((r) => r.open.build).filter(Boolean));
     const marks = q ? [] : (S.marks || []).filter((m) => !waitingOf(m) && m.open > 0).map((m) => ({ session: m.session, newest: sessionStart(m.session), m: m }));
     const builds = S.builds.filter((b) => hit(b.title) || hit(b.slug));
-    const done = (b) => !b.planDue && b.steps.every((s) => s.verdict === "approved");
+    // finished steps count (api.py _SET_DONE): an abandoned set sat in Pending forever
+    const done = (b) => !b.planDue && !b.specDue && b.steps.every((s) => isFinished(stepV(s)));
     // a build with a step waiting on him already has its inbox row
     const pending = builds.filter((b) => !done(b) && !asked.has(b.slug)).concat(marks).sort((a, b) => b.newest - a.newest);
     const completed = builds.filter(done).sort((a, b) => b.newest - a.newest);
@@ -668,7 +747,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
 
   Object.assign(UI, {
     stamp, when, newestFirst, latestRow, badgeFor, VerdictPill, ActBtn, CardStrip, PlateCard, DocCards, HistoryView,
-    DecisionLog, HeadLog, IdleCards, IdleRail, stagesOf, defaultStage, GROUPS, groupOf, groupSummary, groupBuilds, buildOf, inboxRows,
+    DecisionLog, HeadLog, IdleCards, IdleRail, stagesOf, defaultStage, GROUPS, groupOf, groupSummary, headCounts, groupBuilds, buildOf, inboxRows,
     nameOf, BuildList, wrapTables,
   });
 })();

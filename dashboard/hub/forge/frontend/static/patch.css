@@ -161,7 +161,7 @@
   .rows dd {
     grid-column: 2;
     margin: 0; min-width: 0;
-    font: 500 14px/1.75 var(--mono);
+    font: 500 var(--fs-footnote)/1.75 var(--mono);
     font-variant-numeric: tabular-nums;
     color: var(--dim);
     overflow-x: auto;
@@ -275,7 +275,7 @@
   .phead-mine { display: flex; align-items: flex-start; gap: 12px; }
   .phead-mine .phead-ico { width: 48px; height: 48px; }
   .phead-mn { font-size: var(--fs-headline); font-weight: 700; }
-  .phead-mn .tri { margin-left: 6px; padding: 2px 7px; font: 700 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; border: 1px solid currentColor; border-radius: 4px; vertical-align: 3px; }
+  .phead-mn .tri { margin-left: 6px; padding: 2px 7px; font: 700 var(--fs-caption)/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; border: 1px solid currentColor; border-radius: 4px; vertical-align: 3px; }
   .phead-mine[data-triage="buff"] .tri { color: var(--buff); }
   .phead-mine[data-triage="nerf"] .tri { color: var(--nerf); }
   .phead-mine[data-triage="rework"] .tri { color: var(--rework); }
@@ -285,7 +285,7 @@
 
   @media (max-width: 600px) {
     .phead { padding: 16px 16px 18px; }
-    .phead h2 { font-size: 28px; }
+    .phead h2 { font-size: var(--fs-title); }
     .phead-ico { width: 34px; height: 34px; border-radius: 9px; }
     .phead-roster { gap: 12px; }
   }

@@ -158,7 +158,7 @@ def workbench() -> dict:
         paths = [p for p in root.glob("*.md") if not p.name.endswith("-gates.md")] if root.is_dir() else []
         with ThreadPoolExecutor(max_workers=16) as pool:  # /mnt/c latency, not CPU, as in api_docs
             items = list(pool.map(lambda p, k=kind: wb._doc_summary(k, p), paths))
-        items.sort(key=lambda d: (d["date"] or "", d["_mtime"]), reverse=True)
+        items.sort(key=lambda d: (d["date"] or "", d["mtime"]), reverse=True)
         docs[kind] = items
     oroot = roots["design"]
     wb._load_caches(oroot)
@@ -220,7 +220,7 @@ def workbench() -> dict:
             out[f"workbench:{slug}:{kind}"] = {
                 "title": f"Sign off the {name(slug)} {kind}", "body": None,
                 "url": f"/workbench/?build={quote(slug)}&step={kind}",
-                "due_at": _past(datetime.fromtimestamp(d["_mtime"], timezone.utc))}
+                "due_at": _past(datetime.fromtimestamp(d["mtime"], timezone.utc))}
     for d in sets:
         slug = d["build"] or d["slug"]
         if d["ready"] is False or not waits("design", d) or first_open(slug) not in (None, d["path"]):
@@ -245,7 +245,62 @@ def workbench() -> dict:
     return out
 
 
-SOURCES = {"mail": mail, "automations": automations, "trips": trips, "jobs": jobs, "workbench": workbench}
+def merges() -> dict:
+    """One row (and a phone push) per open split: an unsent/* branch not yet merged (vault, vault-code
+    or dotfiles), or a take stopped by a text clash."""
+    import merges as merges_mod  # the hub/merges package; lazy so a missing one only skips this source
+    from vault_path import vault_root
+
+    out = {}
+    for m in merges_mod.detect(vault_root()) + merges_mod.detect_repos():
+        what = {"clash": "Take stopped by a text clash",
+                "repo": f"Unsent {m.get('repo')} saves on {m['branch']}"}.get(m["kind"], f"Unsent saves on {m['branch']}")
+        out[f"merges:{m['id']}"] = {"title": f"Merge needed: {what}", "body": None,
+                                    "url": "/machines/?tab=merges", "push": True}
+    return out
+
+
+def wheel() -> dict:
+    """Holder: a pending ask, or a handover stuck on a job. Asker: the answer, or the halfway scan."""
+    import wheel as w
+
+    vault = w.default_vault()
+    ls = w.local_state(vault)
+    url = "/machines/?tab=wheel"
+    out = {}
+    if ls["state"] == "stuck":
+        out[f"wheel:stuck:{ls.get('error')}"] = {
+            "title": f"Wheel handover stuck: {ls.get('error') or 'see Machines'}", "body": None, "url": url, "push": True}
+        return out
+    if w.holds(vault):
+        ask, job = ls.get("ask"), ls.get("job")
+        if ls["state"] == "idle" and ask:
+            out[f"wheel:ask:{ask['from']}:{ask['number']}"] = {
+                "title": f"{w.label(ask['from'])} wants the wheel. Hand over?", "body": None, "url": url, "push": True}
+        elif ls["state"] == "releasing" and job:
+            out[f"wheel:job:{job['name']}"] = {
+                "title": f"A job is still running ({job['name']}). Keep waiting, or hand over now?",
+                "body": None, "url": url, "push": True}
+        elif ls["state"] == "taken_offline" and ls.get("error"):  # the record went out on top; main waits for /merge
+            own = w.read_record(vault / "data" / "wheel.json") or {}
+            out[f"wheel:merge:{own.get('number')}"] = {
+                "title": "Merge needed: taken offline while the other machine kept saving",
+                "body": ls["error"], "url": url, "push": True}
+        return out
+    own = w.read_record(vault / "data" / "wheel.json")
+    holder = w.label(own["holder"]) if own else "The other machine"
+    ans, scan = ls.get("answer"), ls.get("scan")
+    if ls["state"] == "idle" and ans and ans.get("no"):
+        out[f"wheel:no:{ans['at']}"] = {"title": f"{w.label(ans['from'])} said no", "body": None, "url": url, "push": True}
+    elif ls["state"] == "asking" and scan and not ans:
+        out[f"wheel:scan:{scan['heads']}"] = {
+            "title": f"{holder} finished handing over at {scan['at']}, its data arrived. Take the wheel?",
+            "body": None, "url": url, "push": True}
+    return out
+
+
+SOURCES = {"mail": mail, "automations": automations, "trips": trips, "jobs": jobs, "workbench": workbench,
+           "merges": merges, "wheel": wheel}
 
 
 def reconcile(conn, sources=None) -> dict:

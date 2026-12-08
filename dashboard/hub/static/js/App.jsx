@@ -22,6 +22,38 @@ function Panel({ section, title, children, className = "" }) {
   );
 }
 
+// Phone Home is a row of swipe pages (mark 2026-11-11 050234: "like a home screen on
+// iphone"); layout.css makes .lh-main the pager at <=640px. These dots show which page
+// is up and jump on tap. Hidden above 640px, where .lh-main is the normal grid.
+const PAGE_SEL = ".lh-main .lp, .lh-main .lp-glance";
+function PageDots() {
+  const [state, setState] = appUseState({ i: 0, n: 0 });
+  appUseEffect(() => {
+    const main = document.querySelector(".lh-main");
+    if (!main) return;
+    const read = () => {
+      const w = main.clientWidth || 1;
+      setState({ i: Math.round(main.scrollLeft / w), n: main.querySelectorAll(".lp, .lp-glance").length });
+    };
+    read();
+    main.addEventListener("scroll", read, { passive: true });
+    window.addEventListener("resize", read);
+    return () => { main.removeEventListener("scroll", read); window.removeEventListener("resize", read); };
+  }, []);
+  const go = (k) => {
+    const page = document.querySelectorAll(PAGE_SEL)[k];
+    if (page) page.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "start" });
+  };
+  return (
+    <nav className="lh-dots" aria-label="home pages">
+      {Array.from({ length: state.n }, (_, k) => (
+        <button key={k} type="button" className={k === state.i ? "on" : ""} aria-label={`page ${k + 1}`}
+          aria-current={k === state.i ? "page" : undefined} onClick={() => go(k)} />
+      ))}
+    </nav>
+  );
+}
+
 function App() {
   const [now, setNow] = appUseState(() => new Date());
   // Set whenever /api/home fails so a dead endpoint reads as broken instead of
@@ -214,6 +246,7 @@ function App() {
             </div>
           </div>
         </main>
+        <PageDots />
       </div>
 
       <StatusStrip />

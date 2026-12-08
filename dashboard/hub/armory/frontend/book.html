@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <link rel="icon" type="image/png" href="/static/assets/favicon.png">
+  <script>
+    /* Armory is one theme: the Hub's Liquid Glass in the gaming shell (same build as /clash/),
+       wallpaper retinted CS2 by armory-cs2.css. Pinned here, never read from the saved theme. */
+    document.documentElement.setAttribute("data-theme", "liquid");
+    document.documentElement.setAttribute("data-glass", "frost");
+    document.documentElement.setAttribute("data-surface", "dark");
+  </script>
+  <script>window.MODULES = {{ modules|tojson }};</script>
+  <script>window.CONNECTORS = {{ connectors|tojson }};</script>
+  <title>HUB · armory</title>
+  <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
+  <link rel="stylesheet" href="/static/css/chrome.css?v=12" />
+  <link rel="stylesheet" href="/gaming/static/gaming.css?v=3" />
+  <link rel="stylesheet" href="/static/css/base.css?v=6">
+  <link rel="stylesheet" href="/static/css/components.css?v=5">
+  <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2" />
+  <link rel="stylesheet" href="/static/css/themes/liquid.css?v=10" />
+  <link rel="stylesheet" href="/armory/static/armory-cs2.css?v=6" />
+  <link rel="stylesheet" href="/armory/static/armory.css?v=3" />
+  <script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=42"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="application/json" id="armory-data">{{ {"b": b, "change": change, "windows": windows, "top5_share": (b.concentration.top5_share|string) if b.rows else ""}|tojson }}</script>
+  <script src="/static/vendor/react.production.min.js"></script>
+  <script src="/static/vendor/react-dom.production.min.js"></script>
+  <!-- defer keeps the clash.html order: theme-switch.js publishes window.HubBack before chrome renders -->
+  <script defer src="/jsx/static/js/topbar.jsx"></script>
+  <script defer src="/jsx/static/js/chrome.jsx?v=12"></script>
+  <script defer src="/jsx/armory/frontend/static/book.jsx?v=4"></script>
+  <script>
+  /* load fallback: the body is drawn by the deferred JSX above; if nothing marked itself mounted, say so */
+  window.addEventListener("load", function () {
+    setTimeout(function () {
+      if (document.querySelector("[data-react-mounted]")) return;
+      var m = document.getElementById("root");
+      if (m) m.textContent = "The page failed to load. Reload to try again.";
+    }, 4000);
+  });
+  </script>
+</body>
+</html>

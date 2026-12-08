@@ -71,8 +71,10 @@ RUNE_RULES = (
      "Enemy damage is mostly burst: Bone Plating blunts the first combo."),
     ("heavy CC", 8242, lambda e, rows: e["hardCC"] >= 15,
      "Enemy has {hardCC:.0f} s of hard CC per 10 s: Unflinching."),
-    ("heavy CC", TENACITY, lambda e, rows: e["hardCC"] >= 15,
-     "Tenacity shard for the same CC."),
+    # tenacityCC leaves out knockups and suppression, which tenacity does not shorten. 19 s is
+    # the 75th percentile of random 5-champion teams on the traits store (median 14.3 s, 2026-11-14).
+    ("tenacity CC", TENACITY, lambda e, rows: (e.get("tenacityCC") or 0) >= 19,
+     "Enemy has {tenacityCC:.0f} s of CC per 10 s that tenacity shortens: Tenacity shard."),
     ("poke", 8444, lambda e, rows: sum(1 for r in rows if r.get("range", 0) >= 1200) >= 2,
      "Two or more long-range casters: Second Wind heals back poke."),
     ("tanky", 8017, lambda e, rows: e["frontline"]["sum"] >= 8,
@@ -244,6 +246,22 @@ def mino_items(draft_names: dict, me_role: str, draft: dict, stores: dict) -> li
     me = draft["me"]
     return mino_tree.decide(allies, enemies, spells=me.get("spells"), runes=draft.get("runes"),
                             builds=mino["builds"])
+
+
+def mino_guide(me: str | None, enemies, stores: dict) -> dict | None:
+    """Mino's matchup tier and possession tier per enemy, by champion name, when he
+    plays Viego (the guide covers Viego only). None otherwise."""
+    g = (stores.get("mino") or {}).get("guide")
+    if me != "Viego" or not g:
+        return None
+    ddid = stores.get("ddid") or {}
+    out = {}
+    for e in enemies:
+        k = ddid.get(e, e)
+        row = {"matchup": g["matchups"].get(k), "possess": g["possessions"].get(k)}
+        if row["matchup"] or row["possess"]:
+            out[e] = row
+    return out
 
 
 # --- his set: counter swaps ---------------------------------------------------
@@ -521,16 +539,37 @@ def place(page: dict, rune: int, runes: dict, locked: set,
     return (None, why) if why else (p, "")
 
 
+def _set_page(sset: dict | None, fill: dict | None, runes: dict) -> dict | None:
+    """His saved set's rune page, or None when it is not a legal page. A set may hold one
+    secondary rune (Hubris Viego Jungle keeps only Triumph); the other comes from `fill`'s
+    secondary when it is the same tree and a different row."""
+    r = (sset or {}).get("runes") or {}
+    if not r.get("keystone"):
+        return None
+    meta = lambda i: runes.get(str(i)) or {}  # noqa: E731
+    sec = list(r.get("sec") or [])
+    for i in (fill or {}).get("secondary") or []:
+        if len(sec) < 2 and meta(i).get("tree") == r.get("secondary") and meta(i).get("row") not in {meta(s).get("row") for s in sec}:
+            sec.append(i)
+    sh = r.get("shards") or {}
+    p = {"keystone": r["keystone"], "primary": list(r.get("rows") or []), "secondary": sec,
+         "shards": [sh.get(k) for k in ("offense", "flex", "defense")], "source": "your set"}
+    return None if page_ok(p, runes) else p
+
+
 def build_runes(champ: str, role: str, enemy_t: dict, enemy_rows: list[dict], stores: dict,
-                keystone: int | None = None) -> dict:
+                keystone: int | None = None, sset: dict | None = None) -> dict:
     """`keystone` is the resolved archetype's, so the rune card and the seat's chip agree.
-    With none, or one neither source has, the most-played keystone is the base."""
+    His saved set's page wins when it is legal (2026-11-13: the draft showed coachless's Sixth
+    Sense on Viego while his set says Grisly Mementos); then coachless, then lolalytics. With no
+    page under `keystone`, his set, else the most-played keystone, is the base."""
     runes = stores["runes"]
     st = (((stores["stats"].get("champions") or {}).get(champ) or {}).get("roles") or {}).get(role) or {}
     lola = ((stores["lolalytics"].get("champions") or {}).get(champ) or {}).get(role) or {}
-    pages = {"coachless": _coach_page(st, keystone), "lolalytics": _lola_page(lola, runes, keystone)}
+    coach = _coach_page(st, keystone)
+    pages = {"set": _set_page(sset, coach, runes), "coachless": coach, "lolalytics": _lola_page(lola, runes, keystone)}
     base = next((p for p in pages.values() if p and p["keystone"] == keystone),
-                pages["coachless"] or pages["lolalytics"])
+                pages["set"] or pages["coachless"] or pages["lolalytics"])
     if not base or page_ok(base, runes):
         return {"pages": pages, "page": None, "applied": [], "skipped": [
             {"rule": "base", "why": "No legal rune page in either source for him in this role."}]}
@@ -548,7 +587,9 @@ def build_runes(champ: str, role: str, enemy_t: dict, enemy_rows: list[dict], st
         if m.get("tree") and m.get("row") == 0 and page["keystone"] == keystone:
             skipped.append({"rule": name, "runeId": rune, "why": f"{text} Skipped: the seat's archetype sets the keystone."})
             continue
-        if share.get(rune, 0.0) < RUNE_FLOOR:
+        # A stat shard swap is not a page nobody plays, so shards skip the floor (the tenacity
+        # shard sits at a 2.9% median pick rate, which the floor would always block).
+        if m.get("tree") != 0 and share.get(rune, 0.0) < RUNE_FLOOR:
             skipped.append({"rule": name, "runeId": rune, "why": f"{text} Skipped: {champ} {role} players take it in "
                             f"{share.get(rune, 0.0):.1%} of games, under the {RUNE_FLOOR:.0%} floor."})
             continue
@@ -611,7 +652,7 @@ def run(champ: str, role: str, draft: dict, stores: dict, keystone: int | None =
         mine, rows = heal_inputs(champ, roles, traits)
         if rows and mine["dps"]:
             heal = heal_math(mine, rows)
-    r = build_runes(champ, role, enemy_t, enemy_rows, stores, keystone)
+    r = build_runes(champ, role, enemy_t, enemy_rows, stores, keystone, sset)
     return {"champ": champ, "role": role, "source": source, "items": items, "boots": boots,
             "set": sset and {"id": sset.get("id"), "name": sset.get("name")},
             "runes": r["page"], "runePages": r["pages"], "runeRules": r["applied"],

@@ -1,8 +1,9 @@
 /* recipes.jsx: index (browse/search/select) and detail (cook mode) of /recipes/.
 
-   Renders the page body only. The top bar is topbar.jsx's (it mounts into
-   header.topbar and places this page's data-slot crumb). One body, two views
-   chosen by data-view on #recipes-root, exactly as the plain page did. */
+   The gaming liquid shell, same build as /clash/ and /armory/: Topbar + StatusStrip
+   from topbar.jsx / chrome.jsx, a .gb band on top, content on .gx-slab slabs, tinted
+   blue by .g-rx in recipes.css. One body, two views chosen by data-view on
+   #recipes-root, exactly as the plain page did. */
 window.RecipesUI = window.RecipesUI || {};
 
 (() => {
@@ -161,8 +162,18 @@ function Index() {
     return n;
   });
 
+  const photos = all.filter((r) => r.photo).length;
   return (
     <React.Fragment>
+      <section className="gb g-rx rx-band">
+        <div className="gb-id"><h2>Recipes</h2><p>five-star Paprika recipes, read straight from the vault notes</p></div>
+        <div className="gb-n">
+          <div><p>Recipes</p><b>{loaded ? String(all.length) : "\u2026"}</b><span>{loaded && (q || cat) ? `${list.length} showing` : "all showing"}</span></div>
+          <div><p>Categories</p><b>{loaded ? String(cats.length) : "\u2026"}</b><span>{cat ? cat : "none picked"}</span></div>
+          <div><p>With a photo</p><b>{loaded ? String(photos) : "\u2026"}</b><span>{loaded ? `${all.length - photos} without` : ""}</span></div>
+        </div>
+      </section>
+      <section className="gx-slab g-rx rx-tools">
       <div className="rx-bar">
         <input className="rx-search" type="search" placeholder="search titles, ingredients, notes, source…"
                aria-label="search recipes"
@@ -177,13 +188,26 @@ function Index() {
         </button>
       </div>
       <div className="rx-chips" hidden={pantryOpen}>
-        {cats.map((c) => (
+        {/* the 8 most-used as chips, the rest in one dropdown: 21 chips was a flood
+            (CLAUDE-blueprints.md "No chip floods, ever"); the API sends them by count */}
+        {cats.slice(0, 8).map((c) => (
           <button type="button" className="rx-chip" key={c.name} aria-pressed={cat === c.name ? "true" : "false"}
                   onClick={() => setCat(cat === c.name ? "" : c.name)}>
             {c.name}<span className="n">{c.count}</span>
           </button>
         ))}
+        {cats.length > 8 ? (() => {
+          const rest = cats.slice(8), on = rest.some((c) => c.name === cat);
+          return (
+            <select className={"rx-chip rx-more" + (on ? " is-on" : "")} aria-label="more categories"
+                    value={on ? cat : ""} onChange={(e) => setCat(e.target.value)}>
+              <option value="">{`${rest.length} more\u2026`}</option>
+              {rest.map((c) => <option key={c.name} value={c.name}>{`${c.name} (${c.count})`}</option>)}
+            </select>
+          );
+        })() : null}
       </div>
+      </section>
       <Pantry hidden={!pantryOpen} />
       <div className="rx-grid" hidden={pantryOpen}>
         {!loaded ? null : !list.length
@@ -228,12 +252,12 @@ function ServingsInput({ value, onCommit }) {
 
 function Body({ r, load }) {
   const sub = [];
-  if (r.servings_raw) sub.push(`Serves ${r.servings_raw}`);
-  if (r.prep_time) sub.push(`Prep ${r.prep_time}`);
-  if (r.cook_time) sub.push(`Cook ${r.cook_time}`);
-  if (r.total_time) sub.push(`Total ${r.total_time}`);
-  if (r.difficulty) sub.push(r.difficulty);
-  if (r.rating) sub.push(`★ ${r.rating}`);
+  if (r.servings_raw) sub.push(["Serves", r.servings_raw]);
+  if (r.prep_time) sub.push(["Prep", r.prep_time]);
+  if (r.cook_time) sub.push(["Cook", r.cook_time]);
+  if (r.total_time) sub.push(["Total", r.total_time]);
+  if (r.difficulty) sub.push(["Difficulty", r.difficulty]);
+  if (r.rating) sub.push(["Rating", `★ ${r.rating}`]);
 
   const lines = r.scaled_ingredients || [];
   const flagged = lines.filter((l) => l.flagged).length;
@@ -243,16 +267,22 @@ function Body({ r, load }) {
   return (
     <React.Fragment>
       <a className="rx-back" href="/recipes/">← all recipes</a>
-      <h1 className="rx-title">{r.dish || r.title}</h1>
-      {/* The note's own title, kept alive under the dish name: it carries the source,
-          the original-language name and whatever else the capture came with. */}
-      {r.title && r.title !== (r.dish || r.title) ? <div className="rx-origtitle">{r.title}</div> : null}
-      <div className="rx-sub">{sub.map((s, i) => <span key={i}>{s}</span>)}</div>
-      {r.photo ? <img className="rx-hero" src={r.photo} alt="" /> : null}
+      <section className={`gb g-rx rx-band rx-dband${r.photo ? "" : " no-photo"}`}>
+        {r.photo ? <img className="rx-hero" src={r.photo} alt="" /> : null}
+        <div className="gb-id">
+          <h1 className="rx-title">{r.dish || r.title}</h1>
+          {/* The note's own title, kept alive under the dish name: it carries the source,
+              the original-language name and whatever else the capture came with. */}
+          {r.title && r.title !== (r.dish || r.title) ? <div className="rx-origtitle">{r.title}</div> : null}
+          {sub.length ? (
+            <div className="gb-n rx-sub">{sub.map(([k, v]) => <div key={k}><p>{k}</p><b>{v}</b></div>)}</div>
+          ) : null}
+        </div>
+      </section>
 
       {/* Scaler. A note with a parseable base gets a servings target; the ones
           without one get a plain multiplier, which needs no base at all. */}
-      <div className="rx-scaler">
+      <div className="gx-slab g-rx rx-scaler">
         {r.servings ? (
           <React.Fragment>
             <label htmlFor="rx-servings">Scale to</label>
@@ -278,7 +308,7 @@ function Body({ r, load }) {
       </div>
 
       <div className="rx-cols">
-        <div>
+        <section className="gx-slab g-rx">
           <h2 className="rx-h">Ingredients</h2>
           {lines.length ? (
             <ul className="rx-list">
@@ -295,17 +325,19 @@ function Body({ r, load }) {
             <div className="rx-note">{flagged + (flagged === 1 ? " line carries" : " lines carry") +
               " a second quantity that was not scaled. They are marked."}</div>
           ) : null}
-        </div>
-        <div>
+        </section>
+        <section className="gx-slab g-rx">
           <h2 className="rx-h">Directions</h2>
           <ol className="rx-list rx-steps">
             {steps.map(([i, text]) => (
               <Check key={i} k={`recipes.step.${r.slug}.s${i}`}><span>{text}</span></Check>
             ))}
           </ol>
-        </div>
+        </section>
       </div>
 
+      {r.notes || r.source ? (
+      <section className="gx-slab g-rx rx-tail">
       {r.notes ? (
         <div className="rx-notes">
           <h2 className="rx-h">Notes</h2>
@@ -318,6 +350,8 @@ function Body({ r, load }) {
             ? <a href={r.source_url} rel="noopener noreferrer" target="_blank">{r.source}</a>
             : r.source}
         </div>
+      ) : null}
+      </section>
       ) : null}
     </React.Fragment>
   );
@@ -377,10 +411,21 @@ class ErrorBoundary extends React.Component {
 
 function RecipesApp({ root }) {
   useEffect(() => { root.setAttribute("data-react-mounted", "recipes"); }, []);
-  return root.getAttribute("data-view") === "detail" ? <Detail slug={root.getAttribute("data-slug")} /> : <Index />;
+  const detail = root.getAttribute("data-view") === "detail";
+  return (
+    <div className="hub-shell gaming-shell shell" data-screen-label="recipes">
+      <Topbar crumb={detail ? <a href="/recipes/">recipes</a> : "recipes"} />
+      <main className="gaming-body">
+        <div className="gx g-rx rx">
+          <ErrorBoundary>{detail ? <Detail slug={root.getAttribute("data-slug")} /> : <Index />}</ErrorBoundary>
+        </div>
+      </main>
+      <StatusStrip />
+    </div>
+  );
 }
 
 window.RecipesUI.App = RecipesApp;
 const root = document.getElementById("recipes-root");
-if (root) ReactDOM.createRoot(root).render(<ErrorBoundary><RecipesApp root={root} /></ErrorBoundary>);
+if (root) ReactDOM.createRoot(root).render(<RecipesApp root={root} />);
 })();

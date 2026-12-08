@@ -7,8 +7,13 @@ See data/CLAUDE.md → SQLite operational discipline.
 from __future__ import annotations
 
 import logging
+import os
+import signal
 import sqlite3
+import subprocess
+import tempfile
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -185,6 +190,80 @@ def _open(db_key: str, pin: bool = True) -> dict:
     return {"conn": fresh, "depth": 0}
 
 
+# Restart the service when a database stays unopenable (2026-11-22, after Bug 7).
+#
+# The in-process recovery in _open_recovering() cannot fix every break. SQLite
+# keeps one shared file and WAL-index state per database for the whole process,
+# so while any handle in it still holds the unlinked -wal/-shm, no new
+# connection opens. On 2026-11-20 that retry fired 187 times over 9 hours and
+# never recovered; a restart fixed it at once. Only a serving process that calls
+# restart_when_stuck() acts on it, so tests and CLI scripts just raise as before.
+#
+# ponytail: per-process counters with a marker file for the cooldown. A break a
+# restart cannot fix gets one restart per RESTART_COOLDOWN, not a loop.
+STUCK_AFTER = 120            # seconds of nothing but failed opens on one database
+STUCK_MIN_FAILURES = 3
+RESTART_COOLDOWN = 1800
+_BROKEN = ("disk I/O error", "unable to open database file")
+_failing: dict[str, tuple[float, int]] = {}   # key -> (first failure, count)
+_on_stuck = None
+
+
+def note_failure(key: str, exc: Exception) -> None:
+    """Count one failed open of `key`; past the limit, hand it to the restart hook."""
+    if not any(s in str(exc) for s in _BROKEN):
+        return
+    now = time.monotonic()
+    first, n = _failing.get(key, (now, 0))
+    _failing[key] = (first, n + 1)
+    if _on_stuck and n + 1 >= STUCK_MIN_FAILURES and now - first >= STUCK_AFTER:
+        try:
+            if _on_stuck(key, now - first):
+                _failing.pop(key, None)
+        except Exception:                    # noqa: BLE001 -- never fail the request over it
+            logger.exception("restart for stuck database %s failed", key)
+
+
+def note_ok(key: str) -> None:
+    _failing.pop(key, None)
+
+
+def restart_when_stuck(units: tuple[str, ...], busy=lambda: False) -> None:
+    """Opt this process in: restart these systemd user units once a database is stuck.
+
+    Every process that holds the database has to let go before its sidecars can
+    come back, so the Hub names trips-public too. `busy()` true (a scheduled job
+    running) puts it off to the next failure, since a restart kills the unit's
+    child processes. If systemctl cannot queue it, the process ends itself and
+    systemd's Restart=always brings it back.
+    """
+    global _on_stuck
+    marker = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()) / f"stuck-db-restart-{units[0]}"
+
+    def restart(key: str, secs: float) -> bool:
+        if busy():
+            return False
+        try:
+            if time.time() - marker.stat().st_mtime < RESTART_COOLDOWN:
+                logger.error("%s has failed to open for %.0fs, but a restart already ran in "
+                             "the last %ds; not restarting again", key, secs, RESTART_COOLDOWN)
+                return True
+        except FileNotFoundError:
+            pass
+        marker.touch()
+        logger.error("%s has failed to open for %.0fs; restarting %s", key, secs, " ".join(units))
+        try:
+            if subprocess.run(["systemctl", "--user", "--no-block", "restart", *units],
+                              timeout=15).returncode == 0:
+                return True
+        except (OSError, subprocess.SubprocessError):
+            pass
+        os.kill(os.getpid(), signal.SIGTERM)
+        return True
+
+    _on_stuck = restart
+
+
 def _entry(db_path: Path | str | None, module: str) -> dict:
     """This thread's cache entry for one database, opening it on first use."""
     if db_path is None:
@@ -194,27 +273,39 @@ def _entry(db_path: Path | str | None, module: str) -> dict:
     entry = conns.get(key)
     if entry is None:
         try:
-            entry = conns[key] = _open(key)
+            entry = conns[key] = _open_recovering(key)
         except sqlite3.OperationalError as exc:
-            # On 2026-08-26 every Hub module 500'd because the -wal and -shm
-            # sidecars were unlinked on the Windows side while both services held
-            # the file open. Over 9p the name cannot then be recreated, so every
-            # new connection fails — and the pin, which exists to hold the file
-            # open for the life of the process, is what keeps it hostage. Recovery
-            # was stopping both services by hand. Dropping the pin and opening
-            # again is the same recovery, done once, in process.
-            if "unable to open database file" not in str(exc):
-                raise
-            logger.warning("%s could not be opened (%s) — dropping the pinned "
-                           "handle and retrying once", key, exc)
-            _unpin(key)
-            entry = conns[key] = _open(key, pin=False)
-            try:                    # only now that the file provably opens again
-                _pin(key)
-            except sqlite3.OperationalError:
-                # No pin means slower opens, not a broken database. The next call
-                # tries again; failing the request here would undo the recovery.
-                logger.warning("%s reopened but could not be re-pinned", key)
+            note_failure(key, exc)
+            raise
+        note_ok(key)
+    return entry
+
+
+def _open_recovering(key: str) -> dict:
+    """_open(), plus the one in-process recovery for an unopenable file."""
+    try:
+        return _open(key)
+    except sqlite3.OperationalError as exc:
+        # On 2026-08-26 every Hub module 500'd because the -wal and -shm
+        # sidecars were unlinked on the Windows side while both services held
+        # the file open. Over 9p the name cannot then be recreated, so every
+        # new connection fails — and the pin, which exists to hold the file
+        # open for the life of the process, is what keeps it hostage. Recovery
+        # was stopping both services by hand. Dropping the pin and opening
+        # again is the same recovery, done once, in process. When it is not
+        # enough, restart_when_stuck() above is the next step.
+        if "unable to open database file" not in str(exc):
+            raise
+        logger.warning("%s could not be opened (%s) — dropping the pinned "
+                       "handle and retrying once", key, exc)
+        _unpin(key)
+        entry = _open(key, pin=False)
+    try:                    # only now that the file provably opens again
+        _pin(key)
+    except sqlite3.OperationalError:
+        # No pin means slower opens, not a broken database. The next call
+        # tries again; failing the request here would undo the recovery.
+        logger.warning("%s reopened but could not be re-pinned", key)
     return entry
 
 

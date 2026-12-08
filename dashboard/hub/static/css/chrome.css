@@ -85,6 +85,9 @@
   text-transform: lowercase;
   line-height: 1;
 }
+/* the title crumb links to its hub's base page (topbar.jsx hubHome) */
+.crumb-home { cursor: pointer; }
+.crumb-home:hover, .crumb-home:focus-visible { color: var(--accent); }
 /* second crumb line — a live count or status under the page name (/artifacts
    uses it). The chrome extraction left this behind in home.css, so the one page
    still emitting it rendered a bare span at the body's default line-height and
@@ -112,20 +115,30 @@
   border-radius: 24px; background: var(--lq-frost-fill, var(--bg-elev));
   backdrop-filter: blur(var(--lq-frost-blur, 40px)) saturate(180%); -webkit-backdrop-filter: blur(var(--lq-frost-blur, 40px)) saturate(180%);
   box-shadow: var(--lg-ov-rim, none), var(--lq-menu-shade, none); color: var(--fg); }
-.nb-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px 10px; font-size: 13px; }
-.nb-head > b { font-family: var(--font-display); font-size: 15px; }
-.nb-fail { color: var(--fg-dim); font-size: 12px; }
-.nb-all { margin-left: auto; background: none; border: 0; color: var(--fg-dim); font: inherit; font-size: 12px; cursor: pointer; padding: 4px 6px; border-radius: 8px; }
+.nb-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px 10px; font-size: var(--fs-footnote); }
+.nb-head > b { font-family: var(--font-display); font-size: var(--fs-subhead); }
+.nb-fail { color: var(--fg-dim); font-size: var(--fs-caption); }
+.nb-all { margin-left: auto; background: none; border: 0; color: var(--fg-dim); font: inherit; font-size: var(--fs-caption); cursor: pointer; padding: 4px 6px; border-radius: 8px; }
 .nb-all:hover { color: var(--fg); background: var(--line-soft); }
 .nb-list { max-height: min(70vh, 520px); overflow: auto; }
-.nb-grp { margin: 8px 10px 4px; font-size: 11px; letter-spacing: .06em; color: var(--fg-dim); }
+.nb-grp { margin: 8px 10px 4px; font-size: var(--fs-caption); letter-spacing: .06em; color: var(--fg-dim); }
+/* a source with 2+ rows folds under one header (mark 045815 #1); the fold is remembered per source */
+.nb-src { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border: 0; border-radius: 12px; background: none;
+  color: var(--fg-dim); font: inherit; font-size: var(--fs-caption); cursor: pointer; text-align: left; }
+.nb-src:hover { background: var(--line-soft); color: var(--fg); }
+.nb-src:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nb-src b { font-weight: 600; color: var(--fg); }
+.nb-src .nb-n { font-variant-numeric: tabular-nums; }
+.nb-src .nb-chev { margin-left: auto; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
+.nb-src[aria-expanded="false"] .nb-chev { transform: rotate(-90deg); }
+.nb-fold .nb-item { margin-left: 8px; }
 .nb-row { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 14px; color: var(--fg-dim); text-decoration: none; }
 .nb-row:hover { background: var(--line-soft); }
 .nb-row.is-unread { color: var(--fg); }
-.nb-row b { font-weight: 500; font-size: 14px; overflow-wrap: anywhere; }
+.nb-row b { font-weight: 500; font-size: var(--fs-footnote); overflow-wrap: anywhere; }
 .nb-row.is-unread b { font-weight: 650; }
 .nb-tx { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.nb-body { font-size: 12px; color: var(--fg-dim); overflow-wrap: anywhere; }
+.nb-body { font-size: var(--fs-caption); color: var(--fg-dim); overflow-wrap: anywhere; }
 /* source = the module's own launcher glyph in a glass tile, the row's visual anchor; accent tint while unread */
 .nb-ic { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; color: var(--fg-dim);
   background: var(--line-soft); box-shadow: inset 0 0 0 1px var(--line); }
@@ -133,7 +146,7 @@
 .nb-ic .nb-dot { fill: currentColor; stroke: none; }
 .nb-row.is-unread .nb-ic { color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
-.nb-when { font-size: 12px; color: var(--fg-dim); white-space: nowrap; font-variant-numeric: tabular-nums; align-self: flex-start; margin-top: 4px; }
+.nb-when { font-size: var(--fs-caption); color: var(--fg-dim); white-space: nowrap; font-variant-numeric: tabular-nums; align-self: flex-start; margin-top: 4px; }
 /* delete: a quiet x over the time on hover or focus; always shown where there is no hover (touch) */
 .nb-item { position: relative; }
 .nb-del { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px;
@@ -144,7 +157,7 @@
 .nb-del:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (hover: none) { .nb-del { opacity: 1; top: 4px; right: 0; width: 44px; height: 44px; background: none; } .nb-row { padding-right: 44px; } }
 .nb-badge { position: absolute; top: -3px; right: -5px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent);
-  color: var(--bg); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg); box-sizing: border-box; }
+  color: var(--bg); font-size: var(--fs-caption); font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg); box-sizing: border-box; }
 /* phone: the controls are a bottom dock, so the pane opens upward as a sheet */
 @media (max-width: 640px) {
   .nb { position: static; }

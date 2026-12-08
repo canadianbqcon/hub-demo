@@ -1,0 +1,136 @@
+"""Gold Pass and event discounts: the time and cost an upgrade really has at a given start."""
+import json
+import math
+import re
+from datetime import datetime
+from fractions import Fraction
+
+
+def tier(value):
+    """Validate a Gold Pass tier for saving: blank -> None (counts as 0), else a finite number 0..100."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, bool):
+        raise ValueError("Tier must be a number from 0 to 100")
+    try:
+        t = float(value)
+    except (TypeError, ValueError):
+        raise ValueError("Tier must be a number from 0 to 100") from None
+    if not math.isfinite(t) or not 0 <= t <= 100:
+        raise ValueError("Tier must be a number from 0 to 100")
+    return t
+
+
+def effective(c, item, at, account):
+    """item = {facility, resource, cls, secs, cost, th}; at = db.FMT string; account = tag.
+    Cuts multiply: product of (1 - cut/100), separately for time and cost, rounded half up. The Gold Pass tier
+    cuts both (his word 2026-11-16: "the gold pass boosts applies to costs not just timers")."""
+    t = k = Fraction(1)
+    row = c.execute("SELECT tier FROM modifier WHERE tag = ? AND facility = ?", (account, item["facility"])).fetchone()
+    if row and row[0]:
+        t = k = 1 - Fraction(str(row[0])) / 100
+    for e in c.execute("SELECT * FROM event WHERE starts_at <= ? AND ? < ends_at", (at, at)):
+        if (item["resource"] in json.loads(e["resources"]) and item["cls"] not in json.loads(e["excludes"])
+                and item["th"] >= e["th_min"]):
+            t *= 1 - Fraction(str(e["time_cut"])) / 100
+            k *= 1 - Fraction(str(e["cost_cut"])) / 100
+    return {"secs": math.floor(item["secs"] * t + Fraction(1, 2)), "cost": math.floor(item["cost"] * k + Fraction(1, 2))}
+
+
+def seed_hammer_jam(c):
+    c.execute("INSERT OR IGNORE INTO event (name, starts_at, ends_at, time_cut, cost_cut, resources, excludes, th_min, source)"
+              " VALUES ('Hammer Jam', '2026-11-01T08:00:00Z', '2026-11-16T08:00:00Z', 50, 50, ?, ?, 3, ?)",
+              (json.dumps(["Gold", "Elixir", "Dark Elixir"]), json.dumps(["supercharge", "crafted"]),
+               "Supercell Hammer Jam announcement"))
+
+
+_JAMS = r"(?:Summer|Winter|Spring|Autumn|Fall|Hammer|Builder|Lab|Pet|Spell|Hero|Troop|Clash|Halloween|Anniversary) Jam"
+_MON = r"(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?"
+_AT = r"\s*(?:,|at)?\s*(\d{1,2}):(\d\d)\s*UTC"
+# a date needs its own stated UTC time; a window without both times is not parsed (no invented hours)
+_WIN = re.compile(_MON + r"\s+(\d{1,2})(?:,?\s*(\d{4}))?" + _AT + r"\s*(?:to|until|through|-|–)\s*" + _MON
+                  + r"\s+(\d{1,2})(?:,?\s*(\d{4}))?" + _AT, re.I)
+_RES = (("Gold", r"\bGold\b"), ("Elixir", r"(?<!Dark )\bElixir\b"), ("Dark Elixir", r"\bDark Elixir\b"))
+
+
+def parse_jam(title, text, posted_on):
+    """Event dict from release-notes text, or None. Only a named jam with a dated, timed window creates an event;
+    cuts and resources are taken only when stated (0 and [] otherwise)."""
+    blob = f"{title}\n{text}"
+    name = re.search(_JAMS, blob, re.I)
+    w = _WIN.search(blob)
+    if not (name and w):
+        return None
+    mon = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+    y0 = int(posted_on[:4])
+    try:
+        a = datetime(int(w[3] or y0), mon[w[1][:3].lower()], int(w[2]), int(w[4]), int(w[5]))
+        b = datetime(int(w[8] or w[3] or y0), mon[w[6][:3].lower()], int(w[7]), int(w[9]), int(w[10]))
+    except ValueError:
+        return None
+    if not w[3] and not w[8] and b < a:  # a window across New Year, year not stated
+        b = b.replace(year=b.year + 1)
+    if b <= a:
+        return None
+    cut = lambda word: next((float(x) for x in re.findall(r"(\d+(?:\.\d+)?)\s*%\s+(?:\w+\s+){0,3}" + word, blob, re.I)), 0.0)
+    fmt = "%Y-%m-%dT%H:%M:%SZ"
+    return {"name": " ".join(w_.capitalize() for w_ in name[0].split()), "starts_at": a.strftime(fmt), "ends_at": b.strftime(fmt),
+            "time_cut": cut("time"), "cost_cut": cut("cost"),
+            "resources": [r for r, pat in _RES if re.search(pat, blob)], "source": "release-notes"}
+
+
+_MONTHS = "january february march april may june july august september october november december".split()
+_CAL = re.compile(r"^\s*(" + "|".join(_MONTHS) + r")\s+(\d{1,2})(?:\s*[-–]\s*(?:(" + "|".join(_MONTHS)
+                  + r")\s+)?(\d{1,2}))?\s*:\s*(.+?)\.?\s*$", re.I)
+_KINDS = (("cwl", r"\bClan War Leagues?\b|\bCWL\b"), ("clan-games", r"\bClan Games\b"), ("jam", r"\bJam\b"))
+
+
+def _day(y, m, d):
+    # ponytail: the calendar gives dates only; game days turn over at 08:00 UTC, so a listed day runs 08:00 to 08:00
+    return datetime(y, m, d, 8).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_calendar(lines, posted_on):
+    """Supercell's month calendar lines ("November 1-10: November Clan War League.") -> CWL, Clan Games and jam rows.
+    The last listed day counts in full, so a window ends 08:00 UTC the day after it."""
+    out, y0 = [], int(posted_on[:4])
+    for line in lines:
+        m = _CAL.match(line)
+        if not m:
+            continue
+        name = re.split(r"[.!]\s", m[5], maxsplit=1)[0].strip()  # the post runs a blurb on after the title
+        kind = next((k for k, pat in _KINDS if re.search(pat, name, re.I)), None)
+        if not kind:
+            continue
+        ma = _MONTHS.index(m[1].lower()) + 1
+        mb = _MONTHS.index(m[3].lower()) + 1 if m[3] else ma
+        try:
+            a = datetime(y0, ma, int(m[2]))
+            b = datetime(y0 + (mb < ma), mb, int(m[4] or m[2]))
+        except ValueError:
+            continue
+        b = b.fromordinal(b.toordinal() + 1)
+        if b <= a:
+            continue
+        out.append({"name": name, "kind": kind, "starts_at": _day(a.year, a.month, a.day),
+                    "ends_at": _day(b.year, b.month, b.day)})
+    return out
+
+
+def usual_windows(y, m):
+    """The fixed monthly schedule, used for a month whose calendar post is not out yet:
+    CWL sign-up opens the 1st and wars run through the 10th; Clan Games run the 22nd to the 28th."""
+    return [{"name": "Clan War League", "kind": "cwl", "starts_at": _day(y, m, 1), "ends_at": _day(y, m, 11)},
+            {"name": "Clan Games", "kind": "clan-games", "starts_at": _day(y, m, 22), "ends_at": _day(y, m, 29)}]
+
+
+def sync_release_notes(c):
+    """Idempotent: one event row per parseable jam post (INSERT OR IGNORE on the unique name; the seeded Hammer Jam wins)."""
+    for p in c.execute("SELECT slug, title, posted_on FROM blog_post WHERE classify_state = 'done'").fetchall():
+        text = "\n".join(r[0] for r in c.execute("SELECT text FROM patch_change WHERE slug = ? UNION ALL "
+                                                 "SELECT text FROM patch_note WHERE slug = ?", (p[0], p[0])))
+        e = parse_jam(p[1], text, p[2])
+        if e:
+            c.execute("INSERT OR IGNORE INTO event (name, starts_at, ends_at, time_cut, cost_cut, resources, excludes, th_min, source)"
+                      " VALUES (?,?,?,?,?,?,'[]',0,?)", (e["name"], e["starts_at"], e["ends_at"], e["time_cut"], e["cost_cut"],
+                                                         json.dumps(e["resources"]), e["source"]))

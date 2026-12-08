@@ -5,7 +5,8 @@ saved fixture with no network call:
     parse_greenhouse_questions(json) -> list[field]   # boards-api ?questions=true
     parse_apply_page(html)           -> list[field]   # rendered Lever/Ashby/company-hosted apply page
 
-A field dict: {label, name, field_type, required, options, is_demographic}.
+A field dict: {label, name, field_type, required, options, is_demographic, max_length}.
+max_length is the form's character cap (int) or None when the form states none.
 options is a list of {"label", "value"} dicts (empty for free-text fields).
 
 CLI:
@@ -39,11 +40,20 @@ _HTTP_TIMEOUT = 15
 # read_url's answer for a posting that no longer exists: greenhouse boards-api
 # 404s, Lever serves a 404 page, Ashby serves a 200 page saying "Job not found".
 CLOSED = "closed"
-_CLOSED_PAGE_TEXT = ("Job not found", "The job posting you're looking for might have closed")
+_CLOSED_PAGE_TEXT = ("Job not found", "The job posting you're looking for might have closed",
+                     "This posting is no longer available")  # last: shopify.com/careers, served with a 410
 
 
 class _PostingClosed(Exception):
     pass
+
+
+def _max_length(v) -> int | None:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
 
 
 # ── Greenhouse questions parser (pure) ──────────────────────────────────────
@@ -74,6 +84,7 @@ def _question_to_field(q: dict, is_demographic: bool) -> dict | None:
         "required": bool(q.get("required")),
         "options": options,
         "is_demographic": is_demographic,
+        "max_length": _max_length(f.get("max_length")),
     }
 
 
@@ -230,6 +241,7 @@ def parse_apply_page(html: str) -> list[dict]:
             "label": label, "name": name, "field_type": field_type,
             "required": required, "options": options,
             "is_demographic": _is_demographic(name, label),
+            "max_length": _max_length(el.get("maxlength")),
         })
     return fields
 
@@ -297,7 +309,7 @@ def _fetch_rendered_html(url: str, wait_selector: str = "form", reveal: bool = F
         try:
             page = browser.new_page()
             resp = page.goto(url, wait_until="networkidle", timeout=30000)
-            if resp is not None and resp.status == 404:
+            if resp is not None and resp.status in (404, 410):
                 raise _PostingClosed(url)
             if reveal:
                 # company career pages (shopify.com) render the form only after "Apply"
@@ -356,7 +368,7 @@ def read_url(url: str) -> list[dict] | str | None:
     except _PostingClosed:
         return CLOSED
     except urllib.error.HTTPError as exc:
-        if exc.code == 404:
+        if exc.code in (404, 410):
             return CLOSED
         print(f"read failed for {url}: {exc}")
         return None

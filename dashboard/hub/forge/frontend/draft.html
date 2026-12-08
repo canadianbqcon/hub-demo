@@ -158,6 +158,23 @@ document.documentElement.setAttribute("data-surface", "dark");
   .ax-k { flex: 1; min-width: 0; margin-left: 4px; font-size: var(--t-xs); line-height: 1.2; text-wrap: balance; }
   .ax-count { font: 500 var(--t-xs)/1 var(--mono); color: var(--ink-2); }
   .ax-body { grid-column: 1 / -1; border: 1px solid var(--line); border-radius: var(--r-sm); }
+  .ax-prov.mino { display: flex; gap: 6px; flex-wrap: wrap; }
+  .mn-tier { font: 600 var(--t-xs)/1 var(--mono); padding: 3px 6px; border-radius: var(--r-sm); background: var(--raised); color: var(--ink-2); }
+  .mn-tier.hard, .mn-chip.hard { color: var(--rework); background: var(--rework-bg); }
+  .mn-tier.easy { color: var(--accent); background: var(--accent-bg); }
+  .mino-note { padding: 6px 10px; font-size: var(--t-sm); line-height: 1.4; }
+  .mino-note summary { cursor: pointer; color: var(--ink-2); font: 500 var(--t-xs)/1.6 var(--mono); }
+  .mino-note section + section { border-top: 1px solid color-mix(in oklab, var(--line) 55%, transparent); margin-top: 8px; }
+  .mn-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .mn-chip { display: inline-flex; align-items: center; gap: 5px; font-size: var(--t-xs); padding: 2px 7px; border-radius: var(--r-sm); border: 1px solid var(--line); }
+  .mn-chip img { border-radius: 3px; width: 18px; height: 18px; }
+  .mn-snap { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font: 500 var(--t-xs)/1 var(--mono); color: var(--ink-2); }
+  .mn-snap > div { display: flex; align-items: center; gap: 6px; }
+  .mn-pips { display: inline-flex; gap: 2px; }
+  .mn-pips i { width: 9px; height: 9px; border-radius: 2px; background: var(--raised-hi); }
+  .mn-pips i.on { background: var(--ink-2); }
+  .mino-note ul { margin: 8px 0 4px; padding-left: 18px; display: grid; gap: 4px; }
+  .mino-note li { text-wrap: pretty; }
   .ax-row { display: grid; gap: 3px; width: 100%; padding: 8px 10px; text-align: left; font: inherit; color: inherit;
     background: transparent; border: 0; border-top: 1px solid color-mix(in oklab, var(--line) 55%, transparent); cursor: pointer; }
   .ax-row:first-child { border-top: 0; }
@@ -226,7 +243,7 @@ document.documentElement.setAttribute("data-surface", "dark");
 <script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=42"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 <!-- defer keeps document order: forge-bar.jsx (ForgeUI.Bar) before the page body -->
 <script defer src="/jsx/forge/frontend/static/forge-bar.jsx?v=5"></script>
-<script defer src="/jsx/forge/frontend/static/draft-page.jsx?v=11"></script>
+<script defer src="/jsx/forge/frontend/static/draft-page.jsx?v=16"></script>
 <script>
 // load fallback: if the React body never mounted, say so instead of leaving a blank page
 window.addEventListener("load", function () {

@@ -339,3 +339,61 @@ def set_pick(champion, archetype_id) -> tuple[int, str]:
 def picks() -> dict[str, str]:
     with _lock:
         return dict(_picks)
+
+
+# ---- the overlay's build -------------------------------------------------------------
+
+last_build: dict = {}    # {champion, lockedAt, gameKey, items: [item id]}; memory only, lost on restart
+
+
+def set_last_build(champion: str, items: list, now: float, game_key=None) -> None:
+    """Remember the build of his latest locked pick. Called on each draft post, so it
+    stops moving once the draft ends and `lockedAt` is the last draft tick."""
+    with _lock:
+        last_build.clear()
+        last_build.update(champion=champion, lockedAt=now, gameKey=game_key, items=list(items))
+
+
+def get_last_build() -> dict:
+    with _lock:
+        return dict(last_build)
+
+
+def _cost_left(item: str, owned: dict, cat: dict) -> int:
+    """Gold still to pay for `item`, using (and using up) owned copies of it or its parts."""
+    if owned.get(item, 0) > 0:
+        owned[item] -= 1
+        return 0
+    row = cat.get(item) or {}
+    parts = [str(c) for c in row.get("f") or []]
+    if not parts:
+        return int(row.get("g") or 0)
+    recipe = int(row.get("g") or 0) - sum(int((cat.get(c) or {}).get("g") or 0) for c in parts)
+    return max(recipe, 0) + sum(_cost_left(c, owned, cat) for c in parts)
+
+
+def next_item(build_ids, owned_ids, catalog) -> dict | None:
+    """The first unfinished build item and the gold it still costs, or None when the
+    whole build is owned. `catalog` maps id string to {g, f}. Owned parts go to the
+    build item they cover most first, each part once, so two of one component count twice."""
+    cat = {str(k): v for k, v in catalog.items()}
+    owned: dict = {}
+    for i in owned_ids:
+        owned[str(i)] = owned.get(str(i), 0) + 1
+    todo = []
+    for b in map(str, build_ids):
+        if owned.get(b, 0) > 0:
+            owned[b] -= 1                       # finished
+        else:
+            todo.append(b)
+    if not todo:
+        return None
+    # ponytail: trial-run each target on a copy; best covered gets the parts first
+    def covered(b):
+        full = _cost_left(b, {}, cat)
+        return full - _cost_left(b, dict(owned), cat)
+    left = {}
+    for b in sorted(todo, key=covered, reverse=True):
+        left.setdefault(b, []).append(_cost_left(b, owned, cat))
+    first = todo[0]
+    return {"id": int(first), "remaining": left[first].pop(0)}

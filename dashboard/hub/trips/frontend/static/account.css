@@ -18,7 +18,10 @@
 html:has(body.acct), body.acct { height: auto; overflow: visible; }
 
 body.acct { padding-bottom: var(--s-7); }
-body.acct .topbar {
+/* Not under liquid: there the theme's own bar is clear at rest and turns into the floating
+   glass island on scroll. This solid fill and hard line outranked it (body.acct .topbar beats
+   [data-theme] .topbar), which left a black slab across the page (2026-11-11 mark). */
+html:not([data-theme="liquid"]) body.acct .topbar {
   position: sticky; top: 0; z-index: 30;
   background: var(--bg); border-bottom: 1px solid var(--line);
 }
@@ -483,3 +486,64 @@ body.acct .topbar {
   body.acct .board-link[href] { width: 44px; min-width: 0; padding: 0; flex: none; justify-content: center; font-size: 0; }
   body.acct .board-link[href]::before { content: "\25A4"; font-size: var(--fs-body); line-height: 1; }
 }
+
+/* ── liquid ──────────────────────────────────────────────────────────────────
+   The page in Apple's two layers (wiki/patterns/apple-liquid-glass-pattern.md,
+   Sam 2026-11-11 mark "liquid glass rebuild"). The aside nav floats, so it is
+   the one glass slab, and its rows take vibrant fills, never their own glass.
+   Everything in the main column is content: solid inset-grouped sections on the
+   theme's card wash (--lq-card), 26px corners, inset hairlines, no outlines. The
+   flat #1e1e1e bordered boxes and the full-width section rules are gone. */
+[data-theme="liquid"] body.acct .asec + .asec { border-top: 0; padding-top: var(--s-5); }
+[data-theme="liquid"] body.acct .asec-h { font-size: var(--fs-title); font-weight: 700; letter-spacing: -.01em; }
+
+/* the nav: one floating glass slab, vibrant rows */
+[data-theme="liquid"] body.acct .acct-nav {
+  gap: 2px; padding: 8px; border-radius: 26px;
+  background: var(--lg-thick-fill);
+  -webkit-backdrop-filter: blur(24px) saturate(200%);
+  backdrop-filter: blur(var(--lg-thick-blur)) saturate(var(--lg-thick-sat));
+  box-shadow: var(--lg-thick-rim), var(--lq-slab-shade);
+}
+[data-theme="liquid"] body.acct .acct-nav a {
+  align-items: center; min-height: 40px; padding: 0 14px; border: 0; border-radius: 999px;
+  font-size: var(--fs-subhead); color: var(--fg);
+}
+[data-theme="liquid"] body.acct .acct-nav a:hover { background: var(--lq-fill); }
+[data-theme="liquid"] body.acct .acct-nav a.on { background: var(--lq-fill-hover); color: var(--fg); font-weight: 600; }
+[data-theme="liquid"] body.acct .acct-nav a.on .nav-n { color: var(--fg-dim); }
+
+/* content: inset-grouped sections */
+[data-theme="liquid"] body.acct :is(.ladder, #tripsBody, .pblock, .fsec) {
+  border: 0; border-radius: 26px; background: var(--lq-card); box-shadow: var(--lq-slab-shade);
+  overflow: hidden;
+}
+[data-theme="liquid"] body.acct #tripsBody:empty { display: none; }
+[data-theme="liquid"] body.acct :is(.lrung, .trip) {
+  min-height: 52px; padding: 10px 18px; border: 0; background: var(--lq-hair);
+}
+[data-theme="liquid"] body.acct :is(.lrung, .trip):first-child,
+[data-theme="liquid"] body.acct :is(.lrung, .trip):last-child { border: 0; }
+[data-theme="liquid"] body.acct :is(.lrung, .trip):first-child { background: none; }
+[data-theme="liquid"] body.acct .trip { align-items: center; transition: background 140ms var(--e-out-quart); }
+[data-theme="liquid"] body.acct .trip:hover { background-color: var(--lq-fill); }
+[data-theme="liquid"] body.acct .pblock + .pblock { margin-top: var(--s-5); }
+[data-theme="liquid"] body.acct .pblock-h { padding: 14px 18px; border: 0; background: var(--lq-hair-b); }
+[data-theme="liquid"] body.acct .pblock-t { font-size: var(--fs-body); }
+[data-theme="liquid"] body.acct .pblock-body { padding: 14px 18px 18px; }
+[data-theme="liquid"] body.acct .pblock-owed { border-top: 0; }
+[data-theme="liquid"] body.acct .pblock.stale { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--warn) 45%, transparent), var(--lq-slab-shade); }
+[data-theme="liquid"] body.acct .rate { border-bottom-color: var(--line-soft); }
+[data-theme="liquid"] body.acct .fsec { padding: 18px; }
+[data-theme="liquid"] body.acct .fsec-h { font-size: var(--fs-body); font-weight: 600; color: var(--fg); text-transform: none; letter-spacing: 0; }
+
+/* in-content buttons: solid filled capsules, no outlines */
+[data-theme="liquid"] body.acct :is(.abtn, .lrung-go) {
+  border: 0; border-radius: 999px; background: var(--lq-fill); color: var(--fg);
+  font-weight: 600; padding: 7px 14px;
+}
+[data-theme="liquid"] body.acct :is(.abtn, .lrung-go):hover:not(:disabled) { background: var(--lq-fill-hover); color: var(--fg); }
+[data-theme="liquid"] body.acct .abtn-accent { background: var(--accent); color: var(--on-accent); }
+[data-theme="liquid"] body.acct .abtn-accent:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); color: var(--on-accent); }
+[data-theme="liquid"] body.acct :is(.arow input, .fq input[type="text"], .fq textarea) { border: 0; border-radius: 12px; background: var(--lq-tile); }
+[data-theme="liquid"] body.acct .arow input:focus { box-shadow: 0 0 0 2px var(--accent); }

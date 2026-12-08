@@ -357,6 +357,10 @@ details[open] .pw-caret{transform:rotate(90deg);}
   border:1px solid var(--line);
   border-radius:var(--r-card,8px);
 }
+/* both forms sit inside the .periods card: under liquid a card in a card is cleared so the
+   wash never stacks, and the fields stay solid tiles (hub/DESIGN.md "Card fill"). The ID above
+   outranks liquid.css section 16, so the clear is named here. */
+[data-theme="liquid"] :is(#manual-form, #owed-form){background:none; border:0; padding:var(--s-2,.5rem) 0;}
 #manual-form input,
 #manual-form select,
 #owed-form input{
@@ -531,6 +535,11 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 .stocks-main{max-width:1040px;}
 
 .hub-tabs.fin-tabs{gap:var(--s-4,1.25rem); margin:0 auto var(--s-4,1.25rem); overflow-x:auto; scrollbar-width:none;}
+/* the tab row plus the reload button; the tabs scroll sideways on a phone, the button stays put */
+.fin-tabbar{display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2,.5rem) var(--s-3,.75rem); max-width:min(1040px,100%); min-width:0; margin:0 auto var(--s-4,1.25rem);}
+.fin-tabbar .hub-tabs.fin-tabs{flex:1 1 0; min-width:0; margin:0;}
+.fin-reload{flex:0 0 auto;}
+.fin-reload-msg{flex:1 0 100%; margin:0;}
 .hub-tab.fin-tab{
   position:relative; padding:.85rem .15rem;
   font-family:var(--font-body); font-size:var(--fs-subhead); letter-spacing:.01em;
@@ -1125,7 +1134,7 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 }
 
 /* payee title: click flips between the readable name and the bank name */
-.payee-flip{cursor:pointer;text-decoration:underline dotted;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:3px;}
+.payee-flip{cursor:pointer;}
 
 /* ============================================================
    liquid theme. Slabs on a gutter over the wallpaper, gray-capsule controls,

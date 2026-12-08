@@ -10,6 +10,7 @@ frame(), so the walk-through flips between two pictures of the same size.
 
 import sys
 import io
+import re
 import json
 import os
 from urllib.parse import urlparse, urlsplit
@@ -98,11 +99,21 @@ def crop_frame(png, rect, viewport, highlight=False):
     return buf.getvalue()
 
 
-def shoot(url, viewport, scroll, rect, cookie=None, look=None, store=None, highlight=True, click=None):
+def phone_insets(phone):
+    """The notch and home-bar insets a phone-view mark recorded (topbar.jsx sets them on
+    the framed page), as {"--safe-t": "47px", ...}; anything not a plain px length is dropped."""
+    if not isinstance(phone, dict):
+        return {}
+    return {f"--safe-{k[-1]}": v.strip() for k, v in phone.items()
+            if k in ("safe_t", "safe_b") and isinstance(v, str) and re.fullmatch(r"\d{1,3}(\.\d+)?px", v.strip())}
+
+
+def shoot(url, viewport, scroll, rect, cookie=None, look=None, store=None, highlight=True, click=None, phone=None):
     """(viewport shot, frame crop). highlight=False for the after shot, which
     shows the fix in the same frame with nothing painted over it. click is a CSS
     selector clicked after load, for a view the page keeps only in memory (the jobs
-    page's Application tab, where the resume sits)."""
+    page's Application tab, where the resume sits). phone is a phone-view mark's
+    recorded insets: the page gets them and loses its scrollbars, as in the frame."""
     # url comes from the browser: a Hub path only, or "@evil.com" would turn
     # HUB_URL into userinfo and send the shot (and any cookie) off the machine
     if not hub_path(url):
@@ -144,6 +155,11 @@ def shoot(url, viewport, scroll, rect, cookie=None, look=None, store=None, highl
                     pg.wait_for_load_state("networkidle", timeout=30000)
                 pg.evaluate("document.fonts.ready.then(() => true)")
                 pg.add_style_tag(content=DISABLE_ANIM_CSS)
+                if phone is not None:
+                    pg.evaluate("vs => Object.entries(vs).forEach(([k, v]) => document.documentElement.style.setProperty(k, v))",
+                                phone_insets(phone))
+                    pg.add_style_tag(content="*{scrollbar-width:none!important}*::-webkit-scrollbar{display:none!important}"
+                                             "#sb-layer{display:none!important}")
                 pg.evaluate("([x, y]) => window.scrollTo(x, y)",
                             [scroll.get("x", 0), scroll.get("y", 0)])
                 # Hub pages scroll inner panes; a selector that no longer matches is skipped

@@ -137,6 +137,43 @@ window.ForgeUI = window.ForgeUI || {};
       body: open ? <ArchBody champ={c.n} a={a} x={x} /> : null };
   }
 
+  // Mino's Viego guide on an enemy seat: matchup tier on the likely jungler, possession
+  // tier on everyone, his notes in a fold. advice.mino is null unless he plays Viego.
+  const MINO_TONE = { nightmare: 'hard', difficult: 'hard', favorable: 'easy', free: 'easy',
+    perfect: 'easy', great: 'easy', useless: 'hard' };
+  const SNAP = [['invadePressure', 'invade'], ['oneVOneThreat', '1v1'], ['tempo', 'tempo']];
+  const Tier = ({ t, suffix }) => <span className={`mn-tier ${MINO_TONE[t.tier] || ''}`}>{t.label}{suffix || ''}</span>;
+  const points = t => (t || '').split(/\n\n+/).filter(Boolean);
+  function minoSeat(advice, c, role, x) {
+    const m = c && advice?.mino?.[c.n];
+    if (!m) return {};
+    const mu = role === 'jungle' ? m.matchup : null, po = m.possess;
+    const up = mu?.upgrade && x.items[String(mu.upgrade.id)];
+    const rich = mu && (mu.note || mu.snapshot || mu.danger || up) || po?.note;
+    return {
+      chip: <div className="ax-prov mino">{mu ? <Tier t={mu} suffix=" matchup" /> : null}
+        {po ? <Tier t={po} suffix=" possess" /> : null}</div>,
+      body: rich ? (
+        <details className="ax-body mino-note">
+          <summary>Mino</summary>
+          {mu ? <section>
+            <div className="mn-chips"><Tier t={mu} />
+              {mu.style ? <span className="mn-chip">{mu.style}</span> : null}
+              {mu.ban ? <span className="mn-chip hard">{mu.ban === 'Minos Ban' ? "Mino's ban" : mu.ban}</span> : null}</div>
+            {mu.snapshot ? <div className="mn-snap">{SNAP.filter(([k]) => mu.snapshot[k]).map(([k, lab]) =>
+              <div key={k} title={`${lab} ${mu.snapshot[k]} of 5`}><span>{lab}</span>
+                <span className="mn-pips">{[1, 2, 3, 4, 5].map(n => <i key={n} className={n <= mu.snapshot[k] ? 'on' : ''} />)}</span></div>)}</div> : null}
+            {mu.danger || up ? <div className="mn-chips">
+              {mu.danger ? <span className="mn-chip hard">{`danger: ${mu.danger.title}${mu.danger.detail ? `, ${mu.danger.detail}` : ''}`}</span> : null}
+              {up ? <span className="mn-chip"><img src={up.u} alt="" width="18" height="18" />{`${up.n}${mu.upgrade.order ? ` ${mu.upgrade.order}` : ''}`}</span> : null}</div> : null}
+            {mu.note ? <ul>{points(mu.note).map((p, i) => <li key={i}>{p}</li>)}</ul> : null}
+          </section> : null}
+          {po?.note ? <section><div className="mn-chips"><Tier t={po} suffix=" possess" /></div>
+            <ul>{points(po.note).map((p, i) => <li key={i}>{p}</li>)}</ul></section> : null}
+        </details>) : null,
+    };
+  }
+
   /* ── side columns ─────────────────────────────────────────────────────── */
 
   // What this seat banned: on the enemy side it is also the engine's role hint.
@@ -204,13 +241,13 @@ window.ForgeUI = window.ForgeUI || {};
     const bans = [...(draft.enemies || []).map(e => e.ban), ...(draft.pendingEnemyBans || [])];
     return (
       <div className="card" id="enemies">{slots.map((c, i) => {
-        const ax = archSeat(x, c);
+        const ax = archSeat(x, c), mn = minoSeat(advice, c, c && roles[c.n], x);
         return (
           <div className="seat" key={i}>
             <Portrait c={c} size={64} />
             <div><div className="n">{c ? c.n : 'Not locked'}</div>
-              <div className="r">{c ? (roles[c.n] ? `likely ${roles[c.n]}` : 'role unclear') : 'picking'}</div>{banLine(bans[i], byKey)}{ax.chip}</div>
-            {ax.body}
+              <div className="r">{c ? (roles[c.n] ? `likely ${roles[c.n]}` : 'role unclear') : 'picking'}</div>{banLine(bans[i], byKey)}{ax.chip}{mn.chip}</div>
+            {ax.body}{mn.body}
           </div>);
       })}</div>
     );
@@ -246,7 +283,7 @@ window.ForgeUI = window.ForgeUI || {};
   /* ── locked: plan, build, runes ───────────────────────────────────────── */
 
 
-  function Build({ build, items }) {
+  function Build({ build, items, skills }) {
     const steps = [...(build.items || []), ...(build.boots ? [{ ...build.boots, boots: true }] : [])]
       .sort((a, b) => a.slot - b.slot);
     return (
@@ -274,6 +311,21 @@ window.ForgeUI = window.ForgeUI || {};
         })}
         {build.heal ? <Heal heal={build.heal} items={items}
           inBuild={steps.some(s => s.itemId === build.heal.pick)} /> : null}
+        <SkillRow skills={skills} />
+      </div>
+    );
+  }
+
+  /* Max order from which ability reaches max rank (its 5th point) first, R excluded, then the first three levels. */
+  const fifth = lv => (lv.length >= 5 ? [...lv].sort((x, y) => x - y)[4] : 100 - lv.length);
+
+  function SkillRow({ skills }) {
+    if (!skills?.order || !skills.levels) return null;
+    const max = ['Q', 'W', 'E'].filter(k => skills.levels[k]?.length)
+      .sort((a, b) => fifth(skills.levels[a]) - fifth(skills.levels[b]));
+    return (
+      <div className="note" id="skills">
+        {`Max ${max.join(' > ')}. First levels: ${skills.order.slice(0, 3).split('').join(' ')}.`}
       </div>
     );
   }
@@ -580,13 +632,13 @@ window.ForgeUI = window.ForgeUI || {};
     return (
       <div className="card" id="enemies">{m.enemies.map((k, i) => {
         const c = byKey[k];
-        const ax = archSeat(x, c);
+        const ax = archSeat(x, c), mn = minoSeat(advice, c, c && roles[c.n], x);
         return (
           <div className="seat" key={i}>
             <Portrait c={c} size={64} />
             <div>{champ(k, v => setM({ ...m, enemies: at(m.enemies, i, v) }), `Enemy ${i + 1}`)}
-              <div className="r">{c ? (roles[c.n] ? `likely ${roles[c.n]}` : 'role unclear') : 'empty'}</div>{ax.chip}</div>
-            {ax.body}
+              <div className="r">{c ? (roles[c.n] ? `likely ${roles[c.n]}` : 'role unclear') : 'empty'}</div>{ax.chip}{mn.chip}</div>
+            {ax.body}{mn.body}
           </div>);
       })}</div>);
   }
@@ -707,7 +759,8 @@ window.ForgeUI = window.ForgeUI || {};
           <Plan plan={advice?.plan} />
           <div className="locked">
             <div className="col"><h3>Build <span className="pill">{build.source}</span></h3>
-              <Build build={build} items={items} />
+              <Build build={build} items={items}
+                skills={(a => a?.list?.[a.index ?? 0]?.skills)(advice?.archetypes?.[meChamp.n])} />
               <SaveSet build={build} patch={patch} champ={meChamp} R={runes?.runes || {}} /></div>
             <div className="col"><h3>Runes</h3>{runes ? <Runes build={build} runes={runes} /> : null}</div>
           </div>

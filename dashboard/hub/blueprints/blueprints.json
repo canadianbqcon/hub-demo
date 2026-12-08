@@ -70,7 +70,8 @@
         "brand-slogan",
         "crumb-block",
         "crumb",
-        "crumb-meta"
+        "crumb-meta",
+        "crumb-home"
       ],
       "descendants": [
         ".topbar-l .hub-back+.brand-stack"
@@ -198,6 +199,32 @@
       "markup": ""
     },
     {
+      "id": "hub-tooltip",
+      "liquid_layer": "glass",
+      "name": "Hover tooltip",
+      "tier": "elements",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-tip",
+        "hovercard",
+        "buildov",
+        "chart-tip",
+        "tt",
+        "leaflet-tooltip"
+      ],
+      "descendants": [
+        ".hub-tip[data-side=\"below\"]",
+        ".buildov .hovercard"
+      ],
+      "purpose": "The one hover popup for every title= (Workbench set hub-tooltip, pick A, frost glass bubble), drawn by static/js/hub-tooltip.js; the module hover cards (forge .hovercard, finances .chart-tip, idle slayer .tt, Leaflet's tooltip) wear the same glass outside.",
+      "use_when": "Never by hand: put title= on the element. A module card keeps its own content and placement and only takes the glass from components.css.",
+      "dont": "Do not draw a second tooltip bubble, and do not colour a module hover card's text from the glass rule.",
+      "live": {
+        "sel": ".hub-tip"
+      },
+      "markup": ""
+    },
+    {
       "id": "notify-bell",
       "liquid_layer": "glass",
       "name": "Notification bell",
@@ -218,7 +245,13 @@
         "nb-tx",
         "nb-body",
         "nb-ic",
-        "nb-when"
+        "nb-when",
+        "nb-chev",
+        "nb-del",
+        "nb-fold",
+        "nb-item",
+        "nb-n",
+        "nb-src"
       ],
       "descendants": [
         ".nb-row.is-unread",
@@ -468,7 +501,7 @@
       "dont": "Do not set the value's size or face here, and do not look for a shared label: every consumer reads its figures at its own size and in its own face, and its labels at its own tracking and colour, so the module sets all of that on its own class beside these. A module sheet that loads before components.css and needs to change a declaration hub-stat-v sets (trips' day summary adds lining figures) must scope up as `.hub-stat-v.<own>`, because a bare module rule at (0,1,0) loses on order. Do not put a tile with its own border colour or fixed radius on hub-stat--tile to get the box; finances' debt tiles keep their softer 4px rule and take only hub-stat-v.",
       "why": "Trips built this five times, finances once and jobs once, and nothing any of them paints is a fact about a trip, a card or a company: a number worth reading at a glance wants the foreground colour and tabular figures everywhere, an unboxed stack wants the same 2px between figure and label, and a boxed one wants the card rule. That core is all they agreed on; the triage's single tile was an overread.",
       "markup_from": "trips/frontend/static/trips.js:8231-8263, the weather day detail, read off the rendered page for trip 59 with the module's wxs classes removed",
-      "markup": "<div class=\"hub-stat-grid\">\n  <div class=\"hub-stat hub-stat--tile\">\n    <div>feels like</div><div class=\"hub-stat-v\">79\u00b0 \u2013 89\u00b0</div>\n    <div>coldest 7a \u00b7 warmest 5p</div></div>\n  <div class=\"hub-stat hub-stat--tile\">\n    <div>rain</div><div class=\"hub-stat-v\">30%</div>\n    <div>0.09\" over 1 hr</div></div>\n</div>"
+      "markup": "<div class=\"hub-stat-grid\">\n  <div class=\"hub-stat hub-stat--tile\">\n    <div>feels like</div><div class=\"hub-stat-v\">79° – 89°</div>\n    <div>coldest 7a · warmest 5p</div></div>\n  <div class=\"hub-stat hub-stat--tile\">\n    <div>rain</div><div class=\"hub-stat-v\">30%</div>\n    <div>0.09\" over 1 hr</div></div>\n</div>"
     },
     {
       "id": "stat-row",
@@ -484,7 +517,7 @@
       "dont": "Do not give the row its padding or divider here; where the row sits in a pane is the pane's call, and trips' detail panel draws it as a dashed-rule strip in one place and a card in another. For more than a line's worth of boxed stats, use hub-stat-grid instead.",
       "why": "The row is the arrangement the stat tiles sit in, and it carries nothing about what is being scored.",
       "markup_from": "trips/frontend/static/trips.js:7159-7165, the activity detail's scores, read off the rendered page for trip 61 with the module's scores and sp classes removed",
-      "markup": "<div class=\"hub-stat-row\">\n  <div class=\"hub-stat hub-stat--tile\"><div class=\"hub-stat-v\">9.1</div><div>score</div></div>\n  <div class=\"hub-stat hub-stat--tile\"><div class=\"hub-stat-v\">8.0</div><div>group \u00b7 P</div></div>\n  <div class=\"hub-stat hub-stat--tile\"><div class=\"hub-stat-v\">9.5</div><div>community \u00b7 C</div></div>\n</div>"
+      "markup": "<div class=\"hub-stat-row\">\n  <div class=\"hub-stat hub-stat--tile\"><div class=\"hub-stat-v\">9.1</div><div>score</div></div>\n  <div class=\"hub-stat hub-stat--tile\"><div class=\"hub-stat-v\">8.0</div><div>group · P</div></div>\n  <div class=\"hub-stat hub-stat--tile\"><div class=\"hub-stat-v\">9.5</div><div>community · C</div></div>\n</div>"
     },
     {
       "id": "track-bar",
@@ -553,7 +586,33 @@
       "dont": "Do not use it inside a hub-field form; those controls keep each module's own padding and focus ring (see the field entry). Do not set its height here or in a module: it reads --ctl-h so it always matches the button.",
       "why": "The automations queue put a select and a text box beside its buttons and they had to line up in every theme; the shape is a fact about a control in a button row, not about automations.",
       "markup_from": "automations/frontend/static/automations.jsx:57-58, a Gmail decision row's move-to picker and note box, module classes removed",
-      "markup": "<select class=\"hub-input\" aria-label=\"folder to move to\"><option>Receipts</option><option>Travel</option></select>\n<input class=\"hub-input\" placeholder=\"other\u2026\" aria-label=\"other answer\">"
+      "markup": "<select class=\"hub-input\" aria-label=\"folder to move to\"><option>Receipts</option><option>Travel</option></select>\n<input class=\"hub-input\" placeholder=\"other…\" aria-label=\"other answer\">"
+    },
+    {
+      "id": "liquid-select",
+      "liquid_layer": "glass",
+      "name": "Liquid select",
+      "tier": "elements",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-select-menu",
+        "hub-select-list",
+        "hub-select-row",
+        "hub-select-check",
+        "hub-select-label",
+        "hub-select-group"
+      ],
+      "purpose": "The glass pop-up every plain <select> opens under the liquid theme, in place of the OS popup. It opens over the select with the picked row landing on the button (as on macOS), a checkmark on the current value, the row under the pointer filled in the accent, optgroup labels as dim heads, disabled options dimmed. Arrow keys, Home, End, Enter, Space, Escape and type-to-jump work as the native list does. The select itself is restyled as a pop-up button with up/down chevrons, at zero specificity.",
+      "use_when": "Nothing to do: write a plain <select> with an aria-label. liquid-select.js (mounted on every page by theme-switch.js) opens this menu for it, and a pick fires a real change event, so React's onChange runs.",
+      "dont": "Do not build a custom dropdown for a pick-one list; use a <select>. Do not wrap the select or replace it with a div: the native select stays the value of record. A page may restyle its own select trigger (any class beats the :where() default) but never the hub-select-* menu classes.",
+      "why": "Hub mark 2026-11-11-061932 #1 asked for one liquid glass dropdown used everywhere; the OS popup broke the glass look on every page. Workbench set hub-glass-dropdown, pick A.",
+      "markup_from": "static/js/liquid-select.js build(): a page writes only the <select>; the script appends the menu to <body> on press, shown here with the second option picked and the third under the pointer",
+      "markup": "<select aria-label=\"sort by\"><optgroup label=\"Date\"><option>Newest</option><option selected>Oldest</option></optgroup><option>Name</option></select>\n<div class=\"hub-select-menu\" role=\"listbox\" aria-label=\"sort by\"><div class=\"hub-select-list\"><div class=\"hub-select-group\">Date</div><div class=\"hub-select-row\" id=\"hub-select-r0\" role=\"option\" aria-selected=\"false\" data-i=\"0\"><span class=\"hub-select-check\"><svg viewBox=\"0 0 12 10\" width=\"12\" height=\"10\" aria-hidden=\"true\"><path d=\"M1 5.2l3.4 3.3L11 1.4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></span><span class=\"hub-select-label\">Newest</span></div><div class=\"hub-select-row\" id=\"hub-select-r1\" role=\"option\" aria-selected=\"true\" data-i=\"1\"><span class=\"hub-select-check\"><svg viewBox=\"0 0 12 10\" width=\"12\" height=\"10\" aria-hidden=\"true\"><path d=\"M1 5.2l3.4 3.3L11 1.4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></span><span class=\"hub-select-label\">Oldest</span></div><div class=\"hub-select-row is-active\" id=\"hub-select-r2\" role=\"option\" aria-selected=\"false\" data-i=\"2\"><span class=\"hub-select-check\"><svg viewBox=\"0 0 12 10\" width=\"12\" height=\"10\" aria-hidden=\"true\"><path d=\"M1 5.2l3.4 3.3L11 1.4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></span><span class=\"hub-select-label\">Name</span></div></div></div>",
+      "descendants": [
+        ".hub-select-menu.is-pre",
+        ".hub-select-row.is-off",
+        ".hub-select-row.is-active"
+      ]
     },
     {
       "id": "picker-grid",
@@ -708,7 +767,7 @@
       "dont": "Do not put `hub-sortable` on the table or on headers that do not sort: a status or link column with a pointer promises a click that does nothing. Do not set the header's type, case or resting colour here; each module sets its own, at a specificity below `.hub-sortable:hover` (/finances moved its resting colour off its id selector so the shared hover and active colours win). Keep the label and arrow in an inline span, not a flex box, so a two-word header can still wrap. The `hub-sortbar` is nowrap by design; on a phone the module gives it its own line (trips' `.lsortbar { flex-basis: 100% }`).",
       "why": "Trips' option boards drew the whole affordance and /finances' watchlist drew the header half with its own active class. Showing that a column sorts and which way it is sorted is a property of any sortable table, not a fact about stays, fares or stocks.",
       "markup_from": "trips/frontend/static/trips.js:6866 and :6882, trip 60's housing board read off the rendered page once before and once after clicking its second sortable header (the hint line, then the reset line and the first three sortable headers), module classes removed",
-      "markup": "<div><span class=\"hub-sortbar\"><span class=\"hub-sortbar-k\">sorted by</span><span class=\"hub-sortbar-v\">pick, then cheapest</span><span class=\"hub-sortbar-h\">click a column to change</span></span></div><div><span class=\"hub-sortbar\"><span class=\"hub-sortbar-k\">sorted by</span><span class=\"hub-sortbar-v\">cash \u2191 low to high</span><button class=\"hub-sortbar-x\" title=\"back to the default order\">reset</button></span></div><table><thead><tr><th class=\"hub-sortable\" role=\"button\" tabindex=\"0\" aria-sort=\"none\" title=\"sort by stay\"><span>stay<span class=\"hub-sort-indicator\" aria-hidden=\"true\">\u2195</span></span></th><th class=\"hub-sortable hub-num hub-sorted\" role=\"button\" tabindex=\"0\" aria-sort=\"ascending\" title=\"sorted low to high \u2014 click to flip\"><span>cash<span class=\"hub-sort-indicator\" aria-hidden=\"true\">\u2191</span></span></th><th class=\"hub-sortable hub-num\" role=\"button\" tabindex=\"0\" aria-sort=\"none\" title=\"sort by points\"><span>points<span class=\"hub-sort-indicator\" aria-hidden=\"true\">\u2195</span></span></th></tr></thead></table>"
+      "markup": "<div><span class=\"hub-sortbar\"><span class=\"hub-sortbar-k\">sorted by</span><span class=\"hub-sortbar-v\">pick, then cheapest</span><span class=\"hub-sortbar-h\">click a column to change</span></span></div><div><span class=\"hub-sortbar\"><span class=\"hub-sortbar-k\">sorted by</span><span class=\"hub-sortbar-v\">cash ↑ low to high</span><button class=\"hub-sortbar-x\" title=\"back to the default order\">reset</button></span></div><table><thead><tr><th class=\"hub-sortable\" role=\"button\" tabindex=\"0\" aria-sort=\"none\" title=\"sort by stay\"><span>stay<span class=\"hub-sort-indicator\" aria-hidden=\"true\">↕</span></span></th><th class=\"hub-sortable hub-num hub-sorted\" role=\"button\" tabindex=\"0\" aria-sort=\"ascending\" title=\"sorted low to high — click to flip\"><span>cash<span class=\"hub-sort-indicator\" aria-hidden=\"true\">↑</span></span></th><th class=\"hub-sortable hub-num\" role=\"button\" tabindex=\"0\" aria-sort=\"none\" title=\"sort by points\"><span>points<span class=\"hub-sort-indicator\" aria-hidden=\"true\">↕</span></span></th></tr></thead></table>"
     },
     {
       "id": "list-filter",
@@ -744,7 +803,7 @@
       "dont": "Do not add a second facet or render presets; the select-all box is the all-or-none control. Do not filter rows again in the host: `update(rows)` already returns the filtered, sorted rows and counts. Do not use it for tables; tables sort by header (`sort-controls`).",
       "why": "Jobs carried a totals strip plus two filter chips, and /purchases ran totals-as-filter twice with separate search code. One framework-free control replaces all three, chosen on Workbench set list-filter-rail (round 6, pick B).",
       "markup_from": "HubListFilter.mount() on a jobs-shaped config (six stages, closed off), read off the rendered node 2026-09-28, then again after one click on the select-all row",
-      "markup": "<div class=\"hub-lf\" style=\"width:300px\"><div class=\"hub-lf-bar\"><input type=\"search\" class=\"hub-lf-search\" placeholder=\"company or role\"><button type=\"button\" class=\"hub-lf-fold\" aria-expanded=\"true\">5/6 \u00b7 pipeline \u25b4</button></div><div class=\"hub-lf-sort\"><button type=\"button\" class=\"hub-lf-sort-body\" aria-haspopup=\"listbox\" aria-expanded=\"false\"><span class=\"hub-lf-sort-ico\">\u21c5</span><b class=\"hub-lf-sort-label\">pipeline</b><i class=\"hub-lf-sort-chev\">\u25be</i></button><button type=\"button\" class=\"hub-lf-sort-dir\" aria-label=\"reverse order\">\u2191</button><div class=\"hub-lf-sort-menu\" role=\"listbox\" hidden=\"\"><button type=\"button\" class=\"hub-lf-sort-opt\" role=\"option\" data-key=\"pipeline\" aria-selected=\"true\">pipeline</button><button type=\"button\" class=\"hub-lf-sort-opt\" role=\"option\" data-key=\"score\" aria-selected=\"false\">score</button><button type=\"button\" class=\"hub-lf-sort-opt\" role=\"option\" data-key=\"company\" aria-selected=\"false\">company a-z</button></div></div><div class=\"hub-lf-grid\"><button type=\"button\" class=\"hub-lf-all is-some\" role=\"checkbox\" aria-checked=\"mixed\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">5 of 6 stages</span><span class=\"hub-lf-n\">3</span></button><button type=\"button\" class=\"hub-lf-opt is-on is-zero\" role=\"checkbox\" data-key=\"intaking\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">intaking</span><span class=\"hub-lf-n\">0</span></button><button type=\"button\" class=\"hub-lf-opt is-on is-zero\" role=\"checkbox\" data-key=\"researching\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">researching</span><span class=\"hub-lf-n\">0</span></button><button type=\"button\" class=\"hub-lf-opt is-on\" role=\"checkbox\" data-key=\"applying\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">applying</span><span class=\"hub-lf-n\">2</span></button><button type=\"button\" class=\"hub-lf-opt is-on\" role=\"checkbox\" data-key=\"interviewing\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">interviewing</span><span class=\"hub-lf-n\">1</span></button><button type=\"button\" class=\"hub-lf-opt is-on is-zero\" role=\"checkbox\" data-key=\"offer\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">offer</span><span class=\"hub-lf-n\">0</span></button><button type=\"button\" class=\"hub-lf-opt\" role=\"checkbox\" data-key=\"closed\" aria-checked=\"false\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">closed</span><span class=\"hub-lf-n\">3</span></button></div></div><div class=\"hub-lf\" style=\"width:300px\"><div class=\"hub-lf-bar\"><input type=\"search\" class=\"hub-lf-search\" placeholder=\"company or role\"><button type=\"button\" class=\"hub-lf-fold\" aria-expanded=\"true\">6/6 \u00b7 pipeline \u25b4</button></div><div class=\"hub-lf-sort\"><button type=\"button\" class=\"hub-lf-sort-body\" aria-haspopup=\"listbox\" aria-expanded=\"false\"><span class=\"hub-lf-sort-ico\">\u21c5</span><b class=\"hub-lf-sort-label\">pipeline</b><i class=\"hub-lf-sort-chev\">\u25be</i></button><button type=\"button\" class=\"hub-lf-sort-dir\" aria-label=\"reverse order\">\u2191</button><div class=\"hub-lf-sort-menu\" role=\"listbox\" hidden=\"\"><button type=\"button\" class=\"hub-lf-sort-opt\" role=\"option\" data-key=\"pipeline\" aria-selected=\"true\">pipeline</button><button type=\"button\" class=\"hub-lf-sort-opt\" role=\"option\" data-key=\"score\" aria-selected=\"false\">score</button><button type=\"button\" class=\"hub-lf-sort-opt\" role=\"option\" data-key=\"company\" aria-selected=\"false\">company a-z</button></div></div><div class=\"hub-lf-grid\"><button type=\"button\" class=\"hub-lf-all is-all\" role=\"checkbox\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">all stages</span><span class=\"hub-lf-n\">6</span></button><button type=\"button\" class=\"hub-lf-opt is-on is-zero\" role=\"checkbox\" data-key=\"intaking\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">intaking</span><span class=\"hub-lf-n\">0</span></button><button type=\"button\" class=\"hub-lf-opt is-on is-zero\" role=\"checkbox\" data-key=\"researching\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">researching</span><span class=\"hub-lf-n\">0</span></button><button type=\"button\" class=\"hub-lf-opt is-on\" role=\"checkbox\" data-key=\"applying\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">applying</span><span class=\"hub-lf-n\">2</span></button><button type=\"button\" class=\"hub-lf-opt is-on\" role=\"checkbox\" data-key=\"interviewing\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">interviewing</span><span class=\"hub-lf-n\">1</span></button><button type=\"button\" class=\"hub-lf-opt is-on is-zero\" role=\"checkbox\" data-key=\"offer\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">offer</span><span class=\"hub-lf-n\">0</span></button><button type=\"button\" class=\"hub-lf-opt is-on\" role=\"checkbox\" data-key=\"closed\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">closed</span><span class=\"hub-lf-n\">3</span></button></div></div>"
+      "markup": "<div class=\"hub-lf\" style=\"width:300px\"><div class=\"hub-lf-bar\"><input type=\"search\" class=\"hub-lf-search\" placeholder=\"company or role\"><button type=\"button\" class=\"hub-lf-fold\" aria-expanded=\"true\">5/6 · pipeline ▴</button></div><div class=\"hub-lf-sort\"><button type=\"button\" class=\"hub-lf-sort-body\" aria-haspopup=\"listbox\" aria-expanded=\"false\"><span class=\"hub-lf-sort-ico\">⇅</span><b class=\"hub-lf-sort-label\">pipeline</b><i class=\"hub-lf-sort-chev\">▾</i></button><button type=\"button\" class=\"hub-lf-sort-dir\" aria-label=\"reverse order\">↑</button><div class=\"hub-lf-sort-menu\" role=\"listbox\" hidden=\"\"><button type=\"button\" class=\"hub-lf-sort-opt\" role=\"option\" data-key=\"pipeline\" aria-selected=\"true\">pipeline</button><button type=\"button\" class=\"hub-lf-sort-opt\" role=\"option\" data-key=\"score\" aria-selected=\"false\">score</button><button type=\"button\" class=\"hub-lf-sort-opt\" role=\"option\" data-key=\"company\" aria-selected=\"false\">company a-z</button></div></div><div class=\"hub-lf-grid\"><button type=\"button\" class=\"hub-lf-all is-some\" role=\"checkbox\" aria-checked=\"mixed\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">5 of 6 stages</span><span class=\"hub-lf-n\">3</span></button><button type=\"button\" class=\"hub-lf-opt is-on is-zero\" role=\"checkbox\" data-key=\"intaking\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">intaking</span><span class=\"hub-lf-n\">0</span></button><button type=\"button\" class=\"hub-lf-opt is-on is-zero\" role=\"checkbox\" data-key=\"researching\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">researching</span><span class=\"hub-lf-n\">0</span></button><button type=\"button\" class=\"hub-lf-opt is-on\" role=\"checkbox\" data-key=\"applying\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">applying</span><span class=\"hub-lf-n\">2</span></button><button type=\"button\" class=\"hub-lf-opt is-on\" role=\"checkbox\" data-key=\"interviewing\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">interviewing</span><span class=\"hub-lf-n\">1</span></button><button type=\"button\" class=\"hub-lf-opt is-on is-zero\" role=\"checkbox\" data-key=\"offer\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">offer</span><span class=\"hub-lf-n\">0</span></button><button type=\"button\" class=\"hub-lf-opt\" role=\"checkbox\" data-key=\"closed\" aria-checked=\"false\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">closed</span><span class=\"hub-lf-n\">3</span></button></div></div><div class=\"hub-lf\" style=\"width:300px\"><div class=\"hub-lf-bar\"><input type=\"search\" class=\"hub-lf-search\" placeholder=\"company or role\"><button type=\"button\" class=\"hub-lf-fold\" aria-expanded=\"true\">6/6 · pipeline ▴</button></div><div class=\"hub-lf-sort\"><button type=\"button\" class=\"hub-lf-sort-body\" aria-haspopup=\"listbox\" aria-expanded=\"false\"><span class=\"hub-lf-sort-ico\">⇅</span><b class=\"hub-lf-sort-label\">pipeline</b><i class=\"hub-lf-sort-chev\">▾</i></button><button type=\"button\" class=\"hub-lf-sort-dir\" aria-label=\"reverse order\">↑</button><div class=\"hub-lf-sort-menu\" role=\"listbox\" hidden=\"\"><button type=\"button\" class=\"hub-lf-sort-opt\" role=\"option\" data-key=\"pipeline\" aria-selected=\"true\">pipeline</button><button type=\"button\" class=\"hub-lf-sort-opt\" role=\"option\" data-key=\"score\" aria-selected=\"false\">score</button><button type=\"button\" class=\"hub-lf-sort-opt\" role=\"option\" data-key=\"company\" aria-selected=\"false\">company a-z</button></div></div><div class=\"hub-lf-grid\"><button type=\"button\" class=\"hub-lf-all is-all\" role=\"checkbox\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">all stages</span><span class=\"hub-lf-n\">6</span></button><button type=\"button\" class=\"hub-lf-opt is-on is-zero\" role=\"checkbox\" data-key=\"intaking\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">intaking</span><span class=\"hub-lf-n\">0</span></button><button type=\"button\" class=\"hub-lf-opt is-on is-zero\" role=\"checkbox\" data-key=\"researching\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">researching</span><span class=\"hub-lf-n\">0</span></button><button type=\"button\" class=\"hub-lf-opt is-on\" role=\"checkbox\" data-key=\"applying\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">applying</span><span class=\"hub-lf-n\">2</span></button><button type=\"button\" class=\"hub-lf-opt is-on\" role=\"checkbox\" data-key=\"interviewing\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">interviewing</span><span class=\"hub-lf-n\">1</span></button><button type=\"button\" class=\"hub-lf-opt is-on is-zero\" role=\"checkbox\" data-key=\"offer\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">offer</span><span class=\"hub-lf-n\">0</span></button><button type=\"button\" class=\"hub-lf-opt is-on\" role=\"checkbox\" data-key=\"closed\" aria-checked=\"true\"><i class=\"hub-lf-box\"></i><span class=\"hub-lf-label\">closed</span><span class=\"hub-lf-n\">3</span></button></div></div>"
     },
     {
       "id": "notice-warn",
@@ -1004,7 +1063,7 @@
       "dont": "Do not confuse it with `hub-timeline-row` (a time beside an event, read as a list). Do not put a timed item in the tray: \"no time set\" is not midnight, and a time belongs on the axis. Do not give an item in a column a z-index above 5, or it prints through the pinned heads on a phone. To drop the internal scroller (a single-day view that scrolls with the page), scope it as trips' `.dayv` does: height auto, body overflow visible, gutter static, heads and corner hidden. The block's, the chip's and the instant's hover, `selected` and `is-open` states are zero-specificity (`:where()`), so a module's two-class kind rule (trips' `.hub-timeline-block.tl-flight`, `.hub-timeline-chip.tl-back`) wins over them in either load order; do not raise them. Kinds are module facts: dress the block or chip with a second class, never a new `hub-` modifier. Do not draw an item with no duration as a short block: a 30px box cannot hold a time, a name and a place, so it is an instant. Tint an instant kind through `--tl-inst`, never `--i`, which `selected` owns.",
       "why": "Trips' itinerary drew this axis in trips.css, and none of its declarations names a trip: a day column, an hour gutter, a sticky head, a now line, an untimed tray and an instant mark are the shape of any timed plan. Home's `tb-day-*` hour grid is a separate React page that the stage 2 spec keeps out of scope, so it was not repointed.",
       "markup_from": "trips/frontend/static/trips.js:3982 timelineHTML, trip 61's calendar with the clock at 2026-09-12 13:30, read off the rendered page: days 3 and 4, the first two hours and gridlines, module classes (tray, blocks) removed; the block is trip 60's Atami day party, read off its rendered calendar with the kind class and data attributes removed; the tray is trip 61's, rendered with two activities' times unset in the trip response (no real trip has an untimed item), its first chip moved to day 3 and the kind class, data and ARIA attributes and title removed; the instant is trip 60's hotel check-in, read off its calendar and moved to day 4, with the same attributes removed",
-      "markup": "<div style=\"height:min(70vh,560px)\"><div class=\"hub-timeline\" style=\"--tl-days: 2;\"><div class=\"hub-timeline-corner\"></div><div class=\"hub-timeline-heads\"><div class=\"hub-timeline-head is-today\"><span class=\"hub-timeline-head-d\">day 3</span><span class=\"hub-timeline-head-n\">Sat 12</span></div><div class=\"hub-timeline-head\"><span class=\"hub-timeline-head-d\">day 4</span><span class=\"hub-timeline-head-n\">Sun 13</span></div></div><div class=\"hub-timeline-tray-l\">anytime</div><div class=\"hub-timeline-trays\"><div class=\"hub-timeline-tray\"><span class=\"hub-timeline-chip\">Rocky Mountain National Park<i>Beaver Meadows Visitor Center</i></span></div><div class=\"hub-timeline-tray\"><span class=\"hub-timeline-tray-none\">\u2014</span></div></div><div class=\"hub-timeline-body\"><div class=\"hub-timeline-gutter\"><div class=\"hub-timeline-hr is-mid\"><span>12a</span></div><div class=\"hub-timeline-hr\"><span>1a</span></div></div><div class=\"hub-timeline-cols\"><div class=\"hub-timeline-col\"><div class=\"hub-timeline-line\" style=\"top:4.1667%\"></div><div class=\"hub-timeline-line\" style=\"top:8.3333%\"></div><div class=\"hub-timeline-now\" style=\"top:56.250%\"></div><div class=\"hub-timeline-block\" style=\"top:33.333%;height:37.500%;left:0%;width:calc(100% - 3px)\"><span class=\"hub-timeline-block-t\">8:00a\u20135:00p</span><span class=\"hub-timeline-block-n\">Atami day party</span><span class=\"hub-timeline-block-s\">Atami Escape Resort</span></div></div><div class=\"hub-timeline-col\"><div class=\"hub-timeline-line\" style=\"top:4.1667%\"></div><div class=\"hub-timeline-line\" style=\"top:8.3333%\"></div><div class=\"hub-timeline-inst\" style=\"top:62.500%\"></div><div class=\"hub-timeline-inst-l\" style=\"top:calc(62.500% + -20px)\"><i>3:00p</i><span>Hyatt Centric San Salvador</span><em>check in</em></div></div></div></div></div></div>",
+      "markup": "<div style=\"height:min(70vh,560px)\"><div class=\"hub-timeline\" style=\"--tl-days: 2;\"><div class=\"hub-timeline-corner\"></div><div class=\"hub-timeline-heads\"><div class=\"hub-timeline-head is-today\"><span class=\"hub-timeline-head-d\">day 3</span><span class=\"hub-timeline-head-n\">Sat 12</span></div><div class=\"hub-timeline-head\"><span class=\"hub-timeline-head-d\">day 4</span><span class=\"hub-timeline-head-n\">Sun 13</span></div></div><div class=\"hub-timeline-tray-l\">anytime</div><div class=\"hub-timeline-trays\"><div class=\"hub-timeline-tray\"><span class=\"hub-timeline-chip\">Rocky Mountain National Park<i>Beaver Meadows Visitor Center</i></span></div><div class=\"hub-timeline-tray\"><span class=\"hub-timeline-tray-none\">—</span></div></div><div class=\"hub-timeline-body\"><div class=\"hub-timeline-gutter\"><div class=\"hub-timeline-hr is-mid\"><span>12a</span></div><div class=\"hub-timeline-hr\"><span>1a</span></div></div><div class=\"hub-timeline-cols\"><div class=\"hub-timeline-col\"><div class=\"hub-timeline-line\" style=\"top:4.1667%\"></div><div class=\"hub-timeline-line\" style=\"top:8.3333%\"></div><div class=\"hub-timeline-now\" style=\"top:56.250%\"></div><div class=\"hub-timeline-block\" style=\"top:33.333%;height:37.500%;left:0%;width:calc(100% - 3px)\"><span class=\"hub-timeline-block-t\">8:00a–5:00p</span><span class=\"hub-timeline-block-n\">Atami day party</span><span class=\"hub-timeline-block-s\">Atami Escape Resort</span></div></div><div class=\"hub-timeline-col\"><div class=\"hub-timeline-line\" style=\"top:4.1667%\"></div><div class=\"hub-timeline-line\" style=\"top:8.3333%\"></div><div class=\"hub-timeline-inst\" style=\"top:62.500%\"></div><div class=\"hub-timeline-inst-l\" style=\"top:calc(62.500% + -20px)\"><i>3:00p</i><span>Hyatt Centric San Salvador</span><em>check in</em></div></div></div></div></div></div>",
       "descendants": [
         ".hub-timeline-head.is-today",
         ".hub-timeline-hr.is-mid",
@@ -1053,7 +1112,7 @@
       "dont": "Do not add a size here or a fourth tone: every pill matches a different line of type, and three tones is the whole vocabulary. The dash and the fill are weights, not tones: do not combine either with `is-*` or with each other. The dash clears the background, which beats a module ground only where components.css loads after the module sheet (trips' board); elsewhere compound the ground as `.<own>:not(.hub-pill--dashed)`. A module shade between the base and the fill (trips' `want`) is compounded as `.cpill.cpill-want` so it beats `.hub-pill` in either load order. A module state that quiets a pill (trips' ruled-out row) needs more specificity than `.hub-pill.is-good`, which is (0,2,0). A `hub-tag` is a selectable filter, not a reading; do not swap one for the other.",
       "why": "Trips' housing, flight and rental badges, the crew preference verdicts, the crew card's rating pills, the leave-by pill, the payer and split chips, and the activity status and tag chips each re-authored the same border, radius and three tone pairs, and none of those declarations names a trip. The sizes differ on purpose and stay with each module.",
       "markup_from": "trips/frontend/static/trips.js:4186, the badge cell of a housing row on trip 60; trips/frontend/static/crewcard.js:257, the first crew card's pill row on trip 60; and trips/frontend/static/trips.js:2316, trip 59's day-of ride card while the train times load; and mail/frontend/static/mail.jsx:175, the From chip after a sender search on /mail; all read off the rendered page, module classes and the tooltip removed",
-      "markup": "<span class=\"hub-pill is-good\">cheapest</span><span class=\"hub-pill is-warn\">capacity unchecked</span><span class=\"hub-pill hub-pill--filled\">Food</span><span class=\"hub-pill hub-pill--dashed\">working out the trains\u2026</span><span class=\"hub-pill\"><span>From: Indeed</span><button type=\"button\" class=\"hub-pill-x\" aria-label=\"Stop filtering to Indeed\">\u00d7</button></span>",
+      "markup": "<span class=\"hub-pill is-good\">cheapest</span><span class=\"hub-pill is-warn\">capacity unchecked</span><span class=\"hub-pill hub-pill--filled\">Food</span><span class=\"hub-pill hub-pill--dashed\">working out the trains…</span><span class=\"hub-pill\"><span>From: Indeed</span><button type=\"button\" class=\"hub-pill-x\" aria-label=\"Stop filtering to Indeed\">×</button></span>",
       "descendants": [
         ".hub-pill.is-good",
         ".hub-pill.is-warn",
@@ -1081,7 +1140,7 @@
       "dont": "Do not set the ratio on `.hub-split` itself from a module sheet: key it on a module attribute or class at two-class specificity (trips' `.focus-split[data-split=\"crew\"]`), so it wins in either load order. A module that also puts a flex class on the same element (food's `.col`) must restate `display: grid` in its own sheet when that sheet loads after components.css. A module rule that changes `hub-pane-col`'s overflow or border must be two classes (trips' `.hub-pane-col.focus-col`): components.css loads after trips.css on the board. The empty line inside a pane is `hub-empty-state`, not a split part. Same for the head's phone padding (trips' `.hub-pane-head.focus-head`). Do not add a second scroller around content that scrolls itself: release the list with a two-class rule (trips' `.focus-list:has(.hub-timeline)`). Keep a module class beside `hub-detail-rail` for the module's own detail rules (trips' `.context .fdetail-head`), and write any override of its flex or overflow at two classes or more (trips' `body[data-tab=\"food\"] .context`). A module map beside the rail must hide itself while the slide-over is open (trips' `.side-pane:has(.hub-slide-over.is-open) .side-map`): Leaflet's panes run to z 800 in the same stacking context. The launcher overlay is chrome, not this: theme-switch.js injects its own on pages that never load components.css.",
       "why": "Trips and /food each built the same list-and-detail grid with only the ratio differing, and the blueprints layouts tab borrows it for its mockups. A list beside the selected record is the shape of any three-pane module; the ratio is the module's.",
       "markup_from": "trips/frontend/trips.html:238-243, trip 61's crew section read off the rendered page with the head, the list, the map dropped, the detail rail's contents emptied, and module classes, ids, data attributes and comments removed",
-      "markup": "<div style=\"display:flex;flex-direction:column;height:260px\"><div class=\"hub-pane-head\"></div><div class=\"hub-split\"><div class=\"hub-pane-col\"><div class=\"hub-pane-list\"></div></div><div><section class=\"hub-detail-rail hub-slide-over\"><button class=\"hub-slide-over-close\">\u2190 back</button><div class=\"hub-detail-rail-inner\"></div></section></div></div></div>",
+      "markup": "<div style=\"display:flex;flex-direction:column;height:260px\"><div class=\"hub-pane-head\"></div><div class=\"hub-split\"><div class=\"hub-pane-col\"><div class=\"hub-pane-list\"></div></div><div><section class=\"hub-detail-rail hub-slide-over\"><button class=\"hub-slide-over-close\">← back</button><div class=\"hub-detail-rail-inner\"></div></section></div></div></div>",
       "descendants": [
         ".hub-slide-over.is-open"
       ]
@@ -1118,7 +1177,7 @@
       "dont": "Do not put section filters or an add button in this head: that is `hub-pane-head`, above the list. A narrow rail tightens the head and title with a rule at two classes or more (trips' `.context .fdetail-head`, `.context .fdetail-title`), because components.css loads after trips.css on the board. Keep the module class beside each hub class for those rules. Keep `hub-meta-strip` to short facts; a paragraph belongs in a block below it. A narrow rail stacks the body with its own two-class rule (trips' `.context .fbody`); do not give `hub-detail-body` a responsive switch of its own. A rail that restyles the label (trips' `.context .fblk-l`) keeps the module class beside `hub-block-label`. Row states (a highlighted own row, a marked row) belong to the module and must compound on its class (trips' `.ctx-row.ctx-row-you`), or components.css wins them back on the board. Never put `hub-link-row--flat` on a link: a row that goes somewhere is pressable, and one that doesn't must not look it. `hub-callout-warn` is for a gap the reader can close, not for a failure: an error needs its own treatment. Do not nest a `hub-detail-card` in another, and do not use it for the list's cards on the board: those are `hub-card`.",
       "why": "Trips renders the same head for activities, logistics rows, crew and expenses: a title and its edit and delete buttons. Nothing in it is about a trip, and any module that edits one record at a time needs the same head.",
       "markup_from": "trips/frontend/static/trips.js detailActivity, trip 59's activities tab with the first row selected, read off the rendered page with the meta line cut to two facts, the scores and tags dropped, the description cut short and the side cut to the schedule block's label and button, and module classes, ids, inline styles and whitespace removed; the kv rows from the activities tab's summary card at rest; the link row from trip 61's flights rail at rest with its href shortened; the flat row renders on no current trip, so it is ctxLink's no-destination output with rideLinksHTML's missing-airport label; the callout from trip 1's cost rail; the two cards (activities and who fronted it) are those rails' summary cards, set after the detail, with the fronted card's explanatory line dropped",
-      "markup": "<div class=\"hub-detail\"><div class=\"hub-detail-head\"><div><div class=\"hub-detail-title\">LOST LANDS</div></div><div class=\"hub-detail-actions\"><span class=\"hub-pill\"><span class=\"hub-dot\">scheduled</span></span><button class=\"hub-btn\">edit</button><button class=\"hub-btn hub-btn--danger\">delete</button></div></div><div class=\"hub-meta-strip\"><span><b aria-hidden=\"true\">\ud83d\udccd</b> 7585 Kindle Rd, Thornville, OH 43076 \u00b7 31.7 mi from stay</span><span><b aria-hidden=\"true\">$</b> $350.00</span></div><div class=\"hub-detail-body\"><div class=\"hub-detail-body-main\"><div><div class=\"hub-block-label\">description</div><div class=\"hub-block-text\">Prehistoric-themed bass music festival created by Excision at Legend Valley.</div></div><div><div class=\"hub-block-label\">notes</div><div class=\"hub-block-text\">\u2014</div></div></div><div class=\"hub-detail-body-side\"><div><div class=\"hub-block-label\">schedule</div><button class=\"hub-btn hub-btn--accent\">save schedule</button></div><div><div class=\"hub-block-label\">getting there</div><a class=\"hub-link-row\" href=\"https://www.rtd-denver.com/fares-passes/fares\"><span class=\"hub-link-row-t\">RTD A Line \u2014 DEN to Union Station</span><span class=\"hub-link-row-v\">$20.00</span><span class=\"hub-link-row-x\" aria-hidden=\"true\">\u2197</span></a><div class=\"hub-link-row hub-link-row--flat\"><span class=\"hub-link-row-t\">no departure airport on this leg yet</span></div></div></div></div></div><div class=\"hub-detail-card\"><div class=\"hub-detail-card-head\">activities</div><div class=\"hub-kv-row\"><span>considering</span><b>0</b></div><div class=\"hub-kv-row\"><span>queue</span><b>0</b></div><div class=\"hub-kv-row\"><span>scheduled</span><b>2</b></div></div><div class=\"hub-detail-card\"><div class=\"hub-detail-card-head\">who fronted it</div><div class=\"hub-callout-warn\"><b>$1,593.54</b> on 4 lines with nobody's name on them \u2014 it counts toward the bill, it just can't be paid back</div></div>"
+      "markup": "<div class=\"hub-detail\"><div class=\"hub-detail-head\"><div><div class=\"hub-detail-title\">LOST LANDS</div></div><div class=\"hub-detail-actions\"><span class=\"hub-pill\"><span class=\"hub-dot\">scheduled</span></span><button class=\"hub-btn\">edit</button><button class=\"hub-btn hub-btn--danger\">delete</button></div></div><div class=\"hub-meta-strip\"><span><b aria-hidden=\"true\">📍</b> 7585 Kindle Rd, Thornville, OH 43076 · 31.7 mi from stay</span><span><b aria-hidden=\"true\">$</b> $350.00</span></div><div class=\"hub-detail-body\"><div class=\"hub-detail-body-main\"><div><div class=\"hub-block-label\">description</div><div class=\"hub-block-text\">Prehistoric-themed bass music festival created by Excision at Legend Valley.</div></div><div><div class=\"hub-block-label\">notes</div><div class=\"hub-block-text\">—</div></div></div><div class=\"hub-detail-body-side\"><div><div class=\"hub-block-label\">schedule</div><button class=\"hub-btn hub-btn--accent\">save schedule</button></div><div><div class=\"hub-block-label\">getting there</div><a class=\"hub-link-row\" href=\"https://www.rtd-denver.com/fares-passes/fares\"><span class=\"hub-link-row-t\">RTD A Line — DEN to Union Station</span><span class=\"hub-link-row-v\">$20.00</span><span class=\"hub-link-row-x\" aria-hidden=\"true\">↗</span></a><div class=\"hub-link-row hub-link-row--flat\"><span class=\"hub-link-row-t\">no departure airport on this leg yet</span></div></div></div></div></div><div class=\"hub-detail-card\"><div class=\"hub-detail-card-head\">activities</div><div class=\"hub-kv-row\"><span>considering</span><b>0</b></div><div class=\"hub-kv-row\"><span>queue</span><b>0</b></div><div class=\"hub-kv-row\"><span>scheduled</span><b>2</b></div></div><div class=\"hub-detail-card\"><div class=\"hub-detail-card-head\">who fronted it</div><div class=\"hub-callout-warn\"><b>$1,593.54</b> on 4 lines with nobody's name on them — it counts toward the bill, it just can't be paid back</div></div>"
     },
     {
       "id": "carousel",
@@ -1146,7 +1205,7 @@
       "dont": "Do not give the slides a fixed width or aspect ratio: a portrait photo stays portrait and the strip reads as a filmstrip. Do not use mandatory snap: it turns every flick into a page turn. The track's drag, throw and the counter are the module's script (trips' bindShots and SPIN), not this stylesheet, and keep the arrows as the fallback input, never the only one. Do not drop the credit where the photo provider requires one.",
       "why": "Trips draws it for a stay's photos, and nothing in it is about a stay: the frame, the snap strip, the hidden arrows and the glass readouts are how any module would show a set of photos without a lightbox.",
       "markup_from": "trips/frontend/static/trips.js stayHero, trip 59's housing tab at rest, read off the rendered page with the ten slides cut to three, the element ids dropped and the counter set to match",
-      "markup": "<div class=\"hub-carousel\"><div class=\"hub-carousel-track at-start\" tabindex=\"0\" aria-label=\"photos of the stay\"><figure class=\"hub-carousel-slide\"><img src=\"https://lh3.googleusercontent.com/place-photos/AG9NLjBCiEfV0Q9aU7g-n77Rhf8N_K25wOMytnxKQFVk0QxL5sPIOv19LQWnAvNy2Ui2INiraGY9tMEWDBBy49oLr84WLNbYnvwU0Bim4a1jIgT2Vn_AIATZPxUWZu3aaSDZ0YkvYM4OHvROMPOb=s4800-w1280\" alt=\"Hyatt Regency Columbus \u2014 photo 1\" loading=\"eager\" decoding=\"async\" draggable=\"false\"></figure><figure class=\"hub-carousel-slide\"><img src=\"https://lh3.googleusercontent.com/place-photos/AG9NLjDO66XRb2UdGwsdqdpvIM7bJtkLUb1R-W2vMVbvtPtEbUVnqSpZ4Q6kZBAvLlvkLHZNm87nX9t-5tC_0mOmlIJVM2sKHb3jHcw_TYqwB0Y05QwGlH_xFqNHGiOgniHKmYEWRQx9feOXFnA-2w=s4800-w1600\" alt=\"Hyatt Regency Columbus \u2014 photo 2\" loading=\"eager\" decoding=\"async\" draggable=\"false\"></figure><figure class=\"hub-carousel-slide\"><img src=\"https://lh3.googleusercontent.com/place-photos/AG9NLjCfbDo40bPzFh29PTiT5dDnWDT4rWCIoqqrAa0e6BFL76GGniYkMSx5UlBIUJtj6QyxJhVbc-OzrLKePBkyWDLdrlp_dP_pWJApFEoT9tdEqz2mLCURGZRaBxAqBNxCqKyHtjwqncfBfR0YYtY=s4800-w1600\" alt=\"Hyatt Regency Columbus \u2014 photo 3\" loading=\"lazy\" decoding=\"async\" draggable=\"false\"></figure></div><button class=\"hub-carousel-nav is-prev\" aria-label=\"previous photo\">\u2039</button><button class=\"hub-carousel-nav is-next\" aria-label=\"next photo\">\u203a</button><div class=\"hub-carousel-count\"><span>1</span> / 3</div><a class=\"hub-carousel-credit\" href=\"https://maps.google.com/?cid=2018867376461081840&amp;g_mp=CiVnb29nbGUubWFwcy5wbGFjZXMudjEuUGxhY2VzLkdldFBsYWNlEAIYBCAA\" target=\"_blank\" rel=\"noopener\">photos via Google</a></div>"
+      "markup": "<div class=\"hub-carousel\"><div class=\"hub-carousel-track at-start\" tabindex=\"0\" aria-label=\"photos of the stay\"><figure class=\"hub-carousel-slide\"><img src=\"https://lh3.googleusercontent.com/place-photos/AG9NLjBCiEfV0Q9aU7g-n77Rhf8N_K25wOMytnxKQFVk0QxL5sPIOv19LQWnAvNy2Ui2INiraGY9tMEWDBBy49oLr84WLNbYnvwU0Bim4a1jIgT2Vn_AIATZPxUWZu3aaSDZ0YkvYM4OHvROMPOb=s4800-w1280\" alt=\"Hyatt Regency Columbus — photo 1\" loading=\"eager\" decoding=\"async\" draggable=\"false\"></figure><figure class=\"hub-carousel-slide\"><img src=\"https://lh3.googleusercontent.com/place-photos/AG9NLjDO66XRb2UdGwsdqdpvIM7bJtkLUb1R-W2vMVbvtPtEbUVnqSpZ4Q6kZBAvLlvkLHZNm87nX9t-5tC_0mOmlIJVM2sKHb3jHcw_TYqwB0Y05QwGlH_xFqNHGiOgniHKmYEWRQx9feOXFnA-2w=s4800-w1600\" alt=\"Hyatt Regency Columbus — photo 2\" loading=\"eager\" decoding=\"async\" draggable=\"false\"></figure><figure class=\"hub-carousel-slide\"><img src=\"https://lh3.googleusercontent.com/place-photos/AG9NLjCfbDo40bPzFh29PTiT5dDnWDT4rWCIoqqrAa0e6BFL76GGniYkMSx5UlBIUJtj6QyxJhVbc-OzrLKePBkyWDLdrlp_dP_pWJApFEoT9tdEqz2mLCURGZRaBxAqBNxCqKyHtjwqncfBfR0YYtY=s4800-w1600\" alt=\"Hyatt Regency Columbus — photo 3\" loading=\"lazy\" decoding=\"async\" draggable=\"false\"></figure></div><button class=\"hub-carousel-nav is-prev\" aria-label=\"previous photo\">‹</button><button class=\"hub-carousel-nav is-next\" aria-label=\"next photo\">›</button><div class=\"hub-carousel-count\"><span>1</span> / 3</div><a class=\"hub-carousel-credit\" href=\"https://maps.google.com/?cid=2018867376461081840&amp;g_mp=CiVnb29nbGUubWFwcy5wbGFjZXMudjEuUGxhY2VzLkdldFBsYWNlEAIYBCAA\" target=\"_blank\" rel=\"noopener\">photos via Google</a></div>"
     },
     {
       "id": "fact-grid",
@@ -1167,7 +1226,7 @@
       "dont": "Do not render a blank value as a dash: drop the pair, or show `hub-pending`. Do not dim the label: a dimmed 10px cap runs under 4.5:1. Do not use it for prose or for lists; those go below the grid. A module rule that restyles something inside a value keys on its own class beside `hub-fact-v` (trips keeps `stay-fv` for its address chip).",
       "why": "Trips reads a booked stay, flight and car back through it, and nothing in it is about travel: a record's facts as label and value, with sentences given their own row, is how any module shows a settled record.",
       "markup_from": "trips/frontend/static/trips.js stayFacts, trip 61's housing tab at rest (getting in and the fine print), read off the rendered page with the door and wifi pairs dropped, the address chip reduced to its text and the module class stay-fv removed (its --prose modifier kept)",
-      "markup": "<div class=\"hub-fact-grid\"><div class=\"hub-fact hub-fact--wide\"><span class=\"hub-fact-k\">address</span><span class=\"hub-fact-v stay-fv--prose\">10221 West 70th Drive, Arvada, CO 80004</span></div><div class=\"hub-fact\"><span class=\"hub-fact-k\">host</span><span class=\"hub-fact-v stay-fv--prose\">Brent &amp; Kristie \u2014 Airbnb shows Howard</span></div><div class=\"hub-fact\"><span class=\"hub-fact-k\">confirmation</span><span class=\"hub-fact-v\">HM4WX2REXE</span></div><div class=\"hub-fact\"><span class=\"hub-fact-k\">parking</span><span class=\"hub-fact-v stay-fv--prose\">Free parking on premises; Free street parking</span></div></div>"
+      "markup": "<div class=\"hub-fact-grid\"><div class=\"hub-fact hub-fact--wide\"><span class=\"hub-fact-k\">address</span><span class=\"hub-fact-v stay-fv--prose\">10221 West 70th Drive, Arvada, CO 80004</span></div><div class=\"hub-fact\"><span class=\"hub-fact-k\">host</span><span class=\"hub-fact-v stay-fv--prose\">Brent &amp; Kristie — Airbnb shows Howard</span></div><div class=\"hub-fact\"><span class=\"hub-fact-k\">confirmation</span><span class=\"hub-fact-v\">HM4WX2REXE</span></div><div class=\"hub-fact\"><span class=\"hub-fact-k\">parking</span><span class=\"hub-fact-v stay-fv--prose\">Free parking on premises; Free street parking</span></div></div>"
     },
     {
       "id": "pending-field",
@@ -1289,7 +1348,7 @@
       "dont": "Do not let the colour carry the meaning alone: the words say it (\"free\", \"unknown\"). Do not use it for a status pill (that is `hub-pill` with `is-good` or `is-warn`) or a whole block (that is a callout). A faint dash gets a title saying why it is empty.",
       "why": "Trips tones its fee table and cost table cells with it, and a good or warn word, a muted figure and an empty dash are the same in any module's tables and prose.",
       "markup_from": "trips/frontend/static/trips.js feeTableHTML and the cost table, read off the rendered page: trip 61's flights tab (free), trip 59's flights tab (free, unless basic) and trip 59's cost tab (36,500 and the empty share dash), set side by side without their table cells and the module class lwarn",
-      "markup": "<div><span class=\"hub-text-good\">free</span> <span class=\"hub-text-warn\">free, unless basic</span> <span class=\"hub-text-muted\">36,500</span> <span class=\"hub-text-faint\" title=\"the whole line is yours \u2014 no share to state separately\">\u2014</span></div>"
+      "markup": "<div><span class=\"hub-text-good\">free</span> <span class=\"hub-text-warn\">free, unless basic</span> <span class=\"hub-text-muted\">36,500</span> <span class=\"hub-text-faint\" title=\"the whole line is yours — no share to state separately\">—</span></div>"
     },
     {
       "id": "row-delete",
@@ -1305,7 +1364,7 @@
       "dont": "Do not use it without a title and aria-label that name the thing being deleted: a bare x says nothing to a screen reader. Do not use it for a destructive action that needs a confirm step on its own (the click handler owns that), or for closing a panel (that is a close button, not a delete).",
       "why": "Trips ends every activity, crew, flight and cost row with it, and any module with a removable row needs the same quiet x.",
       "markup_from": "trips/frontend/static/trips.js delBtn, read off the rendered page: trip 61's activities tab, the first row's delete, without its data-del and data-dellabel hooks and the module class rdel",
-      "markup": "<button class=\"hub-row-delete\" title=\"delete Rocky Mountain National Park\" aria-label=\"delete Rocky Mountain National Park\">\u00d7</button>"
+      "markup": "<button class=\"hub-row-delete\" title=\"delete Rocky Mountain National Park\" aria-label=\"delete Rocky Mountain National Park\">×</button>"
     },
     {
       "id": "note",
@@ -1324,7 +1383,7 @@
       "dont": "Do not use it for something broken (that is an alert, not a note) or for a figure that is short of a target in a detail rail (that is `hub-callout-warn`, the left-edge callout). Do not use it for help text that is always there: a note says what is missing now.",
       "why": "Trips' flights board states who has no flight with it, and any module with a roster or a list that fills in over time has the same gap to say.",
       "markup_from": "trips/frontend/static/trips.js flightGapHTML, read off the rendered page: trip 61's flights tab",
-      "markup": "<div class=\"hub-note is-warn\"><b>1 of 7</b> on the crew list has no flight on this board \u2014 Karim Nasser. Nobody knows when they land yet.</div>"
+      "markup": "<div class=\"hub-note is-warn\"><b>1 of 7</b> on the crew list has no flight on this board — Karim Nasser. Nobody knows when they land yet.</div>"
     },
     {
       "id": "chip-toggle",
@@ -1340,7 +1399,7 @@
       "dont": "Do not use it for picking one of several filters (that is `hub-tag` with `is-on`) or for a checklist row (that is `hub-checklist-item`). Do not hide the checkbox inside it: the pill is the checkbox's frame, not a replacement. The hidden attribute works on it because the component restates it.",
       "why": "Trips' day-of ride card sets its one-car chain with it, and a visible on/off setting beside the thing it changes is a control any module can need.",
       "markup_from": "trips/frontend/static/trips.js the ride card, read off the rendered page: trip 61's day-of tab, without its data-ridechainrow and data-ridechain hooks and the module class ridechain",
-      "markup": "<label class=\"hub-chip-toggle\"><input type=\"checkbox\"> <span>one car for all 4 of you \u2014 pick up furthest first</span></label>"
+      "markup": "<label class=\"hub-chip-toggle\"><input type=\"checkbox\"> <span>one car for all 4 of you — pick up furthest first</span></label>"
     },
     {
       "id": "checkbox-label",
@@ -1372,7 +1431,7 @@
       "dont": "Do not put a row's only way to do its main job in here: hidden-until-hover is for secondary controls. Do not forget the module's hover rule (`.<row>:hover .hub-row-actions { opacity: 1; }`), or the controls only appear on keyboard focus. Every control inside still needs its own title and aria-label.",
       "why": "Trips' grocery rows carry their edit and delete in it, and any list you write into needs the same tucked-away controls.",
       "markup_from": "trips/frontend/static/trips.js the grocery list, read off the rendered page: trip 61's grocery tab, the first row's controls, without the data-gedit, data-del and data-dellabel hooks and the module classes lgroup-act, lgroup-act-i and rdel. It shows at full strength here only because the blueprint board is not a row.",
-      "markup": "<span class=\"hub-row-actions\"><button title=\"edit Eggs\" aria-label=\"edit Eggs\">\u270e</button><button class=\"hub-row-delete\" title=\"delete Eggs\" aria-label=\"delete Eggs\">\u00d7</button></span>"
+      "markup": "<span class=\"hub-row-actions\"><button title=\"edit Eggs\" aria-label=\"edit Eggs\">✎</button><button class=\"hub-row-delete\" title=\"delete Eggs\" aria-label=\"delete Eggs\">×</button></span>"
     },
     {
       "id": "count-badge",
@@ -1440,7 +1499,7 @@
       "dont": "Do not use it for in-page actions (that is `hub-btn`) or for a link inside running text (that is a plain link). Do not stack several on one row: the chip reads as the row's single exit.",
       "why": "Trips' flight, housing and cost rows each end in one, and the stay's address and listing are chips in its fact grid; any board row with a place to go wants the same small control.",
       "markup_from": "trips/frontend/static/trips.js the stay's fact grid, read off the rendered page: trip 61's housing tab, the listing link, without the module class llink",
-      "markup": "<a class=\"hub-link-chip\" href=\"https://v2.hostfully.com/gbwwvbs\" target=\"_blank\" rel=\"noopener\">v2.hostfully.com/gbwwvbs \u2197</a>"
+      "markup": "<a class=\"hub-link-chip\" href=\"https://v2.hostfully.com/gbwwvbs\" target=\"_blank\" rel=\"noopener\">v2.hostfully.com/gbwwvbs ↗</a>"
     },
     {
       "id": "text-act",
@@ -1453,10 +1512,10 @@
       ],
       "purpose": "A line of text with its one control beside it: the text wraps freely, the chip or button never shrinks or wraps, and when the line is full the chip drops under the text instead of squeezing into a slab. Gap 8px across, 12px down.",
       "use_when": "An address, a count or a short status that ends in one action: the stay's address and its map chip, the rail's place line, the day head's 'not on the map yet' and its geocode button.",
-      "dont": "Do not put the text inside the chip: a whole address in a capsule wrapped into a slab. Keep the chip's label short (\"map \u2197\") and the text beside it. Not for a row of several actions (that is a toolbar).",
+      "dont": "Do not put the text inside the chip: a whole address in a capsule wrapped into a slab. Keep the chip's label short (\"map ↗\") and the text beside it. Not for a row of several actions (that is a toolbar).",
       "why": "Trips put addresses inside link chips in four places and each wrapped differently; one layout rule replaces the per-spot wrap patches.",
       "markup_from": "trips/frontend/static/trips-board.jsx the rail's place line (nearHead), read off the rendered page: trip 60, without the module classes near-addr and llink",
-      "markup": "<div class=\"hub-text-act\"><span>Calle el Pedregal, Ciudad Merliot, La Libertad, El Salvador</span><a class=\"hub-link-chip\" href=\"https://www.google.com/maps/search/?api=1&amp;query=Calle%20el%20Pedregal%2C%20Ciudad%20Merliot%2C%20La%20Libertad%2C%20El%20Salvador\" target=\"_blank\" rel=\"noopener\">map \u2197</a></div>"
+      "markup": "<div class=\"hub-text-act\"><span>Calle el Pedregal, Ciudad Merliot, La Libertad, El Salvador</span><a class=\"hub-link-chip\" href=\"https://www.google.com/maps/search/?api=1&amp;query=Calle%20el%20Pedregal%2C%20Ciudad%20Merliot%2C%20La%20Libertad%2C%20El%20Salvador\" target=\"_blank\" rel=\"noopener\">map ↗</a></div>"
     },
     {
       "id": "section-head",
@@ -1477,7 +1536,7 @@
       "dont": "Do not use it for a titled band on a reading page (that is `hub-section`, with a display-face title). Do not colour the bar or its title here: which heads are loud, which sit on a card's plate and which are the reader's own are the board's meanings, and trips keeps them on its own classes beside these. Every glyph button needs its sentence in title and aria-label, or it is a button nobody can identify.",
       "why": "Trips draws it sixteen times, on every board from flights to packing, and the same bar was about to be hand-rolled a seventeenth time for the next module with a list.",
       "markup_from": "trips/frontend/static/trips.js, read off the rendered page: trip 61's housing tab, the stay's 'getting in' head with its listing link and edit button (the reservation link's path and the data-editrow hook removed), the glyph pair from the flights tab's first boarding pass (data-editrow removed), and the cost tab's empty line, without the module classes lgroup-head, lgroup-sub, lgroup-l, lgroup-sum and lgroup-act",
-      "markup": "<div class=\"hub-section-head\"><span class=\"hub-section-head-t\">getting in</span><span class=\"hub-section-head-sum\">Arvada</span><a class=\"hub-section-head-act\" href=\"https://www.airbnb.com/\" target=\"_blank\" rel=\"noopener\">listing \u2197</a><button class=\"hub-section-head-act\">edit the stay</button><a class=\"hub-section-head-act hub-section-head-act-i\" href=\"https://www.flightradar24.com/data/flights/wn561\" target=\"_blank\" rel=\"noopener\" title=\"track this flight\" aria-label=\"track this flight\">\u2197</a><button class=\"hub-section-head-act hub-section-head-act-i\" title=\"edit this leg\" aria-label=\"edit this leg\">\u270e</button></div><div class=\"hub-section-empty\">nothing on this trip yet</div>"
+      "markup": "<div class=\"hub-section-head\"><span class=\"hub-section-head-t\">getting in</span><span class=\"hub-section-head-sum\">Arvada</span><a class=\"hub-section-head-act\" href=\"https://www.airbnb.com/\" target=\"_blank\" rel=\"noopener\">listing ↗</a><button class=\"hub-section-head-act\">edit the stay</button><a class=\"hub-section-head-act hub-section-head-act-i\" href=\"https://www.flightradar24.com/data/flights/wn561\" target=\"_blank\" rel=\"noopener\" title=\"track this flight\" aria-label=\"track this flight\">↗</a><button class=\"hub-section-head-act hub-section-head-act-i\" title=\"edit this leg\" aria-label=\"edit this leg\">✎</button></div><div class=\"hub-section-empty\">nothing on this trip yet</div>"
     },
     {
       "id": "plate-card",
@@ -1493,7 +1552,7 @@
       "dont": "Do not clip it (`overflow: hidden`): trips cards host menus that would be cut. Do not nest one inside another; a sub-section inside a plate card keeps a plain head.",
       "why": "Two origins draw it (tabbed-3-pane through trips, entry-3-pane through jobs), so it moved out of tabbed-3-pane.css on 2026-09-25 to live once in the shared layer.",
       "markup_from": "trips/frontend/static/trips.js, read off the rendered page: trip 61's cost tab, the stay card's head and first table row, without the module classes lcard, hub-t3p-card, lgroup-head, lgroup-sub, lgroup-l, lgroup-sum, pmoney and the table's own classes, the data-editrow hook and the row's inline style removed",
-      "markup": "<section class=\"hub-plate-card\"><div class=\"hub-section-head\"><span class=\"hub-section-head-t\">stay</span><span class=\"hub-section-head-sum\">$266.57 \u00b7 your share, 7 ways</span></div><table class=\"hub-table\"><tbody><tr><td>Escape The Ordinary/ Stylish Midcentury Stay</td><td class=\"hub-num\">$266.57</td></tr></tbody></table></section>"
+      "markup": "<section class=\"hub-plate-card\"><div class=\"hub-section-head\"><span class=\"hub-section-head-t\">stay</span><span class=\"hub-section-head-sum\">$266.57 · your share, 7 ways</span></div><table class=\"hub-table\"><tbody><tr><td>Escape The Ordinary/ Stylish Midcentury Stay</td><td class=\"hub-num\">$266.57</td></tr></tbody></table></section>"
     },
     {
       "id": "collapsible-group",
@@ -1538,7 +1597,7 @@
       "dont": "Do not use it for a board's row of records (that is `hub-card` in a `hub-card-grid`) or for a detail rail's block (that is `hub-detail-card`). Do not put a second link in the head slot: the slot is a link, a pill, or both, and the card's other links belong in its body. Do not size the head's pill here; it comes from the module.",
       "why": "Trips' day-of tab is four of these (the map, the checkpoints, the arrival read, the checklist) and its flight rail reads arrival and departure with them; any board that answers a few questions in a row wants the same card.",
       "markup_from": "trips/frontend/static/trips.js dayReadHTML, rideCardHTML and dayOfListHTML, read off the rendered page: trip 61's day-of tab (the map card's head with the map and its ridecard class and data hook removed, then the checkpoints card with its steps list removed) and trip 60's day-of tab (the no-address note with its link, and the checklist's fine line); the module class tlcard-head dropped",
-      "markup": "<div class=\"hub-infocard hub-infocard--wide\"><div class=\"hub-infocard-head\"><span class=\"hub-infocard-t\">Getting there <i>DEN Airport</i></span></div></div><div class=\"hub-infocard\"><div class=\"hub-infocard-head\"><span class=\"hub-infocard-t\">Your checkpoints</span> <span class=\"hub-infocard-r\"><a class=\"hub-infocard-a\" href=\"https://www.google.com/search?q=Southwest%20WN%204863%20flight%20status\" target=\"_blank\" rel=\"noopener\">is it on time \u2197</a></span></div><div class=\"hub-infocard-note\">Be at DEN by 2:55p \u2014 2h 20m before take-off, bag drop included. The rides below measure the leg from wherever you are starting.</div><div class=\"hub-infocard-note\">Nina Ford has no address on file, so they are not on this route \u2014 <a class=\"hub-infocard-note-a\" href=\"/trips/preferences\">add it in preferences</a></div><div class=\"hub-infocard-fine\">ticks stay in this browser \u2014 nobody else on the trip sees them</div></div>"
+      "markup": "<div class=\"hub-infocard hub-infocard--wide\"><div class=\"hub-infocard-head\"><span class=\"hub-infocard-t\">Getting there <i>DEN Airport</i></span></div></div><div class=\"hub-infocard\"><div class=\"hub-infocard-head\"><span class=\"hub-infocard-t\">Your checkpoints</span> <span class=\"hub-infocard-r\"><a class=\"hub-infocard-a\" href=\"https://www.google.com/search?q=Southwest%20WN%204863%20flight%20status\" target=\"_blank\" rel=\"noopener\">is it on time ↗</a></span></div><div class=\"hub-infocard-note\">Be at DEN by 2:55p — 2h 20m before take-off, bag drop included. The rides below measure the leg from wherever you are starting.</div><div class=\"hub-infocard-note\">Nina Ford has no address on file, so they are not on this route — <a class=\"hub-infocard-note-a\" href=\"/trips/preferences\">add it in preferences</a></div><div class=\"hub-infocard-fine\">ticks stay in this browser — nobody else on the trip sees them</div></div>"
     },
     {
       "id": "steplist",
@@ -1564,7 +1623,7 @@
       "dont": "Do not bold or resize the `li` itself: the clock track is measured in `ch` against the row's own font, and a heavier row shifts the spine a pixel at exactly the step being read. Do not ask the clock for a heavier weight: the display face ships one face, and a synthetic bold reads as the clock sitting off the others. Do not use it for a trip's day-by-day timeline (that is `hub-timeline`).",
       "why": "Trips' day-of checkpoints and its arrival and departure reads are all this list inside an infocard, and any card that walks a reader to a deadline wants the same spine.",
       "markup_from": "trips/frontend/static/trips.js dayReadHTML, read off the rendered page: trip 61's day-of tab, the checkpoints card's list",
-      "markup": "<ul class=\"hub-steplist\"><li class=\"is-hit\"> <span class=\"hub-steplist-clock\">2:55p</span><span class=\"hub-steplist-bar\"></span><span class=\"hub-steplist-what\">At DEN \u00b7 bag drop</span></li><li> <span class=\"hub-steplist-clock\">4:00p</span><span class=\"hub-steplist-bar\"></span><span class=\"hub-steplist-what\">Through security</span></li><li> <span class=\"hub-steplist-clock\">4:40p</span><span class=\"hub-steplist-bar\"></span><span class=\"hub-steplist-what\">At the gate \u2014 boarding starts</span></li><li> <span class=\"hub-steplist-clock\">5:00p</span><span class=\"hub-steplist-bar\"></span><span class=\"hub-steplist-what\">Doors close</span></li><li> <span class=\"hub-steplist-clock\">5:15p</span><span class=\"hub-steplist-bar\"></span><span class=\"hub-steplist-what\">Take off \u00b7 DEN \u2192 LGA</span></li><li> <span class=\"hub-steplist-clock\">10:55p</span><span class=\"hub-steplist-bar\"></span><span class=\"hub-steplist-what\">Wheels down \u00b7 LGA</span></li></ul>"
+      "markup": "<ul class=\"hub-steplist\"><li class=\"is-hit\"> <span class=\"hub-steplist-clock\">2:55p</span><span class=\"hub-steplist-bar\"></span><span class=\"hub-steplist-what\">At DEN · bag drop</span></li><li> <span class=\"hub-steplist-clock\">4:00p</span><span class=\"hub-steplist-bar\"></span><span class=\"hub-steplist-what\">Through security</span></li><li> <span class=\"hub-steplist-clock\">4:40p</span><span class=\"hub-steplist-bar\"></span><span class=\"hub-steplist-what\">At the gate — boarding starts</span></li><li> <span class=\"hub-steplist-clock\">5:00p</span><span class=\"hub-steplist-bar\"></span><span class=\"hub-steplist-what\">Doors close</span></li><li> <span class=\"hub-steplist-clock\">5:15p</span><span class=\"hub-steplist-bar\"></span><span class=\"hub-steplist-what\">Take off · DEN → LGA</span></li><li> <span class=\"hub-steplist-clock\">10:55p</span><span class=\"hub-steplist-bar\"></span><span class=\"hub-steplist-what\">Wheels down · LGA</span></li></ul>"
     },
     {
       "id": "figure",
@@ -1589,7 +1648,7 @@
       "dont": "Do not use it for a trip-wide total in a rail (that is the rail's own stat) or for a stat tile in a grid. Do not colour the number here: which figure is complete or short is the module's meaning, kept on its own class beside these. Do not put a second number in the split.",
       "why": "Trips heads its flights, housing, cost, day-of, grocery, packing and hallmark panes with it, and any board whose rows compete for one choice wants the same headline.",
       "markup_from": "trips/frontend/static/trips.js listDayOf and listCost, read off the rendered page: trip 61's day-of tab (the figure, its label and the flight split) with the cost tab's projected delta between them, its pmoney money wrappers dropped",
-      "markup": "<div class=\"hub-figure\"><div class=\"hub-figure-fig\"><span class=\"hub-figure-n\">flown</span><span class=\"hub-figure-l\">flying home \u00b7 Mon Sep 14</span></div><div class=\"hub-figure-delta is-floor\" title=\"your share of everything committed, plus your share of the cheapest still-open option in each undecided category\">$603.52 projected</div><div class=\"hub-figure-split\">WN 4863 \u00b7 DEN \u2192 LGA \u00b7 wheels up 5:15p \u00b7 at the airport by 2:55p</div></div>"
+      "markup": "<div class=\"hub-figure\"><div class=\"hub-figure-fig\"><span class=\"hub-figure-n\">flown</span><span class=\"hub-figure-l\">flying home · Mon Sep 14</span></div><div class=\"hub-figure-delta is-floor\" title=\"your share of everything committed, plus your share of the cheapest still-open option in each undecided category\">$603.52 projected</div><div class=\"hub-figure-split\">WN 4863 · DEN → LGA · wheels up 5:15p · at the airport by 2:55p</div></div>"
     },
     {
       "id": "stagger-in",
@@ -1607,7 +1666,7 @@
       "dont": "Do not leave the state class on: a row a later re-render inserts would animate in, which is the re-render noise the run exists to avoid. Do not fire it from a render that also runs on selecting a row. Do not uncap it: thirty rising rows read as a loading bar. Nothing here repeats, and nothing reveals on scroll.",
       "why": "Trips' focus pane switches between eleven sections and each switch was a hard blink. One entrance for the pane and one for its rows is the whole motion budget a board needs.",
       "markup_from": "trips/frontend/static/trips.js enterPane() and activityRow(), read off the rendered page during the run: trip 59's activities tab, the split with its state class and its two rows, without the module classes frow, frow-title, frow-sub, frow-right, frow-score, frow-pip, rdel and selected, and without the data hooks",
-      "markup": "<div class=\"hub-stagger-in\"><div class=\"hub-row hub-stagger-item\" role=\"button\" tabindex=\"0\"><div class=\"hub-row-meat\"><span class=\"hub-row-title\">LOST LANDS</span><span class=\"hub-row-sub\">7585 Kindle Rd \u00b7 31.7&nbsp;mi</span></div><div class=\"hub-row-right\"><span>9.0</span><span class=\"hub-dot\" style=\"--dot-color: var(--good)\">scheduled</span><button class=\"hub-row-delete\" title=\"delete LOST LANDS\" aria-label=\"delete LOST LANDS\">\u00d7</button></div></div><div class=\"hub-row hub-stagger-item\" role=\"button\" tabindex=\"0\"><div class=\"hub-row-meat\"><span class=\"hub-row-title\">Leave home base</span><span class=\"hub-row-sub\">350 North High Street \u00b7 0.0&nbsp;mi</span></div><div class=\"hub-row-right\"><span>\u2014</span><span class=\"hub-dot\" style=\"--dot-color: var(--good)\">scheduled</span><button class=\"hub-row-delete\" title=\"delete Leave home base\" aria-label=\"delete Leave home base\">\u00d7</button></div></div></div>"
+      "markup": "<div class=\"hub-stagger-in\"><div class=\"hub-row hub-stagger-item\" role=\"button\" tabindex=\"0\"><div class=\"hub-row-meat\"><span class=\"hub-row-title\">LOST LANDS</span><span class=\"hub-row-sub\">7585 Kindle Rd · 31.7&nbsp;mi</span></div><div class=\"hub-row-right\"><span>9.0</span><span class=\"hub-dot\" style=\"--dot-color: var(--good)\">scheduled</span><button class=\"hub-row-delete\" title=\"delete LOST LANDS\" aria-label=\"delete LOST LANDS\">×</button></div></div><div class=\"hub-row hub-stagger-item\" role=\"button\" tabindex=\"0\"><div class=\"hub-row-meat\"><span class=\"hub-row-title\">Leave home base</span><span class=\"hub-row-sub\">350 North High Street · 0.0&nbsp;mi</span></div><div class=\"hub-row-right\"><span>—</span><span class=\"hub-dot\" style=\"--dot-color: var(--good)\">scheduled</span><button class=\"hub-row-delete\" title=\"delete Leave home base\" aria-label=\"delete Leave home base\">×</button></div></div></div>"
     },
     {
       "id": "chart",
@@ -1641,7 +1700,7 @@
       "dont": "Do not pin the svg's height or set preserveAspectRatio=none: a wide column flattened the run and a narrow one spiked it. Do not colour a series here: which line is the high, which is dashed, which bar is filled, is the module's meaning on its own class beside these (trips keeps `is-hi`, `is-lo`, `is-0`, `is-1` and `is-wet` on `wxg-` names). Do not draw a second y axis on the right; stack two plots on one x axis instead.",
       "why": "Trips draws five weather charts from these (the trip run and four hourly kinds), and not one declaration in them was about weather. The cost chart is HTML bars (`hub-track`) and stays a separate part: it shares no medium with an SVG plot.",
       "markup_from": "trips/frontend/static/trips.js wxTripChart and wxHourChart, read off the rendered page: trip 59's weather tab, the trip chart with its first three day columns, then the hourly temperature chart (the one with night shading), with trips' series classes wxg-ln, wxg-dot, wxg-v, wxg-bar, wxg-fill and the data hooks removed",
-      "markup": "<div class=\"hub-chart\"><svg viewBox=\"0 0 680 222\" role=\"img\" aria-label=\"high and low temperature and rain chance for each day of the trip\"><line class=\"hub-chart-grid\" x1=\"30\" x2=\"654\" y1=\"144.0\" y2=\"144.0\"></line><text class=\"hub-chart-ax\" x=\"24\" y=\"144.0\" text-anchor=\"end\" dominant-baseline=\"middle\">54\u00b0</text><line class=\"hub-chart-grid\" x1=\"30\" x2=\"654\" y1=\"79.0\" y2=\"79.0\"></line><text class=\"hub-chart-ax\" x=\"24\" y=\"79.0\" text-anchor=\"end\" dominant-baseline=\"middle\">74\u00b0</text><line class=\"hub-chart-grid\" x1=\"30\" x2=\"654\" y1=\"14.0\" y2=\"14.0\"></line><text class=\"hub-chart-ax\" x=\"24\" y=\"14.0\" text-anchor=\"end\" dominant-baseline=\"middle\">94\u00b0</text><path class=\"hub-chart-band\" d=\"M30.0 33.9 L186.0 74.2 L342.0 63.7 L498.0 58.5 L654.0 77.5 L654.0 124.1 L498.0 107.1 L342.0 115.3 L186.0 102.8 L30.0 85.4 Z\"></path><path class=\"hub-chart-line\" d=\"M30.0 33.9 L186.0 74.2 L342.0 63.7 L498.0 58.5 L654.0 77.5\"></path><path class=\"hub-chart-line\" d=\"M30.0 85.4 L186.0 102.8 L342.0 115.3 L498.0 107.1 L654.0 124.1\"></path><line class=\"hub-chart-base\" x1=\"30\" x2=\"654\" y1=\"198\" y2=\"198\"></line><text class=\"hub-chart-ax\" x=\"24\" y=\"182\" text-anchor=\"end\" dominant-baseline=\"middle\">rain</text><g class=\"hub-chart-col is-sel\" style=\"cursor: pointer;\"><rect class=\"hub-chart-hit\" x=\"-32.4\" y=\"14\" width=\"124.8\" height=\"190.0\"></rect><circle class=\"hub-chart-dot\" cx=\"30.0\" cy=\"33.9\" r=\"3.4\"></circle><text class=\"hub-chart-v\" x=\"30.0\" y=\"25.9\" text-anchor=\"middle\">88\u00b0</text><circle class=\"hub-chart-dot\" cx=\"30.0\" cy=\"85.4\" r=\"3.4\"></circle><text class=\"hub-chart-v\" x=\"30.0\" y=\"100.4\" text-anchor=\"middle\">72\u00b0</text><rect class=\"hub-chart-bar\" x=\"-25.4\" y=\"191.6\" width=\"110.8\" height=\"6.4\"></rect><text class=\"hub-chart-minor\" x=\"30.0\" y=\"162.0\" text-anchor=\"middle\">20%</text><text class=\"hub-chart-cat\" x=\"30.0\" y=\"218.0\" text-anchor=\"middle\">Thu 17</text></g><g class=\"hub-chart-col\" style=\"cursor: pointer;\"><rect class=\"hub-chart-hit\" x=\"123.6\" y=\"14\" width=\"124.8\" height=\"190.0\"></rect><circle class=\"hub-chart-dot\" cx=\"186.0\" cy=\"74.2\" r=\"3.4\"></circle><text class=\"hub-chart-v\" x=\"186.0\" y=\"66.2\" text-anchor=\"middle\">75\u00b0</text><circle class=\"hub-chart-dot\" cx=\"186.0\" cy=\"102.8\" r=\"3.4\"></circle><text class=\"hub-chart-v\" x=\"186.0\" y=\"117.8\" text-anchor=\"middle\">67\u00b0</text><rect class=\"hub-chart-bar\" x=\"130.6\" y=\"192.6\" width=\"110.8\" height=\"5.4\"></rect><text class=\"hub-chart-minor\" x=\"186.0\" y=\"162.0\" text-anchor=\"middle\">17%</text><text class=\"hub-chart-cat\" x=\"186.0\" y=\"218.0\" text-anchor=\"middle\">Fri 18</text></g><g class=\"hub-chart-col\" style=\"cursor: pointer;\"><rect class=\"hub-chart-hit\" x=\"279.6\" y=\"14\" width=\"124.8\" height=\"190.0\"></rect><circle class=\"hub-chart-dot\" cx=\"342.0\" cy=\"63.7\" r=\"3.4\"></circle><text class=\"hub-chart-v\" x=\"342.0\" y=\"55.7\" text-anchor=\"middle\">78\u00b0</text><circle class=\"hub-chart-dot\" cx=\"342.0\" cy=\"115.3\" r=\"3.4\"></circle><text class=\"hub-chart-v\" x=\"342.0\" y=\"130.3\" text-anchor=\"middle\">63\u00b0</text><rect class=\"hub-chart-bar\" x=\"286.6\" y=\"182.0\" width=\"110.8\" height=\"16.0\"></rect><text class=\"hub-chart-minor\" x=\"342.0\" y=\"162.0\" text-anchor=\"middle\">50%</text><text class=\"hub-chart-cat\" x=\"342.0\" y=\"218.0\" text-anchor=\"middle\">Sat 19</text></g></svg></div><div class=\"hub-chart\"><svg viewBox=\"0 0 680 168\" role=\"img\" aria-label=\"temperature through the day\"><rect class=\"hub-chart-shade\" x=\"32\" y=\"16\" width=\"201.1\" height=\"126\"></rect><rect class=\"hub-chart-shade\" x=\"576.1\" y=\"16\" width=\"93.9\" height=\"126\"></rect><line class=\"hub-chart-grid\" x1=\"32\" x2=\"670\" y1=\"142.0\" y2=\"142.0\"></line><text class=\"hub-chart-ax\" x=\"26\" y=\"142.0\" text-anchor=\"end\" dominant-baseline=\"middle\">68\u00b0</text><line class=\"hub-chart-grid\" x1=\"32\" x2=\"670\" y1=\"79.0\" y2=\"79.0\"></line><text class=\"hub-chart-ax\" x=\"26\" y=\"79.0\" text-anchor=\"end\" dominant-baseline=\"middle\">83\u00b0</text><line class=\"hub-chart-grid\" x1=\"32\" x2=\"670\" y1=\"16.0\" y2=\"16.0\"></line><text class=\"hub-chart-ax\" x=\"26\" y=\"16.0\" text-anchor=\"end\" dominant-baseline=\"middle\">99\u00b0</text><path class=\"hub-chart-band\" d=\"M32.0 107.8 L59.7 111.3 L87.5 113.7 L115.2 117.3 L143.0 119.7 L170.7 120.5 L198.4 122.9 L226.2 125.3 L253.9 124.5 L281.7 113.7 L309.4 105.8 L337.1 99.8 L364.9 92.6 L392.6 76.6 L420.3 67.4 L448.1 63.0 L475.8 62.6 L503.6 77.4 L531.3 72.6 L559.0 77.8 L586.8 95.0 L614.5 100.6 L642.3 105.8 L670.0 109.3 L670.0 142.0 L32.0 142.0 Z\"></path><path class=\"hub-chart-line\" d=\"M32.0 107.8 L59.7 111.3 L87.5 113.7 L115.2 117.3 L143.0 119.7 L170.7 120.5 L198.4 122.9 L226.2 125.3 L253.9 124.5 L281.7 113.7 L309.4 105.8 L337.1 99.8 L364.9 92.6 L392.6 76.6 L420.3 67.4 L448.1 63.0 L475.8 62.6 L503.6 77.4 L531.3 72.6 L559.0 77.8 L586.8 95.0 L614.5 100.6 L642.3 105.8 L670.0 109.3\"></path><path class=\"hub-chart-line\" d=\"M32.0 70.6 L59.7 78.2 L87.5 78.6 L115.2 83.4 L143.0 87.8 L170.7 89.0 L198.4 92.2 L226.2 95.8 L253.9 92.2 L281.7 79.8 L309.4 73.8 L337.1 69.4 L364.9 63.8 L392.6 38.3 L420.3 32.7 L448.1 33.9 L475.8 39.5 L503.6 44.7 L531.3 38.7 L559.0 53.0 L586.8 68.2 L614.5 74.2 L642.3 77.8 L670.0 79.0\"></path><text class=\"hub-chart-cat\" x=\"32.0\" y=\"162.0\" text-anchor=\"middle\">12a</text><text class=\"hub-chart-cat\" x=\"115.2\" y=\"162.0\" text-anchor=\"middle\">3a</text><text class=\"hub-chart-cat\" x=\"198.4\" y=\"162.0\" text-anchor=\"middle\">6a</text><text class=\"hub-chart-cat\" x=\"281.7\" y=\"162.0\" text-anchor=\"middle\">9a</text><text class=\"hub-chart-cat\" x=\"364.9\" y=\"162.0\" text-anchor=\"middle\">12p</text><text class=\"hub-chart-cat\" x=\"448.1\" y=\"162.0\" text-anchor=\"middle\">3p</text><text class=\"hub-chart-cat\" x=\"531.3\" y=\"162.0\" text-anchor=\"middle\">6p</text><text class=\"hub-chart-cat\" x=\"614.5\" y=\"162.0\" text-anchor=\"middle\">9p</text></svg></div>"
+      "markup": "<div class=\"hub-chart\"><svg viewBox=\"0 0 680 222\" role=\"img\" aria-label=\"high and low temperature and rain chance for each day of the trip\"><line class=\"hub-chart-grid\" x1=\"30\" x2=\"654\" y1=\"144.0\" y2=\"144.0\"></line><text class=\"hub-chart-ax\" x=\"24\" y=\"144.0\" text-anchor=\"end\" dominant-baseline=\"middle\">54°</text><line class=\"hub-chart-grid\" x1=\"30\" x2=\"654\" y1=\"79.0\" y2=\"79.0\"></line><text class=\"hub-chart-ax\" x=\"24\" y=\"79.0\" text-anchor=\"end\" dominant-baseline=\"middle\">74°</text><line class=\"hub-chart-grid\" x1=\"30\" x2=\"654\" y1=\"14.0\" y2=\"14.0\"></line><text class=\"hub-chart-ax\" x=\"24\" y=\"14.0\" text-anchor=\"end\" dominant-baseline=\"middle\">94°</text><path class=\"hub-chart-band\" d=\"M30.0 33.9 L186.0 74.2 L342.0 63.7 L498.0 58.5 L654.0 77.5 L654.0 124.1 L498.0 107.1 L342.0 115.3 L186.0 102.8 L30.0 85.4 Z\"></path><path class=\"hub-chart-line\" d=\"M30.0 33.9 L186.0 74.2 L342.0 63.7 L498.0 58.5 L654.0 77.5\"></path><path class=\"hub-chart-line\" d=\"M30.0 85.4 L186.0 102.8 L342.0 115.3 L498.0 107.1 L654.0 124.1\"></path><line class=\"hub-chart-base\" x1=\"30\" x2=\"654\" y1=\"198\" y2=\"198\"></line><text class=\"hub-chart-ax\" x=\"24\" y=\"182\" text-anchor=\"end\" dominant-baseline=\"middle\">rain</text><g class=\"hub-chart-col is-sel\" style=\"cursor: pointer;\"><rect class=\"hub-chart-hit\" x=\"-32.4\" y=\"14\" width=\"124.8\" height=\"190.0\"></rect><circle class=\"hub-chart-dot\" cx=\"30.0\" cy=\"33.9\" r=\"3.4\"></circle><text class=\"hub-chart-v\" x=\"30.0\" y=\"25.9\" text-anchor=\"middle\">88°</text><circle class=\"hub-chart-dot\" cx=\"30.0\" cy=\"85.4\" r=\"3.4\"></circle><text class=\"hub-chart-v\" x=\"30.0\" y=\"100.4\" text-anchor=\"middle\">72°</text><rect class=\"hub-chart-bar\" x=\"-25.4\" y=\"191.6\" width=\"110.8\" height=\"6.4\"></rect><text class=\"hub-chart-minor\" x=\"30.0\" y=\"162.0\" text-anchor=\"middle\">20%</text><text class=\"hub-chart-cat\" x=\"30.0\" y=\"218.0\" text-anchor=\"middle\">Thu 17</text></g><g class=\"hub-chart-col\" style=\"cursor: pointer;\"><rect class=\"hub-chart-hit\" x=\"123.6\" y=\"14\" width=\"124.8\" height=\"190.0\"></rect><circle class=\"hub-chart-dot\" cx=\"186.0\" cy=\"74.2\" r=\"3.4\"></circle><text class=\"hub-chart-v\" x=\"186.0\" y=\"66.2\" text-anchor=\"middle\">75°</text><circle class=\"hub-chart-dot\" cx=\"186.0\" cy=\"102.8\" r=\"3.4\"></circle><text class=\"hub-chart-v\" x=\"186.0\" y=\"117.8\" text-anchor=\"middle\">67°</text><rect class=\"hub-chart-bar\" x=\"130.6\" y=\"192.6\" width=\"110.8\" height=\"5.4\"></rect><text class=\"hub-chart-minor\" x=\"186.0\" y=\"162.0\" text-anchor=\"middle\">17%</text><text class=\"hub-chart-cat\" x=\"186.0\" y=\"218.0\" text-anchor=\"middle\">Fri 18</text></g><g class=\"hub-chart-col\" style=\"cursor: pointer;\"><rect class=\"hub-chart-hit\" x=\"279.6\" y=\"14\" width=\"124.8\" height=\"190.0\"></rect><circle class=\"hub-chart-dot\" cx=\"342.0\" cy=\"63.7\" r=\"3.4\"></circle><text class=\"hub-chart-v\" x=\"342.0\" y=\"55.7\" text-anchor=\"middle\">78°</text><circle class=\"hub-chart-dot\" cx=\"342.0\" cy=\"115.3\" r=\"3.4\"></circle><text class=\"hub-chart-v\" x=\"342.0\" y=\"130.3\" text-anchor=\"middle\">63°</text><rect class=\"hub-chart-bar\" x=\"286.6\" y=\"182.0\" width=\"110.8\" height=\"16.0\"></rect><text class=\"hub-chart-minor\" x=\"342.0\" y=\"162.0\" text-anchor=\"middle\">50%</text><text class=\"hub-chart-cat\" x=\"342.0\" y=\"218.0\" text-anchor=\"middle\">Sat 19</text></g></svg></div><div class=\"hub-chart\"><svg viewBox=\"0 0 680 168\" role=\"img\" aria-label=\"temperature through the day\"><rect class=\"hub-chart-shade\" x=\"32\" y=\"16\" width=\"201.1\" height=\"126\"></rect><rect class=\"hub-chart-shade\" x=\"576.1\" y=\"16\" width=\"93.9\" height=\"126\"></rect><line class=\"hub-chart-grid\" x1=\"32\" x2=\"670\" y1=\"142.0\" y2=\"142.0\"></line><text class=\"hub-chart-ax\" x=\"26\" y=\"142.0\" text-anchor=\"end\" dominant-baseline=\"middle\">68°</text><line class=\"hub-chart-grid\" x1=\"32\" x2=\"670\" y1=\"79.0\" y2=\"79.0\"></line><text class=\"hub-chart-ax\" x=\"26\" y=\"79.0\" text-anchor=\"end\" dominant-baseline=\"middle\">83°</text><line class=\"hub-chart-grid\" x1=\"32\" x2=\"670\" y1=\"16.0\" y2=\"16.0\"></line><text class=\"hub-chart-ax\" x=\"26\" y=\"16.0\" text-anchor=\"end\" dominant-baseline=\"middle\">99°</text><path class=\"hub-chart-band\" d=\"M32.0 107.8 L59.7 111.3 L87.5 113.7 L115.2 117.3 L143.0 119.7 L170.7 120.5 L198.4 122.9 L226.2 125.3 L253.9 124.5 L281.7 113.7 L309.4 105.8 L337.1 99.8 L364.9 92.6 L392.6 76.6 L420.3 67.4 L448.1 63.0 L475.8 62.6 L503.6 77.4 L531.3 72.6 L559.0 77.8 L586.8 95.0 L614.5 100.6 L642.3 105.8 L670.0 109.3 L670.0 142.0 L32.0 142.0 Z\"></path><path class=\"hub-chart-line\" d=\"M32.0 107.8 L59.7 111.3 L87.5 113.7 L115.2 117.3 L143.0 119.7 L170.7 120.5 L198.4 122.9 L226.2 125.3 L253.9 124.5 L281.7 113.7 L309.4 105.8 L337.1 99.8 L364.9 92.6 L392.6 76.6 L420.3 67.4 L448.1 63.0 L475.8 62.6 L503.6 77.4 L531.3 72.6 L559.0 77.8 L586.8 95.0 L614.5 100.6 L642.3 105.8 L670.0 109.3\"></path><path class=\"hub-chart-line\" d=\"M32.0 70.6 L59.7 78.2 L87.5 78.6 L115.2 83.4 L143.0 87.8 L170.7 89.0 L198.4 92.2 L226.2 95.8 L253.9 92.2 L281.7 79.8 L309.4 73.8 L337.1 69.4 L364.9 63.8 L392.6 38.3 L420.3 32.7 L448.1 33.9 L475.8 39.5 L503.6 44.7 L531.3 38.7 L559.0 53.0 L586.8 68.2 L614.5 74.2 L642.3 77.8 L670.0 79.0\"></path><text class=\"hub-chart-cat\" x=\"32.0\" y=\"162.0\" text-anchor=\"middle\">12a</text><text class=\"hub-chart-cat\" x=\"115.2\" y=\"162.0\" text-anchor=\"middle\">3a</text><text class=\"hub-chart-cat\" x=\"198.4\" y=\"162.0\" text-anchor=\"middle\">6a</text><text class=\"hub-chart-cat\" x=\"281.7\" y=\"162.0\" text-anchor=\"middle\">9a</text><text class=\"hub-chart-cat\" x=\"364.9\" y=\"162.0\" text-anchor=\"middle\">12p</text><text class=\"hub-chart-cat\" x=\"448.1\" y=\"162.0\" text-anchor=\"middle\">3p</text><text class=\"hub-chart-cat\" x=\"531.3\" y=\"162.0\" text-anchor=\"middle\">6p</text><text class=\"hub-chart-cat\" x=\"614.5\" y=\"162.0\" text-anchor=\"middle\">9p</text></svg></div>"
     },
     {
       "id": "scroll-table",
@@ -1657,7 +1716,7 @@
       "dont": "Do not rely on base.css for this: it scrolls a table's direct wrapper under 640px only, and these tables overflow a desktop column too. Do not put the inset here; the module owns the padding around its table (trips keeps `wxhr-scroll` beside it for that). Do not use it on a table that should stack on a phone instead: trips' card stack for its boards is that module's own treatment, not a scroll.",
       "why": "Trips' hourly weather table and the purchases score grid set the same one declaration on their wrapper under two names. A table that scrolls in its column rather than breaking it is how any wide Hub table is held, not a fact about weather or purchases.",
       "markup_from": "trips/frontend/static/trips.js wxHourTable, read off the rendered page: trip 59's weather tab, the hourly table's wrapper with the table's head and first two body rows, module classes removed",
-      "markup": "<div class=\"hub-scroll-table\"><table><thead><tr><th>hr</th><th></th><th>temp</th><th>feels</th><th>rain</th><th>wind</th><th>hum</th></tr></thead><tbody><tr><td>12a</td><td><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M7.4 19.6A4 4 0 0 1 7.9 11.7A6 6 0 0 1 19.2 13.4A3.2 3.2 0 0 1 18.6 19.6Z\"></path></svg></td><td>76\u00b0</td><td>86\u00b0</td><td>12%</td><td>1</td><td>91%</td></tr><tr><td>2a</td><td><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M20.2 14.6A8.6 8.6 0 0 1 9.4 3.8A8.6 8.6 0 1 0 20.2 14.6Z\"></path></svg></td><td>75\u00b0</td><td>84\u00b0</td><td>2%</td><td>2</td><td>94%</td></tr></tbody></table></div>"
+      "markup": "<div class=\"hub-scroll-table\"><table><thead><tr><th>hr</th><th></th><th>temp</th><th>feels</th><th>rain</th><th>wind</th><th>hum</th></tr></thead><tbody><tr><td>12a</td><td><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M7.4 19.6A4 4 0 0 1 7.9 11.7A6 6 0 0 1 19.2 13.4A3.2 3.2 0 0 1 18.6 19.6Z\"></path></svg></td><td>76°</td><td>86°</td><td>12%</td><td>1</td><td>91%</td></tr><tr><td>2a</td><td><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M20.2 14.6A8.6 8.6 0 0 1 9.4 3.8A8.6 8.6 0 1 0 20.2 14.6Z\"></path></svg></td><td>75°</td><td>84°</td><td>2%</td><td>2</td><td>94%</td></tr></tbody></table></div>"
     },
     {
       "id": "coverage-bar",
@@ -1725,7 +1784,13 @@
         ".hub-t3p-split.is-full",
         ".hub-t3p-split.is-reader",
         ".hub-t3p-split.is-reader.is-empty",
-        ".hub-t3p-split.is-reader .hub-t3p-reader-close", ".hub-t3p-context.hub-t3p-read", ".hub-t3p-read-head", ".hub-t3p-read-title", ".hub-t3p-read-meta", ".hub-t3p-read-stack", ".hub-t3p-read-float"
+        ".hub-t3p-split.is-reader .hub-t3p-reader-close",
+        ".hub-t3p-context.hub-t3p-read",
+        ".hub-t3p-read-head",
+        ".hub-t3p-read-title",
+        ".hub-t3p-read-meta",
+        ".hub-t3p-read-stack",
+        ".hub-t3p-read-float"
       ],
       "template_classes": [
         "hub-t3p",
@@ -1865,7 +1930,7 @@
           "A warning about the selected record."
         ],
         ".status-l": [
-          "section one \u00b7 6 records"
+          "section one · 6 records"
         ],
         ".status-r": [
           "updated just now"
@@ -1873,16 +1938,16 @@
       },
       "sample_rows": [
         [
-          "record name \u00b7 detail",
-          "record name \u00b7 detail",
-          "record name \u00b7 detail"
+          "record name · detail",
+          "record name · detail",
+          "record name · detail"
         ],
         [
-          "record name \u00b7 detail",
-          "record name \u00b7 detail"
+          "record name · detail",
+          "record name · detail"
         ],
         [
-          "record name \u00b7 detail"
+          "record name · detail"
         ]
       ]
     },
@@ -2035,7 +2100,7 @@
       ],
       "sample": {
         ".hub-back": [
-          "\u2190"
+          "←"
         ],
         ".crumb": [
           "module name"
@@ -2052,7 +2117,7 @@
           "2"
         ],
         ".hub-e3p-entry-mark": [
-          "\u25cf"
+          "●"
         ],
         ".hub-e3p-entry-t": [
           "record one",
@@ -2079,20 +2144,20 @@
           "all entries"
         ],
         ".hub-e3p-back > span": [
-          "\u2039"
+          "‹"
         ],
         ".hub-e3p-pos": [
           "1 of 5"
         ],
         ".hub-e3p-nav": [
-          "\u2039",
-          "\u203a"
+          "‹",
+          "›"
         ],
         ".hub-e3p-head-sub": [
           "subtitle"
         ],
         ".hub-e3p-head-sep": [
-          "\u00b7"
+          "·"
         ],
         ".hub-e3p-head-t": [
           "record one"
@@ -2129,21 +2194,21 @@
           "6:20p"
         ],
         ".status .src": [
-          "\u25cf data"
+          "● data"
         ]
       },
       "sample_rows": [
         [
-          "field \u00b7 value",
-          "field \u00b7 value",
-          "field \u00b7 value"
+          "field · value",
+          "field · value",
+          "field · value"
         ],
         [
-          "field \u00b7 value",
-          "field \u00b7 value"
+          "field · value",
+          "field · value"
         ],
         [
-          "field \u00b7 value"
+          "field · value"
         ]
       ]
     },
@@ -2285,9 +2350,9 @@
           "a third document"
         ],
         ".hub-trd-row-s": [
-          "slug \u00b7 date",
-          "slug \u00b7 date",
-          "slug \u00b7 date"
+          "slug · date",
+          "slug · date",
+          "slug · date"
         ],
         ".hub-trd-title": [
           "open document"
@@ -2398,7 +2463,10 @@
     }
   ],
   "liquid_inherits": {
-    "text-act": "Layout only (flex, wrap, gap); it draws nothing, so the text and the chip take their own liquid colours."
+    "notify-bell": "The pane already reads the liquid tokens in chrome.css (--lq-frost-fill, --lq-frost-blur, --lg-ov-rim, --lq-menu-shade) with cobalt fallbacks, so liquid restyles it with no rule of its own.",
+    "hub-tooltip": "The glass is components.css and reads the shared --lg-thick-* tokens, so liquid restyles every tooltip with no rule of its own.",
+    "text-act": "Layout only (flex, wrap, gap); it draws nothing, so the text and the chip take their own liquid colours.",
+    "liquid-select": "The shared rules are the liquid version: liquid-select.js opens the menu only under liquid and the trigger restyle is scoped to [data-theme=\"liquid\"], so cobalt never sees either."
   },
   "baselines": {
     "_readme": [
@@ -2413,12 +2481,38 @@
       "copies: three verbatim re-creations of the modal scrim (position:fixed + inset:0 + var(--launch-scrim) + blur(3px)), found the day this shipped. Real debt, not false positives - the fix is to use .hub-modal-scrim, which needs markup changes in three modules and so is Sam's call, not a silent rewrite.",
       "origin_copies: the declaration-set-equality check test_no_module_copies_an_origin_rule_verbatim added (2026-09-23, the layout-blueprints-origin-derivative build). Five hits, all older than the origin and coincidental: food.css's .col and .side-pane are the same flex-column-with-min-height:0 idiom the origin's .hub-t3p-col/.hub-t3p-side also write (there is only one boring way to write it), and purchases' .sidebar-btn.primary / .hub-modal-btn--primary / .btn-primary are three of that module's own long-standing drift on a filled accent button (the adversarial review already named these lines and found them signature-clean; this stricter exact-declaration-set check catches them where the regex signature does not). Not baselined under copies_max, which the design keeps at 0 for a dropped SIGNATURE match specifically -- this is a different check with its own ratchet.",
       "origin_copies 5 -> 9 on 2026-09-25, when the entry-3-pane origin was registered: four more coincidental hits, all older than that origin. food.css .side-pane and purchases' .pe-rail-list and food-view.css's .results / .scene-view are the same flex-column-with-min-height:0 and flex:1-scroller idioms .hub-e3p-pane/.hub-e3p-main and .hub-e3p-entries write, the one boring way to write them, the same finding as the tabbed-3-pane pair above. Not copies of the origin: none of those modules is an entry list.",
-      "origin_copies 9 -> 10 on 2026-10-19: food-view.css .score-cell .axis-note (since 2026-09-09, older than the origin) became an exact match of .hub-e3p-stage-sub on 2026-10-17, when the type-scale sweep turned its 11px into var(--fs-caption). An italic dim caption, the one boring way to write it; neither food nor trips loads the entry-3-pane origin."
+      "origin_copies 9 -> 10 on 2026-10-19: food-view.css .score-cell .axis-note (since 2026-09-09, older than the origin) became an exact match of .hub-e3p-stage-sub on 2026-10-17, when the type-scale sweep turned its 11px into var(--fs-caption). An italic dim caption, the one boring way to write it; neither food nor trips loads the entry-3-pane origin.",
+      "overrides 0 -> 24, markup 188 -> 246 on 2026-11-14: overrides are the module content styles of the shared hover tooltip (finances .chart-tip, forge .hovercard/.buildov, idleslayer .tt, Leaflet), which components.css deliberately leaves to each module (content and placement) while the glass is shared. markup rows are Clash's bespoke cx-* buttons and tables plus two Armory tables, written since the baseline; migrating them to hub-btn / hub-table is a redesign of live Clash UI, so they are ratcheted here and only shrink."
     ],
     "undocumented": [],
     "undocumented_max": 0,
-    "overrides": [],
-    "overrides_max": 0,
+    "overrides": [
+      "finances/frontend/static/finances.css: .chart-tip",
+      "finances/frontend/static/finances.css: .chart-tip .tip-head",
+      "finances/frontend/static/finances.css: .chart-tip .tip-row",
+      "finances/frontend/static/finances.css: .chart-tip .tip-row b",
+      "finances/frontend/static/finances.css: .chart-tip .tip-row.total",
+      "forge/frontend/static/build-overlay.css: .buildov .hovercard",
+      "forge/frontend/static/build-overlay.css: .buildov .hovercard .hc-note",
+      "forge/frontend/static/build-overlay.css: .buildov .hovercard h4",
+      "forge/frontend/static/build-overlay.css: .buildov .hovercard h4 b",
+      "forge/frontend/static/build-overlay.css: .buildov .hovercard p",
+      "forge/frontend/static/build-overlay.css: .buildov .hovercard[hidden]",
+      "forge/frontend/static/build-overlay.css: .buildov .quiet",
+      "forge/frontend/static/build-overlay.css: dialog.buildov",
+      "forge/frontend/static/build-overlay.css: dialog.buildov::backdrop",
+      "forge/frontend/static/forge-base.css: .hovercard .verdict",
+      "forge/frontend/static/forge-base.css: .hovercard .verdict[data-verdict=\"buff\"]",
+      "forge/frontend/static/forge-base.css: .hovercard .verdict[data-verdict=\"nerf\"]",
+      "forge/frontend/static/forge-base.css: .hovercard .verdict[data-verdict=\"rework\"]",
+      "forge/frontend/static/forge-base.css: .hovercard .was",
+      "idleslayer/frontend/static/idleslayer.css: .tt",
+      "idleslayer/frontend/static/idleslayer.css: .tt .tg",
+      "idleslayer/frontend/static/idleslayer.css: .tt .tneed",
+      "static/css/map.css: .leaflet-tooltip",
+      "static/css/map.css: .leaflet-tooltip::before"
+    ],
+    "overrides_max": 24,
     "copies": [],
     "copies_max": 0,
     "origin_copies": [
@@ -2434,8 +2528,10 @@
       "static/css/food-view.css: .score-cell .axis-note  (copies origin 'entry-3-pane' rule .hub-e3p-stage-sub)"
     ],
     "origin_copies_max": 10,
-    "markup_note": "2026-10-15: buttons, tables, cards and pills with no shared class on them, the day the markup check replaced the page-CSS line cap. Debt, not reviewed exceptions: each one is a component built from scratch. Fix one, drop its line and lower markup_max. 2026-10-15 +2 (269 to 271): the scan stopped reading ${...} code in template literals as class names, which revealed two tags whose leaked `status` identifier had matched the shared .status class (ConstraintRail con-lock, today.jsx tb-pill). 2026-10-15 -4 (271 to 267): four entries were the word <button> inside dead biome-ignore comments (DecisionArena, pipeline, Schedule, Tasks), gone with the comments. 2026-10-17 -6 (267 to 261): static/js/trip-access.js deleted, its panel ported to the crew page on shared classes. 2026-10-19 -3 (261 to 258): the home glance cards and day-nav arrows were rebuilt without those tags (glance-cards, tb-daynav-arrow, tb-daynav-today gone from the markup). 2026-10-30 +4 (258 to 262): the Forge Draft page (draft-page.jsx button, card, card plan, pill). Forge keeps its own bar and theme system and does not load base.css (DESIGN.md, 'the one exception is Forge'), so no hub-* part can render there; same standing as the other Forge pages already listed. 2026-10-30 +5 (262 to 267): the Draft page's seat disclosure (ax-open, ax-row, ax-pills) and two pill spellings the scan had not listed; same standing, Forge loads no base.css. 2026-11-03 -65 (267 to 202): the Forge pages dropped out of the scan instead of growing the list a third time (champion.jsx had added four more). Forge loads no base.css, so the check could never be met there.",
+    "markup_note": "2026-10-15: buttons, tables, cards and pills with no shared class on them, the day the markup check replaced the page-CSS line cap. Debt, not reviewed exceptions: each one is a component built from scratch. Fix one, drop its line and lower markup_max. 2026-10-15 +2 (269 to 271): the scan stopped reading ${...} code in template literals as class names, which revealed two tags whose leaked `status` identifier had matched the shared .status class (ConstraintRail con-lock, today.jsx tb-pill). 2026-10-15 -4 (271 to 267): four entries were the word <button> inside dead biome-ignore comments (DecisionArena, pipeline, Schedule, Tasks), gone with the comments. 2026-10-17 -6 (267 to 261): static/js/trip-access.js deleted, its panel ported to the crew page on shared classes. 2026-10-19 -3 (261 to 258): the home glance cards and day-nav arrows were rebuilt without those tags (glance-cards, tb-daynav-arrow, tb-daynav-today gone from the markup). 2026-10-30 +4 (258 to 262): the Forge Draft page (draft-page.jsx button, card, card plan, pill). Forge keeps its own bar and theme system and does not load base.css (DESIGN.md, 'the one exception is Forge'), so no hub-* part can render there; same standing as the other Forge pages already listed. 2026-10-30 +5 (262 to 267): the Draft page's seat disclosure (ax-open, ax-row, ax-pills) and two pill spellings the scan had not listed; same standing, Forge loads no base.css. 2026-11-03 -65 (267 to 202): the Forge pages dropped out of the scan instead of growing the list a third time (champion.jsx had added four more). Forge loads no base.css, so the check could never be met there. 2026-11-14 -9 (247 to 238): Clash action buttons moved onto hub-btn (Workbench check clash-action-buttons); cx-qc split into the cx-qa-ok / cx-qa-rm icon pair (+1).",
     "markup": [
+      "armory/frontend/static/book.jsx: <table cards lg-tbl>",
+      "armory/frontend/static/item.jsx: <table lg-tbl>",
       "artifacts/frontend/static/artifacts.jsx: <button tab>",
       "barback/frontend/static/barback.jsx: <button fill-clear-all>",
       "barback/frontend/static/barback.jsx: <button jc-tab>",
@@ -2475,6 +2571,40 @@
       "checklists/frontend/static/checklists.jsx: <button cl-btn cl-btn-primary>",
       "checklists/frontend/static/checklists.jsx: <button cl-btn>",
       "checklists/frontend/static/checklists.jsx: <button cl-new-btn>",
+      "clash/frontend/static/clash.jsx: <button cx-blk sel>",
+      "clash/frontend/static/clash.jsx: <button cx-clr>",
+      "clash/frontend/static/clash.jsx: <button cx-edx>",
+      "clash/frontend/static/clash.jsx: <button cx-gobhd>",
+      "clash/frontend/static/clash.jsx: <button cx-hlv>",
+      "clash/frontend/static/clash.jsx: <button cx-hold>",
+      "clash/frontend/static/clash.jsx: <button cx-hup>",
+      "clash/frontend/static/clash.jsx: <button cx-pbar on>",
+      "clash/frontend/static/clash.jsx: <button cx-pip on>",
+      "clash/frontend/static/clash.jsx: <button cx-qa-ok>",
+      "clash/frontend/static/clash.jsx: <button cx-qa-rm>",
+      "clash/frontend/static/clash.jsx: <button cx-qx>",
+      "clash/frontend/static/clash.jsx: <button cx-rca dn>",
+      "clash/frontend/static/clash.jsx: <button cx-rca up>",
+      "clash/frontend/static/clash.jsx: <button cx-undoic>",
+      "clash/frontend/static/clash.jsx: <button cx-x>",
+      "clash/frontend/static/clash.jsx: <button sel>",
+      "clash/frontend/static/clash.jsx: <button>",
+      "clash/frontend/static/compare.jsx: <div cp-card>",
+      "clash/frontend/static/compare.jsx: <div cp-cards>",
+      "clash/frontend/static/guide.jsx: <table gd-tbl>",
+      "clash/frontend/static/ores.jsx: <section g-clash gx-slab or-c-card>",
+      "clash/frontend/static/patch.jsx: <button gd-more pr-refresh>",
+      "clash/frontend/static/patch.jsx: <button pr-gi>",
+      "clash/frontend/static/patch.jsx: <button pr-refresh pr-tint>",
+      "clash/frontend/static/patch.jsx: <button>",
+      "clash/frontend/static/war.jsx: <div wv-card>",
+      "clash/frontend/static/war.jsx: <div wv-cards>",
+      "clash/frontend/static/wp-common.jsx: <button sel>",
+      "clash/frontend/static/wp-common.jsx: <button wp-btn>",
+      "clash/frontend/static/zapquake.jsx: <button S id open t zq-t>",
+      "clash/frontend/static/zapquake.jsx: <button zq-tog>",
+      "clash/frontend/static/zapquake.jsx: <button>",
+      "clash/frontend/static/zapquake.jsx: <span p s type zq-pill>",
       "finances/frontend/static/finances-core.jsx: <button>",
       "finances/frontend/static/finances-core.jsx: <div total-card>",
       "finances/frontend/static/finances-core.jsx: <table dow-table shift-table>",
@@ -2496,6 +2626,11 @@
       "finances/frontend/static/finances-panels.jsx: <table dow-table>",
       "finances/frontend/static/finances-panels.jsx: <table>",
       "finances/frontend/static/finances-transactions.jsx: <table>",
+      "idleslayer/frontend/static/idleslayer.jsx: <button alt tb>",
+      "idleslayer/frontend/static/idleslayer.jsx: <button tb>",
+      "idleslayer/frontend/static/idleslayer.jsx: <button tt-link>",
+      "idleslayer/frontend/static/idleslayer.jsx: <button tt-x>",
+      "idleslayer/frontend/static/idleslayer.jsx: <button>",
       "jobs/frontend/jobs.html: <button funnel-ready-row>",
       "jobs/frontend/jobs.html: <button high risk-btn>",
       "jobs/frontend/jobs.html: <button jobs-mode>",
@@ -2517,10 +2652,7 @@
       "jobs/frontend/static/jobs.jsx: <div focus-meta-strip rail-card>",
       "jobs/frontend/static/jobs.jsx: <div rail-card tight>",
       "jobs/frontend/static/jobs.jsx: <div rail-card>",
-      "ledger/frontend/static/book.jsx: <table>",
-      "ledger/frontend/static/item.jsx: <table>",
       "marks/frontend/static/frame.jsx: <button is-armed mk-exit>",
-      "marks/frontend/static/frame.jsx: <button mk-capbtn mk-tool>",
       "marks/frontend/static/frame.jsx: <div mk-away mkA-pill>",
       "public/gate.jsx: <button key-wide>",
       "public/gate.jsx: <button>",
@@ -2555,6 +2687,7 @@
       "recipes/frontend/static/recipes.jsx: <button rx-btn>",
       "recipes/frontend/static/recipes.jsx: <button rx-chip>",
       "recipes/frontend/static/recipes.jsx: <button rx-pick>",
+      "static/js/App.jsx: <button on>",
       "static/js/Schedule.jsx: <button add-btn>",
       "static/js/Schedule.jsx: <button ep-btn-cancel>",
       "static/js/Schedule.jsx: <button ep-btn-delete>",
@@ -2588,6 +2721,12 @@
       "static/js/today.jsx: <span tb-pill>",
       "templates/login.html: <button>",
       "templates/login.html: <div card>",
+      "tft/frontend/static/tft.jsx: <button on>",
+      "tft/frontend/static/tft.jsx: <button tv-clear>",
+      "tft/frontend/static/tft.jsx: <button tv-rb>",
+      "tft/frontend/static/tft.jsx: <button tv-x>",
+      "tft/frontend/static/tft.jsx: <button>",
+      "tft/frontend/static/tft.jsx: <table tv-mine>",
       "trips/frontend/account.html: <button abtn abtn-accent>",
       "trips/frontend/account.html: <button abtn>",
       "trips/frontend/hallmark/lostlands.js: <button d hm-ll-tab iso openIso>",
@@ -2623,10 +2762,26 @@
       "trips/frontend/static/trips-transit.jsx: <button ridestop-loc ridestop-x>",
       "trips/frontend/static/trips-transit.jsx: <button ridestop-x>",
       "trips/frontend/trip-intake.html: <button abtn abtn-accent>",
-      "vault_map/frontend/static/vault_map.jsx: <button copybtn tbtn>"
+      "vault_map/frontend/static/vault_map.jsx: <button copybtn tbtn>",
+      "workbench/frontend/static/workbench-decide.jsx: <button wb-bh-arr>",
+      "workbench/frontend/static/workbench-decide.jsx: <button>",
+      "workbench/frontend/static/workbench-docs.jsx: <button>"
     ],
-    "markup_max": 188,
+    "markup_max": 236,
     "page_css_files": [
+      "armory/frontend/static/armory.css",
+      "clash/frontend/static/clash.css",
+      "clash/frontend/static/patch.css",
+      "clash/frontend/static/plan.css",
+      "clash/frontend/static/tools.css",
+      "clash/frontend/static/war-page.css",
+      "clash/frontend/static/war.css",
+      "conductor/frontend/static/conductor.css",
+      "forge/frontend/static/patch.css",
+      "forge/frontend/static/stats-history.css",
+      "idleslayer/frontend/static/idleslayer.css",
+      "jc/frontend/static/map.css",
+      "tft/frontend/static/tft.css",
       "automations/frontend/static/automations.css",
       "barback/frontend/static/barback.css",
       "batch_prep/frontend/static/batch.css",

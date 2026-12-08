@@ -18,6 +18,7 @@ ponytail: an in-memory dict in front of a disk copy (~/.cache/hub-jsx, see _DISK
 eviction. Restarts did start hurting: ~94 files, ~19 restarts a day.
 """
 import hashlib
+import os
 import shutil
 import subprocess
 import threading
@@ -55,7 +56,7 @@ _cache: dict[Path, tuple[float, str]] = {}
 # ~19 restarts, where the first Forge visit after each one stalled on it). Native WSL
 # disk, not /mnt/c. Keyed by path + mtime + size + the compiler's own mtime, so an edit
 # or a babel upgrade still misses. ponytail: never pruned; stale entries are a few KB each.
-_DISK = Path.home() / ".cache" / "hub-jsx"
+_DISK = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "hub-jsx"  # the sandbox fence redirects this
 
 
 def _disk_key(path: Path, st) -> Path:

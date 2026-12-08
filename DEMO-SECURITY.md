@@ -14,7 +14,7 @@ This copy of the Hub is public, so `dashboard/hub/demo_mode.py` wraps it when `D
   map, and fails if its scan finds a personal name, email, path or key.
 
 
-Routes: 254 read, 215 write to the demo's own data, 63 switched off.
+Routes: 279 read, 235 write to the demo's own data, 83 switched off.
 
 ## Switched-off routes
 
@@ -36,6 +36,8 @@ Routes: 254 read, 215 write to the demo's own data, 63 switched off.
 | `GET /api/transit` | integration | transit feed and geocode |
 | `GET /api/transit/routes` | integration | google routes transit lookup |
 | `GET /api/wx-extras` | integration | pollen api fetch |
+| `GET /conductor/api/reauth/status` | integration | reads this machine's Claude sign-in state |
+| `GET /conductor/api/state` | integration | reads live terminal panes through herdr |
 | `GET /forge/api/conditioned` | integration | live coachless fetch |
 | `GET /forge/api/draft/history` | integration | op.gg fetch |
 | `GET /forge/api/me` | integration | op.gg fetch |
@@ -43,12 +45,16 @@ Routes: 254 read, 215 write to the demo's own data, 63 switched off.
 | `GET /forge/api/overlay` | integration | op.gg fetch |
 | `GET /inventory/api/updates` | integration | runs winget |
 | `GET /mail/api/attachment/<msg>/<att>` | integration | gmail attachment fetch |
+| `GET /merges/api/<mid>` | integration | reads PC/Mac merge records from the real vault |
+| `GET /merges/api/list` | integration | reads PC/Mac merge records from the real vault |
 | `GET /news/api/items/<int:item_id>/read` | integration | fetches the article url |
+| `GET /tft/api/data` | integration | starts live TFT meta and Riot match-history fetches |
 | `GET /trips/api/prefs/address-search` | integration | geocoder lookup |
 | `GET /trips/api/share-url` | integration | spawns tailscale |
 | `GET /trips/api/transit` | integration | transit api fetch |
 | `GET /trips/api/trips/<int:trip_id>/housing/<int:hid>/nearby` | integration | overpass lookup |
 | `GET /viewer/api/terminals` | integration | spawns terminal listing |
+| `GET /wheel/api/state` | integration | scans for the other machine and reads who holds the wheel |
 | `POST /api/calendar/events` | integration | google calendar create |
 | `POST /automations/api/act` | integration | gmail modify |
 | `POST /automations/api/decisions/<int:did>/fix` | integration | undoes then redoes a gmail action |
@@ -56,6 +62,10 @@ Routes: 254 read, 215 write to the demo's own data, 63 switched off.
 | `POST /clash/api/paste` | integration | stores the village then refreshes it from the Clash of Clans API |
 | `POST /clash/api/patch/refresh` | integration | game blog fetch |
 | `POST /clash/api/refresh` | integration | Clash of Clans API fetch |
+| `POST /conductor/api/chain/<name>/end` | integration | drives live Claude terminals through herdr |
+| `POST /conductor/api/enabled` | integration | drives live Claude terminals through herdr |
+| `POST /conductor/api/item/<path:key>/cancel` | integration | drives live Claude terminals through herdr |
+| `POST /conductor/api/tab/<tab_id>/close` | integration | drives live Claude terminals through herdr |
 | `POST /finances/api/book/sync` | integration | simplefin bank sync plus anthropic categorize |
 | `POST /finances/api/owed/payments/scan` | integration | reads gmail for payments |
 | `POST /forge/api/draft/roster` | integration | op.gg and Riot fetch |
@@ -75,11 +85,21 @@ Routes: 254 read, 215 write to the demo's own data, 63 switched off.
 | `POST /mail/api/thread/<thread_id>/draft/save` | integration | gmail draft save |
 | `POST /mail/api/thread/<thread_id>/summary` | integration | anthropic summary |
 | `POST /marks/api/mark` | integration | headless browser render and git spawn |
+| `POST /merges/api/<mid>/rule` | integration | records a ruling on a real PC/Mac merge |
+| `POST /merges/api/<mid>/run` | integration | runs git and db merges on the real vault |
 | `POST /purchases/api/orders/scan` | integration | reads gmail order mail |
 | `POST /trips/api/prefs/sync` | integration | google forms fetch |
 | `POST /trips/api/trips/<int:trip_id>/flights/search` | integration | spawns fare search process |
 | `POST /trips/api/trips/<int:trip_id>/geocode` | integration | geocoder lookups |
 | `POST /viewer/api/send` | integration | types into a terminal via subprocess |
 | `POST /viewer/api/upload` | integration | may spawn RAW preview process |
+| `POST /wheel/api/ask` | integration | moves the wheel between the PC and the Mac |
+| `POST /wheel/api/handover` | integration | moves the wheel between the PC and the Mac |
+| `POST /wheel/api/handover-now` | integration | moves the wheel between the PC and the Mac |
+| `POST /wheel/api/keep` | integration | moves the wheel between the PC and the Mac |
+| `POST /wheel/api/take` | integration | moves the wheel between the PC and the Mac |
+| `POST /wheel/peer/answer` | integration | wheel messages from the other machine |
+| `POST /wheel/peer/ask` | integration | wheel messages from the other machine |
+| `POST /wheel/peer/taken` | integration | wheel messages from the other machine |
 | `POST /workbench/api/short-titles` | integration | anthropic naming |
 | `PUT /api/calendar/events/<event_id>` | integration | google calendar update |

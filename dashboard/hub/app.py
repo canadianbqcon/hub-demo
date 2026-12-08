@@ -70,7 +70,11 @@ import gdrive
 import gmail
 import gsheets
 import scheduler as skill_scheduler
+import conductor
 import tasks
+import wheel
+from wheel import routes as wheel_routes
+from wheel import api as wheel_api
 import transit
 import wx_extras
 
@@ -87,6 +91,9 @@ from vault_map import db as vault_map_db
 from capabilities import api as capabilities_api
 from blueprints import api as blueprints_api
 from notify import api as notify_api
+from conductor import api as conductor_api
+from machines import bp as machines_bp
+from merges import api as merges_api
 from artifacts import api as artifacts_api
 from viewer import api as viewer_api
 from forge import api as forge_api
@@ -100,16 +107,19 @@ from checklists import api as checklists_api
 from checklists import db as checklists_db
 from work import api as work_api
 from gaming import api as gaming_api
+from tft import api as tft_api
 from finances import api as finances_api
 from finances import db as finances_db
 from finances import owed as finances_owed
-from ledger import api as ledger_api
-from ledger import db as ledger_db
+from armory import api as armory_api
+from armory import db as armory_db
 from stocks import api as stocks_api
 from stocks import db as stocks_db
 from clash import api as clash_api
 from clash import db as clash_db
 from clash import gamedata as clash_gamedata
+from idleslayer import api as idleslayer_api
+from idleslayer import db as idleslayer_db
 from food import api as food_api
 from food import db as food_db
 from automations import api as automations_api
@@ -525,6 +535,8 @@ import pull_refresh  # noqa: E402 — same plain-bytes slot as zoom_lock
 app.after_request(pull_refresh.add_pull_refresh)
 import marks.inject as marks_inject  # noqa: E402
 app.after_request(marks_inject.add_marks_script)
+import workbench.preview_guard as preview_guard  # noqa: E402 — save blocker for Workbench live previews
+app.after_request(preview_guard.add_guard)
 
 
 @app.route("/jsx/<path:rel>")
@@ -608,6 +620,13 @@ def _drop_home_copies(resp):
 
 JSX_ROOT = Path(__file__).resolve().parent
 VAULT = vault_root()
+if __name__ == "__main__" and not wheel.holds(VAULT):
+    # Without the wheel the synced databases are read-only; flag them before any init() opens one.
+    try:
+        from wheel import fence
+        fence.flag(VAULT)
+    except Exception:
+        print("wheel fence flag failed", file=sys.stderr)
 PURCHASES_DB = VAULT / "data" / "purchases.db"
 CHECKLISTS_DB = VAULT / "data" / "checklists.db"
 JOBS_DB = VAULT / "data" / "jobs.db"
@@ -619,6 +638,7 @@ EARNINGS_DB = VAULT / "data" / "earnings.db"
 OWED_DB = VAULT / "data" / "owed.db"  # what other people owe him; the /finances owed tab
 STOCKS_DB = VAULT / "data" / "stocks.db"
 CLASH_DB = VAULT / "data" / "clash.db"
+IDLESLAYER_DB = VAULT / "data" / "idleslayer.db"
 CS2_DB = VAULT / "data" / "cs2.db"
 FOOD_DB = VAULT / "data" / "food.db"
 NEWS_DB = VAULT / "data" / "news.db"
@@ -627,7 +647,7 @@ GLANCE_INDEX = VAULT / "data" / "job-glances-index.json"
 GLANCE_DIR = VAULT / "wiki" / "notes" / "job-glances"
 # Work-planner markdown paths live in tasks.py now (it owns the planner mirror).
 
-PORT = 5002
+PORT = int(os.environ.get("HUB_PORT", 5002))
 
 # Exposure mode. Shares the trips app's env vars (dashboard/.env, loaded above):
 # DASHBOARD_EXPOSED=1 turns on a password gate on every request via a /login
@@ -649,7 +669,7 @@ app.permanent_session_lifetime = timedelta(days=7)
 # control only renders when the password gate is actually on.
 app.config["EXPOSED"] = EXPOSED
 
-jobs_db.init(JOBS_DB)
+wheel.boot(jobs_db.init, JOBS_DB)
 app.register_blueprint(jobs_api.bp)
 
 
@@ -669,13 +689,13 @@ def _apply_legacy_redirect(rest=""):
     return redirect("/jobs/" + quote(rest) + ("?" + qs if qs else ""), code=308)
 
 
-vault_map_db.init(VAULT_MAP_DB)
+wheel.boot(vault_map_db.init, VAULT_MAP_DB)
 app.register_blueprint(vault_map_api.bp)
 
-capabilities_api.init(str(VAULT))
+wheel.boot(capabilities_api.init, str(VAULT))
 app.register_blueprint(capabilities_api.bp)
 
-inventory_api.init(str(VAULT))
+wheel.boot(inventory_api.init, str(VAULT))
 app.register_blueprint(inventory_api.bp)
 
 # blueprints reads the shared CSS off disk relative to its own package — no init()
@@ -683,6 +703,10 @@ app.register_blueprint(inventory_api.bp)
 app.register_blueprint(blueprints_api.bp)
 app.register_blueprint(blueprints_api.legacy_bp)
 app.register_blueprint(notify_api.bp)
+app.register_blueprint(wheel_api.bp)
+app.register_blueprint(conductor_api.bp)
+app.register_blueprint(machines_bp)
+app.register_blueprint(merges_api.bp)
 
 # artifacts reads data/artifacts.json via vault_root() directly — no init() needed.
 app.register_blueprint(artifacts_api.bp)
@@ -695,10 +719,10 @@ app.register_blueprint(forge_api.bp)
 app.register_blueprint(workbench_api.bp)
 app.register_blueprint(marks_api.bp)
 
-barback_db.init(WORK_DB)
+wheel.boot(barback_db.init, WORK_DB)
 app.register_blueprint(barback_api.bp)
 
-batch_prep_db.init(WORK_DB)
+wheel.boot(batch_prep_db.init, WORK_DB)
 app.register_blueprint(batch_prep_api.bp)
 
 # The juniper & co umbrella — one page, three tabs, both blueprints above as
@@ -706,10 +730,10 @@ app.register_blueprint(batch_prep_api.bp)
 # assets; /batch/ and /barback/ now 308 into it.
 app.register_blueprint(jc_api.bp)
 
-trips_db.init(TRIPS_DB)
+wheel.boot(trips_db.init, TRIPS_DB)
 app.register_blueprint(trips_api.bp)
 
-food_db.init(FOOD_DB)
+wheel.boot(food_db.init, FOOD_DB)
 app.register_blueprint(food_api.bp)
 
 # recipes reads recipes/*.md via vault_root() directly — no DB, so no init().
@@ -717,27 +741,30 @@ app.register_blueprint(food_api.bp)
 # checklists_db.init() above already prepared.
 app.register_blueprint(recipes_api.bp)
 
-purchases_db.init(PURCHASES_DB)
+wheel.boot(purchases_db.init, PURCHASES_DB)
 app.register_blueprint(purchases_api.bp)
 
-checklists_db.init(CHECKLISTS_DB)
+wheel.boot(checklists_db.init, CHECKLISTS_DB)
 app.register_blueprint(checklists_api.bp)
 
 app.register_blueprint(work_api.bp)
 app.register_blueprint(gaming_api.bp)
+app.register_blueprint(tft_api.bp)
 
-finances_db.init(EARNINGS_DB)
-finances_owed.init(OWED_DB, TRIPS_DB)
+wheel.boot(finances_db.init, EARNINGS_DB)
+wheel.boot(finances_owed.init, OWED_DB, TRIPS_DB)
 app.register_blueprint(finances_api.bp)
 
-stocks_db.init(STOCKS_DB)
+wheel.boot(stocks_db.init, STOCKS_DB)
 app.register_blueprint(stocks_api.bp)
 
-clash_db.init(CLASH_DB)
+wheel.boot(clash_db.init, CLASH_DB)
 app.register_blueprint(clash_api.bp)
+wheel.boot(idleslayer_db.init, IDLESLAYER_DB)
+app.register_blueprint(idleslayer_api.bp)
 
 try:
-    news_db.init(NEWS_DB, NEWS_CACHE_DB)
+    wheel.boot(news_db.init, NEWS_DB, NEWS_CACHE_DB)
 except Exception:
     app.logger.exception("news_db.init failed; Hub starting without the news module")
 # INSERT OR IGNORE against the seed + the tracked-tickers list -- a later edit
@@ -757,10 +784,28 @@ app.register_blueprint(news_api.bp)
 app.register_blueprint(automations_api.bp)
 app.register_blueprint(mail_api.bp)
 
-# Float & Ledger — a project on the /artifacts catalog like /forge, deliberately
-# NOT a hub_modules.py launcher tile (see ledger/CLAUDE.md).
-ledger_db.init(CS2_DB)
-app.register_blueprint(ledger_api.bp)
+# Float & Armory — a project on the /artifacts catalog like /forge, deliberately
+# NOT a hub_modules.py launcher tile (see armory/CLAUDE.md).
+wheel.boot(armory_db.init, CS2_DB)
+app.register_blueprint(armory_api.bp)
+app.register_blueprint(armory_api.old_bp)
+
+
+@app.before_request
+def _wheel_save_guard():
+    """Without the wheel, a write to a synced database is refused with 409 and who has it.
+
+    early-fetch.js turns that body into the one toast every page shows. GET, HEAD and OPTIONS
+    skip the check; per_machine and outside routes pass; a route with no class is refused
+    (wheel/routes.py, and a test fails on it). A 404 has no rule and falls through.
+    """
+    if request.method in ("GET", "HEAD", "OPTIONS") or request.url_rule is None:
+        return None
+    if wheel_routes.class_of(request.url_rule.rule, request.endpoint) in ("per_machine", "outside") or wheel.holds():
+        return None
+    holder = wheel.current_holder()
+    who = wheel.label(holder) if holder else "Another machine"
+    return jsonify({"wheel": who, "error": f"{who} has the wheel. Changes here are off until you take it."}), 409
 
 
 @app.before_request
@@ -1289,11 +1334,13 @@ def api_briefing_snapshot():
 @app.route("/api/scheduler/status")
 def api_scheduler_status():
     cfg = skill_scheduler.load_config()
+    holder = (wheel.read_record(wheel.default_vault() / "data" / "wheel.json") or {}).get("holder")
     return jsonify(
         {
-            "active_machine": cfg.get("active_machine"),
+            "holder": holder,
+            "holder_label": wheel.label(holder) if holder else None,
+            "holds": wheel.holds(),
             "this_machine": socket.gethostname(),
-            "is_active": skill_scheduler.is_active_machine(cfg),
             "jobs": cfg.get("jobs", []),
             "recent_runs": skill_scheduler.recent_runs(limit=20),
         }
@@ -1324,13 +1371,26 @@ if __name__ == "__main__":
     print(f"hub dashboard: http://0.0.0.0:{PORT}")
     # Start the headless skill scheduler only in the serving process (not on
     # import, so tests don't spawn the thread). With an empty config / no
-    # active_machine it fires nothing.
-    skill_scheduler.SkillScheduler().start()
-    # Same guard, same reason: the submit worker drains `approved` rows one at
-    # a time with a random 30-90s gap. start_worker() is idempotent, so this
-    # is safe even if something else in-process calls it too.
-    jobs_submitter.start_worker()
-    threading.Thread(target=_inventory_scan_loop, daemon=True, name="inventory-scan").start()
+    # wheel it fires only notify-push. A sandbox vault (a test copy) runs none of
+    # these: they reach herdr tabs, Gmail and job forms, which a copy cannot fence.
+    from vault_path import is_sandbox
+    if is_sandbox():
+        print("hub dashboard: sandbox vault, background workers off")
+    else:
+        skill_scheduler.SkillScheduler().start()
+        wheel_api.resume_handover()  # a restart mid-handover would otherwise halt the scheduler for good
+        conductor.start()
+        # A database that stays unopenable restarts both services that hold it
+        # (sqlite_helpers.restart_when_stuck). Only under systemd, which sets
+        # INVOCATION_ID: a hand-run Hub or the Mac has nothing to bring it back.
+        if os.environ.get("INVOCATION_ID"):
+            sqlite_helpers.restart_when_stuck(("hub-dashboard", "trips-public"),
+                                              busy=lambda: bool(skill_scheduler.RUNNING))
+        # Same guard, same reason: the submit worker drains `approved` rows one at
+        # a time with a random 30-90s gap. start_worker() is idempotent, so this
+        # is safe even if something else in-process calls it too.
+        jobs_submitter.start_worker()
+        threading.Thread(target=_inventory_scan_loop, daemon=True, name="inventory-scan").start()
     if EXPOSED:
         if not PASSWORD:
             raise SystemExit(

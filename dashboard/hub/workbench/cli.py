@@ -15,6 +15,7 @@ migration run yet fails loud instead of silently reporting "none".
 
 from __future__ import annotations
 
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -27,7 +28,57 @@ def cmd_status(slug: str, kind: str) -> int:
     if not path.exists():
         print(f"workbench db not found: {path}", file=sys.stderr)
         return 3
+    if kind == "interview":
+        return _print_interview_status(slug)
     return _print_row(store.current(slug, kind))
+
+
+def _print_interview_status(slug: str) -> int:
+    """Derived from the topic rows, never the last interview row: a reopen after completion reads none."""
+    st = store.interview_state(slug)
+    if st["malformed"]:
+        print("malformed")
+        print(st["error"], file=sys.stderr)
+        return 2
+    print("approved" if st["open"] == 0 else "none")
+    return 0
+
+
+_TAG_WORDS = {"you": "You", "disk": "from disk", "proposed": "proposed"}
+
+
+def cmd_interview(slug: str) -> int:
+    """Print the spec's `## Interview` section; stdout stays empty unless every topic is closed."""
+    if not store.db_path().exists():
+        print(f"workbench db not found: {store.db_path()}", file=sys.stderr)
+        return 3
+    iv = store.load_interview(slug)
+    st = store.interview_state(slug, iv=iv)
+    if st["malformed"]:
+        print(f"interview file is malformed: {st['error']}", file=sys.stderr)
+        return 2
+    still = [t["key"] for t in st["topics"] if t["state"] == "open"]
+    if still:
+        print(f"{len(still)} open topics: {', '.join(still)}", file=sys.stderr)
+        return 1
+    out = ["## Interview", ""]
+    for t, s in zip(iv["topics"], st["topics"]):
+        head = store.INTERVIEW_KEYS.get(t["key"], t["title"])
+        out += [f"### {head}"]
+        if s["state"] == "answered":
+            # a line of his starting with # is indented so it can never open a heading
+            lines = [l.strip() for l in s["words"].splitlines() if l.strip()]
+            out += ["- " + ("  " + l if l.startswith("#") else l) for l in lines]
+            src = "Source: Sam"
+        elif s["state"] == "confirmed":
+            out += ["- " + b for b in t["answer"]]
+            src = "Source: " + ", ".join(_TAG_WORDS[x] for x in t["tags"]) + ", confirmed by Sam"
+        else:
+            out += ["- " + b for b in t["answer"]]
+            src = "Source: waived by Sam"
+        out += ["", src, ""]
+    print("\n".join(out).rstrip("\n"))
+    return 0
 
 
 def _print_row(row) -> int:
@@ -68,6 +119,27 @@ def cmd_seq(slug: str, kind: str) -> int:
     return 0
 
 
+def tick(fn):
+    # a 20 s poll over hours hits a Hub write holding the lock past busy_timeout, or a file
+    # deleted between rglob and stat; either used to kill the watcher with exit 1 (2026-11-11,
+    # jc-map-rework died after 56 min), so a failed tick just waits for the next one
+    try:
+        return fn()
+    except (sqlite3.OperationalError, OSError) as e:
+        print(f"poll skipped: {e}", file=sys.stderr)
+        return None
+
+
+def _wait_interview(slug: str) -> int:
+    """Poll the derived state every 20 s until no topic is open (the interview row only wakes the conductor)."""
+    import time
+    while True:
+        st = tick(lambda: store.interview_state(slug))
+        if st is not None and (st["malformed"] or st["open"] == 0):
+            return _print_interview_status(slug)
+        time.sleep(20)
+
+
 def cmd_wait(slug: str, kind: str, since: int | None = None) -> int:
     """Block until a decision row newer than `since` lands for slug/kind, then
     print `status`. Keyed on rows, not on status text, so a second fork or
@@ -90,30 +162,82 @@ def cmd_wait(slug: str, kind: str, since: int | None = None) -> int:
             cmd_seq(slug, kind)
         return int(buf.getvalue().strip() or 0)
 
+    def latest():
+        with store._conn(None) as conn:
+            return conn.execute(
+                "SELECT * FROM decisions WHERE build_slug = ? AND kind = ? ORDER BY seq DESC LIMIT 1",
+                (slug, kind),
+            ).fetchone()
+
+    if kind == "interview":
+        return _wait_interview(slug)
+
+    # an approval (or abandon) is final: nothing more can come, so a wait started after it
+    # would sleep forever while the session tells him it is waiting (2026-11-12)
+    row = latest()
+    if row is not None and row["verdict"] in ("approved", "abandoned", "not_applicable") and (since is None or row["seq"] <= since):
+        print(f"already decided before this wait started (seq {row['seq']}, {row['decided_at']} UTC): nothing is waiting on him", file=sys.stderr)
+        return _print_row(row)
+
+    # Workbench lists a set under Waiting on you only while ready.txt is at least as new as every other
+    # file in it (api._option_item); otherwise it sits under Pending as Claude's, so both sides wait.
+    # 2026-11-13: wb-walk-head (a css edit 43 s after the stamp) and clash-helper-tile (never stamped).
+    if kind == "design":
+        def unready():
+            d = store._roots()["design"] / slug
+            stamp = d / "ready.txt"
+            if not stamp.exists():
+                return "it has no ready.txt (never stamped handed over)"
+            files = [p for p in d.rglob("*") if p.is_file() and p.name not in ("ready.txt", "build.txt")]
+            late = max(files, key=lambda p: p.stat().st_mtime, default=None)
+            if late and late.stat().st_mtime > stamp.stat().st_mtime:
+                return f"{late.relative_to(d)} changed after the stamp"
+            return None
+        why = unready()
+        if why:
+            print(f"{slug} is not on his Waiting list yet ({why}; your turn end stamps it, but this wait runs inside the turn). "
+                  "Write ready.txt in it after the last edit (no fit check before the pick), then wait.", file=sys.stderr)
+            return 4
+
     start = newest() if since is None else since
-    while newest() <= start:
+
+    while (n := tick(newest)) is None or n <= start:
         time.sleep(20)
+        why = kind == "design" and tick(unready)
+        if why:   # edited after hand-over: it just dropped off his list, so wake the tab
+            print(f"{slug} dropped off his Waiting list: {why}. Rerun shot_set.py on it, then wait again.", file=sys.stderr)
+            return 4
     # print the row that woke us, not the hash-matched current one: an edit
     # after the click changes the folder hash and `status` would say none.
-    import sqlite3
-    with store._conn(None) as conn:
-        conn.row_factory = sqlite3.Row
-        row = conn.execute(
-            "SELECT * FROM decisions WHERE build_slug = ? AND kind = ? ORDER BY seq DESC LIMIT 1",
-            (slug, kind),
-        ).fetchone()
-    return _print_row(row)
+    return _print_row(latest())
+
+
+def cmd_close(slug: str, reason: str) -> int:
+    """Record an option set as abandoned, with why: the way to take a dead set off his list.
+    Deleting its ready.txt only moved it to Pending, where it sat with a sent-back pip
+    and no owner (2026-11-12, hub-notify-stacks)."""
+    folder = store._roots()["design"] / slug
+    if not folder.is_dir():
+        print(f"no option set named {slug!r}", file=sys.stderr)
+        return 2
+    row = store.record(slug, "design", folder, "abandoned", comment=reason)
+    print(f"closed {slug} (seq {row['seq']}): {reason}")
+    return 0
 
 
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if len(argv) == 3 and argv[0] == "close":
+        return cmd_close(argv[1], argv[2])
     if len(argv) == 3 and argv[0] == "status":
         return cmd_status(argv[1], argv[2])
+    if len(argv) == 2 and argv[0] == "interview":
+        return cmd_interview(argv[1])
     if len(argv) == 3 and argv[0] == "seq":
         return cmd_seq(argv[1], argv[2])
     if len(argv) in (3, 4) and argv[0] == "wait":
         return cmd_wait(argv[1], argv[2], int(argv[3]) if len(argv) == 4 else None)
-    print("usage: cli.py status|seq <slug> <kind> | wait <slug> <kind> [since]", file=sys.stderr)
+    print("usage: cli.py status|seq <slug> <kind> | interview <slug> | wait <slug> <kind> [since] | close <set> <reason>", file=sys.stderr)
     return 2
 
 

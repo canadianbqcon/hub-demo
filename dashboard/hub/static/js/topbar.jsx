@@ -85,7 +85,16 @@ function phoneView(on) {
   const html = document.documentElement;
   html.classList.toggle("hub-phone", on);
   let el = document.getElementById("hub-phone-view");
-  if (!on) { if (el) el.remove(); return; }
+  if (!on) {
+    if (!el) return;
+    // back to desktop on the page the phone was showing, not the one phone view opened on (his report 2026-11-12:
+    // news -> phone -> recipes -> desktop landed on news)
+    let u = null;
+    try { const l = el.querySelector("iframe").contentWindow.location; u = l.pathname + l.search + l.hash; } catch { /* frame off the Hub */ }
+    el.remove();
+    if (u && u !== location.pathname + location.search + location.hash) location.assign(u);
+    return;
+  }
   if (el) return;
   if (!document.getElementById("hub-phone-css")) {
     const s = document.createElement("style"); s.id = "hub-phone-css";
@@ -145,6 +154,12 @@ function phoneView(on) {
   el.style.top = `${bar ? Math.round(bar.getBoundingClientRect().bottom) : 0}px`;
   const f = document.createElement("iframe");
   f.title = "phone view";
+  // the real page follows the phone (his ask 2026-11-12): a page the frame opens moves the top page too, so reload and back keep his place
+  f.addEventListener("load", () => {
+    let u = null;
+    try { const l = f.contentWindow.location; u = l.pathname + l.search + l.hash; } catch { return; }
+    if (u && u !== location.pathname + location.search + location.hash) location.assign(u);
+  });
   f.src = location.pathname + location.search + location.hash;
   const phone = document.createElement("div"); phone.className = "pv-phone";
   const hw = document.createElement("div"); hw.className = "pv-hw";
@@ -478,7 +493,7 @@ function ModuleLauncher({ open, modules, onClose }) {
 
 /* ---------------- NotifyBell ----------------
    The notification bell (Workbench pick "Module icon tiles", 2026-11-10). Fetches
-   /notify/api/list after mount, on focus and every 60 s while visible, each fetch
+   /notify/api/list after mount, on focus, on a hub:notify event and every 15 s while visible, each fetch
    cut at 8 s. A failed fetch keeps the last count and the pane says "unavailable";
    a 401 clears both. Titles, bodies and sources are React text only; the one
    innerHTML is the module icon from window.MODULES. NotifyBoundary keeps a render
@@ -492,20 +507,30 @@ const NB_CSS = `.nb { position: relative; display: flex; align-items: center; }
   border-radius: 24px; background: var(--lq-frost-fill, var(--bg-elev));
   backdrop-filter: blur(var(--lq-frost-blur, 40px)) saturate(180%); -webkit-backdrop-filter: blur(var(--lq-frost-blur, 40px)) saturate(180%);
   box-shadow: var(--lg-ov-rim, none), var(--lq-menu-shade, none); color: var(--fg); }
-.nb-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px 10px; font-size: 13px; }
-.nb-head > b { font-family: var(--font-display); font-size: 15px; }
-.nb-fail { color: var(--fg-dim); font-size: 12px; }
-.nb-all { margin-left: auto; background: none; border: 0; color: var(--fg-dim); font: inherit; font-size: 12px; cursor: pointer; padding: 4px 6px; border-radius: 8px; }
+.nb-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px 10px; font-size: var(--fs-footnote); }
+.nb-head > b { font-family: var(--font-display); font-size: var(--fs-subhead); }
+.nb-fail { color: var(--fg-dim); font-size: var(--fs-caption); }
+.nb-all { margin-left: auto; background: none; border: 0; color: var(--fg-dim); font: inherit; font-size: var(--fs-caption); cursor: pointer; padding: 4px 6px; border-radius: 8px; }
 .nb-all:hover { color: var(--fg); background: var(--line-soft); }
 .nb-list { max-height: min(70vh, 520px); overflow: auto; }
-.nb-grp { margin: 8px 10px 4px; font-size: 11px; letter-spacing: .06em; color: var(--fg-dim); }
+.nb-grp { margin: 8px 10px 4px; font-size: var(--fs-caption); letter-spacing: .06em; color: var(--fg-dim); }
+/* a source with 2+ rows folds under one header (mark 045815 #1); the fold is remembered per source */
+.nb-src { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border: 0; border-radius: 12px; background: none;
+  color: var(--fg-dim); font: inherit; font-size: var(--fs-caption); cursor: pointer; text-align: left; }
+.nb-src:hover { background: var(--line-soft); color: var(--fg); }
+.nb-src:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nb-src b { font-weight: 600; color: var(--fg); }
+.nb-src .nb-n { font-variant-numeric: tabular-nums; }
+.nb-src .nb-chev { margin-left: auto; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
+.nb-src[aria-expanded="false"] .nb-chev { transform: rotate(-90deg); }
+.nb-fold .nb-item { margin-left: 8px; }
 .nb-row { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 14px; color: var(--fg-dim); text-decoration: none; }
 .nb-row:hover { background: var(--line-soft); }
 .nb-row.is-unread { color: var(--fg); }
-.nb-row b { font-weight: 500; font-size: 14px; overflow-wrap: anywhere; }
+.nb-row b { font-weight: 500; font-size: var(--fs-footnote); overflow-wrap: anywhere; }
 .nb-row.is-unread b { font-weight: 650; }
 .nb-tx { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.nb-body { font-size: 12px; color: var(--fg-dim); overflow-wrap: anywhere; }
+.nb-body { font-size: var(--fs-caption); color: var(--fg-dim); overflow-wrap: anywhere; }
 /* source = the module's own launcher glyph in a glass tile, the row's visual anchor; accent tint while unread */
 .nb-ic { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; color: var(--fg-dim);
   background: var(--line-soft); box-shadow: inset 0 0 0 1px var(--line); }
@@ -513,7 +538,7 @@ const NB_CSS = `.nb { position: relative; display: flex; align-items: center; }
 .nb-ic .nb-dot { fill: currentColor; stroke: none; }
 .nb-row.is-unread .nb-ic { color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
-.nb-when { font-size: 12px; color: var(--fg-dim); white-space: nowrap; font-variant-numeric: tabular-nums; align-self: flex-start; margin-top: 4px; }
+.nb-when { font-size: var(--fs-caption); color: var(--fg-dim); white-space: nowrap; font-variant-numeric: tabular-nums; align-self: flex-start; margin-top: 4px; }
 /* delete: a quiet x over the time on hover or focus; always shown where there is no hover (touch) */
 .nb-item { position: relative; }
 .nb-del { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px;
@@ -524,7 +549,7 @@ const NB_CSS = `.nb { position: relative; display: flex; align-items: center; }
 .nb-del:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (hover: none) { .nb-del { opacity: 1; top: 4px; right: 0; width: 44px; height: 44px; background: none; } .nb-row { padding-right: 44px; } }
 .nb-badge { position: absolute; top: -3px; right: -5px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent);
-  color: var(--bg); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg); box-sizing: border-box; }
+  color: var(--bg); font-size: var(--fs-caption); font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg); box-sizing: border-box; }
 /* phone: the controls are a bottom dock, so the pane opens upward as a sheet */
 @media (max-width: 640px) {
   .nb { position: static; }
@@ -558,23 +583,24 @@ function nbHref(raw) {
   if (typeof raw !== "string" || /[\x00-\x20\x7f]/.test(raw)) return "";
   return /^https:\/\/[^\/\\]/i.test(raw) || /^\/(?![\/\\])/.test(raw) ? raw : "";
 }
-function NotifyRow({ it, onRead, onDelete }) {
+/* an unread Hub link goes through /notify/go/<id>, which marks it read on the server and then
+   redirects, so click, middle-click and new tab all mark it first. An https link opens directly
+   (a new tab may not carry the Hub session) and, like a row with no link, is marked by a POST. */
+function nbLink(it, onRead) {
   const url = nbHref(it.url), ext = /^https:/i.test(url);
-  /* an unread Hub link goes through /notify/go/<id>, which marks it read on the server and then
-     redirects, so click, middle-click and new tab all mark it first. An https link opens directly
-     (a new tab may not carry the Hub session) and, like a row with no link, is marked by a POST. */
   const via = url && !ext && !it.read;
-  const href = via ? "/notify/go/" + it.id : url || "#";
-  const click = (e) => {
-    if (!url) e.preventDefault();
-    if (!it.read) onRead(it.id, !via);
+  return {
+    href: via ? "/notify/go/" + it.id : url || "#",
+    onClick: (e) => { if (!url) e.preventDefault(); if (!it.read) onRead(it.id, !via); },
+    onAuxClick: (e) => { if (e.button === 1 && !it.read) onRead(it.id, !via); },  // middle-click skips onClick
+    target: ext ? "_blank" : undefined, rel: ext ? "noopener" : undefined,
   };
-  const aux = (e) => { if (e.button === 1 && !it.read) onRead(it.id, !via); };  // middle-click skips onClick
+}
+function NotifyRow({ it, onRead, onDelete }) {
   /* the delete button sits beside the link, not in it (a button inside an <a> is invalid and would follow the link) */
   return (
     <div className="nb-item">
-      <a className={"nb-row" + (it.read ? "" : " is-unread")} href={href} onClick={click} onAuxClick={aux}
-         target={ext ? "_blank" : undefined} rel={ext ? "noopener" : undefined}>
+      <a className={"nb-row" + (it.read ? "" : " is-unread")} {...nbLink(it, onRead)}>
         <span className="nb-ic" title={String(it.source)}>
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" dangerouslySetInnerHTML={nbIcon(it.source)} />
         </span>
@@ -587,9 +613,41 @@ function NotifyRow({ it, onRead, onDelete }) {
     </div>
   );
 }
+const NB_FOLD = "nb.fold";
+const nbFolds = () => { try { return JSON.parse(localStorage.getItem(NB_FOLD) || "[]"); } catch { return []; } };
+const NB_LABEL = { clash: "clash of clans" };
+/* rows in time order, a source's rows gathered where its first row sits */
+function nbGroups(items) {
+  const m = new Map();
+  items.forEach((i) => { const k = String(i.source); if (!m.has(k)) m.set(k, []); m.get(k).push(i); });
+  return [...m.entries()];
+}
+function NotifyGroups({ items, folded, onFold, onRead, onDelete }) {
+  return nbGroups(items).map(([src, rows]) => {
+    const list = rows.map((i) => <NotifyRow key={i.id} it={i} onRead={onRead} onDelete={onDelete} />);
+    if (rows.length < 2) return list;
+    const open = !folded.includes(src);
+    return (
+      <div key={"g" + src} className="nb-fold">
+        <button type="button" className="nb-src" aria-expanded={open} onClick={() => onFold(src)}>
+          <b>{NB_LABEL[src] || src}</b><span className="nb-n">{rows.length}</span>
+          <svg className="nb-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
+        </button>
+        <HubCollapse open={open}>{list}</HubCollapse>
+      </div>
+    );
+  });
+}
+
 function NotifyBellInner() {
   const [open, setOpen] = useState(false);
   const [st, setSt] = useState({ unread: 0, items: [], failed: false });
+  const [folded, setFolded] = useState(nbFolds);
+  const onFold = (src) => setFolded((f) => {
+    const nf = f.includes(src) ? f.filter((x) => x !== src) : f.concat([src]);
+    try { localStorage.setItem(NB_FOLD, JSON.stringify(nf)); } catch { /* per-viewer nicety */ }
+    return nf;
+  });
   const wRef = useRef(null), bRef = useRef(null);
   const gen = useRef(0);   // bumped at the start and end of every mark
   const busy = useRef(0);  // marks in flight; a list fetch is applied only when none overlapped it
@@ -612,14 +670,20 @@ function NotifyBellInner() {
       } finally { clearTimeout(t); }
     };
     load();
-    const iv = setInterval(load, 60000);
+    /* 15 s, not 60: a row cleared on the server (a paste, a Close on Workbench) lingered up to a minute and
+       read as "only a reload clears it" (mark 050318 #1). The list is ETag'd, so an unchanged poll is a 304.
+       A page that just changed something fires hub:notify for an immediate refresh. */
+    const iv = setInterval(load, 15000);
     window.addEventListener("focus", load);
-    return () => { dead = true; clearInterval(iv); window.removeEventListener("focus", load); };
+    document.addEventListener("hub:notify", load);
+    return () => { dead = true; clearInterval(iv); window.removeEventListener("focus", load); document.removeEventListener("hub:notify", load); };
   }, []);
 
   useEffect(() => {
     if (!open) return;
-    const onDoc = (e) => { if (wRef.current && !wRef.current.contains(e.target)) setOpen(false); };
+    const onDoc = (e) => {
+      if (wRef.current && !wRef.current.contains(e.target)) setOpen(false);
+    };
     const onEsc = (e) => { if (e.key === "Escape") { setOpen(false); if (bRef.current) bRef.current.focus(); } };
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onEsc);
@@ -665,9 +729,9 @@ function NotifyBellInner() {
             {n && !st.failed ? <button type="button" className="nb-all" onClick={readAll}>mark all read</button> : null}</div>
           <div className="nb-list">
             {fresh.length ? <p className="nb-grp">new</p> : null}
-            {fresh.map((i) => <NotifyRow key={i.id} it={i} onRead={onRead} onDelete={onDelete} />)}
+            <NotifyGroups items={fresh} folded={folded} onFold={onFold} onRead={onRead} onDelete={onDelete} />
             {older.length ? <p className="nb-grp">earlier</p> : null}
-            {older.map((i) => <NotifyRow key={i.id} it={i} onRead={onRead} onDelete={onDelete} />)}
+            <NotifyGroups items={older} folded={folded} onFold={onFold} onRead={onRead} onDelete={onDelete} />
             {!st.items.length && !st.failed ? <p className="nb-grp nb-empty">nothing yet</p> : null}
           </div>
         </div>
@@ -679,6 +743,15 @@ class NotifyBoundary extends React.Component {
   constructor(p) { super(p); this.state = { bad: false }; }
   static getDerivedStateFromError() { return { bad: true }; }
   render() { return this.state.bad ? null : this.props.children; }
+}
+
+/* A page's hub base page: its first path segment, or the hub it sits under when
+   it is a child page with no launcher tile of its own. */
+const HUB_PARENT = { forge: "gaming", tft: "gaming", armory: "gaming", ledger: "gaming", clash: "gaming",
+                     idleslayer: "gaming", jc: "work", barback: "work", batch: "work", stocks: "finances" };
+function hubHome(path) {
+  const seg = path.split("/")[1];
+  return seg ? `/${HUB_PARENT[seg] || seg}/` : null;
 }
 
 /* ---------------- the bar ----------------
@@ -700,6 +773,22 @@ function TopbarInner({ crumb, slots }) {
     slots.right.forEach((n) => { r.insertBefore(n, first); });
   }, []);
   const modules = window.MODULES || [];
+  const home = modules.length ? hubHome(location.pathname) : null;
+  // the page title crumb goes to its hub's base page (mark 054750 #1); a crumb that
+  // already holds its own link (food, recipes) keeps it
+  useLayoutEffect(() => {
+    const t = home && cRef.current.querySelector(".crumb");
+    if (!t || t.querySelector("a")) return;
+    t.classList.add("crumb-home");
+    t.setAttribute("role", "link");
+    t.tabIndex = 0;
+    t.title = `${home.replace(/\//g, "")} hub`;
+  }, [home, crumb]);
+  const goHome = (e) => {
+    if (!e.target.closest(".crumb-home") || e.target.closest("a, button, input, select")) return;
+    if (e.type === "keydown" && e.key !== "Enter") return;
+    location.href = home;
+  };
   return (
     <>
       <div className="topbar-l" ref={lRef}>
@@ -707,12 +796,13 @@ function TopbarInner({ crumb, slots }) {
           <h1 className="brand-wordmark">hub</h1>
           <span className="brand-slogan">{window.HubTheme.slogan()}</span>
         </a>
-        <div className="crumb-block" ref={cRef}>
+        <div className="crumb-block" ref={cRef} onClick={goHome} onKeyDown={goHome}>
           {crumb != null ? <span className="crumb">{crumb}</span> : null}
         </div>
       </div>
       <div className="topbar-r" ref={rRef}>
         {modules.length ? <NotifyBoundary><NotifyBellInner /></NotifyBoundary> : null}
+        <WheelSegment dock />
         <ControlPane />
         {modules.length ? (
           <button type="button" className="launcher launcher-icon module-launcher" aria-label="modules" title="modules"
@@ -727,6 +817,100 @@ function TopbarInner({ crumb, slots }) {
       </div>
       <ModuleLauncher open={launch} modules={modules} onClose={() => setLaunch(false)} />
     </>
+  );
+}
+
+/* ---------------- Wheel poll (shared) ----------------
+   ONE 15 s poll of /wheel/api/state per page, on window.hubWheel: the status strip segment, the
+   dock label, the handover toast and the Machines tab all read it. Labels come from the state. */
+if (!window.hubWheel) {
+  const subs = new Set();
+  const w = { state: null, subscribe(fn) { subs.add(fn); return () => subs.delete(fn); } };
+  const pull = () => fetch("/wheel/api/state").then((r) => (r.ok ? r.json() : null)).then((s) => {
+    if (s) { w.state = s; subs.forEach((fn) => fn(s)); }
+  }).catch(() => {});
+  // the other machine's name, as /wheel/api/state resolves it (holder, asker, giver, or the one peer)
+  w.other = (s) => s.peer_label || "the other machine";
+  // POST a wheel action, then re-read the state; the page only ever shows what the state says
+  w.post = (path, body) => fetch("/wheel/api/" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+    .then((r) => r.json().catch(() => ({ error: "bad answer" }))).catch(() => ({ error: "no answer" })).then((res) => pull().then(() => res));
+  window.hubWheel = w;
+  pull();
+  setInterval(pull, 15000);
+}
+/* Pages do not link chrome.css, so the segment carries its own rules (wheel-chip option C). */
+const WHEEL_CSS = `:root { --wbx-warn-ink: color-mix(in oklab, var(--warn) 58%, black); }
+[data-surface="dark"] { --wbx-warn-ink: color-mix(in oklab, var(--warn) 70%, white); }
+.wbx-g { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.wbx-c { display: inline-flex; align-items: center; gap: 6px; color: var(--fg); text-decoration: none; }
+.wbx-c .wbx-g { width: 15px; height: 15px; color: var(--good); }
+.wbx-c b { font-weight: 600; }
+.wbx-c span { color: var(--wbx-warn-ink); font-weight: 600; }
+.wbx-c.is-view .wbx-g { color: var(--warn); }
+.wbx-c-dock { display: none; order: 6; align-items: center; gap: 6px; height: 44px; padding: 0 6px; color: var(--fg); text-decoration: none; font: 600 var(--fs-footnote)/1.1 var(--font); }
+.wbx-c-dock .wbx-g { color: var(--good); }
+.wbx-c-dock span { font-weight: 500; color: var(--fg-dim); }
+.wbx-c-dock.is-view .wbx-g { color: var(--warn); }
+.wbx-c-dock.is-view span { color: var(--wbx-warn-ink); }
+@media (max-width: 900px) { .wbx-c { display: none; } .wbx-c-dock { display: inline-flex; } }
+.wbx-q { font: 600 var(--fs-headline)/1.25 var(--font); color: var(--fg); }
+.wbx-sub { font: 500 var(--fs-footnote)/1.4 var(--font); color: var(--fg-dim); }
+.wbx-act { display: flex; gap: 8px; flex-wrap: wrap; }
+.wbx-act .hub-btn { height: 36px; white-space: nowrap; }
+.wbx-toast.hub-toast { left: 50%; bottom: 58px; transform: translateX(-50%); z-index: 30; gap: 12px; min-height: 56px; padding: 6px 6px 6px 16px; white-space: nowrap; }
+.wbx-toast > .wbx-g { color: var(--accent); }
+.wbx-toast .wbx-act { flex: none; flex-wrap: nowrap; }
+.wbx-toast .wbx-sub { margin-left: -4px; }
+.wbx-toast .wbx-ph { display: none; }
+@media (max-width: 900px) {
+  .wbx-act .hub-btn { flex: 1 1 0; height: 44px; }
+  .wbx-toast.hub-toast { left: 12px; right: 12px; bottom: 88px; transform: none; display: grid; grid-template-columns: auto 1fr; row-gap: 12px; column-gap: 10px; padding: 14px; border-radius: 28px; white-space: normal; }
+  .wbx-toast .wbx-sub { margin: 0; grid-column: 2; }
+  .wbx-toast .wbx-act { grid-column: 1 / -1; }
+  .wbx-toast .wbx-ph { display: inline; }
+  .wbx-toast .wbx-lg { display: none; }
+}`;
+if (!document.getElementById("wheel-css")) {
+  const st = document.createElement("style"); st.id = "wheel-css"; st.textContent = WHEEL_CSS; document.head.appendChild(st);
+}
+function useWheel() {
+  const [s, setS] = useState(window.hubWheel.state);
+  useEffect(() => window.hubWheel.subscribe(setS), []);
+  return s;
+}
+const WHEEL_GLYPH = (
+  <svg className="wbx-g" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="6.6" /><circle cx="9" cy="9" r="1.9" /><path d="M9 10.9v4.7M7.2 8.5 2.6 7.3M10.8 8.5l4.6-1.2" /></svg>
+);
+function WheelSegment({ dock }) {
+  const s = useWheel();
+  if (!s || !s.holder_label) return null;
+  const view = !s.holds;
+  const cls = (dock ? "wbx-c-dock" : "wbx-c") + (view ? " is-view" : "");
+  return dock ? (
+    <a className={cls} href="/machines/?tab=wheel">{WHEEL_GLYPH}<b>{s.holder_label}</b>{view ? <span>view only</span> : <span>has the wheel</span>}</a>
+  ) : (
+    <a className={cls} href="/machines/?tab=wheel">{WHEEL_GLYPH}<b>{s.holder_label + " has the wheel"}</b>{view ? <span>view only here</span> : null}</a>
+  );
+}
+
+/* The handover toast (wheel-handover-prompt option E): on every page of the holder while an ask waits.
+   It shows only what the state says: once the state shows the answer (releasing, or the ask gone) it is gone. */
+function WheelToast() {
+  const s = useWheel();
+  const [busy, setBusy] = useState(false);
+  if (!s || !s.holds || !s.ask || s.state !== "idle") return null;
+  const answer = (path) => { setBusy(true); window.hubWheel.post(path).finally(() => setBusy(false)); };
+  const m = Math.floor((Date.now() - new Date(s.ask.at).getTime()) / 60000);
+  return (
+    <div className="hub-toast wbx-toast" role="alert">
+      {WHEEL_GLYPH}
+      <span className="wbx-q">{window.hubWheel.other(s)} wants the wheel<span className="wbx-ph">. Hand over?</span></span>
+      <span className="wbx-sub"><span className="wbx-lg">{"· waits for running jobs, then sends"}</span><span className="wbx-ph">{(m >= 1 ? `Asked ${m} min ago` : "Asked just now") + " · this machine finishes its jobs, sends its data, then goes view only"}</span></span>
+      <div className="wbx-act">
+        <button type="button" className="hub-btn" disabled={busy} onClick={() => answer("keep")}>Keep it</button>
+        <button type="button" className="hub-btn hub-btn--accent" disabled={busy} onClick={() => answer("handover")}>Hand over</button>
+      </div>
+    </div>
   );
 }
 
@@ -770,6 +954,7 @@ function StatusInner({ children, nodes }) {
   return (
     <>
       <span className="clock">{t}</span>
+      <WheelSegment />
       <span className="ambient">{`${day} · ${mon} ${now.getDate()} · week ${wk} · day ${doy}/${daysInYear}`}</span>
       {children}
       {nodes ? <span className="status-ctx" ref={ctx} /> : null}
@@ -817,6 +1002,12 @@ function mount() {
     foot.textContent = "";
     const root = ReactDOM.createRoot(foot);
     ReactDOM.flushSync(() => root.render(<StatusInner nodes={nodes} />));
+  }
+  if (!document.getElementById("wheel-toast-root")) {
+    const spot = document.createElement("div");
+    spot.id = "wheel-toast-root";
+    document.body.appendChild(spot);
+    ReactDOM.createRoot(spot).render(<WheelToast />);
   }
   const pickerSpot = document.querySelector("[data-theme-picker]");
   if (pickerSpot) {

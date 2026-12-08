@@ -33,7 +33,10 @@ a { color: var(--accent); text-decoration: none; }
   border: 1px solid var(--accent); border-radius: var(--r-pill); color: var(--accent);
 }
 
-.spine { max-width: 880px; margin: 0 auto; position: relative; }
+/* flow-root keeps the past toggle's bottom margin inside the spine: without it the margin
+   collapsed out through the empty past list, so the page jumped 20px the instant the list
+   mounted (open) or unmounted (close). 2026-11-11 mark "glitches when hovered and clicked". */
+.spine { max-width: 880px; margin: 0 auto; position: relative; display: flow-root; }
 
 /* ── one node = [ when | rail | card ] ──────────────────────────────────── */
 .node {
@@ -144,8 +147,10 @@ a { color: var(--accent); text-decoration: none; }
   margin: var(--s-3) 0 var(--s-5); padding: 0;
   font-size: var(--fs-caption); letter-spacing: .1em; text-transform: uppercase; color: var(--fg-mute);
 }
-.past-toggle::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.past-toggle::after { content: ""; flex: 1; height: 1px; background: var(--line); transition: background 140ms ease; }
+.past-toggle { transition: color 140ms ease; cursor: pointer; }
 .past-toggle:hover { color: var(--fg); }
+.past-toggle:hover::after { background: var(--line-strong); }
 .past-caret { transition: transform 140ms ease; display: inline-block; }
 .past-toggle[aria-expanded="true"] .past-caret { transform: rotate(90deg); }
 
@@ -171,7 +176,10 @@ a { color: var(--accent); text-decoration: none; }
 @keyframes toast-in { from { opacity: 0; transform: translateX(-50%) translateY(10px); } }
 .toast:not([hidden]) { animation: toast-in 220ms var(--e-out-quint) both; }
 
-.past-toggle:active, .spine-empty-cta:active { transform: scale(.96); }
+/* The past toggle is a full-width row, so scaling it snapped both ends 18px inward on
+   press; only the caret takes the press. */
+.spine-empty-cta:active { transform: scale(.96); }
+.past-toggle:active .past-caret { scale: .8; }
 
 /* The one repeating thing on the page, and only when a trip is actually running:
    the spine dot for the trip you are on. */
@@ -185,7 +193,8 @@ a { color: var(--accent); text-decoration: none; }
   .node-card, .past-caret { transition: none; }
   .node-card:hover { transform: none; }
   .toast:not([hidden]), .node.is-now .node-rail::after { animation: none; }
-  .past-toggle:active, .spine-empty-cta:active { transform: none; }
+  .spine-empty-cta:active { transform: none; }
+  .past-toggle:active .past-caret { scale: none; }
 }
 
 /* Same Chase mark the trip page uses — the landing card renders priceText too,
@@ -195,3 +204,57 @@ a { color: var(--accent); text-decoration: none; }
   width: .82em; height: .82em; fill: #117aca;
   vertical-align: -.06em; margin-right: .18em;
 }
+
+/* ── LIQUID LOOK: poster type on a clear glass slab ──────────────────────────
+   Workbench pick 2026-11-11 (set trips-landing-retaste, "Poster type on the glass
+   slab", mark 2026-11-11-052029 #1). Same layout and DOM as above; only the look.
+   Scoped under #landing so it outranks liquid.css's shared card fill and shadow. */
+:root[data-theme="liquid"] #landing {
+  & .node { grid-template-columns: 128px 28px minmax(0,1fr); }
+  & .when-n { font-size: var(--fs-large-title); font-weight: 100; letter-spacing: -.06em; }
+  & .when-u { text-transform: none; letter-spacing: 0; font-size: var(--fs-footnote); font-weight: 500; color: var(--fg-dim); margin-top: 4px; }
+  & .node.is-past .when-n { font-size: var(--fs-large-title); }
+  & .node-rail::before { width: 2px; border-radius: 2px; background: linear-gradient(to bottom, color-mix(in srgb, var(--fg) 24%, transparent), color-mix(in srgb, var(--fg) 6%, transparent)); }
+  & .node-rail::after { top: 34px; width: 11px; height: 11px; margin-left: -5.5px; border-width: 2px; }
+  & .node.is-next .node-rail::after { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent), 0 0 16px var(--accent); }
+  & .node-card { position: relative; border: 0; border-radius: 24px; padding: 26px 30px 24px; box-shadow: var(--lg-rim), 0 10px 30px rgba(0,0,0,.22); }
+  & .node-card::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--lg-spec); opacity: .35; pointer-events: none; }
+  & .node.is-next .node-card { border: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), var(--lg-rim), 0 12px 36px color-mix(in srgb, var(--accent) 22%, transparent); }
+  & .node-card:hover { transform: translateY(-2px); }
+  & .node.is-past .node-card { opacity: .78; box-shadow: var(--lg-rim); }
+  & .card-name { font-size: var(--fs-large-title); font-weight: 800; letter-spacing: -.04em; line-height: 1; }
+  & .node.is-past .card-name { font-size: var(--fs-title); font-weight: 700; }
+  & .card-where { font-size: var(--fs-subhead); color: var(--fg-dim); margin-top: 8px; }
+  & .card-dates { margin-top: 18px; font-size: var(--fs-body); }
+  & .card-dates b { font-weight: 700; }
+  & .card-next { margin-top: 6px; font-size: var(--fs-subhead); }
+  & :is(.card-next-l, .stat-l) { text-transform: none; letter-spacing: 0; font-size: var(--fs-caption); color: var(--fg-dim); }
+  & .card-stats { border-top: 0; padding-top: 0; margin-top: 18px; gap: 22px; row-gap: 12px; }
+  & .stat { flex-direction: column; align-items: flex-start; gap: 1px; }
+  & .stat-n { font-size: var(--fs-title); font-weight: 700; letter-spacing: -.02em; }
+  & .pip { height: 30px; gap: 7px; padding: 0 13px 0 11px; text-transform: none; letter-spacing: 0; font-size: var(--fs-footnote); font-weight: 500;
+    background: var(--lg-vib); color: var(--fg-dim); box-shadow: var(--lg-rim); }
+  & .pip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--fg-faint); }
+  & .pip.on { background: var(--lg-vib); color: var(--fg); font-weight: 600; }
+  & .pip.on::before { background: var(--good); box-shadow: 0 0 8px var(--good); }
+  & .past-toggle { text-transform: none; letter-spacing: 0; font-size: var(--fs-footnote); font-weight: 600; color: var(--fg-dim); margin: 8px 0 24px; }
+  & .past-toggle::after { background: linear-gradient(to right, color-mix(in srgb, var(--fg) 18%, transparent), transparent); }
+  @media (max-width: 700px) {
+    & .node { grid-template-columns: 62px 16px minmax(0,1fr); }
+    & .when-n { font-size: var(--fs-large-title); }
+    & .node.is-past .when-n { font-size: var(--fs-title); }
+    & .node-rail::after { top: 22px; }
+    & .node-card { padding: 18px 18px 16px; border-radius: 20px; }
+    & .card-name { font-size: var(--fs-title); }
+    & .node.is-past .card-name { font-size: var(--fs-title); }
+    & .card-dates { font-size: var(--fs-subhead); }
+    & .card-stats { gap: 16px; }
+    /* wraps at its spaces ("$192.77 +" / "33,000"): nowrap ran the money stat past the card at 320 */
+    & .stat { min-width: 0; }
+    & .stat-n { font-size: var(--fs-body); }
+    & .card-next-l { white-space: nowrap; }
+    & .card-stats > .card-pips { flex-basis: 100%; gap: 5px; }
+    & .pip { padding: 0 9px 0 8px; gap: 5px; font-size: var(--fs-caption); }
+  }
+}
+@media (prefers-reduced-motion: reduce) { :root[data-theme="liquid"] #landing .node-card:hover { transform: none; } }

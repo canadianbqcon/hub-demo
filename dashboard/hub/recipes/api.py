@@ -28,16 +28,27 @@ bp = Blueprint(
 _DETAIL_ONLY = ("directions", "notes", "ingredients")
 
 
+def _shell() -> dict:
+    # Same shell context as /clash/ and /armory/ (topbar module menu and status dots);
+    # cosmetic, so a failure renders the page without it.
+    try:
+        from gaming.api import _connectors
+        from hub_modules import MODULES
+        return {"modules": MODULES, "connectors": _connectors()}
+    except Exception:
+        return {"modules": [], "connectors": {}}
+
+
 @bp.route("/")
 def index():
-    return render_template("recipes.html", view="index", slug="")
+    return render_template("recipes.html", view="index", slug="", **_shell())
 
 
 @bp.route("/<slug>")
 def detail(slug: str):
     if store.get(slug) is None:
-        return render_template("recipes.html", view="detail", slug=slug), 404
-    return render_template("recipes.html", view="detail", slug=slug)
+        return render_template("recipes.html", view="detail", slug=slug, **_shell()), 404
+    return render_template("recipes.html", view="detail", slug=slug, **_shell())
 
 
 @bp.route("/api/index")

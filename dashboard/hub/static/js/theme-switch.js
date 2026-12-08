@@ -625,11 +625,23 @@
     var js = document.createElement("script"); js.src = "/static/js/liquid-scrollbar.js";
     document.head.append(css, js);
   }
+  /* liquid's select menu (hub-glass-dropdown pick A): its css is in components.css, the script acts only under liquid */
+  function mountSelect() {
+    var js = document.createElement("script"); js.src = "/static/js/liquid-select.js";
+    document.head.append(js);
+  }
+  /* one hover tooltip for every title= (hub-tooltip pick A); its css is in components.css */
+  function mountTooltip() {
+    var js = document.createElement("script"); js.src = "/static/js/hub-tooltip.js";
+    document.head.append(js);
+  }
 
   function autoMount() {
     injectCss();
     injectUniversalCss();
     mountScrollbar();
+    mountSelect();
+    mountTooltip();
     watchScroll();
     mountLenses();
     window.addEventListener("load", mountLenses, { once: true });

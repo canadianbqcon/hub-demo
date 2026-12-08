@@ -17,8 +17,8 @@
   <!-- webfonts: same-origin stylesheet carrying both themes' faces (see work.html). -->
   <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
   <link rel="stylesheet" href="/static/css/chrome.css?v=12" />
-  <link rel="stylesheet" href="/gaming/static/gaming.css?v=2" />
-{% for c in css %}  <link rel="stylesheet" href="/clash/static/{{ c }}?v=5" />
+  <link rel="stylesheet" href="/gaming/static/gaming.css?v=3" />
+{% for c in css %}  <link rel="stylesheet" href="/clash/static/{{ c }}?v=6" />
 {% endfor %}  <link rel="stylesheet" href="/static/css/base.css?v=6">
   <link rel="stylesheet" href="/static/css/components.css?v=5">
   <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2" />
@@ -37,6 +37,6 @@
        back button next to React's. defer restores the original order. -->
   <script defer src="/jsx/static/js/topbar.jsx"></script>
   <script defer src="/jsx/static/js/chrome.jsx?v=12"></script>
-{% for j in js %}  <script defer src="/jsx/clash/frontend/static/{{ j }}?v=10"></script>
+{% for j in js %}  <script defer src="{{ '/jsx/clash/frontend/static/' if j.endswith('.jsx') else '/clash/static/' }}{{ j }}?v=11"></script>
 {% endfor %}</body>
 </html>

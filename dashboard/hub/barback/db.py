@@ -340,6 +340,15 @@ _AREA_BY_PREFIX = {
 }
 _SWEEP_ORDER = ["Front room", "Back room", "Freezer", "Alcohol room", "Bar"]
 _UNSORTED = "Unsorted"
+# The walk inside those areas, his order (mark 2026-11-11-081909 #1): right fridge,
+# left fridge, keg fridge, lowboy, back rack, metal shelf. Unlisted heads follow, A-Z.
+_STOP_ORDER = ["Right fridge", "Left fridge", "Keg fridge", "Back fridge", "Lowboy",
+               "Back rack", "Left metal shelf", "Right metal shelf"]
+
+
+def _stop_key(location: str) -> tuple:
+    head = location.split("·")[0].strip()
+    return (_STOP_ORDER.index(head) if head in _STOP_ORDER else len(_STOP_ORDER), location)
 
 
 def _area_for(location: str | None) -> str:
@@ -394,7 +403,7 @@ def grab_sweep(run_id: int) -> dict:
                                                     if a["area"] != _UNSORTED else 99,
                                                     a["area"]))
     for a in ordered:
-        a["stops"] = sorted(a["stops"].values(), key=lambda s: s["location"])
+        a["stops"] = sorted(a["stops"].values(), key=lambda s: _stop_key(s["location"]))
     return {
         "areas": ordered,
         "units": sum(a["units"] for a in ordered),

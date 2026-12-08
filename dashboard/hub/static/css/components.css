@@ -18,6 +18,15 @@
    promoted 2026-09-16 onward. plan: docs/archive/plans/2026-09-16-hub-component-library-stage-2.md
 */
 
+/* Text stays inside its chip or card at any window width (wiki dashboard-responsive-layout rule 6).
+   A card or chip may shrink below its text's one-line width and long words break instead of
+   spilling past the edge; a one-line pill clips at its own edge. :where() keeps this at zero
+   specificity, so a part that ellipsizes or sets its own min-width still wins. Shared parts only:
+   a [class*=card] sweep shrank fixed labels inside module cards into their neighbours (trips
+   "first up", 2026-11-13), so a module card keeps its own rule. */
+:where(.hub-card, .hub-plate-card) { min-width: 0; overflow-wrap: anywhere; }
+:where(.hub-pill, .hub-tag) { min-width: 0; max-width: 100%; overflow: hidden; }
+
 /* ---------------- modal, form variants ----------------
    base.css owns the dialog itself. these are the three parts a FORM dialog needs
    and a confirm dialog does not, promoted out of trips.css 2026-09-16 where they
@@ -344,6 +353,8 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    fades it on a class. promoted 2026-09-16. */
 .hub-toast { position: fixed; border: 1px solid var(--line-strong); border-radius: var(--r-card); font-size: var(--fs-footnote); box-shadow: var(--modal-shadow); }
 .hub-toast[hidden] { display: none; }
+/* the wheel notice early-fetch.js raises on any page: pinned bottom centre, same ground as the module toasts */
+.hub-toast[data-wheel] { left: 50%; bottom: 54px; transform: translateX(-50%); background: var(--bg-elev-2); padding: 8px 16px; z-index: 9999; }
 
 /* ---------------- empty state ----------------
    the line a pane shows when it has nothing to list: centred, italic, faint,
@@ -1142,7 +1153,8 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    own detail (hub-col-list-sub) sits under it rather than behind a hover. */
 .hub-col-list { display: flex; flex-direction: column; gap: 5px; list-style: none; }
 .hub-col-list li { font-size: var(--fs-footnote); font-weight: 500; color: var(--fg-mute); line-height: 1.5; }
-.hub-col-list-k { color: var(--fg-dim); }
+/* a key is a word or two: the card guard's overflow-wrap:anywhere broke "Contact" one letter per line at 360 */
+.hub-col-list-k { color: var(--fg-dim); overflow-wrap: normal; }
 .hub-col-list-k::after { content: ":"; margin-right: 0.4em; }
 .hub-col-list-v { color: var(--fg); }
 .hub-col-list-sub {
@@ -1643,3 +1655,94 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 .hub-lf-opt.is-zero, .hub-lf-opt.is-zero .hub-lf-n { color: var(--fg-ghost); }
 .hub-lf-opt.is-zero.is-on .hub-lf-box { background: none; border-color: var(--accent); opacity: .35; }
 .hub-lf-n { color: var(--fg-dim); font-variant-numeric: tabular-nums; }
+
+/* liquid select: Workbench set hub-glass-dropdown, pick A. Under liquid, every plain <select>
+   opens liquid-select.js's glass pop-up over its value instead of the OS popup; other themes keep
+   the native one. The trigger restyle is wrapped in :where() so it has no specificity: a page
+   that styles its own select keeps its look and still gets the glass menu.
+   Menu glass follows wiki/patterns/apple-liquid-glass-pattern.md: regular frosted, near-opaque,
+   rows use vibrant fills (no glass on glass). promoted 2026-11-11. */
+:root {
+  --sel-glass: rgba(38,38,42,.72); --sel-glass-solid: rgba(38,38,42,.96);
+  --sel-rim: inset 0 0 0 .5px rgba(255,255,255,.16), inset 0 1px 0 rgba(255,255,255,.2);
+  --sel-shadow: 0 22px 56px rgba(0,0,0,.55), 0 3px 10px rgba(0,0,0,.35);
+  --sel-spec: linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,0) 38%);
+  --sel-fg: #fff; --sel-dim: rgba(235,235,245,.6); --sel-tint: #0a84ff;
+  --sel-updown: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='12'><path d='M1 4.5l3-3 3 3M1 7.5l3 3 3-3' fill='none' stroke='%238e8e93' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+}
+:root[data-surface="light"] {
+  --sel-glass: rgba(250,250,252,.74); --sel-glass-solid: rgba(250,250,252,.97);
+  --sel-rim: inset 0 0 0 .5px rgba(0,0,0,.1), inset 0 1px 0 rgba(255,255,255,.9);
+  --sel-shadow: 0 22px 56px rgba(0,0,0,.18), 0 3px 10px rgba(0,0,0,.08);
+  --sel-spec: linear-gradient(180deg, rgba(255,255,255,.5), rgba(255,255,255,0) 38%);
+  --sel-fg: #000; --sel-dim: rgba(60,60,67,.6); --sel-tint: #007aff;
+}
+/* the trigger: a pop-up button, up/down chevrons. color: inherit + currentColor mixes, so it
+   reads on a dark card in the light surface too */
+:where(:root[data-theme="liquid"] select:not([multiple]):not([size])) {
+  appearance: none; -webkit-appearance: none; cursor: pointer; color: inherit; font: inherit;
+  min-height: 32px; padding: 0 28px 0 11px; border: 0; border-radius: 8px; outline: 0;
+  background: color-mix(in srgb, currentColor 16%, transparent) var(--sel-updown) no-repeat right 11px center;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, currentColor 14%, transparent), 0 1px 2px rgba(0,0,0,.3);
+  text-overflow: ellipsis; white-space: nowrap; overflow: hidden; transition: box-shadow .15s, transform .1s;
+}
+:where(:root[data-theme="liquid"] select:not([multiple]):not([size])):active { transform: scale(.97); }
+:where(:root[data-theme="liquid"] select:not([multiple]):not([size])):focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--sel-tint) 55%, transparent); }
+/* the menu */
+.hub-select-menu { position: fixed; z-index: 2147483000; box-sizing: border-box; display: flex; flex-direction: column; padding: 5px; border-radius: 11px;
+  color: var(--sel-fg); font: 400 var(--fs-subhead)/1.25 var(--font-body, -apple-system, system-ui, sans-serif);
+  background: var(--sel-spec), var(--sel-glass); -webkit-backdrop-filter: blur(28px) saturate(190%); backdrop-filter: blur(28px) saturate(190%);
+  box-shadow: var(--sel-rim), var(--sel-shadow);
+  transition: opacity .2s cubic-bezier(.45,0,.2,1), transform .2s cubic-bezier(.45,0,.2,1); }
+.hub-select-menu.is-pre { opacity: 0; transform: scale(.94); pointer-events: none; }
+.hub-select-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; max-height: 340px; }
+.hub-select-row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 14px 4px 8px; border-radius: 6px; cursor: default; user-select: none; white-space: nowrap; }
+.hub-select-row.is-off { opacity: .4; }
+.hub-select-row.is-active { background: var(--sel-tint); color: #fff; }
+.hub-select-check { width: 14px; flex: none; display: grid; place-items: center; visibility: hidden; color: var(--sel-tint); }
+.hub-select-row.is-active .hub-select-check { color: #fff; }
+.hub-select-row[aria-selected="true"] .hub-select-check { visibility: visible; }
+.hub-select-row[aria-selected="true"] .hub-select-label { font-weight: 600; }
+.hub-select-group { padding: 8px 12px 4px 30px; font-size: var(--fs-caption); font-weight: 600; color: var(--sel-dim); }
+@media (prefers-reduced-motion: reduce) { .hub-select-menu { transition: opacity .15s; } .hub-select-menu.is-pre { transform: none; } }
+@media (prefers-contrast: more) { .hub-select-menu { background: var(--sel-glass-solid); box-shadow: inset 0 0 0 1px var(--sel-fg), var(--sel-shadow); } }
+@media (prefers-reduced-transparency: reduce) { .hub-select-menu { background: var(--sel-glass-solid); } }
+@media (forced-colors: active) { .hub-select-menu { border: 1px solid CanvasText; } .hub-select-row.is-active { outline: 2px solid Highlight; } }
+
+/* ===== hub tooltip: the one hover popup for every title= (Workbench set hub-tooltip, pick A "Frost glass bubble").
+   Drawn by static/js/hub-tooltip.js, loaded on every page by theme-switch.js. Liquid's thick glass; other
+   themes and the reduced-transparency / more-contrast blocks in liquid.css fall back to the solid elevated fill. ===== */
+.hub-tip {
+  position: fixed; z-index: 2147483000; left: -9999px; top: 0; pointer-events: none; opacity: 0;
+  max-width: min(320px, calc(100vw - 16px)); padding: 6px 11px; border-radius: 10px;
+  font: var(--fs-footnote)/1.35 var(--font-body, system-ui); color: var(--fg); overflow-wrap: anywhere;
+  background: var(--lg-thick-fill, var(--bg-elev));
+  backdrop-filter: blur(var(--lg-thick-blur, 0px)) saturate(var(--lg-thick-sat, 100%));
+  -webkit-backdrop-filter: blur(var(--lg-thick-blur, 0px)) saturate(var(--lg-thick-sat, 100%));
+  border: 1px solid var(--lg-edge, var(--line));
+  box-shadow: var(--lg-thick-rim, 0 0 0 transparent), 0 8px 24px rgba(0,0,0,.35);
+  transform: scale(var(--lg-materialize, .96)); transform-origin: 50% 100%;
+  transition: opacity .12s ease, transform .12s ease;
+}
+.hub-tip[data-side="below"] { transform-origin: 50% 0; }
+.hub-tip.is-on { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .hub-tip { transition: opacity .12s; transform: none; } }
+@media (forced-colors: active) { .hub-tip { border: 1px solid CanvasText; background: Canvas; color: CanvasText; } }
+
+/* The module hover cards wear the same glass outside; content, size and placement stay each module's
+   (Workbench check hub-tooltip-modules): forge .hovercard (builder + build overlay), finances .chart-tip,
+   idle slayer .tt, Leaflet's .leaflet-tooltip. :is() counts as its most specific entry (.buildov .hovercard),
+   so this outranks each module's own rule whatever the load order. The appear uses `scale`, not `transform`,
+   because Leaflet places its tooltip with transform. No color here: each card keeps its own ink. */
+:root :is(.hovercard, .buildov .hovercard, .chart-tip, .tt, .leaflet-tooltip) {
+  background: var(--lg-thick-fill, var(--bg-elev));
+  backdrop-filter: blur(var(--lg-thick-blur, 0px)) saturate(var(--lg-thick-sat, 100%));
+  -webkit-backdrop-filter: blur(var(--lg-thick-blur, 0px)) saturate(var(--lg-thick-sat, 100%));
+  border: 1px solid var(--lg-edge, var(--line)); border-radius: 10px;
+  box-shadow: var(--lg-thick-rim, 0 0 0 transparent), 0 8px 24px rgba(0,0,0,.35);
+  transition: opacity .12s ease, scale .12s ease;
+}
+:root .chart-tip { transition: left 120ms ease-out, opacity .12s ease, scale .12s ease; }
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style { :root :is(.hovercard, .buildov .hovercard, .chart-tip, .tt, .leaflet-tooltip) { opacity: 0; scale: var(--lg-materialize, .96); } }
+}
