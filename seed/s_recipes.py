@@ -117,7 +117,7 @@ def seed(con, rnd, persona):
 def files(root, rnd, persona):
     d = root / "recipes"
     d.mkdir(parents=True, exist_ok=True)
-    for i, (slug, title, cats, serv, prep, cook, diff, src, ing, steps, notes) in enumerate(R):
+    for _i, (slug, title, cats, serv, prep, cook, diff, src, ing, steps, notes) in enumerate(R):
         fm = ["---", "type: recipe", f'title: "{title}"', "rating: 5", f'servings: "{serv}"', f'prep_time: "{prep}"']
         if cook:
             fm.append(f'cook_time: "{cook}"')

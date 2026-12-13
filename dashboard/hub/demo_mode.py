@@ -103,7 +103,7 @@ def _cut_network() -> None:
         h = host.decode() if isinstance(host, bytes) else (host or "")
         if SELF_HOST and h == SELF_HOST:
             res = real_gai(host, *a, **kw)
-            _self_ips.update(r[4][0] for r in res)
+            _self_ips.update(str(r[4][0]) for r in res)
             return res
         if not _loopback((h,)):
             log(f"refused lookup {h!r}")
@@ -319,10 +319,10 @@ def _materialize(con: sqlite3.Connection, now: dt.datetime) -> None:
         for c in cols:
             # keyed on the value, not rowid, so WITHOUT ROWID tables work too
             vals = [r[0] for r in con.execute(
-                f'SELECT DISTINCT "{c}" FROM "{t}" WHERE typeof("{c}")=\'text\' AND "{c}" LIKE \'%@%\'')]
+                f'SELECT DISTINCT "{c}" FROM "{t}" WHERE typeof("{c}")=\'text\' AND "{c}" LIKE \'%@%\'')]  # noqa: S608  # identifiers read from the demo DB's own schema
             for val in vals:
                 if _OFFSET.search(val):
-                    con.execute(f'UPDATE "{t}" SET "{c}"=? WHERE "{c}"=?', (_OFFSET.sub(sub, val), val))
+                    con.execute(f'UPDATE "{t}" SET "{c}"=? WHERE "{c}"=?', (_OFFSET.sub(sub, val), val))  # noqa: S608  # identifiers read from the demo DB's own schema
 
 
 # The day the seeder dates its files from; must equal seed/sysdata_wb.ANCHOR.
@@ -586,7 +586,8 @@ def _demo_week_events(days: int = 7, days_back: int = 0) -> list[dict]:
                     "end": {"date": (day + dt.timedelta(days=1)).isoformat()}}
         else:
             # each its own offset, so a week across a DST change stays on the clock
-            at = lambda hm: dt.datetime.combine(day, dt.time.fromisoformat(hm)).astimezone().isoformat()
+            def at(hm):
+                return dt.datetime.combine(day, dt.time.fromisoformat(hm)).astimezone().isoformat()  # noqa: B023  # called within the same iteration
             span = {"start": {"dateTime": at(start)}, "end": {"dateTime": at(end)}}
         # the Hub tints from _color, which the real fetch resolves to Google's hex
         out.append(gcal._week_event_row({"id": f"demo-ev-{i}", "summary": title, "location": loc,

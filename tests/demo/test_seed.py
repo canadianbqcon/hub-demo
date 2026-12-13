@@ -5,6 +5,7 @@ Seeds twice into freshly migrated scratch databases. Not the export's
 demo-vault/data: any app boot (the matrix test, a server) resets that folder
 from pristine, so it is no longer empty.
 """
+import importlib
 import os
 import sqlite3
 import subprocess
@@ -16,7 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SEED_DIR = ROOT / "seed"
 sys.path.insert(0, str(SEED_DIR))
-import seed  # noqa: E402
+seed = importlib.import_module("seed")  # by name: the directory is put on sys.path just above
 
 # Export-time tests: under DEMO_MODE the app's process cut (loaded by the matrix
 # test in the same run) refuses the migrate subprocess these need.
@@ -56,7 +57,7 @@ def dump(db: Path) -> list[str]:
     con = sqlite3.connect(db)
     try:
         # schema_migrations stamps the migrate run's clock, not the seeder's
-        return [l for l in con.iterdump() if "schema_migrations" not in l]
+        return [ln for ln in con.iterdump() if "schema_migrations" not in ln]
     finally:
         con.close()
 

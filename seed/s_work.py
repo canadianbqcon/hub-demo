@@ -248,4 +248,4 @@ def _stamp(con, token):
     for (t,) in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'schema_migrations'").fetchall():
         for r in con.execute(f'PRAGMA table_info("{t}")').fetchall():
             if "datetime('now')" in str(r[4]):
-                con.execute(f'UPDATE "{t}" SET "{r[1]}"=? WHERE "{r[1]}" NOT LIKE \'@%\'', (token,))
+                con.execute(f'UPDATE "{t}" SET "{r[1]}"=? WHERE "{r[1]}" NOT LIKE \'@%\'', (token,))  # noqa: S608  # identifiers are seed-script literals or schema names, values bound

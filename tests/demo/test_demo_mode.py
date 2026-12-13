@@ -80,7 +80,7 @@ def test_processes_refused():
     with pytest.raises(OSError):
         subprocess.run(["ls"])
     with pytest.raises(OSError):
-        os.system("true")
+        os.system("true")  # noqa: S605  # fixed literal; the test asserts demo mode refuses it
 
 
 def test_node_transpile_allowed():
@@ -103,7 +103,7 @@ def test_path_escape_400(client):
 def page_routes():
     out = []
     for rule in app.url_map.iter_rules():
-        if ("GET" in rule.methods and not rule.arguments and "/api/" not in rule.rule
+        if ("GET" in (rule.methods or ()) and not rule.arguments and "/api/" not in rule.rule
                 and "static" not in rule.endpoint and not rule.rule.startswith("/apply")):
             out.append(rule.rule)
     return sorted(out)

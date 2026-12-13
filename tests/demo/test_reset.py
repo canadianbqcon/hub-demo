@@ -9,6 +9,7 @@ import sqlite3
 import sys
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 from flask import Flask
@@ -240,7 +241,7 @@ def test_deferral_keeps_a_failed_state_closed(vault):
 
 def test_reset_clears_recipes_sweep_throttle(vault, monkeypatch):
     import types
-    store = types.ModuleType("recipes.store")
+    store: Any = types.ModuleType("recipes.store")  # a stand-in that carries the cache fields
     store._cache, store._stamps, store._last_sweep = {}, {}, 123.0
     monkeypatch.setitem(sys.modules, "recipes.store", store)
     assert demo_mode.reset(DAY1)

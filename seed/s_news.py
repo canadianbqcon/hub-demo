@@ -204,7 +204,7 @@ def seed(cons, rnd, p):
                  body if i == 0 or src is None or src[4] != "primary" else "", times[i], times[i], cid[key])).lastrowid
             if key in ("rate", "jobs", "budget", "floods", "subway", "model", "housing") and i == 0:
                 art_items.append((iid, title, body))
-    for iid, title, body in art_items:
+    for iid, _title, body in art_items:
         paras = [body, "Analysts and officials offered differing readings of what comes next, and several groups said they would "
                  "wait for more data before changing course.",
                  "Further details are expected later this week."]
@@ -247,4 +247,4 @@ def _stamp(con, token):
     for (t,) in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'schema_migrations'").fetchall():
         for r in con.execute(f'PRAGMA table_info("{t}")').fetchall():
             if "datetime('now')" in str(r[4]):
-                con.execute(f'UPDATE "{t}" SET "{r[1]}"=? WHERE "{r[1]}" NOT LIKE \'@%\'', (token,))
+                con.execute(f'UPDATE "{t}" SET "{r[1]}"=? WHERE "{r[1]}" NOT LIKE \'@%\'', (token,))  # noqa: S608  # identifiers are seed-script literals or schema names, values bound

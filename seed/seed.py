@@ -54,7 +54,7 @@ def run(out: Path) -> None:
         src.close()
         dst.close()
     for mod in load_modules():
-        rnd = random.Random(f"{persona.SEED}-{mod.__name__}")
+        rnd = random.Random(f"{persona.SEED}-{mod.__name__}")  # noqa: S311  # seeded shuffle/sample name, not security
         names = (mod.DB,) if isinstance(mod.DB, str) else tuple(mod.DB or ())
         cons = {n: connect(pristine / f"{n}.db") for n in names}
         try:

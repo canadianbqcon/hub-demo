@@ -150,7 +150,7 @@ def build():
     out, n = [], 0
     for t in T:
         mids = []
-        for m in t["msgs"]:
+        for _m in t["msgs"]:
             n += 1
             mids.append(_id(n))
         out.append((t, mids))
@@ -175,7 +175,7 @@ def seed(con, rnd, persona):
     for t, mids in build():
         tid = mids[0]
         prev = []
-        for m, mid in zip(t["msgs"], mids):
+        for m, mid in zip(t["msgs"], mids, strict=False):
             day, hr, mi, fname, faddr, body, unread, atts = m
             mine = faddr == ME[1]
             labels = [x for x in t["labels"] if x != "UNREAD"]

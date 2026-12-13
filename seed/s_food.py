@@ -110,7 +110,7 @@ def seed(c, rnd, p):
 
 def _seed(c, rnd, p):
     ahead = {}
-    for hood, (lat, lng) in HOODS.items():
+    for hood, (_lat, _lng) in HOODS.items():
         slug = f"chicago-il/{hood.lower().replace(' ', '-')}"
         ahead[hood] = slug
     city_scene = {"city": [
@@ -162,7 +162,8 @@ def _seed(c, rnd, p):
                        p.d(-rnd.randint(20, 400)), q.format(dish=dish, origin=origin, extra=extra), cohort, reason, pol, axis,
                        p.d(-12)))
         lit, tot = nl, len(rows)
-        label = lambda n: "none" if n <= 0 else "thin" if n <= 2 else "moderate" if n <= 5 else "strong"
+        def label(n):
+            return "none" if n <= 0 else "thin" if n <= 2 else "moderate" if n <= 5 else "strong"
         c.execute("UPDATE places SET depth_score=?, depth_confidence=?, execution_score=?, execution_confidence=? WHERE id=?",
                   (dep, label(lit), exe, label(tot), pid))
     for area, cuisines, found, wrote in [("chicago-il/pilsen", ["Mexican"], 14, 4), ("chicago-il/albany-park", ["Korean", "Syrian", "Filipino"], 11, 4),
@@ -178,4 +179,4 @@ def _stamp(con, token):
     for (t,) in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'schema_migrations'").fetchall():
         for r in con.execute(f'PRAGMA table_info("{t}")').fetchall():
             if "datetime('now')" in str(r[4]):
-                con.execute(f'UPDATE "{t}" SET "{r[1]}"=? WHERE "{r[1]}" NOT LIKE \'@%\'', (token,))
+                con.execute(f'UPDATE "{t}" SET "{r[1]}"=? WHERE "{r[1]}" NOT LIKE \'@%\'', (token,))  # noqa: S608  # identifiers are seed-script literals or schema names, values bound

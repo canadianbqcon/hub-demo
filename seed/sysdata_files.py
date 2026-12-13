@@ -5,6 +5,7 @@ Files are copied raw by the reset (tokens in them are NOT rewritten), so dates h
 from sysdata_wb.ANCHOR.
 """
 import json
+from typing import Any
 
 from sysdata_wb import day, png, wireframe
 
@@ -131,7 +132,7 @@ ARTIFACTS = [  # (title, url, offset, category, description, favicon, tool)
 def artifacts_file():
     items = []
     for title, url, off, cat, desc, fav, tool in ARTIFACTS:
-        e = {"title": title, "url": url, "updated": day(off), "category": cat, "description": desc, "favicon": fav}
+        e: dict[str, Any] = {"title": title, "url": url, "updated": day(off), "category": cat, "description": desc, "favicon": fav}
         if tool:
             e["tool"] = True
         items.append(e)

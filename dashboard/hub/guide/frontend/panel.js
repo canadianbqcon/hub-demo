@@ -8,7 +8,7 @@
   const K = 'demo.guide', x = p.querySelector('.dg-x'), body = p.querySelector('.dg-body'),
         b = document.getElementById('demo-banner');
   let loaded = false;
-  const top = () => document.documentElement.style.setProperty('--demo-top', (b ? b.offsetHeight : 0) + 'px');
+  const top = () => document.documentElement.style.setProperty('--demo-top', `${b ? b.offsetHeight : 0}px`);
   function load() {
     loaded = true;
     fetch('/guide/panel')

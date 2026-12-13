@@ -93,13 +93,13 @@ def _fn(path, name, top):
         return "governance"
     if top in sf.FN_BY_TOP and ext in (None, ".md"):
         return sf.FN_BY_TOP[top]
-    return sf.EXT_FN.get(ext, "unclassified")
+    return sf.EXT_FN.get(ext or "", "unclassified")
 
 
 def _vault_map(con, rnd, P):
     rows = []
 
-    def walk(prefix, name_top, tree, files, parent, depth, top_fn):
+    def walk(prefix, tree, files, parent, depth, top_fn):
         count = size = 0
         for fname, fsize, lines, purpose in files:
             path = f"{prefix}{fname}" if prefix else fname
@@ -107,7 +107,7 @@ def _vault_map(con, rnd, P):
             vpath = path
             fn = _fn(vpath, fname, vpath.split("/")[0] if not vpath.startswith("vault-code/") else vpath.split("/")[1])
             slug = path[:-3] if path.startswith("wiki/") and fname.endswith(".md") else None
-            purpose = purpose or sf.EXT_LABEL.get(ext)
+            purpose = purpose or sf.EXT_LABEL.get(ext or "")
             rows.append(dict(path=vpath, parent_path=parent, name=fname, node_kind="file", wiki_type=_wiki_type(path), node_function=fn,
                              purpose=purpose, file_count=0, depth=depth, wiki_slug=slug, size=fsize, mtime=P.d(-rnd.randint(0, 40)),
                              lines=lines, ext=ext, generated=0))
@@ -115,7 +115,7 @@ def _vault_map(con, rnd, P):
             size += fsize
         for dname, (dpurpose, sub, sfiles) in tree.items():
             path = f"{prefix}{dname}"
-            c, s = walk(path + "/", dname, sub, sfiles, path, depth + 1, top_fn)
+            c, s = walk(path + "/", sub, sfiles, path, depth + 1, top_fn)
             top = path.split("/")[0] if not path.startswith("vault-code/") else path.split("/")[1]
             rows.append(dict(path=path, parent_path=parent, name=dname, node_kind="folder", wiki_type=None,
                              node_function=sf.FN_BY_TOP.get(top, top_fn), purpose=dpurpose, file_count=c, depth=depth, wiki_slug=None,
@@ -124,8 +124,8 @@ def _vault_map(con, rnd, P):
             size += s
         return count, size
 
-    vc, vs = walk("", "", sf.VAULT_TREE, sf.VAULT_ROOT_FILES, ".", 2, "knowledge")
-    cc, cs = walk("vault-code/", "", sf.CODE_TREE, sf.CODE_ROOT_FILES, "vault-code", 2, "code")
+    vc, vs = walk("", sf.VAULT_TREE, sf.VAULT_ROOT_FILES, ".", 2, "knowledge")
+    cc, cs = walk("vault-code/", sf.CODE_TREE, sf.CODE_ROOT_FILES, "vault-code", 2, "code")
     rows.append(dict(path=".", parent_path="@", name="Sam's Vault", node_kind="folder", wiki_type=None, node_function="knowledge",
                      purpose="Sam's second-brain vault: wiki knowledge, raw inputs, SQLite data and the rules that govern them.",
                      file_count=vc, depth=1, wiki_slug=None, size=vs, mtime=P.d(0), lines=None, ext=None, generated=0))
@@ -138,7 +138,7 @@ def _vault_map(con, rnd, P):
     for r in rows:
         r["generated_at"] = P.t(-1)
     cols = ["path", "parent_path", "name", "node_kind", "wiki_type", "node_function", "purpose", "file_count", "depth", "wiki_slug", "size", "mtime", "lines", "ext", "generated", "generated_at"]
-    con.executemany(f"INSERT INTO map_node ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", [tuple(r[c] for c in cols) for r in rows])
+    con.executemany(f"INSERT INTO map_node ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", [tuple(r[c] for c in cols) for r in rows])  # noqa: S608  # identifiers are seed-script literals or schema names, values bound
     for path, desc in (("wiki/concepts/budget-envelopes.md", "How Sam splits each paycheck into monthly envelopes and tops them up."),
                        ("data/tasks.db", "The planner's tasks, sections and daily briefing rows."),
                        ("vault-code/dashboard/hub/app.py", "Registers every Hub module and starts the scheduler.")):
@@ -198,7 +198,8 @@ def _automations(con, rnd, P):
                     (rid, "gmail", key, state, kind, action, target, note, op, source, ref, json.dumps(ev) if ev else None,
                      P.t(hours), P.t(decided) if decided else None, P.t(decided or hours)))
 
-    streak = lambda act, hs: [{"ts": P.t(h), "confirmed": act} for h in hs]
+    def streak(act, hs):
+        return [{"ts": P.t(h), "confirmed": act} for h in hs]
     rule(1, "datanotes.example|newsletter", "confirmed", "fixed_action", "streak", "datanotes.example|newsletter:3", "MOVE", "Newsletters", ev=streak("move", (-400, -300, -200)), decided=-190)
     rule(2, "styledash.example|promo", "proposed", "fixed_action", "streak", "styledash.example|promo:3", "DELETE", ev=streak("delete", (-300, -200, -100)))
     rule(3, "lakeshorecu.example|*", "confirmed", "files_without_asking", "approved_sender", "lakeshorecu.example", "MOVE", "Banking", hours=-500, decided=-500)
@@ -308,9 +309,9 @@ def check(cons):
 
 def files(root, rnd, P):
     out = {}
-    for key, (title, off, *_r) in wb.SPECS.items():
+    for key, (_title, off, *_r) in wb.SPECS.items():
         out[f"docs/specs/{wb.day(off)}-{key}.md"] = wb.spec_text(key).encode()
-    for key, (title, off, *_r) in wb.PLANS.items():
+    for key, (_title, off, *_r) in wb.PLANS.items():
         out[f"docs/plans/{wb.day(off)}-{key}.md"] = wb.plan_text(key).encode()
     short = {}
     for slug in wb.OPTION_SETS:

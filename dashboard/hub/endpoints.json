@@ -125,6 +125,15 @@
   "DELETE /purchases/api/projects/<int:pid>": {
     "class": "local-write"
   },
+  "DELETE /trips/api/crew-packing/<int:trip_id>/items/<int:iid>": {
+    "class": "local-write"
+  },
+  "DELETE /trips/api/crew-packing/<int:trip_id>/lists/<int:lid>": {
+    "class": "local-write"
+  },
+  "DELETE /trips/api/crew-packing/<int:trip_id>/optional/<int:lid>": {
+    "class": "local-write"
+  },
   "DELETE /trips/api/gate-freeze": {
     "class": "local-write"
   },
@@ -988,6 +997,9 @@
   "GET /trips/<int:trip_id>/intake": {
     "class": "read"
   },
+  "GET /trips/api/crew-packing/<int:trip_id>": {
+    "class": "read"
+  },
   "GET /trips/api/guest-codes": {
     "class": "read"
   },
@@ -1014,6 +1026,9 @@
     "class": "read"
   },
   "GET /trips/api/prefs/unmatched": {
+    "class": "read"
+  },
+  "GET /trips/api/reader-ticks/<int:trip_id>": {
     "class": "read"
   },
   "GET /trips/api/share-url": {
@@ -1257,6 +1272,12 @@
     "class": "local-write"
   },
   "PATCH /purchases/api/projects/<int:pid>": {
+    "class": "local-write"
+  },
+  "PATCH /trips/api/crew-packing/<int:trip_id>/items/<int:iid>": {
+    "class": "local-write"
+  },
+  "PATCH /trips/api/crew-packing/<int:trip_id>/lists/<int:lid>": {
     "class": "local-write"
   },
   "PATCH /trips/api/guest-codes/<int:code_id>": {
@@ -1787,6 +1808,21 @@
   "POST /recipes/api/pantry": {
     "class": "read"
   },
+  "POST /trips/api/crew-packing/<int:trip_id>/import": {
+    "class": "local-write"
+  },
+  "POST /trips/api/crew-packing/<int:trip_id>/lists": {
+    "class": "local-write"
+  },
+  "POST /trips/api/crew-packing/<int:trip_id>/lists/<int:lid>/items": {
+    "class": "local-write"
+  },
+  "POST /trips/api/crew-packing/<int:trip_id>/lists/<int:lid>/reset": {
+    "class": "local-write"
+  },
+  "POST /trips/api/crew-packing/<int:trip_id>/optional/carry": {
+    "class": "local-write"
+  },
   "POST /trips/api/intakes/<int:intake_id>/approve": {
     "class": "local-write"
   },
@@ -1805,6 +1841,9 @@
   "POST /trips/api/prefs/sync": {
     "class": "integration",
     "why": "google forms fetch"
+  },
+  "POST /trips/api/reader-ticks/<int:trip_id>/carry": {
+    "class": "local-write"
   },
   "POST /trips/api/trips": {
     "calls_out": true,
@@ -1961,6 +2000,12 @@
     "class": "local-write"
   },
   "PUT /forge/api/bans/<champ>": {
+    "class": "local-write"
+  },
+  "PUT /trips/api/crew-packing/<int:trip_id>/optional/<int:lid>": {
+    "class": "local-write"
+  },
+  "PUT /trips/api/reader-ticks/<int:trip_id>": {
     "class": "local-write"
   }
 }

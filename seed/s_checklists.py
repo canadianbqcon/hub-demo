@@ -74,7 +74,7 @@ def seed(cons, rnd, persona):
         for idx in PACKED.get(name, []):
             tr.execute("INSERT INTO packing_ticks (trip_id,list_id,item_id,ticked_at) VALUES (?,?,?,?)", (lis, cid, item_ids[idx], persona.t(-30 - idx)))
         if cat == "packing":  # the finished Denver trip: everything was packed
-            for idx, iid in enumerate(item_ids):
+            for _idx, iid in enumerate(item_ids):
                 tr.execute("INSERT INTO packing_ticks (trip_id,list_id,item_id,ticked_at) VALUES (?,?,?,?)", (den, cid, iid, persona.d(-33, "20:00:00")))
 
 

@@ -131,10 +131,11 @@ def _book(c, rnd, p):
     hits = {}
     for cat, (names, lo, hi, memos) in VAR.items():
         for _ in range(VAR_COUNT[cat]):
+            cents = 0  # the loop below always sets it; this keeps it bound for the checker
             for _try in range(50):
                 off, cents, name = -rnd.randint(0, SPAN), round(rnd.uniform(lo, hi) * 100), rnd.choice(names)
                 offs = sorted(hits.get((name, round(cents / 100)), []) + [off])
-                gaps = [b - a for a, b in zip(offs, offs[1:]) if b > a]
+                gaps = [b - a for a, b in zip(offs, offs[1:], strict=False) if b > a]
                 if not gaps or not 25 <= sum(gaps) / len(gaps) <= 45:
                     break
             hits.setdefault((name, round(cents / 100)), []).append(off)
@@ -210,7 +211,7 @@ def _book(c, rnd, p):
     for n_, short in [("Fresh Basket Market", "Fresh Basket"), ("Bulk Barn Wholesale", "Bulk Barn"),
                       ("Maple Court Apartments", "Rent"), ("Larkspur Labs Payroll", "Paycheck")]:
         c.execute("UPDATE payee SET short_name=? WHERE name=?", (short, n_))
-    for i, a in enumerate(acct):
+    for _i, a in enumerate(acct):
         c.execute("INSERT INTO account_refresh(account_id, refreshed_at, seen_at) VALUES(?,?,?)",
                   (a, p.t(-3), p.t(-3)))
     for h, st in [(-52, "ok"), (-28, "ok"), (-4, "ok"), (-3, "ok")]:
@@ -238,7 +239,11 @@ def _earnings(c, rnd, p):
             co_h = ci_h + int(hrs)
             co_day = o + (1 if co_h >= 24 else 0)
             shifts.append((o, ci_h, co_h % 24, co_day, hrs, wage, cash, ccg, ccn, round(wage + cash + ccn, 2)))
-            tot["h"] += hrs; tot["wage"] += wage; tot["cash"] += cash; tot["gross"] += ccg; tot["net"] += ccn
+            tot["h"] += hrs
+            tot["wage"] += wage
+            tot["cash"] += cash
+            tot["gross"] += ccg
+            tot["net"] += ccn
         wages, cash, ccg, ccn = (round(tot[k], 2) for k in ("wage", "cash", "gross", "net"))
         gross = round(wages + ccn, 2)
         tax = round(gross * 0.13, 2)
@@ -286,7 +291,7 @@ def _earnings(c, rnd, p):
              "regular", "calendar"))
     # the migration ships a real-shaped unemployment claim and tip params; replace them with invented ones
     for tb in ("earnings_ui_claim", "earnings_tip_points", "earnings_pricing_params"):
-        c.execute(f"DELETE FROM {tb}")
+        c.execute(f"DELETE FROM {tb}")  # noqa: S608  # identifiers are seed-script literals or schema names, values bound
     for role, pts in [("barback", 6), ("server", 8), ("bartender", 10), ("bar_captain", 12), ("host", 2)]:
         c.execute("INSERT INTO earnings_tip_points(source,role,points,verified,note) VALUES(?,?,?,?,?)",
                   (src, role, pts, 1 if role in ("barback", "server") else 0,
@@ -369,8 +374,8 @@ def _stocks(c, rnd, p):
             " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (t, p.t(-rnd.randint(30, 140)), px, sc,
              f"Margins widen and {co} beats the plan; price re-rates about 25% higher over a year.",
-             f"Growth in line with guidance; the stock tracks earnings and returns roughly 8% a year.",
-             f"A weaker quarter and a lower multiple take the price about 20% under today's level.",
+             "Growth in line with guidance; the stock tracks earnings and returns roughly 8% a year.",
+             "A weaker quarter and a lower multiple take the price about 20% under today's level.",
              f"{co} earns its place on cash generation and a clear capital plan. Own it only if the thesis survives two bad quarters.",
              f"${round(px * 1.04, 2)}", "Up to 3% of the portfolio, built in thirds.",
              "Guidance cut twice in a row, or leverage above 3.5x earnings.",
@@ -390,4 +395,4 @@ def _stamp(con, token):
     for (t,) in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'schema_migrations'").fetchall():
         for r in con.execute(f'PRAGMA table_info("{t}")').fetchall():
             if "datetime('now')" in str(r[4]):
-                con.execute(f'UPDATE "{t}" SET "{r[1]}"=? WHERE "{r[1]}" NOT LIKE \'@%\'', (token,))
+                con.execute(f'UPDATE "{t}" SET "{r[1]}"=? WHERE "{r[1]}" NOT LIKE \'@%\'', (token,))  # noqa: S608  # identifiers are seed-script literals or schema names, values bound

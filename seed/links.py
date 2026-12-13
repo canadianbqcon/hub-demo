@@ -29,7 +29,7 @@ def _rows(pristine, db, table, cols):
         use = [c for c in cols if c in have]
         if not use:
             return []
-        return [dict(zip(use, r)) for r in con.execute(f'SELECT {",".join(use)} FROM "{table}"')]
+        return [dict(zip(use, r, strict=False)) for r in con.execute(f'SELECT {",".join(use)} FROM "{table}"')]  # noqa: S608  # table and columns from code, filtered by PRAGMA
     finally:
         con.close()
 
@@ -93,7 +93,7 @@ if __name__ == "__main__":
         d = Path(d)
 
         def mk(db, sql):
-            c = sqlite3.connect(d / f"{db}.db")
+            c = sqlite3.connect(Path(d) / f"{db}.db")
             c.executescript(sql)
             c.commit()
             c.close()

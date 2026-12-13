@@ -120,7 +120,7 @@ def seed(con, rnd, persona):
         crit_ids = [ex("INSERT INTO criteria (decision_id,name,priority,weight,notes) VALUES (?,?,?,?,?)", (did, nm, pr, w, "")).lastrowid
                     for nm, pr, w in CRIT.get(d["name"], [])]
         cand_ids[d["name"]] = []
-        for rank_i, c in enumerate(CAND.get(d["name"], [])):
+        for _rank_i, c in enumerate(CAND.get(d["name"], [])):
             nm, vendor, price, status, rank, scores, specs, pros, cons, assess = c
             cid = ex("INSERT INTO candidates (decision_id,name,vendor,base_price,currency,url,image_url,status,rank,ecosystem_notes,return_policy,warranty,notes,assessment) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                      (did, nm, vendor, price, "USD", f"https://example.com/shop/{nm.lower().replace(' ', '-')}", "", status, rank, "", "30-day returns", "1 year limited",
@@ -132,7 +132,7 @@ def seed(con, rnd, persona):
                 ex("INSERT INTO pros_cons (candidate_id,kind,text) VALUES (?,?,?)", (cid, "pro", t))
             for t in cons:
                 ex("INSERT INTO pros_cons (candidate_id,kind,text) VALUES (?,?,?)", (cid, "con", t))
-            for crit, sc in zip(crit_ids, scores):
+            for crit, sc in zip(crit_ids, scores, strict=False):
                 ex("INSERT INTO candidate_scores (candidate_id,criterion_id,score,notes) VALUES (?,?,?,?)", (cid, crit, float(sc), ""))
             for vend, p, ago, stock in PRICES.get(nm, []):
                 ex("INSERT INTO price_points (candidate_id,vendor,price,currency,url,observed_on,in_stock,channel_notes,notes) VALUES (?,?,?,?,?,?,?,?,?)",

@@ -204,7 +204,7 @@ def seed(con, rnd, persona):
         if i == 31:
             row.update(closed_well="Strong first call.", closed_didnt="", closed_differently="")
         cols = ",".join(row)
-        cur = ex(f"INSERT INTO applications ({cols}) VALUES ({','.join('?' * len(row))})", list(row.values()))
+        cur = ex(f"INSERT INTO applications ({cols}) VALUES ({','.join('?' * len(row))})", list(row.values()))  # noqa: S608  # identifiers are seed-script literals or schema names, values bound
         ids.append(cur.lastrowid)
 
     # skills and stories
@@ -305,7 +305,7 @@ def seed(con, rnd, persona):
          ("How did you hear about this job?", "source", "input_text", 0, [], 0, "Company careers page", ""),
          ("Describe a process you improved.", "improved", "textarea", 1, [], 0, "", "")],
     ]
-    for app_idx, fields in zip((14, 15), forms):
+    for app_idx, fields in zip((14, 15), forms, strict=False):
         for n, (lbl, nm, ft, req, opts, demo, val, draft) in enumerate(fields):
             fid = ex("INSERT INTO form_fields (application_id,ord,label,name,field_type,required,options_json,is_demographic) VALUES (?,?,?,?,?,?,?,?)",
                      (ids[app_idx], n, lbl, nm, ft, req, json.dumps(opts), demo)).lastrowid
@@ -332,7 +332,7 @@ BASE_RESUMES = [("data/resumes/base/sam-rivera-analytics.pdf", "analytics", "Ana
 def _pdf(lines):
     """One-page text PDF, stdlib only."""
     text = "BT /F1 12 Tf 72 720 Td 16 TL " + " ".join(
-        "(" + l.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)") + ") '" for l in lines) + " ET"
+        "(" + ln.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)") + ") '" for ln in lines) + " ET"
     objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
             "/Resources << /Font << /F1 5 0 R >> >> >>",
@@ -349,7 +349,7 @@ def _pdf(lines):
 
 
 def files(root, rnd, persona):
-    for path, variant, label in BASE_RESUMES:
+    for path, _variant, label in BASE_RESUMES:
         f = root / path
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(_pdf([persona.NAME, f"{label} resume (sample file)", persona.EMAIL, "",

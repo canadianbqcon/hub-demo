@@ -3,6 +3,7 @@
 Packing ticks live here but need checklist ids, so s_checklists writes them.
 """
 import json
+from typing import Any
 
 DB = "trips"
 EXPECT = {"trips": 2, "members": 6, "activities": 18, "flights": 6, "housing": 3, "transportation": 3,
@@ -95,12 +96,12 @@ def _activity(con, trip_id, a, log=False):
         (trip_id, name, loc, desc, float(cost), url, notes, status, json.dumps(tags),
          _day(day) if status == "scheduled" else "", time if status == "scheduled" else "", lat, lng, score, float(p), float(c),
          days, hours, end if status == "scheduled" else "",
-         "Cut for time and weather." if status == "skip" else "", score, "", "", 
+         "Cut for time and weather." if status == "skip" else "", score, "", "",
          (LOG.get(name, "") if log else ""), ""))
     return con.execute("SELECT last_insert_rowid()").fetchone()[0]
 
 
-_P = None
+_P: Any = None
 
 
 def _day(n):
@@ -158,14 +159,14 @@ def seed(con, rnd, persona):
         base.update(kw)
         base["trip_id"] = tid
         cols = ",".join(base)
-        ex(f"INSERT INTO housing ({cols}) VALUES ({','.join('?' * len(base))})", list(base.values()))
+        ex(f"INSERT INTO housing ({cols}) VALUES ({','.join('?' * len(base))})", list(base.values()))  # noqa: S608  # identifiers are seed-script literals or schema names, values bound
     housing(lis, name="Casa da Alfama, three-bedroom apartment", address="Rua de São Miguel 18, 1100-544 Lisboa, Portugal",
             check_in=persona.d(7), check_out=persona.d(13), confirmation_code="HMX4829KQ2", nightly_rate=186.0, total_cost=1290.0,
             url="https://example.com/stays/alfama-3br", notes="Fourth floor, no lift. Host holds luggage from 9am.", status="booked",
             lat=38.7110, lng=-9.1286, guests=3, bedrooms=3.0, beds=4, baths=2.0, parking="None", area="Alfama", rating=4.8, reviews=212,
             host="Inês", check_in_method="Key box, code sent the day before", house_rules="Quiet after 10pm. No parties.",
             checkout_tasks="Strip beds into the hamper; leave keys in the box.", cancellation_deadline=persona.d(-2), deposit=0.0,
-            amenities="Washer, balcony, air conditioning, kitchen", wifi="Yes", paid_by="Sam Rivera", wifi_ssid="CasaAlfama", wifi_pass="sardinha2026",
+            amenities="Washer, balcony, air conditioning, kitchen", wifi="Yes", paid_by="Sam Rivera", wifi_ssid="CasaAlfama", wifi_pass="sardinha2026",  # noqa: S106  # invented demo wifi password, not a credential
             room_type="Entire apartment", split_with="")
     housing(lis, name="Hotel Rossio Garden", address="Rua dos Sapateiros 120, 1100-619 Lisboa, Portugal", check_in=persona.d(7), check_out=persona.d(13),
             nightly_rate=214.0, total_cost=1284.0, url="https://example.com/stays/rossio-garden", notes="Backup if the apartment falls through. Breakfast included.",
@@ -175,7 +176,7 @@ def seed(con, rnd, persona):
             confirmation_code="HMQ7Z3L19D", nightly_rate=211.0, total_cost=1066.0, url="https://example.com/stays/sloans-lake-bungalow",
             notes="Wood stove in the living room. Parking for two cars.", status="booked", lat=39.7487, lng=-105.0467, guests=4, bedrooms=2.0, beds=3,
             baths=1.0, parking="Driveway, two cars", area="Sloan's Lake", rating=4.9, reviews=96, hot_tub=1, host="Cal", check_in_method="Lockbox",
-            amenities="Hot tub, fireplace, washer, record player", wifi="Yes", paid_by="Marcus Bell", wifi_ssid="BungalowGuest", wifi_pass="snowday2026", room_type="Entire home")
+            amenities="Hot tub, fireplace, washer, record player", wifi="Yes", paid_by="Marcus Bell", wifi_ssid="BungalowGuest", wifi_pass="snowday2026", room_type="Entire home")  # noqa: S106  # invented demo wifi password, not a credential
 
     # transportation
     def transport(tid, **kw):
@@ -184,7 +185,7 @@ def seed(con, rnd, persona):
                     points_total=None, points_program="", points_transfer=None, paid_by="", cents_per_point=None, split_with="")
         base.update(kw)
         base["trip_id"] = tid
-        ex(f"INSERT INTO transportation ({','.join(base)}) VALUES ({','.join('?' * len(base))})", list(base.values()))
+        ex(f"INSERT INTO transportation ({','.join(base)}) VALUES ({','.join('?' * len(base))})", list(base.values()))  # noqa: S608  # identifiers are seed-script literals or schema names, values bound
     transport(lis, type="shuttle", description="Airport to Alfama, private transfer (quote A)", departure="Humberto Delgado Airport", arrival="Alfama",
               cost=38.0, notes="Meets you at arrivals with a sign. Quote B is 32 euros but no name sign.", status="considering",
               location="Humberto Delgado Airport, Lisboa", scheduled_date=persona.d(7), scheduled_time="08:45", seats=4)
