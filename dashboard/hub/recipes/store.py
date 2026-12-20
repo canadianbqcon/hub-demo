@@ -17,6 +17,7 @@ import re
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 if str(Path(__file__).resolve().parents[2]) not in sys.path:
@@ -154,10 +155,18 @@ def _sweep_locked() -> None:
     """Re-stat the folder and reparse only what changed. Caller holds _lock."""
     global _last_sweep
     seen = set()
-    for path in recipes_dir().glob("*.md"):   # glob, so a NEW note is found without a restart
+
+    def _stat(path):
         try:
-            st = path.stat()
+            return path.stat()
         except OSError:
+            return None
+
+    paths = list(recipes_dir().glob("*.md"))   # glob, so a NEW note is found without a restart
+    with ThreadPoolExecutor(16) as ex:         # stat in parallel: /mnt/c stats are slow
+        stats = list(ex.map(_stat, paths))
+    for path, st in zip(paths, stats, strict=True):
+        if st is None:
             continue
         slug = path.stem
         seen.add(slug)

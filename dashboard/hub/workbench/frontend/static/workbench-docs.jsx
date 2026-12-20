@@ -17,8 +17,8 @@ window.WorkbenchUI = window.WorkbenchUI || {};
      The rest is what the plain page painted by hand: head (title block), track (painted stage list),
      rail (decision log rows), cards (what #cards holds), idle, empty. */
   const S = {
-    specs: [], plans: [], interviews: [], options: [], history: [], pend: [], builds: [], visible: [], cur: null, hist: false, gen: 0, memo: {},
-    names: {}, failed: [], rowKey: null, active: null, busy: 0, q: "", listScroll: 0,
+    specs: [], plans: [], interviews: [], checklists: [], options: [], history: [], pend: [], builds: [], visible: [], cur: null, hist: false, gen: 0, memo: {},
+    names: {}, failed: [], rowKey: null, active: null, busy: 0, missed: false, q: "", listScroll: 0,
     head: { sub: "", title: "", tip: "" }, track: null, rail: null, cards: null, idle: false,
     empty: { text: "", sub: "", shown: false },
     // "<session>:<n>" -> verdict for a mark answer still inside its 5 s hold: the server still says
@@ -36,45 +36,97 @@ window.WorkbenchUI = window.WorkbenchUI || {};
 
   UI.setStatus = (msg) => { $("statusMsg").textContent = msg; };
   const setStatus = UI.setStatus;
-  /* Every write waits 5 s behind its own Undo toast over the page, so a misclick costs nothing.
-     The click has already drawn its result; revert takes it back on undo or a failed write.
-     Writes run one at a time in click order, never dropped. Resolves to fn()'s result, or null
-     when he undid it; S.busy counts writes not yet settled (the tab-return reload waits on it). */
-  UI.HOLD_S = 5;
-  let queue = Promise.resolve();
-  /* Held writes not yet sent. A reload inside the hold used to drop the write with no trace,
-     and a hidden tab's timers can be frozen for as long as it stays hidden (a 2026-10-27
-     send-back landed ~50 min late), so leaving the tab sends what is held at once and an
-     unload while anything is unsettled asks first. */
-  const held = new Set();
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") held.forEach((send) => { send(true); });
-  });
-  window.addEventListener("beforeunload", (e) => { if (S.busy) e.preventDefault(); });
-  UI.hold = (label, fn, revert) => {
+  /* Every write waits 5 s behind its own Undo toast, so a misclick costs nothing (spec
+     docs/specs/2026-12-07-workbench-drawer-design.md section 6, amendment h). The click pushes the
+     write to the Hub (workbench/holds.py via topbar.jsx hubHolds), which runs every check at once:
+     a refusal there is said in the status line and nothing is drawn; a 201 draws the result and the
+     Hub writes it at 5 s unless he undoes it, so leaving the page changes nothing.
+     label: toast text. cmd(): the write as {url, body, meta?}, or null for nothing to send.
+     draw(): draws the click's result, only once the Hub took it; returns the function that takes it back.
+     then(msg): the after-answer code once it was written (msg.answer is the Hub's check answer); returns
+     the result, null for "nothing recorded" (takes the drawing back).
+     at: the item, so a write refused in the 5 s reopens it with why.
+     Resolves to then()'s result, or null when it was refused or undone; S.busy counts writes not yet
+     settled (the tab-return reload waits on it, and runs once the last one is over: gates row 214). */
+  const idle = () => { if (!--S.busy && S.missed) { S.missed = false; document.dispatchEvent(new Event("hub:notify")); } };
+  const own = new Map();  // Hub row id -> this page's clicks waiting on it (a joined delete shares one row)
+  const ownAdd = (id, e) => { own.set(id, (own.get(id) || []).concat([e])); };
+  const ownDrop = (id, e) => { const l = (own.get(id) || []).filter((x) => x !== e); if (l.length) own.set(id, l); else own.delete(id); };
+  function finish(e, m) {
+    if (e.over) return;
+    e.over = true; idle();
+    if (m.state === "sent") {
+      let r = null;
+      try { r = e.then(m); } catch (err) { setStatus(msgOf(err)); }
+      if (!r && e.revert) e.revert();
+      e.done(r || null);
+      return;
+    }
+    if (e.revert) e.revert();
+    if (m.state === "undone") setStatus(`${e.label} undone`);
+    else {
+      const why = `Not sent: ${m.why || "refused"}`;
+      if (e.at && UI.isAt?.(e.at)) UI.reopen(e.at, why); else setStatus(why);
+    }
+    e.done(null);
+  }
+  UI.hold = (label, cmd, draw, then, at) => new Promise((done) => {
+    let c = null;
+    try { c = cmd(); } catch (err) { setStatus(`Not sent: ${msgOf(err)}`); }
+    if (!c) { done(null); return; }
+    if (!window.hubHolds) { setStatus("Not sent: the top bar did not load"); done(null); return; }
     S.busy++;
-    return new Promise((done) => {
-      const chip = document.createElement("span"), txt = document.createTextNode(""), b = document.createElement("button");
-      let left = UI.HOLD_S;
-      const show = () => { txt.textContent = `${label} · sends in ${left}s`; };
-      chip.className = "hub-toast wb-hold";
-      b.type = "button"; b.className = "hub-btn hub-btn--accent wb-undo"; b.textContent = "undo";
-      chip.append(txt, b); $("statusHold").appendChild(chip); show();
-      const tick = setInterval(() => { left--; show(); }, 1000);
-      const end = () => { clearTimeout(go); clearInterval(tick); chip.remove(); held.delete(send); };
-      // leaving: start now instead of behind the queue, whose earlier fetch may never settle once
-      // the page is gone (keepalive keeps a started fetch alive, not a not-yet-started one)
-      const send = (leaving) => {
-        end();
-        const run = leaving ? Promise.resolve().then(fn) : queue.then(fn);
-        queue = run.catch(() => null);
-        run.catch(() => null).then((r) => { S.busy--; if (!r && revert) revert(); done(r); });
-      };
-      const go = setTimeout(() => send(false), UI.HOLD_S * 1000);
-      held.add(send);
-      b.onclick = () => { end(); S.busy--; if (revert) revert(); setStatus(`${label} undone`); done(null); };
-    });
+    // keyed before the push: the settle of a push a retry finds already landed fires inside its answer
+    const e = { label, then, at, done, id: window.hubHolds.newId(), revert: null, drawn: false, early: null, over: false };
+    ownAdd(e.id, e);
+    const refused = (why) => { ownDrop(e.id, e); e.over = true; idle(); setStatus(`Not sent: ${why}`); done(null); };
+    window.hubHolds.push({ id: e.id, label, url: c.url, body: c.body, meta: c.meta }).then((h) => {
+      if (h.status) { refused(h.why); return; }   // the click's own refusal: nothing drawn, the card stays live
+      if (h.id !== e.id) { ownDrop(e.id, e); e.id = h.id; ownAdd(h.id, e); }   // joined a waiting delete
+      try { e.revert = draw ? draw() : null; } catch (err) { setStatus(msgOf(err)); }
+      e.drawn = true;
+      if (e.early) finish(e, e.early);
+      else if (h.state && h.state !== "waiting") { ownDrop(e.id, e); finish(e, h); }
+    }).catch((err) => { if (!e.drawn) refused(msgOf(err)); });
+  });
+  const msgOf = (e) => (e?.message) || String(e);
+  // a back/forward restore: read the ledger again
+  window.addEventListener("pageshow", (e) => { if (e.persisted) document.dispatchEvent(new Event("hub:notify")); });
+  /* A Hub row settled: this page's own clicks on it finish; another page's (or the drawer's) lets go
+     of its mark and reloads, the way a hub:notify does. */
+  UI.islandDone = (msg) => {
+    if (!msg) return;
+    const es = own.get(msg.done);
+    if (es) {
+      own.delete(msg.done);
+      es.forEach((e) => { if (e.drawn) finish(e, msg); else e.early = msg; });
+      return;
+    }
+    if (msg.markKey) { delete S.markHeld[msg.markKey]; UI.rerender(); }
+    document.dispatchEvent(new Event("hub:notify"));
   };
+  /* What another page or the drawer holds (server `targets`, holds.py): a set pick, a doc Approve, a
+     topic answer or a mark it already answers is locked here until the hold settles, so nothing is
+     answered twice (run 10 finding 88). This page's own holds are not counted: they show their own
+     result. A mark answer held elsewhere is also drawn as given (S.markHeld; islandDone lets it go). */
+  let heldSig = "";
+  const heldFrom = (rows) => {
+    const t = {};
+    rows.forEach((h) => {
+      if (h.state === "waiting" && !own.has(h.id)) {
+        (h.targets || []).forEach((x) => { t[x] = true; });
+        const m = h.meta || {};
+        if (m.markKey) S.markHeld[m.markKey] = m.markVerdict;
+      }
+    });
+    const sig = Object.keys(t).sort().join("|");
+    S.held = t;
+    if (sig !== heldSig) { heldSig = sig; UI.rerender(); }
+  };
+  UI.heldBy = (target) => !!(S.held?.[target]);
+  document.addEventListener("hub:holds", () => { if (window.hubHolds?.list) heldFrom(window.hubHolds.list()); });
+  // what is held at load, from the top bar's copy (one reader of the listing, Reframe (f))
+  if (window.hubHolds) window.hubHolds.refresh().then(() => heldFrom(window.hubHolds.list()));
 
   // ── ledger helpers ───────────────────────────────────────────────────────
 
@@ -122,7 +174,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   UI.interviewClosed = interviewClosed;
   /* The background refresh rule: the open interview is refetched when its file changed (sha256) or its topics
      left changed (open), on the same path. A different path is a different stage, not a refresh. */
-  function interviewChanged(a, b) { return !!a && !!b && a.path === b.path && (a.sha256 !== b.sha256 || a.open !== b.open); }
+  function interviewChanged(a, b) { return !!a && !!b && a.path === b.path && (a.sha256 !== b.sha256 || a.open !== b.open || a.points_open !== b.points_open); }
   UI.interviewChanged = interviewChanged;
   // a step's verdict for counts and pips: the interview's comes from its topics
   function stepV(s) { return s.kind === "interview" ? (interviewClosed(s) ? "approved" : "none") : s.verdict; }
@@ -170,22 +222,31 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     const [labels, setLabels] = useState({});
     const opener = useRef(null);
     const ids = useRef(null);
+    const el = useRef(null);
+    const closing = useRef(false);   // the strip stays mounted while it shrinks: its send must not fire twice (run 9, finding 75)
     if (!ids.current) { ids.current = {}; names.forEach((n) => { ids.current[n] = `wb-cmt-${++fieldSeq}`; }); }
+    // the strip shrinks back the way it grew, then hides (hubCloseMirror, hub-boot.js)
+    const close = (then) => {
+      closing.current = true;
+      return hubCloseMirror(el.current).then((ok) => { if (ok) { closing.current = false; setActive(null); then?.(); } });
+    };
     return {
-      active, nonce, vals, labels, ids: ids.current,
+      active, nonce, vals, labels, ids: ids.current, el, closing: () => closing.current,
       setVal: (k, v) => { setVals((s) => Object.assign({}, s, { [k]: v })); },
       show: (k, o, label) => {
+        hubCloseMirror.abort(el.current);
+        closing.current = false;
         opener.current = o;
         if (label != null) setLabels((s) => Object.assign({}, s, { [k]: label }));
         setActive(k); setNonce((n) => n + 1);
       },
-      // the words stay, so an undo inside the 5 s hold can reopen and edit them
-      hide: () => { setActive(null); },
-      cancel: () => {
-        setActive(null);
+      // the words stay, so an undo inside the 5 s hold can reopen and edit them; then runs only on a
+      // completed close, never when a reopen aborted the shrink (run 8, finding 72)
+      hide: (then) => close(then),
+      cancel: () => close(() => {
         const o = opener.current;
         if (o?.isConnected) o.focus();
-      },
+      }),
     };
   }
   UI.useStrip = useStrip;
@@ -196,7 +257,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     useEffect(() => { if (strip.active && ta.current) ta.current.focus(); }, [strip.nonce]);
     const k = strip.active, p = k && defs[k];
     return (
-      <div className="wb-strip" hidden={!k}>
+      <div className="wb-strip" hidden={!k} ref={strip.el}>
         {p && (
           <React.Fragment>
             <div className="hub-field">
@@ -205,7 +266,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
                         value={strip.vals[k] || ""} onChange={(e) => strip.setVal(k, e.target.value)} />
             </div>
             <div className="hub-btn-row">
-              <ActBtn label={p.confirmLabel} cls="hub-btn--accent" onClick={() => p.onConfirm((strip.vals[k] || "").trim())} />
+              <ActBtn label={p.confirmLabel} cls="hub-btn--accent" onClick={() => { if (!strip.closing()) p.onConfirm((strip.vals[k] || "").trim()); }} />
               <ActBtn label="cancel" onClick={strip.cancel} />
             </div>
           </React.Fragment>
@@ -264,16 +325,22 @@ window.WorkbenchUI = window.WorkbenchUI || {};
       },
     };
     // an approval is final: no send back on an approved doc, new work is a new build
-    const backOff = locked || !d || !!st.done;
+    const held = UI.heldBy(`doc:${step.path}`);   // answered in the drawer or another tab, sending
+    const backOff = locked || !d || !!st.done || held;
     // the server refuses an approval the build has not registered (api.signoff_block): no button to press
     const blocked = !st.done && d?.blocked;
+    // one sign-off per build: the spec is read and sent back here, approved by the plan's click (api_decide)
+    // both read the server's answer (api.riding_spec): a spec that does not ride has its own Approve
+    const withSpec = step.kind === "plan" && !!step.also;
+    const specWaits = step.kind === "spec" && step.rides;
+    const approveLabel = st.done ? "approved" : withSpec ? "approve spec and plan" : "approve";
     return (
       <React.Fragment>
-        <PlateCard title={step.title || step.slug} sum={blocked ? `not approvable: ${blocked}` : st.sub} bodyClass="wb-card-body wb-doc" bodyRef={docRef}
+        <PlateCard title={step.title || step.slug} sum={held ? "answered on another page, sending" : blocked ? `not approvable: ${blocked}` : st.sub} bodyClass="wb-card-body wb-doc" bodyRef={docRef}
                    html={d ? d.html : undefined}
                    strip={<CardStrip strip={strip} defs={defs} />}
                    acts={[
-                     <ActBtn key="a" label={st.done ? "approved" : "approve"} cls="hub-btn--accent" disabled={backOff || !!blocked}
+                     specWaits ? null : <ActBtn key="a" label={approveLabel} cls="hub-btn--accent" disabled={backOff || !!blocked}
                              onClick={() => { UI.decide(d, step, at, "approved"); }} />,
                      <ActBtn key="b" label="send back" cls="hub-btn--danger" disabled={backOff}
                              onClick={(e) => { strip.show("back", e.currentTarget); }} />,
@@ -380,7 +447,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     return (
       <div className="wb-rail-row">
         <div className="wb-rail-head"><span className="wb-rail-kind">{r.kind === "mark" ? `mark ${r.choice || ""}` : r.kind}</span><VerdictPill v={r.verdict} /></div>
-        <div className="wb-rail-when">{when(r.decided_at) + (r.choice && r.kind !== "mark" ? ` · picked ${r.choice}` : "")}</div>
+        <div className="wb-rail-when">{when(r.decided_at) + (r.choice && r.kind !== "mark" && r.kind !== "checklist" ? ` · picked ${r.choice}` : "")}</div>
         {r.comment ? <div className="wb-rail-said">{r.comment.replace(/^title: /, "")}</div> : null}
       </div>
     );
@@ -397,7 +464,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
           <span className="wb-head-log-l">Last decision</span>
           <span className="wb-rail-kind">{r.kind}</span>
           <VerdictPill v={r.verdict} />
-          <span className="wb-head-log-when">{when(r.decided_at) + (r.choice ? (r.kind === "topic" ? ` · ${r.choice}` : ` · picked ${r.choice}`) : "")}</span>
+          <span className="wb-head-log-when">{when(r.decided_at) + (r.choice && r.kind !== "checklist" ? (r.kind === "topic" ? ` · ${r.choice}` : ` · picked ${r.choice}`) : "")}</span>
           {rows.length > 1 ? <span className="wb-head-log-n">{`all ${rows.length}`}</span> : null}
         </summary>
         <div className="wb-head-log-list">{rows.map((x, i) => <LogRow r={x} key={i} />)}</div>
@@ -440,34 +507,44 @@ window.WorkbenchUI = window.WorkbenchUI || {};
         clear = clear && c;
         return;
       }
+      if (s.kind === "checklist") {
+        const a = s.verdict === "approved";
+        out.push({ key: "checklist", label: "checklist", step: s, done: a, closed: a, sub: a ? "approved" : clear ? "waiting on you" : "locked" });
+        clear = clear && a;
+        return;
+      }
       const v = latestRow(s.kind, s.path)?.verdict;
+      // a riding spec is no stop of its own: the plan's click approves it (one sign-off per build)
+      const rides = s.rides;
+      // not closed (no tick until the click), but never a stop: it neither locks later steps nor is "now"
       const done = v === "approved", closed = isClosed(v, s.kind);
       const sub = done ? "approved"
+        : rides ? "approve it on the plan"
         : v === "sent_back" ? "sent back" : v === "abandoned" ? "abandoned" : v === "not_applicable" ? "not needed"
         : s.blocked ? "not ready" : clear ? "waiting on you" : "locked";
-      clear = clear && closed;
-      out.push({ key: s.key, label: s.kind === "design" ? (s.title || s.slug) : s.key, step: s, done: done, closed: closed, sub: sub });
+      clear = clear && (closed || rides);
+      out.push({ key: s.key, label: s.kind === "design" ? (s.title || s.slug) : s.key, step: s, done: done, closed: closed, rides: rides, sub: sub });
     });
     if (b.steps.some((s) => s.kind === "spec") && !b.steps.some((s) => s.kind === "plan")) {
       out.push({ key: "plan", label: "plan", disabled: true, done: false, sub: "not written yet" });
     }
-    if (b.steps.some((s) => s.kind === "interview") && !b.steps.some((s) => s.kind === "spec")) {
+    if (b.steps.some((s) => s.kind === "interview" && s.ikind !== "grading") && !b.steps.some((s) => s.kind === "spec")) {
       out.push({ key: "spec", label: "spec", disabled: true, done: false, sub: "not written yet" });
     }
-    const now = out.filter((x) => !x.closed)[0];
+    const now = out.filter((x) => !x.closed && !x.rides)[0];
     if (now) now.now = true;
     return out;
   }
 
   function defaultStage(stages) {
     const open = stages.filter((x) => !x.disabled);
-    return (open.filter((x) => !x.closed)[0] || open[open.length - 1])?.key;
+    return (open.filter((x) => !x.closed && !x.rides)[0] || open[open.length - 1])?.key;
   }
 
   /* The track is spec, options, plan, minus any the build has none of. Every option set sits
      under options, and when there is more than one the carousel under the track steps through them. */
-  const GROUPS = [["interview", "Interview"], ["spec", "Spec"], ["options", "Options"], ["plan", "Plan"]];
-  function groupOf(st) { return st.key === "interview" || st.key === "spec" || st.key === "plan" ? st.key : "options"; }
+  const GROUPS = [["interview", "Interview"], ["checklist", "Checklist"], ["options", "Options"], ["spec", "Spec"], ["plan", "Plan"]];  // options before spec (2026-12-07)
+  function groupOf(st) { return st.key === "interview" || st.key === "checklist" || st.key === "spec" || st.key === "plan" ? st.key : "options"; }
 
   function groupSummary(members) {
     const open = members.filter((x) => !x.disabled), n = open.length;
@@ -492,6 +569,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   const PIP = { none: "is-waiting", sent_back: "is-sent-back", abandoned: "is-abandoned", approved: "is-approved", not_applicable: "is-approved" };
 
   // waiting on him: nothing decided yet
+  // biome-ignore lint/correctness/noUnusedVariables: tests/inbox.selftest.js and test_workbench_live.py lift it by name
   function isWaiting(v) { return !v; }
 
   /* An inbox doc waits on him when it has no verdict, or it was sent back (a fork included) and
@@ -505,32 +583,43 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   function groupBuilds() {
     const by = {}, order = [];
     function get(slug) {
-      if (!by[slug]) { by[slug] = { slug: slug, title: "", spec: null, plan: null, interview: null, sets: [], times: [] }; order.push(slug); }
+      if (!by[slug]) { by[slug] = { slug: slug, title: "", spec: null, plan: null, interview: null, checklist: null, sets: [], times: [] }; order.push(slug); }
       return by[slug];
     }
     function step(key, kind, d) {
-      return { key: key, kind: kind, path: d.path, slug: d.slug, title: d.title, verdict: badgeFor(kind, d.path), blocked: d.blocked || null };
+      // rides and also are the server's answer (api.riding_spec): the page never works out which spec rides
+      return { key: key, kind: kind, path: d.path, slug: d.slug, title: d.title, verdict: badgeFor(kind, d.path), blocked: d.blocked || null,
+        rides: !!d.rides, also: d.also || null };
     }
     // a malformed file lists with open null and an error string; it stays a step so the build shows it
     (S.interviews || []).forEach((d) => {
       const b = get(d.slug);
       b.interview = { key: "interview", kind: "interview", path: d.path, slug: d.slug, title: d.title, open: d.open == null ? null : d.open,
-        total: d.total, sha256: d.sha256 || null, error: d.error || null };
+        total: d.total, sha256: d.sha256 || null, points_open: d.points_open == null ? null : d.points_open, error: d.error || null, ikind: d.kind || null };
       b.times.push((d.mtime || 0) * 1000);
     });
-    S.specs.forEach((d) => { const b = get(d.slug); b.spec = step("spec", "spec", d); b.times.push(stamp(d.date)); });
-    S.plans.forEach((d) => { const b = get(d.slug); b.plan = step("plan", "plan", d); b.times.push(stamp(d.date)); });
-    // /api/options is newest first; the chain reads oldest first
-    S.options.slice().reverse().forEach((d) => { get(d.build || d.slug).sets.push(step(d.slug, "design", d)); });
-    // a rebuilt set gets a new mtime and would jump to the end of the chain; a numbered
-    // slug (liquid-03-pills) keeps its place by number, after the unnumbered sets
+    // a move checklist is a build of one step; approved = the ledger holds an Approve of the list's current hash (server `approved`)
+    (S.checklists || []).forEach((d) => {
+      const b = get(d.slug);
+      b.checklist = { key: "checklist", kind: "checklist", path: d.path, slug: d.slug, title: d.title, verdict: d.approved ? "approved" : null };
+      b.times.push((d.mtime || 0) * 1000);
+    });
+    // newest first: the first doc per slug is the build's (a re-dated spec)
+    S.specs.forEach((d) => { const b = get(d.slug); b.spec = b.spec || step("spec", "spec", d); b.times.push(stamp(d.date)); });
+    S.plans.forEach((d) => { const b = get(d.slug); b.plan = b.plan || step("plan", "plan", d); b.times.push(stamp(d.date)); });
+    // the chain reads oldest first by when each set joined the build (its build.txt time), so a rebuild,
+    // which rewrites the cards and not build.txt, no longer sends a set to the end and locks it
+    S.options.slice().sort((a, z) => (a.joined || a.mtime) - (z.joined || z.mtime))
+      .forEach((d) => { get(d.build || d.slug).sets.push(step(d.slug, "design", d)); });
+    // a numbered slug (liquid-03-pills) keeps its place by number, after the unnumbered sets
     function setNo(s) { const m = /-(\d+)-/.exec(s.slug); return m ? +m[1] : -1; }
     order.forEach((slug) => { by[slug].sets.sort((a, z) => setNo(a) - setNo(z)); });
 
     S.builds = order.map((slug) => {
       const b = by[slug];
-      const steps = [].concat(b.interview || [], b.spec || [], b.sets, b.plan || []);
-      const title = (b.spec || b.plan || b.sets[0] || b.interview)?.title || slug;
+      // options come before the spec: the spec is written from the picks and signed off with the plan (his order, 2026-12-07)
+      const steps = [].concat(b.interview || [], b.checklist || [], b.sets, b.spec || [], b.plan || []);
+      const title = (b.spec || b.plan || b.sets[0] || b.interview || b.checklist)?.title || slug;
       const slugs = {}, paths = {};
       slugs[slug] = 1;
       steps.forEach((s) => { slugs[s.slug] = 1; paths[s.path] = 1; });
@@ -539,7 +628,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
         if (paths[r.doc_path] || slugs[r.build_slug]) b.times.push(stamp(r.decided_at));
       });
       // a spec with no plan file yet still owes one: count it so the row reads 1/2, not a finished 1/1
-      return { slug: slug, title: title, steps: steps, planDue: !!b.spec && !b.plan, specDue: !!b.interview && !b.spec,
+      return { slug: slug, title: title, steps: steps, planDue: !!b.spec && !b.plan, specDue: !!b.interview && b.interview.ikind !== "grading" && !b.spec,
         newest: Math.max.apply(null, b.times.concat(0)) };
     }).filter((b) => b.steps.length);
   }
@@ -575,9 +664,10 @@ window.WorkbenchUI = window.WorkbenchUI || {};
       return b ? nameOf(b) : slug;
     }
     // the order lock keeps a step shut until every earlier one is closed: one row per chain, its first open step
+    // a riding spec (the server's `rides`, api.riding_spec) is no stop and has no row of its own
     function isNext(slug, path) {
       const b = S.builds.filter((x) => x.slug === slug)[0];
-      const first = b && (b.steps || []).filter((s) => s.kind === "interview" ? !interviewClosed(s) : !isClosed(badgeFor(s.kind, s.path), s.kind))[0];
+      const first = b && (b.steps || []).filter((s) => s.kind === "interview" ? !interviewClosed(s) : !isClosed(badgeFor(s.kind, s.path), s.kind) && !s.rides)[0];
       return !first || first.path === path;
     }
     (S.interviews || []).forEach((d) => {
@@ -586,14 +676,19 @@ window.WorkbenchUI = window.WorkbenchUI || {};
       rows.push({ key: `build:${d.slug}:interview`, source: "build", kind: "answer", verb: "Answer",
         object: `the ${n} interview, ${d.open} left`, tag: n, time: (d.mtime || 0) * 1000, open: { build: d.slug, step: "interview" } });
     });
+    (S.checklists || []).forEach((d) => {
+      if (d.approved) return;
+      rows.push({ key: `build:${d.slug}:checklist`, source: "build", kind: "check", verb: "Approve", object: `the ${d.title}, ${d.n} items`,
+        tag: name(d.slug), time: (d.mtime || 0) * 1000, open: { build: d.slug, step: "checklist" } });
+    });
     [["spec", S.specs], ["plan", S.plans]].forEach((g) => {
       g[1].forEach((d, i) => {
-        // groupBuilds keeps the last doc per slug (a re-dated spec); only that one is a row
-        if (g[1].some((o, j) => j > i && o.slug === d.slug)) return;
-        if (d.blocked || !waitsOnHim(g[0], d) || !isNext(d.slug, d.path)) return;
+        // groupBuilds keeps the newest doc per slug (a re-dated spec); only that one is a row
+        if (g[1].some((o, j) => j < i && o.slug === d.slug)) return;
+        if (d.blocked || d.rides || !waitsOnHim(g[0], d) || !isNext(d.slug, d.path)) return;
         const n = name(d.slug);
         rows.push({ key: `build:${d.slug}:${g[0]}`, source: "build", kind: "sign-off", verb: "Sign off",
-          object: `the ${n} ${g[0]}`, tag: n, time: d.mtime ? d.mtime * 1000 : stamp(d.date), open: { build: d.slug, step: g[0] } });
+          object: `the ${n} ${d.also ? "spec and plan" : g[0]}`, tag: n, time: d.mtime ? d.mtime * 1000 : stamp(d.date), open: { build: d.slug, step: g[0] } });
       });
     });
     S.options.forEach((d) => {
@@ -715,7 +810,8 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     S.active = walking ? `mark:${walking}:walk` : opened ? opened.key : cur ? `build:${cur.slug}` : null;
     const stop = S.visible.indexOf(S.active) >= 0 ? S.active : S.visible[0];
     const out = [{ head: "Waiting on you", n: inbox.length }];
-    if (!inbox.length && !q) out.push({ quiet: inboxEmptyLine(S.failed || []) });
+    // before the first load lands an empty inbox means "not read yet", never "nothing waiting" (sweep 2026-12-07, C8)
+    if (!inbox.length && !q && S.loaded) out.push({ quiet: inboxEmptyLine(S.failed || []) });
     inbox.forEach((r) => { out.push({ r }); });
     if (pending.length) out.push({ head: "Pending", n: pending.length });
     pending.forEach((o) => { out.push(o.session ? { m: o.m } : { b: o }); });

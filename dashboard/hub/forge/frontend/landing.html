@@ -44,7 +44,7 @@ document.documentElement.setAttribute("data-surface", "dark");
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
 <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
-<link rel="stylesheet" href="/static/css/themes/liquid.css?v=10">
+<link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <link rel="stylesheet" href="static/forge-base.css">
 <link rel="stylesheet" href="static/build-overlay.css">
 <link rel="stylesheet" href="static/loadout.css">
@@ -58,13 +58,13 @@ document.documentElement.setAttribute("data-surface", "dark");
      No statistics live here. WPA and win rate are for the page where you are
      choosing an item, and a figure on the front door with nothing to choose
      between reads as a recommendation the tool never meant to make. */
-  .wrap { max-width: 1500px; margin: 0 auto; padding: 22px 20px 90px; display: grid; gap: 22px; }
+  .wrap { max-width: 1500px; margin: 0 auto; padding: var(--s-5) var(--s-5) 90px; display: grid; gap: var(--s-5); }
 
   /* status line only (loading, empty pool); the page has no explainer blurb */
   .lede { margin: 0; max-width: 74ch; color: var(--dim); font-size: var(--t-sm); text-wrap: pretty; }
   .lede b { color: var(--ink-2); font-weight: 600; }
 
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); gap: 18px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); gap: var(--s-4); align-items: start; }   /* a short card stays short; no stretched blank space */
 
   /* a column rather than a grid so the footer's margin-top:auto has somewhere to
      push into: cards stretch to the tallest in their row and a short card would
@@ -72,8 +72,8 @@ document.documentElement.setAttribute("data-surface", "dark");
   .card {
     display: flex;
     flex-direction: column;
-    gap: 11px;
-    padding: 13px 14px 14px;
+    gap: var(--s-2-5);
+    padding: var(--s-3) var(--s-3) var(--s-3);
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--r-lg);
@@ -83,26 +83,26 @@ document.documentElement.setAttribute("data-surface", "dark");
 
   /* start, not center: a champion played in five roles wraps its chips onto a
      second line, and centring would float the portrait away from its own name */
-  .card-head { display: grid; grid-template-columns: 48px 1fr; gap: 12px; align-items: start; }
+  .card-head { display: grid; grid-template-columns: 48px 1fr; gap: var(--s-3); align-items: start; }
   .card-head img {
     width: 48px; height: 48px; display: block;
     border-radius: var(--r-md);
     border: 1px solid var(--line-lit);
   }
-  .card-head h3 { margin: 0 0 4px; font-size: var(--t-lg); font-weight: 600; letter-spacing: -0.015em; }
+  .card-head h3 { margin: 0 0 var(--s-1); font-size: var(--t-lg); font-weight: 600; letter-spacing: -0.015em; }
 
   /* the chips cycle the list below them, they do not leave the page: the card is
      one champion's shelf and the role is which shelf of it you are reading. The
      count is builds, not games - there are no game counts on this page. */
-  .roles { display: flex; flex-wrap: wrap; gap: 6px; }
-  .styles { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-  .style { font-size: var(--t-xs); line-height: 1; padding: 3px 7px; border-radius: 999px;
+  .roles { display: flex; flex-wrap: wrap; gap: var(--s-1-5); }
+  .styles { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-top: var(--s-1-5); }
+  .style { font-size: var(--t-xs); line-height: 1; padding: var(--s-0-5) var(--s-1-5); border-radius: 999px;
            border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
   .style.main { color: var(--ink); border-color: var(--line-lit); font-weight: 600; }
   .style.niche { border-style: dashed; opacity: .75; }
   .role {
-    display: inline-flex; align-items: baseline; gap: 7px;
-    padding: 4px 11px;
+    display: inline-flex; align-items: baseline; gap: var(--s-1-5);
+    padding: var(--s-1) var(--s-2-5);
     font: inherit;
     font-size: var(--t-sm);
     color: var(--ink-2);
@@ -118,44 +118,44 @@ document.documentElement.setAttribute("data-surface", "dark");
     background: var(--raised-hi);
   }
   /* a chip is the lane's glyph (Riot's position icon); the name is its tooltip and label */
-  .role { align-items: center; padding: 3px 7px; }
+  .role { align-items: center; padding: var(--s-0-5) var(--s-1-5); }
   .role .role-ico { width: 14px; height: 14px; display: block; }
   .role.empty { color: var(--dim); }
   .role[aria-pressed="true"] .role-ico { color: var(--accent); }
-  .tile .role { padding: 3px 7px; }
+  .tile .role { padding: var(--s-0-5) var(--s-1-5); }
   .tile .role .role-ico { width: 15px; height: 15px; }
 
   /* the role tabs over the cards */
-  .roletabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; width: fit-content; max-width: 100%;
+  .roletabs { display: flex; flex-wrap: wrap; gap: var(--s-0-5); padding: var(--s-1); width: fit-content; max-width: 100%;
     border-radius: 999px; background: var(--surface); border: 1px solid var(--line); }
-  .roletabs button { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border: 0; border-radius: 999px;
+  .roletabs button { display: inline-flex; align-items: center; gap: var(--s-1-5); padding: var(--s-1-5) var(--s-3); border: 0; border-radius: 999px;
     background: none; color: var(--dim); font-size: var(--fs-subhead); font-weight: 600; }
   .roletabs button .role-ico { width: 17px; height: 17px; display: block; }
   .roletabs button:hover:not(:disabled) { color: var(--ink); background: var(--raised); border: 0; }
   .roletabs button[aria-pressed="true"] { color: var(--ink); background: var(--raised-hi); box-shadow: 0 2px 8px oklch(0 0 0 / .35); }
   .roletabs button[aria-pressed="true"] .role-ico { color: var(--accent); }
   @media (max-width: 640px) {
-    .roletabs { width: 100%; border-radius: 16px; justify-content: space-between; }
-    .roletabs button { padding: 7px 9px; gap: 0; font-size: 0; }
+    .roletabs { width: 100%; border-radius: var(--r-4, 16px); justify-content: space-between; }
+    .roletabs button { padding: var(--s-1-5) var(--s-2); gap: 0; font-size: 0; }
     .roletabs button:first-child { font-size: var(--fs-footnote); }
     .roletabs button .role-ico { width: 19px; height: 19px; }
   }
 
-  .card section { display: grid; gap: 7px; }
+  .card section { display: grid; gap: var(--s-1-5); }
   .card section > h4 {
-    display: flex; align-items: baseline; gap: 8px;
+    display: flex; align-items: baseline; gap: var(--s-2);
     margin: 0;
     font-size: var(--t-xs); font-weight: 600;
     letter-spacing: .09em; text-transform: uppercase; color: var(--dim);
   }
   .card section > h4 .where { letter-spacing: 0; text-transform: none; }
   /* in / out of his pool for the lane on screen (mark 2026-11-10-042636 #2) */
-  .inpool { margin-left: auto; padding: 2px 8px; font: inherit; font-size: var(--t-xs); letter-spacing: 0; text-transform: none;
+  .inpool { margin-left: auto; padding: var(--s-0-5) var(--s-2); font: inherit; font-size: var(--t-xs); letter-spacing: 0; text-transform: none;
     color: var(--dim); background: none; border: 1px dashed var(--line-lit); border-radius: 999px; cursor: pointer; }
   .inpool:hover { color: var(--accent); border-color: var(--accent-lo); }
   .inpool[aria-pressed="true"] { color: var(--accent); border-style: solid; border-color: var(--accent-lo); background: var(--accent-bg); }
   /* Auto folds when he has his own builds on the role (mark 2026-11-10-042636 #4) */
-  .fold { display: inline-flex; align-items: baseline; gap: 8px; padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit;
+  .fold { display: inline-flex; align-items: baseline; gap: var(--s-2); padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit;
     color: inherit; background: none; border: 0; cursor: pointer; }
   .fold::after { content: "\25B8"; letter-spacing: 0; transition: transform var(--mid) var(--ease); }
   .fold[aria-expanded="true"]::after { transform: rotate(90deg); }
@@ -163,15 +163,15 @@ document.documentElement.setAttribute("data-surface", "dark");
 
   /* one row per saved build: its keystone, its name, and what is in it. The whole
      row is the link - a build you can see is a build you should be able to open. */
-  .builds { display: grid; gap: 4px; }
-  .older { margin-top: 6px; padding: 2px 0; font: inherit; font-size: var(--t-xs); color: var(--dim); background: none; border: 0; cursor: pointer; }
+  .builds { display: grid; gap: var(--s-1); }
+  .older { margin-top: var(--s-1-5); padding: var(--s-0-5) 0; font: inherit; font-size: var(--t-xs); color: var(--dim); background: none; border: 0; cursor: pointer; }
   .older:hover { color: var(--ink-2); text-decoration: underline; }
   .build {
     display: grid;
     grid-template-columns: 30px 1fr auto;
-    gap: 11px;
+    gap: var(--s-2-5);
     align-items: center;
-    padding: 6px 9px;
+    padding: var(--s-1-5) var(--s-2);
     border-radius: var(--r-sm);
     border: 1px solid transparent;
     text-decoration: none;
@@ -184,7 +184,7 @@ document.documentElement.setAttribute("data-surface", "dark");
     width: 30px; height: 30px; border-radius: 999px;
     border: 1px dashed var(--line-lit);
   }
-  .build .nm { min-width: 0; display: grid; gap: 2px; }
+  .build .nm { min-width: 0; display: grid; gap: var(--s-0-5); }
   .build .nm strong { font-size: var(--t-sm); font-weight: 600; color: var(--ink); }
   .build:hover .nm strong { color: var(--accent); }
   .build .sub {
@@ -210,10 +210,10 @@ document.documentElement.setAttribute("data-surface", "dark");
 
   /* cards in a row stretch to the tallest, and a card with no patch note is
      shorter than one with; margin-top:auto puts every button on the same line */
-  .card-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: auto; }
+  .card-foot { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin-top: auto; }
   .open {
-    display: inline-flex; align-items: center; gap: 7px;
-    padding: 7px 14px;
+    display: inline-flex; align-items: center; gap: var(--s-1-5);
+    padding: var(--s-1-5) var(--s-3);
     font-size: var(--t-sm); font-weight: 600;
     text-decoration: none;
     background: var(--accent-bg);
@@ -224,8 +224,8 @@ document.documentElement.setAttribute("data-surface", "dark");
   .open:hover { background: var(--accent); border-color: var(--accent); color: oklch(0.18 0.03 205); }
 
   .fresh {
-    display: inline-flex; align-items: center; gap: 7px;
-    padding: 7px 14px;
+    display: inline-flex; align-items: center; gap: var(--s-1-5);
+    padding: var(--s-1-5) var(--s-3);
     font-size: var(--t-sm);
     text-decoration: none;
     color: var(--ink-2);
@@ -236,25 +236,27 @@ document.documentElement.setAttribute("data-surface", "dark");
   .fresh:hover { color: var(--ink); border-color: var(--line-lit); background: var(--raised-hi); }
 
   .loading { color: var(--dim); font-size: var(--t-sm); }
+  /* touch: the role chips and caption-size links get a 44px press area */
+  @media (pointer: coarse) { .role, .older, .quiet a, .fresh, .open { min-height: 44px; min-width: 44px; justify-content: center; } }
 
   /* every champion past the pool: a compact tile, its name and role chips are links
      to that champion's page; the .role chip look is the card's, reused */
-  .roster { margin-top: 36px; }
-  .roster-head { display: flex; align-items: baseline; gap: 16px; margin-bottom: 12px; }
+  .roster { margin-top: var(--s-7); }
+  .roster-head { display: flex; align-items: baseline; gap: var(--s-4); margin-bottom: var(--s-3); }
   .roster-head h2 { margin: 0; font-size: var(--t-lg); font-weight: 600; }
   .roster-head input {
-    flex: 0 1 260px; padding: 6px 10px; font: inherit; font-size: var(--t-sm);
+    flex: 0 1 260px; padding: var(--s-1-5) var(--s-2-5); font: inherit; font-size: var(--t-sm);
     color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-md);
   }
-  .roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+  .roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--s-2); }
   .tile {
-    display: grid; grid-template-columns: 40px 1fr; gap: 10px; align-items: center;
-    padding: 8px; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-md);
+    display: grid; grid-template-columns: 40px 1fr; gap: var(--s-2-5); align-items: center;
+    padding: var(--s-2); background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-md);
   }
   .tile img { width: 40px; height: 40px; border-radius: var(--r-sm); display: block; }
   .tile .nm { font-weight: 600; color: var(--ink); text-decoration: none; }
   .tile .nm:hover { color: var(--accent); }
-  .tile .roles { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+  .tile .roles { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-top: var(--s-0-5); }
   .tile .role { text-decoration: none; }
 
   @media (max-width: 560px) {
@@ -264,15 +266,15 @@ document.documentElement.setAttribute("data-surface", "dark");
   /* the shell's panel shape (Workbench pick 2026-11-05, forge-hub-shape-layout B):
      rounder cards on 16px gaps, pill chips, as the Hub's floating panels */
   /* mark 2026-11-10-042636 #3 "these are too big": a 290px floor puts three cards across at 1280 */
-  .cards { gap: 14px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
-  .card { border-radius: 20px; padding: 14px 16px 16px; box-shadow: 0 8px 28px oklch(0 0 0 / .28); }
-  .card-head img { border-radius: 14px; }
-  .build { border-radius: 12px; padding: 7px 10px; }
+  .cards { gap: var(--s-3); grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+  .card { border-radius: var(--r-4, 16px); padding: var(--s-3) var(--s-4) var(--s-4); box-shadow: 0 8px 28px oklch(0 0 0 / .28); }
+  .card-head img { border-radius: var(--r-3, 12px); }
+  .build { border-radius: var(--r-3, 12px); padding: var(--s-1-5) var(--s-2-5); }
   .open, .fresh, .role { border-radius: 999px; }
-  .roster { margin-top: 12px; padding: 20px 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; }
-  .roster-head input { border-radius: 999px; padding: 7px 14px; }
-  .tile { border-radius: 14px; }
-  @media (max-width: 560px) { .cards { grid-template-columns: minmax(0, 1fr); } .card { min-width: 0; padding: 16px; } }
+  .roster { margin-top: var(--s-3); padding: var(--s-5) var(--s-5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-4, 16px); }
+  .roster-head input { border-radius: 999px; padding: var(--s-1-5) var(--s-3); }
+  .tile { border-radius: var(--r-3, 12px); }
+  @media (max-width: 560px) { .cards { grid-template-columns: minmax(0, 1fr); } .card { min-width: 0; padding: var(--s-4); } }
 </style>
 </head>
 <body class="forge">
@@ -284,7 +286,7 @@ document.documentElement.setAttribute("data-surface", "dark");
 
 <script src="/static/vendor/react.production.min.js"></script>
 <script src="/static/vendor/react-dom.production.min.js"></script>
-<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=42"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
+<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 <!-- defer keeps document order: the bridge module (ForgeLib), then the bar, then the page body -->
 <script type="module" src="static/forge-lib-bridge.js"></script>
 <script defer src="/jsx/forge/frontend/static/forge-bar.jsx?v=5"></script>

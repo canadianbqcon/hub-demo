@@ -1,5 +1,5 @@
 # vault-code/dashboard/hub/finances/paystub_ingest.py
-"""Deterministic file + DB operations for the /icloud pay-stub handler.
+"""Deterministic file + DB operations for the /files icloud pay-stub handler.
 
 Claude does the image parse and shows numbers for Sam to confirm; this
 module does only the mechanical, testable parts: HEIC->PNG, md5-verified
@@ -31,7 +31,7 @@ EARNINGS_DB = vault_root() / "data" / "earnings.db"
 def _ensure_db() -> None:
     """Point `db` at the canonical earnings.db when it isn't already inited.
 
-    The Hub app calls db.init(EARNINGS_DB) at startup, but the /icloud skill
+    The Hub app calls db.init(EARNINGS_DB) at startup, but the /files icloud step
     runs this module as a standalone process where that never fires — leaving
     db._db_path None, so DB ops would silently open a stray "None" file instead
     of data/earnings.db. init() is idempotent (CREATE TABLE IF NOT EXISTS), so

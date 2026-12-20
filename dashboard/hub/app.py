@@ -6,14 +6,17 @@ serves the home panel with real vault data.
 independent of the trips/jobs/purchases dashboard at port 5001.
 """
 
+import faulthandler
 import gzip
 import hashlib
 import hmac
 import json
 import os
 import re
+import signal
 import socket
 import sys
+import tempfile
 import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -21,10 +24,18 @@ from urllib.parse import quote
 from datetime import timedelta
 from pathlib import Path
 
+# The Hub has died with SIGBUS (no Python traceback, no core) 8 times since
+# 2026-12-12. This prints every thread's stack to stderr (the journal) on
+# SIGBUS/SIGSEGV, so the next one names the file and line that touched the bad mapping.
+# `kill -USR1 <hub pid>` dumps the same stacks on demand (py-spy needs root here).
+faulthandler.enable(all_threads=True)
+faulthandler.register(signal.SIGUSR1, all_threads=True)
+
 from werkzeug.serving import WSGIRequestHandler, make_server
 from flask import (
     Flask,
     abort,
+    g,
     Response,
     jsonify,
     make_response,
@@ -75,6 +86,7 @@ import tasks
 import wheel
 from wheel import routes as wheel_routes
 from wheel import api as wheel_api
+from wheel import offline as wheel_offline
 import transit
 import wx_extras
 
@@ -96,6 +108,7 @@ from machines import bp as machines_bp
 from merges import api as merges_api
 from artifacts import api as artifacts_api
 from viewer import api as viewer_api
+from console import api as console_api
 from forge import api as forge_api
 from workbench import api as workbench_api
 from marks import api as marks_api
@@ -120,6 +133,8 @@ from clash import db as clash_db
 from clash import gamedata as clash_gamedata
 from idleslayer import api as idleslayer_api
 from idleslayer import db as idleslayer_db
+from chess_review import api as chess_review_api
+from chess_review import db as chess_review_db
 from food import api as food_api
 from food import db as food_db
 from automations import api as automations_api
@@ -129,6 +144,7 @@ from news import api as news_api
 from news import db as news_db
 
 from recipes import api as recipes_api
+from calendar_view import api as calendar_view_api
 
 app = Flask(__name__)
 if os.environ.get("DEMO_MODE") == "1":
@@ -159,6 +175,20 @@ def _release_sqlite(_exc):
     quietly meaning "forever" as threads accumulate.
     """
     sqlite_helpers.close_scoped()
+    if g.pop("offline_locked", False):
+        wheel_offline.save_lock.release()
+        wheel_offline.kick_send()   # a waiting save goes out now, not on the next 30 s turn
+
+
+@app.after_request
+def _offline_waiting_header(resp):
+    """A save that waits says so: early-fetch.js shows the waiting toast from this header."""
+    if wheel_offline.writing():
+        try:
+            resp.headers["X-Hub-Waiting"] = str(wheel_offline.waiting_count())
+        except Exception:
+            app.logger.exception("waiting count failed")
+    return resp
 
 
 @app.after_request
@@ -167,10 +197,10 @@ def _no_cache_static(resp):
     # stale cached asset. Match on the ENDPOINT, not the path: the hub app
     # (dashboard/api.py) checks request.path.startswith("/static/"), which only
     # catches root static and would MISS blueprint assets — batch_prep serves
-    # batch.js/batch.css at /batch/static/, jobs at /jobs/static/. Flask names the
+    # batch.js at /batch/static/, jobs at /jobs/static/. Flask names the
     # root static endpoint "static" and every blueprint's "<bp>.static", so the
     # suffix test below covers all of them. This is the bug behind the stale
-    # batch.js/batch.css that served old code after edits.
+    # batch.js that served old code after edits.
     # See wiki/problems/vesper-template-cache-stale-html.
     # no-cache, NOT no-store: both forbid serving a stale asset without asking,
     # but no-store also forbids KEEPING it, so every load re-downloaded the whole
@@ -639,6 +669,7 @@ OWED_DB = VAULT / "data" / "owed.db"  # what other people owe him; the /finances
 STOCKS_DB = VAULT / "data" / "stocks.db"
 CLASH_DB = VAULT / "data" / "clash.db"
 IDLESLAYER_DB = VAULT / "data" / "idleslayer.db"
+CHESS_DB = VAULT / "data" / "chess.db"
 CS2_DB = VAULT / "data" / "cs2.db"
 FOOD_DB = VAULT / "data" / "food.db"
 NEWS_DB = VAULT / "data" / "news.db"
@@ -711,6 +742,7 @@ app.register_blueprint(merges_api.bp)
 # artifacts reads data/artifacts.json via vault_root() directly — no init() needed.
 app.register_blueprint(artifacts_api.bp)
 app.register_blueprint(viewer_api.bp)
+app.register_blueprint(console_api.bp)
 # forge likewise reads data/forge-stats.json + data/forge-sets.json directly.
 app.register_blueprint(forge_api.bp)
 
@@ -740,6 +772,7 @@ app.register_blueprint(food_api.bp)
 # Its one write surface is the shared grocery list in checklists.db, which
 # checklists_db.init() above already prepared.
 app.register_blueprint(recipes_api.bp)
+app.register_blueprint(calendar_view_api.bp)
 
 wheel.boot(purchases_db.init, PURCHASES_DB)
 app.register_blueprint(purchases_api.bp)
@@ -762,6 +795,8 @@ wheel.boot(clash_db.init, CLASH_DB)
 app.register_blueprint(clash_api.bp)
 wheel.boot(idleslayer_db.init, IDLESLAYER_DB)
 app.register_blueprint(idleslayer_api.bp)
+wheel.boot(chess_review_db.init, CHESS_DB)
+app.register_blueprint(chess_review_api.bp)
 
 try:
     wheel.boot(news_db.init, NEWS_DB, NEWS_CACHE_DB)
@@ -791,6 +826,37 @@ app.register_blueprint(armory_api.bp)
 app.register_blueprint(armory_api.old_bp)
 
 
+if __name__ == "__main__" and wheel.holds(VAULT):
+    # The holder's Hub (re)installs the change-recording triggers on the three offline-capable files at
+    # every start, so a table a migration rebuilt gets them back (wheel/changes.py). A failure is logged:
+    # until the next start that table's changes look unchanged to the machine without the wheel.
+    from wheel import changes as wheel_changes
+    for _p in (CHECKLISTS_DB, TRIPS_DB, tasks.DB_PATH):
+        try:
+            wheel_changes.install(_p)
+        except Exception:
+            app.logger.exception("change triggers not installed on %s", _p.name)
+
+if __name__ == "__main__":
+    wheel_offline.kick_after()  # the holder's after-merge work, retried every turn (wheel/offline.py run_after)
+    if not wheel.holds(VAULT):
+        wheel_offline.startup()     # drop a stale live copy, or refuse saves after a layout change
+        wheel_offline.kick_send()   # anything waiting goes out, then every 30 s
+
+
+wheel_offline.activate()  # sqlite_helpers.resolve: the live copy while one exists (wheel/offline.py)
+
+
+@app.before_request
+def _wheel_settle():
+    """Taking the wheel with changes waiting: fold them into the real files before serving anything
+    (wheel/offline.py settle, spec point 12). One cached check while no live copy exists."""
+    try:
+        wheel_offline.settle_if_holding()
+    except Exception:
+        app.logger.exception("offline settle failed; retried on the next request")
+
+
 @app.before_request
 def _wheel_save_guard():
     """Without the wheel, a write to a synced database is refused with 409 and who has it.
@@ -801,8 +867,22 @@ def _wheel_save_guard():
     """
     if request.method in ("GET", "HEAD", "OPTIONS") or request.url_rule is None:
         return None
-    if wheel_routes.class_of(request.url_rule.rule, request.endpoint) in ("per_machine", "outside") or wheel.holds():
+    cls = wheel_routes.class_of(request.url_rule.rule, request.endpoint)
+    if cls in (wheel_routes.PER_MACHINE, wheel_routes.OUTSIDE) or wheel.holds():
         return None
+    if cls == wheel_routes.WAITS:
+        # Lists, trips and tasks: save into the live copy under the save lock, held until teardown,
+        # and send later (wheel/offline.py). One save at a time, so a folder swap never splits one.
+        wheel_offline.save_lock.acquire()
+        g.offline_locked = True
+        try:
+            wheel_offline.allow_writes()
+            return None
+        except wheel_offline.Refused as e:
+            return jsonify({"error": str(e)}), 409
+        except Exception:
+            app.logger.exception("offline live copy unavailable")
+            return jsonify({"error": "This save could not be kept on this machine. Nothing was changed."}), 503
     holder = wheel.current_holder()
     who = wheel.label(holder) if holder else "Another machine"
     return jsonify({"wheel": who, "error": f"{who} has the wheel. Changes here are off until you take it."}), 409
@@ -821,7 +901,8 @@ def _require_password():
     # /sw.js too: _HEAD_SCRIPTS registers it on every page, login included, and
     # _HEAD_TAGS links the manifest there.
     if (p in ("/login", "/sw.js", "/static/assets/manifest.webmanifest")
-            or p.startswith("/public/") or p in public_area.PUBLIC_EXACT):
+            or p.startswith("/public/") or p in public_area.PUBLIC_EXACT
+            or console_api.hook_exempt(request.method, p)):  # the Claude permission hook has no cookie; loopback-only routes
         return None
     if session.get("authed"):
         return None
@@ -884,6 +965,87 @@ def hub_modules_js():
     else:
         resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+# Pinned pages in the top bar (docs/specs/2026-12-07-hub-pin-strip-design.md). One
+# tracked file, read on every GET so a pull that changes it shows on the next load.
+PINS_FILE = VAULT / "data" / "hub-pins.json"
+PINS_SEED = [
+    {"href": "/trips/60", "label": "El Salvador"},
+    {"href": "/finances", "label": "Finances"},
+    {"href": "/workbench", "label": "Workbench"},
+    {"href": "/purchases", "label": "Purchases"},
+    {"href": "/clash", "label": "Clash"},
+    {"href": "/jc", "label": "J&Co"},
+    {"href": "/mail", "label": "Mail"},
+]
+
+
+def pin_canonical(href):
+    """One trailing slash off the path (not on "/"), no fragment, query keys sorted.
+
+    Same rule as pinCanon in topbar.jsx (URLSearchParams.sort is a stable sort by key).
+    The browser's form encoding keeps "*" and escapes "~"; Python's does the reverse,
+    so both are matched here or a query holding either could never be pinned."""
+    from urllib.parse import parse_qsl, quote_plus, urlencode
+    href = href.split("#", 1)[0]
+    path, _, query = href.partition("?")
+    if len(path) > 1 and path.endswith("/"):
+        path = path[:-1]
+    pairs = sorted(parse_qsl(query, keep_blank_values=True), key=lambda kv: kv[0])
+    q = urlencode(pairs, quote_via=lambda s, *_: quote_plus(s, safe="*").replace("~", "%7E"))
+    return path + ("?" + q if pairs else "")
+
+
+def _pins_valid(body):
+    if not isinstance(body, dict) or set(body) != {"pins"} or not isinstance(body["pins"], list):
+        return False
+    pins = body["pins"]
+    if len(pins) > 8:
+        return False
+    seen = set()
+    for p in pins:
+        if not isinstance(p, dict) or set(p) != {"href", "label"}:
+            return False
+        href, label = p["href"], p["label"]
+        if not isinstance(href, str) or not isinstance(label, str):
+            return False
+        if (len(href) >= 300 or not href.startswith("/") or href.startswith("//")
+                or any(c in "\\#" or c.isspace() or ord(c) < 32 or ord(c) == 127 for c in href)
+                or pin_canonical(href) != href or href in seen):
+            return False
+        if not 1 <= len(label.strip()) <= 40:
+            return False
+        seen.add(href)
+    return True
+
+
+@app.route("/api/pins", methods=["GET", "PUT"])
+def api_pins():
+    if request.method == "PUT":
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or not _pins_valid(body):
+            return jsonify({"error": "pins must be at most 8 unique canonical {href, label}"}), 400
+        pins = [{"href": p["href"], "label": p["label"].strip()} for p in body["pins"]]
+        PINS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=PINS_FILE.parent, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump({"pins": pins}, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, PINS_FILE)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+        return jsonify({"pins": pins})
+    # a missing or unreadable file (merge markers after a pull) reads as the seed, so the
+    # toggle still shows and the next pin rewrites the file
+    try:
+        d = json.loads(PINS_FILE.read_text(encoding="utf-8"))
+        if isinstance(d, dict) and isinstance(d.get("pins"), list):
+            return jsonify(d)
+    except (FileNotFoundError, ValueError):
+        pass
+    return jsonify({"pins": PINS_SEED})
 
 
 @app.route("/favicon.ico")
@@ -1236,7 +1398,7 @@ def _parse_glance(text: str) -> dict:
 @app.route("/api/gmail/message/<message_id>/summarize")
 def api_gmail_summarize(message_id):
     if not GLANCE_INDEX.exists():
-        return jsonify({"error": "no glance available — run /gmail to generate"}), 404
+        return jsonify({"error": "no glance available — run /email to generate"}), 404
     try:
         index = json.loads(GLANCE_INDEX.read_text(encoding="utf-8"))
     except Exception:
@@ -1295,6 +1457,8 @@ def api_task_add():
         group_label=data.get("group_label"),
         urgency=data.get("urgency"),
         input_level=data.get("input_level"),
+        description=data.get("description") or "",
+        due_date=data.get("due_date") or None,
     )
     return jsonify({"ok": True, "task": task})
 
@@ -1391,6 +1555,9 @@ if __name__ == "__main__":
         # is safe even if something else in-process calls it too.
         jobs_submitter.start_worker()
         threading.Thread(target=_inventory_scan_loop, daemon=True, name="inventory-scan").start()
+        wx_extras.start()  # pollen: fetched once a day (billed Google call); /api/wx-extras only reads it
+    # held Workbench writes (workbench/holds.py): in a sandbox too, they only reach this Hub's own routes
+    workbench_api.holds.start(app)  # the same module the routes use (api.py imports it bare)
     if EXPOSED:
         if not PASSWORD:
             raise SystemExit(

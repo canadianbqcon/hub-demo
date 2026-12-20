@@ -530,6 +530,7 @@ async def scrape_matchups(pw, name: str, role: str) -> dict:
         await browser.close()
     if not any(vs.values()):
         raise RuntimeError("no counters rows on any lane")
+    assert head is not None  # set on the first lane, which any() above needs
     # wr is the role's own headline win rate, the engine's synergy baseline
     return {"vs": vs, "patch": head["patch"], "wr": head["wr"]}
 
@@ -782,14 +783,15 @@ def parse_set_card(ids: list[str], text: str) -> dict | None:
     card with any placeholder image or a text that is not those three numbers."""
     parts = [_ID.match(i or "") for i in ids]
     m = _CARD.search(text.strip())
-    if not ids or not m or not all(parts):
+    matched = [p for p in parts if p]
+    if not ids or not m or len(matched) != len(parts):
         return None
-    items = [int(p.group(2)) for p in sorted(parts, key=lambda p: int(p.group(1)))]
+    items = [int(p.group(2)) for p in sorted(matched, key=lambda p: int(p.group(1)))]
     return {"items": items, "wr": float(m.group(1)), "pick": float(m.group(2)),
             "games": int(m.group(3).replace(",", ""))}
 
 
-def parse_cards(raw: list[dict]) -> list[dict]:
+def parse_cards(raw: list[dict] | None) -> list[dict]:
     """Raw {ids, text} cards from one tab, scroll snapshots already unioned, to
     parsed cards. Placeholders drop; the same ordered set seen twice keeps the
     bigger sample. A > B and B > A are different keys, so both stay."""
@@ -1009,6 +1011,7 @@ def pick_rune_page(runes: dict, keystone: int) -> list[int] | None:
     prim = [best(meta["tree"], r) for r in (1, 2, 3)]
     if not all(prim):
         return None
+    prim = [p for p in prim if p]
     score: dict[int, float] = {}
     for k, v in runes.items():
         rm = RUNE_META.get(k)
@@ -1016,7 +1019,7 @@ def pick_rune_page(runes: dict, keystone: int) -> list[int] | None:
             score[rm["tree"]] = score.get(rm["tree"], 0.0) + v["pick"]
     if not score:
         return None
-    tree = max(score, key=score.get)
+    tree = max(score, key=lambda t: score[t])
     sec = sorted(filter(None, (best(tree, r) for r in (1, 2, 3))), reverse=True)[:2]
     return [keystone, *(p[1] for p in prim), *(p[1] for p in sec)] if len(sec) == 2 else None
 
@@ -1049,7 +1052,7 @@ def build_row(raw: dict, patch: str | None = None) -> dict:
         raise NoCards("no cards read")
     for a in archs:
         ks = extra[str(a["keystone"])]
-        slug = (re.search(r"/lol/([^/]+)/", raw.get("url") or "") or [None, ""])[1]
+        slug = (re.search(r"/lol/([^/]+)/", raw.get("url") or "") or ["", ""])[1]
         rows = [parse_skill_order(t, slug) for t in ks.get("skills") or []]
         sk = next((r for r in rows if r), None)
         page = pick_rune_page(ks.get("runes") or {}, a["keystone"])

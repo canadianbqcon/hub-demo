@@ -1,7 +1,7 @@
 """Machines page shell: Wheel, Claude tabs and Merges tabs on one page.
 
-The Claude tabs pane is the conductor's own page (conductor/frontend), loaded from its
-current URLs; machines.js draws the Wheel pane and merges-tab.js the Merges pane.
+machines/frontend/static/machines.jsx draws all three panes with React; the Claude tabs pane
+still takes its styles from conductor/frontend/static/conductor.css.
 """
 from __future__ import annotations
 

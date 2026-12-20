@@ -4,7 +4,9 @@ Picks uncategorized, never-suggested rows, asks Haiku for a category from 8
 worker threads (results only, no DB writes there), then writes on the calling
 thread with a conditional UPDATE so a category set meanwhile always wins.
 High-confidence guesses are categorized and approved unless the row is a P2P
-outflow or a rideshare (the finance skill always asks about those). Pending
+outflow, a rideshare or food (the finance skill always asks about those). A
+confirmed payee rule into Subscriptions applies only on a known price near the
+usual billing day with no second same-price charge nearby. Pending
 holds are skipped until they post. Everything else keeps the guess in
 suggested_*. The prompt pieces are shared with tools/finance-categorize-eval.py.
 
@@ -68,7 +70,7 @@ MARK_SQL = "UPDATE txn SET suggested_at=?, updated_at=? " + WRITE_SQL[WRITE_SQL.
 # waiting rows for the rule pass: PICK_SQL without the never-suggested test, payee known
 RULE_PICK_SQL = (PICK_SQL.replace("  AND t.suggested_at IS NULL\n", "  AND t.payee_id IS NOT NULL\n")
                  .replace("ORDER BY t.date, t.id LIMIT ?", "ORDER BY t.date, t.id"))
-RULE_WRITE_SQL = ("UPDATE txn SET category_id=?, approved=1, updated_at=? "
+RULE_WRITE_SQL = ("UPDATE txn SET category_id=?, approved=1, updated_at=? "  # noqa: S608  # only code constants are interpolated, values bound
                   + WRITE_SQL[WRITE_SQL.index("WHERE"):].replace(" AND suggested_at IS NULL", ""))  # noqa: S608
 # real categories only: no card-payment group, no Uncategorized placeholder; income keeps Ready to Assign
 CAT_SQL = """
@@ -77,8 +79,13 @@ WHERE k.hidden = 0 AND g.hidden = 0
   AND (g.name NOT IN ('Internal Master Category', 'Credit Card Payments') OR k.name = 'Inflow: Ready to Assign')
 """
 LOCK = Path(tempfile.gettempdir()) / "hub-autocat.lock"
+POLL_S = 5  # seconds between lock tries when a run waits
 AUTOMATIONS_DB = None  # None = the live data/automations.db; tests point it at a tmp path
 LANE = "finance-category"
+FOOD_GROUP = "Food"  # every food charge is asked: who was included, what was bought
+SUBS_GROUP = "Subscriptions"
+BILL_DAY_SLACK = 3  # days a subscription posts off its usual day (Spotify 25-27, Apple 20-23)
+TWIN_DAYS = 5  # a same-payee same-price charge this close means two charges: ask
 
 
 def _payee_blocked(aconn, payee_id) -> bool:
@@ -89,9 +96,12 @@ def _payee_blocked(aconn, payee_id) -> bool:
     since = aconn.execute("SELECT blocked_since FROM rule_block WHERE lane=? AND rule_key=?",
                           (LANE, key)).fetchone()
     answers = [] if not since else [
-        json.loads(r["changed_json"])["category_id"][1] for r in aconn.execute(
+        ch["category_id"][1] for ch in (json.loads(r["changed_json"]) for r in aconn.execute(
             "SELECT changed_json FROM decision WHERE lane=? AND rule_key=? AND made_by='sam'"
-            " AND made_at > ? ORDER BY made_at, id", (LANE, key, since["blocked_since"]))]
+            " AND state='applied' AND made_at > ? ORDER BY made_at, id",
+            (LANE, key, since["blocked_since"])))
+        # a clear or an un-approve is not an answer; an approval of the same category is, on purpose
+        if ch["category_id"][1] is not None and ch.get("approved", [None, None])[1] != 0]
     return decisions.blocked(aconn, LANE, key, [str(a) for a in answers])
 
 
@@ -166,10 +176,45 @@ def _api_key():
     return ""
 
 
-def _allowed(r, conf):
+def _group(c, cid):
+    """Category group name for a category id, or None."""
+    g = c.execute("SELECT g.name FROM category k JOIN category_group g ON g.id = k.group_id WHERE k.id=?",
+                  (cid,)).fetchone()
+    return g[0] if g else None
+
+
+def _allowed(r, conf, group):
+    """May this row be approved without asking? Never a P2P outflow, a ride, or food
+    (the finance skill asks who was included and what was bought, then splits)."""
     text = f"{r['payee'] or ''} {r['raw']}"
-    return (conf == "high" and not (r["cents"] < 0 and P2P.search(text))
+    return (conf == "high" and group != FOOD_GROUP and not (r["cents"] < 0 and P2P.search(text))
             and not RIDESHARE.search(text))
+
+
+# This step and the payee rules never see what was bought, and these two groups are where a
+# buy for several people hides. They wait for the memo lane's receipt read, or for him.
+NEEDS_RECEIPT = {"Products", "Going Out"}
+
+
+def _fits_billing(c, r, cid) -> bool:
+    """A subscription rule fires only when the charge looks like the subscription: a price this
+    payee has billed in that category before, near its usual day of month, with no second charge
+    at that price nearby (a same-price purchase on billing day shows up as two charges: ask)."""
+    d = date.fromisoformat(r["date"])
+    past = c.execute("SELECT date FROM txn WHERE payee_id=? AND category_id=? AND amount_cents=?"
+                     " AND approved=1 AND deleted=0 AND id<>?",
+                     (r["payee_id"], cid, r["cents"], r["id"])).fetchall()
+    if not past:
+        return False
+    days = sorted(date.fromisoformat(x[0]).day for x in past)
+    gap = abs(d.day - days[len(days) // 2])
+    if min(gap, 31 - gap) > BILL_DAY_SLACK:  # ponytail: 31-day wrap, close enough at month ends
+        return False
+    twin = c.execute("SELECT 1 FROM txn WHERE payee_id=? AND amount_cents=? AND deleted=0 AND id<>?"
+                     " AND date BETWEEN ? AND ?",
+                     (r["payee_id"], r["cents"], r["id"], (d - timedelta(days=TWIN_DAYS)).isoformat(),
+                      (d + timedelta(days=TWIN_DAYS)).isoformat())).fetchone()
+    return twin is None
 
 
 def predict(client, r, sys_text, cats, model=MODEL, effort="medium"):
@@ -207,17 +252,30 @@ def _row_fault(r) -> bool:
     return r.get("error_status") == 400
 
 
-def run(client=None, limit=200, dry_run=False):
+def _take_lock(f, block, wait_s) -> bool:
+    """Try the flock on `f`; with block, retry every POLL_S until wait_s has passed."""
+    import time
+    end = time.monotonic() + wait_s
+    while True:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            if not block or time.monotonic() >= end:
+                return False
+            time.sleep(POLL_S)
+
+
+def run(client=None, limit=200, dry_run=False, block=False, wait_s=600):
     """Categorize up to `limit` new posted rows (pending holds wait until they post).
     One writing run at a time across processes (scheduler and the Sync button),
     so a row is never paid for twice; a dry run writes nothing and takes no lock."""
     if dry_run:
         return _run(client, limit, dry_run)
     with open(LOCK, "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return {"status": "skipped", "reason": "another autocat run is in progress"}
+        if not _take_lock(lock, block, wait_s):
+            reason = f"lock still held after {wait_s}s" if block else "another autocat run is in progress"
+            return {"status": "skipped", "reason": reason}
         return _run(client, limit, dry_run)
 
 
@@ -243,9 +301,12 @@ def _rule_pass(aconn, c, dry_run) -> dict:
         if r["payee_id"] not in found:
             found[r["payee_id"]] = rules.confirmed(aconn, LANE, str(r["payee_id"]))
         rs = [x for x in found[r["payee_id"]] if x["kind_of_rule"] == "fixed_action" and x["action"]]
-        if not rs or not _allowed(r, "high"):
+        if not rs:
             continue
         rule, cid = rs[0], int(rs[0]["action"])
+        group = _group(c, cid)
+        if group in NEEDS_RECEIPT or not _allowed(r, "high", group) or (group == SUBS_GROUP and not _fits_billing(c, r, cid)):
+            continue
         if dry_run:
             print(f"{r['date']} {r['cents'] / 100:+9.2f} {(r['payee'] or r['raw'])[:32]:32} -> rule {rule['id']} [auto]")
             continue
@@ -336,7 +397,9 @@ def _model_pass(client, limit, dry_run, aconn):  # noqa: C901 - the run's phases
                 if not dry_run:
                     c.execute(MARK_SQL, (now, now, r["uid"]))
                 continue
-            allow = _allowed(r, conf) and not _payee_blocked(aconn, r["payee_id"])
+            group = str(cat).split(" / ", 1)[0]
+            allow = (group not in NEEDS_RECEIPT and _allowed(r, conf, group)
+                     and not _payee_blocked(aconn, r["payee_id"]))
             if dry_run:
                 print(f"{r['date']} {r['cents'] / 100:+9.2f} {(r['payee'] or r['raw'])[:32]:32} "
                       f"-> {cat} ({conf}){' [auto]' if allow else ''}")

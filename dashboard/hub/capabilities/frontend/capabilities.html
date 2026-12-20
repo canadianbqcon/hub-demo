@@ -5,23 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" type="image/png" href="/static/assets/favicon.png">
 <!-- no-flash: set theme + surface before first paint (mirrors vault_map.html) -->
-<script>
-  (function () {
-    var r = document.documentElement;
-    try {
-      var t = localStorage.getItem("hub.theme");
-      if (t === "glass") t = "liquid";
-      r.setAttribute("data-theme", (["cobalt","liquid"].indexOf(t) >= 0) ? t : "liquid");
-      if (t === "liquid") r.setAttribute("data-glass", localStorage.getItem("hub.glass") === "solid" ? "solid" : "frost");
-      var s = localStorage.getItem("hub.surface");
-      if (s !== "light" && s !== "dark") {
-        var old = localStorage.getItem("hub:surface");
-        s = (old === "light" || old === "dark") ? old : "dark";
-      }
-      r.setAttribute("data-surface", s);
-    } catch (e) { r.setAttribute("data-theme","cobalt"); r.setAttribute("data-surface","dark"); }
-  })();
-</script>
+<script src="/static/js/hub-boot.js?v=1"></script>
 <title>capabilities</title>
 
 <!-- webfonts: one same-origin, render-blocking stylesheet carrying BOTH themes'
@@ -59,7 +43,7 @@
 
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
-<link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2"><link rel="stylesheet" href="/static/css/themes/liquid.css?v=10"><script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=42"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
+<link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2"><link rel="stylesheet" href="/static/css/themes/liquid.css?v=12"><script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 
 <style>
   * { box-sizing:border-box; }
@@ -70,44 +54,28 @@
     display:flex; flex-direction:column; overflow:hidden;
   }
 
-  .topbar {
-    display:flex; align-items:center; gap:var(--s-4,16px);
-    padding:12px 18px; border-bottom:1px solid var(--line); flex:0 0 auto;
-  }
   .spacer { flex:1 1 auto; }
 
-  .searchbar { padding:12px 18px; border-bottom:1px solid var(--line-soft); flex:0 0 auto; display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-  .searchbar input {
-    width:100%; max-width:420px; background:var(--bg-elev); color:var(--fg);
-    border:1px solid var(--line); border-radius:var(--r-card); padding:8px 12px;
-    font-family:var(--font-body); font-size:var(--fs-footnote);
-  }
-  .searchbar input:focus { border-color:var(--accent-dim); }
-  .searchbar .count { font-size:var(--fs-caption); color:var(--fg-dim); }
-  .searchbar .toolbtn {
-    box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center;
-    height:var(--ctl-h); padding:0 10px; line-height:1; border:0; border-radius:var(--r-card);
-    background:var(--bg-elev-2, var(--bg-elev)); color:var(--fg); font-family:var(--font-body);
-    font-size:var(--fs-footnote); cursor:pointer;
-  }
-  .searchbar .toolbtn:hover { background:var(--bg-hover); }
+  .searchbar { padding:var(--s-3) var(--s-4); border-bottom:1px solid var(--line-soft); flex:0 0 auto; display:flex; align-items:center; flex-wrap:wrap; gap:var(--s-2); }
+  .searchbar .hub-input { width:100%; max-width:420px; }
+  .searchbar .count { font-size:var(--fs-footnote); color:var(--fg-dim); }
   .sr-only {
     position:absolute; width:1px; height:1px; padding:0; margin:-1px;
     overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0;
   }
 
-  .content { flex:1 1 auto; overflow-y:auto; padding:8px 18px 40px; }
+  .content { flex:1 1 auto; overflow-y:auto; padding:var(--s-2) var(--s-4) 40px; }
 
-  .agent { margin-top:22px; }
+  .agent { margin-top:var(--s-5); }
   .agent h2 {
-    font-family:var(--font); font-weight:500; font-size:var(--fs-title); margin:0 0 10px;
+    font-family:var(--font); font-weight:500; font-size:var(--fs-title); margin:0 0 var(--s-2-5);
     color:var(--fg); letter-spacing:.01em;
   }
 
-  .group { margin-bottom:14px; border:1px solid var(--line-soft); border-radius:var(--r-card); overflow:hidden; }
+  .group { margin-bottom:var(--s-3); border:1px solid var(--line-soft); border-radius:var(--r-card); overflow:hidden; }
   .group summary {
-    cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px;
-    padding:9px 14px; background:var(--bg-elev); font-size:var(--fs-footnote); color:var(--fg-dim);
+    cursor:pointer; list-style:none; display:flex; align-items:center; gap:var(--s-2);
+    padding:var(--s-2) var(--s-3); background:none; font-size:var(--fs-footnote); color:var(--fg-dim);
     letter-spacing:.03em; user-select:none;
   }
   .group summary::-webkit-details-marker { display:none; }
@@ -124,35 +92,30 @@
   }
 
   .row {
-    display:flex; flex-direction:column; gap:2px;
-    padding:9px 14px; border-top:1px solid var(--line-soft);
+    display:flex; flex-direction:column; gap:var(--s-0-5);
+    padding:var(--s-2) var(--s-3); border-top:1px solid var(--line-soft);
   }
-  .row .nm { font-family:ui-monospace,monospace; font-size:var(--fs-footnote); color:var(--fg); }
+  .row .nm { font-size:var(--fs-headline); font-weight:600; color:var(--fg); }
   .row .ds { font-size:var(--fs-footnote); color:var(--fg-mute); line-height:1.5; }
   .row .pth { font-size:var(--fs-caption); color:var(--fg-dim); overflow-wrap:anywhere; }
   .row.hide { display:none; }
-  .chip {
-    display:inline-block; margin-left:8px; padding:1px 7px; border-radius:999px;
-    font-size:var(--fs-caption); letter-spacing:.02em; vertical-align:middle;
-    background:var(--bg-elev); border:1px solid var(--line); color:var(--fg-mute);
-    font-family:var(--font-body);
-  }
+  .chip { margin-left:var(--s-2); vertical-align:middle; }
 
   /* Plugins sub-group renders inline as a continuation of the parent
      bucket's row list, not a nested box -- override .group's own
      border/radius/margin so it doesn't read as a box-in-a-box. */
   .plugin-group { margin:0; border:none; border-radius:0; overflow:visible; }
   .plugin-group summary {
-    padding:9px 14px; font-size:var(--fs-footnote); color:var(--fg-dim);
+    padding:var(--s-2) var(--s-3); font-size:var(--fs-footnote); color:var(--fg-dim);
     background:transparent; border-top:1px solid var(--line-soft);
   }
   .plugin-group .row { border-top:1px solid var(--line-soft); }
 
-  .badgeline { display:flex; align-items:center; gap:8px; padding:8px 14px; border-top:1px solid var(--line-soft); font-size:var(--fs-footnote); }
+  .badgeline { display:flex; align-items:center; gap:var(--s-2); padding:var(--s-2) var(--s-3); border-top:1px solid var(--line-soft); font-size:var(--fs-footnote); }
   .badgeline .hub-dot { font-size:var(--fs-caption); color:var(--fg-dim); flex:0 0 auto; }
   .badgeline .pth { color:var(--fg-mute); overflow-wrap:anywhere; }
 
-  .empty-state { padding:40px 18px; text-align:center; color:var(--fg-dim); font-size:var(--fs-footnote); }
+  .empty-state { padding:40px var(--s-4); text-align:center; color:var(--fg-dim); font-size:var(--fs-footnote); }
 
   /* ---- cobalt brand pass: the topbar commits to thick 2px frames + hard
      offset shadows (see finances.css's identical [data-theme=cobalt] block
@@ -173,13 +136,13 @@
   }
   [data-theme="cobalt"] .row:hover {
     background:var(--accent-faint); border-left:3px solid var(--accent);
-    padding-left:11px;
+    padding-left:var(--s-2-5);
   }
 
   /* mobile tap target: 9px vertical padding + ~16px line-box is ~34px tall,
      under the 44px touch minimum -- desktop untouched. */
   @media (max-width: 768px) {
-    .group summary { padding-top:14px; padding-bottom:14px; }
+    .group summary { padding-top:var(--s-3); padding-bottom:var(--s-3); }
   }
 </style>
 </head>

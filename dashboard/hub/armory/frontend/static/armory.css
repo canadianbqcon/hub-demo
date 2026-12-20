@@ -10,27 +10,21 @@
 /* band: the three marks. The figures are the loud part; the verdict under the change is
    loud too, because "not distinguishable from marking noise" is the default answer. */
 .lg-band { grid-template-columns: auto minmax(0, auto) 1fr; }
-.lg-band .gb-n { justify-content: flex-end; gap: 36px; }
+.lg-band .gb-n { justify-content: flex-end; gap: var(--s-6); }
+.lg-band .gb-n div { min-width: 0; }
+.lg-band .gb-n p, .lg-band .gb-n span { white-space: nowrap; }
 .lg-band .gb-n b { font-size: var(--fs-title); letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lg-band .gb-n .chip { vertical-align: middle; }
 .lg-verdict.real { opacity: 1; font-weight: 600; }
 
-/* basis slab: one column per mark, the working that makes each number */
-.lg-basis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 28px; }
-.lg-basis h3 { margin: 0 0 6px; font-size: var(--fs-caption); letter-spacing: .09em; text-transform: uppercase; color: var(--ga); font-weight: 600; }
-.lg-basis p { margin: 0; font-size: var(--fs-footnote); color: var(--fg-dim); line-height: 1.55; }
-.lg-basis p + p { margin-top: 6px; }
-.lg-basis .lg-verdict { color: var(--fg); font-size: var(--fs-subhead); font-weight: 600; }
-.lg-basis .lg-verdict.noise { color: var(--fg-dim); }
-
 /* tables: the item table's floor is ~690px; past that it scrolls in its own box, not the page */
-.lg-scroll { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
+.lg-scroll { overflow-x: auto; margin: 0 -4px; padding: 0 var(--s-1); }
 /* inline-size containment stops the table's min-content from widening the shell's grid column on a phone */
 .lg-scroll { contain: inline-size; }
 .lg-tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-footnote); }
 .lg-tbl th { text-align: left; font-size: var(--fs-caption); letter-spacing: .08em; text-transform: uppercase;
-  color: var(--fg-faint); font-weight: 600; padding: 0 10px 8px; border-bottom: 1px solid rgb(var(--gh1) / .30); }
-.lg-tbl td { padding: 7px 10px; border-bottom: 1px solid rgb(var(--gh1) / .12); vertical-align: middle; }
+  color: var(--fg-faint); font-weight: 600; padding: 0 var(--s-2-5) var(--s-2); border-bottom: 1px solid rgb(var(--gh1) / .30); }
+.lg-tbl td { padding: var(--s-2) var(--s-2-5); border-bottom: 1px solid rgb(var(--gh1) / .12); vertical-align: middle; }
 .lg-tbl tbody tr:hover td { background: rgb(var(--gh1) / .07); }
 .lg-tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
 .lg-tbl .name a { color: var(--fg); }
@@ -42,10 +36,10 @@
 .lg-tbl tr.chosen td { color: var(--fg); font-weight: 600; }
 .lg-tbl tr.chosen td:first-child::before { content: "▸ "; color: var(--ga); }
 .lg-tbl tr.thin-row td { color: var(--fg-dim); }
-.up { color: var(--good); } .down { color: var(--alert); }
+.up { color: var(--good-ink); } .down { color: var(--alert); }
 
 /* the confidence chip is computed, never decorative, never suppressed for compactness */
-.lg .chip { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 22px; padding: 0 9px;
+.lg .chip { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 22px; padding: 0 var(--s-2-5);
   line-height: 1; white-space: nowrap; border: 0; border-radius: 999px; font-size: var(--fs-caption); letter-spacing: .05em;
   text-transform: uppercase; font-weight: 600; background: rgb(238 242 246 / .14); color: var(--fg-dim); }
 .lg .chip.solid { background: var(--good); color: #0c1a10; }
@@ -54,11 +48,11 @@
 .lg .chip.na { background: rgb(238 242 246 / .07); color: var(--fg-faint); }
 
 .lg-foot { margin: 0; font-size: var(--fs-footnote); color: var(--fg-dim); line-height: 1.75; max-width: 92ch; }
-.lg-foot .chip { margin: 0 2px; }
+.lg-foot .chip { margin: 0 var(--s-0-5); }
 
 /* item page */
-.lg .why { margin: 0 0 12px; font-size: var(--fs-footnote); color: var(--fg-dim); line-height: 1.6; max-width: 84ch; }
-.lg .chart { border-radius: 18px; background: rgb(8 10 13 / .45); padding: 14px; }
+.lg .why { margin: 0 0 var(--s-3); font-size: var(--fs-footnote); color: var(--fg-dim); line-height: 1.6; max-width: 84ch; }
+.lg .chart { border-radius: var(--r-4, 18px); background: rgb(8 10 13 / .45); padding: var(--s-4); }
 .lg .chart svg { width: 100%; height: auto; display: block; touch-action: none; }
 .lg .line { fill: none; stroke: var(--ga); stroke-width: 1.6; stroke-linejoin: round; }
 .lg .bar { fill: rgb(var(--gh3)); opacity: .9; }
@@ -74,33 +68,46 @@
 .lg .cross-dot { fill: var(--ga); stroke: #0c0e12; stroke-width: 1.5; }
 .lg .chart[data-hover="0"] .cross, .lg .chart[data-hover="0"] .cross-dot { display: none; }
 /* the readout sits above the plot: a tooltip that follows the pointer covers the line you read */
-.lg .readout { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; min-height: 20px; margin-bottom: 10px;
+.lg .readout { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); align-items: baseline; min-height: 20px; margin-bottom: var(--s-2-5);
   font-size: var(--fs-footnote); font-variant-numeric: tabular-nums; }
 .lg .readout .day { color: var(--fg-dim); }
 .lg .readout .price { font-weight: 600; }
 .lg .readout .why { margin: 0; color: var(--ga); }
 .lg .chart[data-hover="0"] .readout .hint { color: var(--fg-faint); }
 .lg .chart[data-hover="1"] .readout .hint { display: none; }
-.lg .gap { border-radius: 16px; background: rgb(var(--gh1) / .10); box-shadow: inset 0 0 0 1px rgb(var(--gh1) / .35);
-  padding: 14px 16px; font-size: var(--fs-footnote); line-height: 1.65; color: var(--fg-dim); max-width: 84ch; }
+.lg .gap { border-radius: var(--r-4, 16px); background: rgb(var(--gh1) / .10); box-shadow: inset 0 0 0 1px rgb(var(--gh1) / .35);
+  padding: var(--s-4) var(--s-4); font-size: var(--fs-footnote); line-height: 1.65; color: var(--fg-dim); max-width: 84ch; }
 .lg .gap strong { color: var(--ga); }
 
 /* phone: gaming.css already releases the shell to document scroll and stacks the band */
 @media (max-width: 640px) {
-  .lg-band .gb-n { justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .lg-band .gb-n { justify-content: space-between; gap: var(--s-2-5); flex-wrap: wrap; }
+  .lg-band .gb-n p, .lg-band .gb-n span { white-space: normal; }
   .lg-band .gb-n b { font-size: var(--fs-body); }
-  .lg-basis { grid-template-columns: minmax(0, 1fr); }
   /* nine columns in 390px shreds every cell (responsive-layout rule 5): each row becomes a card,
      each cell a label-value line labelled from data-l */
   .lg-tbl.cards thead { display: none; }
   .lg-tbl.cards, .lg-tbl.cards tbody, .lg-tbl.cards tr, .lg-tbl.cards td { display: block; }
-  .lg-tbl.cards tr { padding: 10px 0; border-bottom: 1px solid rgb(var(--gh1) / .22); }
+  .lg-tbl.cards tr { padding: var(--s-2-5) 0; border-bottom: 1px solid rgb(var(--gh1) / .22); }
   .lg-tbl.cards tr.top-cut { border-bottom-width: 2px; }
-  .lg-tbl.cards td { display: grid; grid-template-columns: 96px 1fr; gap: 10px; padding: 2px 0; border: 0; text-align: left; }
+  .lg-tbl.cards td { display: grid; grid-template-columns: 96px 1fr; gap: var(--s-2-5); padding: var(--s-0-5) 0; border: 0; text-align: left; }
   .lg-tbl.cards td::before { content: attr(data-l); color: var(--fg-faint); font-size: var(--fs-caption); letter-spacing: .06em; text-transform: uppercase; }
-  .lg-tbl.cards td.name { grid-template-columns: 1fr; font-weight: 600; padding-bottom: 4px; }
+  .lg-tbl.cards td.name { grid-template-columns: 1fr; font-weight: 600; padding-bottom: var(--s-1); }
   .lg-tbl.cards td.name::before { content: none; }
   .lg-tbl.cards td > .chip { justify-self: start; }
+  /* holdings: two lines a row (name; qty, mark, confidence, 30d), the rest lives on the item page */
+  .lg-tbl.cards.lg-hold tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); }
+  .lg-tbl.cards.lg-hold td { display: block; padding: 0; }
+  .lg-tbl.cards.lg-hold td.name { flex: 1 1 100%; }
+  .lg-tbl.cards.lg-hold td::before { content: none; }
+  .lg-tbl.cards.lg-hold tr.top-cut td { border-bottom: 0; }
+  .lg-tbl.cards.lg-hold td[data-l="Qty"] { order: 1; }
+  .lg-tbl.cards.lg-hold td[data-l="Qty"]::before { content: "x"; }
+  .lg-tbl.cards.lg-hold td[data-l="Mark"] { order: 2; font-weight: 600; }
+  .lg-tbl.cards.lg-hold td[data-l="Confidence"] { order: 3; }
+  .lg-tbl.cards.lg-hold td[data-l="30d"] { order: 4; }
+  .lg-tbl.cards.lg-hold td[data-l="Window"], .lg-tbl.cards.lg-hold td[data-l="30d trades"], .lg-tbl.cards.lg-hold td[data-l="90d"], .lg-tbl.cards.lg-hold td[data-l="Route"] { display: none; }
+  .lg-tbl.cards.lg-hold td[data-l="30d"]::before { content: "30d "; color: var(--fg-faint); }
 }
 
 /* phone: logo on its own row, the name under it, so a long item name wraps instead of widening the page */

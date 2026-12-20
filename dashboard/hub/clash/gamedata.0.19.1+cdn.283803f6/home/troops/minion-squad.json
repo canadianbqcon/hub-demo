@@ -1,0 +1,49 @@
+{
+ "id": "minion-squad",
+ "dataId": 4000198,
+ "name": "Minion Squad",
+ "base": "home",
+ "category": "troop",
+ "provisional": "cdn",
+ "levels": [
+  {
+   "level": 1,
+   "researchCost": 0,
+   "researchCostResource": "Dark Elixir",
+   "researchTime": {
+    "days": 0,
+    "hours": 0,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "squadBarracksLevelRequired": 4,
+   "townHallRequired": 11
+  },
+  {
+   "level": 2,
+   "researchCost": 370000,
+   "researchCostResource": "Dark Elixir",
+   "researchTime": {
+    "days": 11,
+    "hours": 12,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "laboratoryRequired": 17,
+   "townHallRequired": 19
+  },
+  {
+   "level": 3,
+   "researchCost": 465000,
+   "researchCostResource": "Dark Elixir",
+   "researchTime": {
+    "days": 14,
+    "hours": 0,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "laboratoryRequired": 17,
+   "townHallRequired": 19
+  }
+ ]
+}

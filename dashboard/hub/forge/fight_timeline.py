@@ -134,7 +134,7 @@ def _readable(e: dict) -> bool:
 
 def run(actor: Actor, target: Target, effects: list[dict],
         fight: float = FIGHT, burst: float = BURST) -> dict:
-    dmg = dict.fromkeys(KINDS, 0.0)
+    dmg: dict[str, float] = dict.fromkeys(KINDS, 0.0)
     tot = dict.fromkeys(HEALS, 0.0)
     pct = post = burst_dmg = aoe = hard = soft = aoe_hard = autos = airborne = suppress = 0.0
     unknown, excluded = set(), []
@@ -412,7 +412,10 @@ def _amounts(perk: dict, mode: str | None) -> dict:
 
 
 def _text(pattern: str, desc: str | None) -> int:
-    return int(re.search(pattern, re.sub(r"<[^>]+>", "", desc or "")).group(1))
+    m = re.search(pattern, re.sub(r"<[^>]+>", "", desc or ""))
+    if m is None:   # keystone_effects treats this as "the source lost a name"
+        raise AttributeError(f"no match for {pattern}")
+    return int(m.group(1))
 
 
 def _note(name: str) -> dict:
@@ -421,7 +424,7 @@ def _note(name: str) -> dict:
 
 def adaptive_ad(perks: dict) -> float:
     """AD per adaptive point: the rune shard grants StatGain1 AD or StatGain2 AP."""
-    a = _perk(5008, perks)["mScript"]["mSpellScriptData"]["mEffectAmount"]
+    a = (_perk(5008, perks) or {})["mScript"]["mSpellScriptData"]["mEffectAmount"]
     return a["StatGain1"] / a["StatGain2"]
 
 
@@ -502,7 +505,7 @@ def _aftershock(a, desc, perks):
 
 
 def _deathfire(a, desc, perks):
-    calc = _perk(8992, perks)["mScript"]["mSpellScriptData"]["mCalculations"]["DamageCalc"]
+    calc = (_perk(8992, perks) or {})["mScript"]["mSpellScriptData"]["mCalculations"]["DamageCalc"]
     curve = next(p for p in calc["mFormulaParts"] if "mStartValue" in p)
     # Damage per second, amplified after TimeToAmp, over the whole burn.
     span = a["TimeToAmp"] + (a["Duration"] - a["TimeToAmp"]) * (1 + a["DamageMultiplier"])
@@ -540,7 +543,7 @@ def keystone_effects(pid: int, perks: dict, desc: str | None = None, mode: str |
     perk = _perk(pid, perks)
     name = (perk or {}).get("mPerkName") or f"keystone {pid}"
     try:
-        out = KEYSTONES[pid](_amounts(perk, mode), desc, perks)
+        out = KEYSTONES[pid](_amounts(perk or {}, mode), desc, perks)
     except (KeyError, TypeError, AttributeError):  # no handler, or the source lost a name
         return [{"handler": None, "name": name}]
     return [{"name": name, "source": f"perks {pid}", **e} for e in out]

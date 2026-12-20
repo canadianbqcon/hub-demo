@@ -43,15 +43,15 @@ body:has(> .hub-e3p) { overflow: hidden; }
 /* ===== ENTRY LIST =====
    Tools pinned on top, one scroll owner under them. */
 .hub-e3p-list-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--line); }
-.hub-e3p-tools { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-bottom: 1px solid var(--line-soft); }
+.hub-e3p-tools { flex: none; display: flex; flex-direction: column; gap: var(--s-2-5); padding: var(--s-3); border-bottom: 1px solid var(--line-soft); }
 .hub-e3p-entries { flex: 1; min-height: 0; overflow-y: auto; }
 
 /* a plain ruled head: name in sentence case, count beside it. Opaque and
    above the rows, so nothing paints through it while it is pinned. */
 .hub-e3p-group {
   position: sticky; top: 0; z-index: 1; background: var(--bg);
-  display: flex; align-items: baseline; gap: 8px; min-height: var(--hub-e3p-group-h);
-  padding: 12px 12px 4px; border-bottom: 1px solid var(--line);
+  display: flex; align-items: baseline; gap: var(--s-2); min-height: var(--hub-e3p-group-h);
+  padding: var(--s-3) var(--s-3) var(--s-1); border-bottom: 1px solid var(--line);
   font-size: var(--fs-caption); font-weight: 600; line-height: 1.5; color: var(--fg);
 }
 .hub-e3p-group-n { font-weight: 400; color: var(--fg-faint); font-variant-numeric: tabular-nums; }
@@ -61,14 +61,14 @@ body:has(> .hub-e3p) { overflow: hidden; }
    row's real height once drawn. Rows only: on the scroller it would hide the
    sticky heads. */
 .hub-e3p-entry {
-  display: grid; grid-template-columns: 8px auto minmax(0, 1fr) 30px; align-items: center;
-  column-gap: 8px; min-height: 30px; padding: 6px 12px; cursor: pointer;
+  display: grid; grid-template-columns: 8px auto minmax(0, 1fr) 30px; align-items: baseline;
+  column-gap: var(--s-2); min-height: 30px; padding: var(--s-1-5) var(--s-3); cursor: pointer;
   scroll-margin-top: var(--hub-e3p-group-h);
   content-visibility: auto; contain-intrinsic-size: auto 30px;
 }
 .hub-e3p-entry:hover { background: var(--bg-elev); }
 .hub-e3p-entry:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.hub-e3p-entry-mark { display: flex; align-items: center; justify-content: center; }
+.hub-e3p-entry-mark { display: flex; align-items: center; justify-content: center; align-self: center; }
 .hub-e3p-entry-t { max-width: 130px; font-size: var(--fs-footnote); font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hub-e3p-entry-s { font-size: var(--fs-footnote); color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hub-e3p-entry-v { font-size: var(--fs-footnote); color: var(--accent); font-variant-numeric: tabular-nums; text-align: right; }
@@ -85,23 +85,23 @@ body:has(> .hub-e3p) { overflow: hidden; }
 .hub-e3p-empty[hidden] { display: none; }
 
 /* ===== ENTRY HEAD -- one title row, then the tabs as a stage track ===== */
-.hub-e3p-head { flex: none; padding: 16px 20px 0; border-bottom: 1px solid var(--line); background: var(--bg); }
-.hub-e3p-head-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.hub-e3p-head { flex: none; padding: var(--s-4) var(--s-5) 0; border-bottom: 1px solid var(--line); background: var(--bg); }
+.hub-e3p-head-row { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
 /* the title slot: subtitle, dot, title on one clipped baseline */
-.hub-e3p-head-row > :first-child { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; overflow: hidden; }
+.hub-e3p-head-row > :first-child { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--s-2); white-space: nowrap; overflow: hidden; }
 .hub-e3p-head-sub { flex: none; font-size: var(--fs-footnote); color: var(--fg-dim); }
 .hub-e3p-head-sep { flex: none; color: var(--fg-faint); }
 .hub-e3p-head-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-display); font-size: var(--fs-title); color: var(--fg); }
-.hub-e3p-head-acts { flex: none; display: flex; gap: 8px; }
+.hub-e3p-head-acts { flex: none; display: flex; gap: var(--s-2); }
 
 /* THE STAGE TRACK -- a modifier on hub-tabs, the tabs stay hub-tab buttons.
    A dot on a line above each label. Done fills dot and line, now rings the
    dot, apart sets an outcome off at the end. The viewed tab is the 2px
    underline, so viewing a stage and being at one never share a signal. */
-.hub-e3p-stages { margin-top: 14px; gap: 0; border-bottom: 0; }
+.hub-e3p-stages { margin-top: var(--s-4); gap: 0; border-bottom: 0; }
 .hub-e3p-stages > .hub-tab {
   position: relative; flex: 1; min-width: 0; margin-bottom: 0; border-bottom: 0;
-  display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 18px 0 10px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); padding: var(--s-5) 0 var(--s-2-5);
 }
 .hub-e3p-stages > .hub-tab::before { content: ""; position: absolute; top: 4px; left: 0; right: 0; height: 2px; background: var(--line); }
 .hub-e3p-stage-dot {
@@ -112,7 +112,7 @@ body:has(> .hub-e3p) { overflow: hidden; }
 .hub-e3p-stages > .is-done::before { background: var(--accent); }
 .hub-e3p-stages > .is-done > .hub-e3p-stage-dot { background: var(--accent); border-color: var(--accent); }
 .hub-e3p-stages > .is-now > .hub-e3p-stage-dot { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-faint); }
-.hub-e3p-stages > .is-apart { flex: 0 0 110px; margin-left: 24px; }
+.hub-e3p-stages > .is-apart { flex: 0 0 110px; margin-left: var(--s-6); }
 .hub-e3p-stages > .is-apart::before { display: none; }
 .hub-e3p-stages > .is-apart > .hub-e3p-stage-dot { border-style: dashed; }
 .hub-e3p-stages > .hub-tab.active { box-shadow: inset 0 -2px 0 var(--accent); }
@@ -123,7 +123,7 @@ body:has(> .hub-e3p) { overflow: hidden; }
   display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px;
   background: none; border: 0; color: var(--accent); font: inherit; cursor: pointer;
 }
-.hub-e3p-back { justify-content: flex-start; gap: 6px; padding: 0 8px; }
+.hub-e3p-back { justify-content: flex-start; gap: var(--s-1-5); padding: 0 var(--s-2); }
 .hub-e3p-nav { font-size: var(--fs-title); }
 .hub-e3p-nav:disabled { color: var(--fg-faint); opacity: 0.5; cursor: default; }
 .hub-e3p-pos { margin-left: auto; font-size: var(--fs-footnote); color: var(--fg-dim); font-variant-numeric: tabular-nums; }
@@ -153,16 +153,16 @@ body:has(> .hub-e3p) { overflow: hidden; }
   .hub-e3p.is-detail .hub-e3p-list-col { display: none; }
 
   .hub-e3p-bar {
-    display: flex; align-items: center; gap: 4px; padding: 0 6px;
+    display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-1-5);
     position: sticky; top: 0; z-index: 2;
     background: var(--bg-elev); border-bottom: 1px solid var(--line);
   }
   /* the rail stacks under the cards, so every card stays reachable */
   .hub-e3p-split { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; align-content: start; }
   .hub-e3p-rail { border-left: 0; border-top: 1px solid var(--line); }
-  .hub-e3p-head { padding: 14px 16px 0; }
+  .hub-e3p-head { padding: var(--s-4) var(--s-4) 0; }
   .hub-e3p-cards { padding: var(--s-4) var(--s-3) var(--s-5); }
   /* five stages do not fit a phone at full size: the track swipes */
   .hub-e3p-stages { overflow-x: auto; scrollbar-width: none; }
-  .hub-e3p-stages > .hub-tab { flex: 0 0 auto; min-width: 88px; padding-right: 12px; }
+  .hub-e3p-stages > .hub-tab { flex: 0 0 auto; min-width: 88px; padding-right: var(--s-3); }
 }

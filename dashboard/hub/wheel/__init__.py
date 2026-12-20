@@ -130,7 +130,8 @@ def set_local(vault, expect=None, **fields) -> dict | None:
 
 
 def peers() -> dict:
-    return json.loads((Path(__file__).parent / "peers.json").read_text())
+    """peers.json beside this file; VAULT_WHEEL_PEERS names another file (two sandbox Hubs on two ports)."""
+    return json.loads(Path(os.environ.get("VAULT_WHEEL_PEERS") or Path(__file__).parent / "peers.json").read_text())
 
 
 def label(host) -> str:

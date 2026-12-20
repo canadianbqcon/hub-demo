@@ -11,13 +11,14 @@ def _by_id(d):
 def test_games_and_their_modules():
     d = api.summary()
     g = _by_id(d)
-    assert [x["id"] for x in d["games"]] == ["league", "tft", "cs2", "clash", "idleslayer"]
+    assert [x["id"] for x in d["games"]] == ["league", "tft", "cs2", "clash", "idleslayer", "chess"]
     assert [m["url"] for m in g["league"]["modules"]] == [
         "/forge/", "/forge/patch", "/forge/stats", "/forge/draft", "/forge/edit"]
     assert [m["url"] for m in g["tft"]["modules"]] == ["/tft/"]
     assert [m["url"] for m in g["cs2"]["modules"]] == ["/armory/"]
     assert [m["url"] for m in g["clash"]["modules"]] == ["/clash/"]
     assert [m["url"] for m in g["idleslayer"]["modules"]] == ["/idleslayer/"]
+    assert [m["url"] for m in g["chess"]["modules"]] == ["/chess/", "/chess/board/"]
     assert g["league"]["launch"][1] == "/forge/" and g["cs2"]["launch"][1] == "/armory/"
     assert all(x["count"] == len(x["modules"]) for x in d["games"])
     # modules are Hub pages, never outside artifact links
@@ -48,7 +49,9 @@ def test_rank_reads_the_cached_profile(monkeypatch, tmp_path):
     (tmp_path / "forge-me.json").write_text('{"ranks": [{"queue": "SOLORANKED", "tier": "GOLD", "division": 1, "lp": 66, '
                                             '"win": 1, "lose": 1, "emblem": "https://x/gold.png"}]}')
     assert api._solo_rank()["emblem"] == "https://x/gold.png"  # the band shows the rank emblem
-    assert api._headline("league", api._solo_rank(), {})["img"] == "https://x/gold.png"
+    headline = api._headline("league", api._solo_rank(), {})
+    assert headline is not None
+    assert headline["img"] == "https://x/gold.png"
     (tmp_path / "forge-me.json").write_text('{"ranks": []}')
     assert api._solo_rank() == {}
 
@@ -69,7 +72,7 @@ def test_a_failing_source_leaves_stat_blank_not_a_500(monkeypatch, which):
     r = hub_app.app.test_client().get("/gaming/api/summary")
     assert r.status_code == 200
     d = r.get_json()
-    assert [x["id"] for x in d["games"]] == ["league", "tft", "cs2", "clash", "idleslayer"]
+    assert [x["id"] for x in d["games"]] == ["league", "tft", "cs2", "clash", "idleslayer", "chess"]
     assert all(m["stat"] == "" for x in d["games"] for m in x["modules"]
                if x["id"] == {"_league_stats": "league", "_cs2_stats": "cs2", "_clash_stats": "clash"}[which])
 
@@ -121,25 +124,26 @@ def test_clash_stat_blank_when_db_missing(monkeypatch, tmp_path):
 def test_clash_stat_counts_busy_builders(monkeypatch, tmp_path):
     import sqlite3
     from datetime import datetime, timedelta, timezone
-    f = lambda d: (datetime.now(timezone.utc) + timedelta(hours=d)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    def f(d):
+        return (datetime.now(timezone.utc) + timedelta(hours=d)).strftime("%Y-%m-%dT%H:%M:%SZ")
     c = sqlite3.connect(tmp_path / "clash.db")
     c.executescript("""CREATE TABLE account(tag TEXT, builders INTEGER, updated_at TEXT);
         CREATE TABLE upgrade(tag TEXT, facility TEXT, finishes_at TEXT);
         INSERT INTO account VALUES ('#A', 5, '2026-01-01'), ('#B', 6, '2026-02-01');""")
     c.executemany("INSERT INTO upgrade VALUES (?,?,?)", [("#B", "builder", f(5)), ("#B", "builder", f(30)),
                   ("#B", "builder", f(-1)), ("#B", "lab", f(2)), ("#A", "builder", f(1))])
-    c.commit(); c.close()
+    c.commit()
+    c.close()
     monkeypatch.setattr(api, "_DATA", tmp_path)
     g = _by_id(api.summary())["clash"]
     assert g["headline"] == {"label": "Builders busy", "value": "2 of 6"}
-    assert g["modules"][0]["stat"].startswith("2 of 6 builders busy, next in 4h")
+    assert g["modules"][0]["stat"].startswith("next free in 4h")  # band headline carries busy of total
 
 
 def _idle_db(tmp_path):
     """A one-node idleslayer.db built from the real migration: Factory open, 100 SP banked."""
     import sqlite3
     from pathlib import Path
-    from idleslayer import db as idb
     mig = Path(__file__).resolve().parents[3] / "db" / "migrations" / "idleslayer" / "001_init.sql"
     sql = mig.read_text().split("-- +migrate down")[0]
     c = sqlite3.connect(tmp_path / "idleslayer.db")
@@ -153,7 +157,8 @@ def _idle_db(tmp_path):
     c.execute("UPDATE state SET sp_banked=100 WHERE id=1")
     if not c.execute("SELECT 1 FROM state").fetchone():
         c.execute("INSERT INTO state(id, sp_banked) VALUES(1, 100)")
-    c.commit(); c.close()
+    c.commit()
+    c.close()
 
 
 def test_idleslayer_band_headline_is_the_target(monkeypatch, tmp_path):
@@ -187,7 +192,8 @@ def test_tft_band_missing_file(monkeypatch, tmp_path):
 
 
 def test_tft_stats_read_the_cache(monkeypatch, tmp_path):
-    import json, time
+    import json
+    import time
     games = [{"id": str(i), "t": 0, "place": 1 if i < 10 else 8} for i in range(30)]
     f = tmp_path / "tft-me.json"
     f.write_text(json.dumps({"data": {"rank": {"tier": "Emerald IV", "lp": 73}, "games": games},
@@ -197,3 +203,39 @@ def test_tft_stats_read_the_cache(monkeypatch, tmp_path):
     f.write_text(json.dumps({"data": {"rank": {"tier": "EMERALD IV", "lp": 0}, "games": games},
                              "last_success_at": time.time() - 3 * 86400}))
     assert api._safe(api._tft_stats) == {}
+
+
+def _chess_db(tmp_path):
+    """data/chess.db from the real migrations: 12 losses decided in the middlegame, 2 more by a fork."""
+    import sqlite3
+    from pathlib import Path
+    c = sqlite3.connect(tmp_path / "chess.db")
+    for f in sorted((Path(__file__).resolve().parents[3] / "db" / "migrations" / "chess").glob("*.sql")):
+        c.executescript(f.read_text().split("-- +migrate down")[0])
+    for i in range(14):
+        c.execute("INSERT INTO game (uuid, url, archive, end_epoch, time_class, time_control, colour, result, end_reason, "
+                  "pgn, plies, pulled_at, status) VALUES (?, '', '2026/12', ?, 'rapid', '600', 'white', 'loss', "
+                  "'resigned', '', 0, '', ?)", (f"g{i}", 1600000000 + i, "analyzed" if i < 12 else "pulled"))
+        c.execute("INSERT INTO move_label (game_uuid, ply, label, win_drop, deciding) VALUES (?, 9, 'blunder', 30, 1)",
+                  (f"g{i}",))
+        c.execute("INSERT INTO tag (game_uuid, kind, name, ply) VALUES (?, ?, ?, 9)",
+                  (f"g{i}",) + (("phase", "middlegame") if i < 12 else ("allowed", "fork")))
+    c.commit()
+    c.close()
+
+
+def test_chess_band_headline_is_the_top_weak_spot(monkeypatch, tmp_path):
+    _chess_db(tmp_path)
+    monkeypatch.setattr(api, "_DATA", tmp_path)
+    g = _by_id(api.summary())["chess"]
+    assert g["name"] == "Chess" and g["launch"] == ["Open Chess", "/chess/"]
+    # the fork row has 2 games, under the 12-game gate, so it never heads the band
+    assert g["headline"] == {"label": "Top weak spot", "value": "Decided in the middlegame"}
+    assert g["modules"][0]["stat"] == "12 of 14 games analysed"
+
+
+def test_chess_band_blank_when_db_missing(monkeypatch, tmp_path):
+    monkeypatch.setattr(api, "_DATA", tmp_path)
+    g = _by_id(api.summary())["chess"]
+    assert not (tmp_path / "chess.db").exists()
+    assert g["headline"] is None and g["modules"][0]["stat"] == ""

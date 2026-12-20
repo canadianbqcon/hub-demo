@@ -1,7 +1,7 @@
 """Work-item sources for the conductor. scan() is read-only and keyed, so a
 re-scan yields the same keys; store.ingest() ignores keys it already holds.
 
-Keys: wb:<decision id>, mark:<folder>:<hash of its actionable marks>, handoff:<file>, task:<task_key>,
+Keys: wb:<decision id>, wb-answers:<slug>:<seq> (the newest topic-or-interview row per build, settled TOPIC_SETTLE_S), mark:<folder>:<hash of its actionable marks>, handoff:<file>, task:<task_key>,
 chain:<name>:<seq>, burn:<run>:<job id> (Task 11), merge:<merge id>:<n> (the Merges tab Run).
 `vault` is a parameter: workbench.db, tasks.db, data/marks and .handoff all hang
 off it. `conn` (conductor.db) is accepted for the later chain and burn sources;
@@ -67,31 +67,68 @@ def _alive(pid) -> bool:
     return True
 
 
-# Newest row per (build_slug, kind) overall, then the host test: a newer Mac
-# row supersedes an older PC one. Mark-kind rows belong to the marks source, topic rows never wake (only the interview row does);
-# not_applicable and abandoned rows have nothing to wake anyone for.
+# Newest row per (build_slug, kind) overall, then the host and window tests: a newer Mac row
+# supersedes an older PC one, and an old newest row hides an earlier one, never the reverse.
+# Mark rows belong to the marks source; topic and interview rows are one stream (the topic query
+# in _workbench), so the closing click's interview row settles with the burst. Every verdict is listed.
 _NEWEST = (
-    "SELECT d.* FROM decisions d WHERE d.kind NOT IN ('mark', 'topic') AND d.seq = "
+    "SELECT d.*, CAST(strftime('%s', d.decided_at) AS INTEGER) AS t FROM decisions d "
+    "WHERE d.kind NOT IN ('mark', 'topic', 'interview') AND d.seq = "
     "(SELECT MAX(seq) FROM decisions WHERE build_slug=d.build_slug AND kind=d.kind)"
 )
+# ponytail: short on purpose. A burst needs no long settle: while the owner works on the first wake,
+# later clicks are held ("owner is working") and each newer seq drops the older queued key, so they
+# land as one batch at its next idle. 60 s made the first answer wait a minute past his last click (2026-12-09).
+TOPIC_SETTLE_S = 5
+WINDOW_S = 86400     # older rows never open tabs (the window _closes uses)
 
 
-def _workbench(vault, host):
+def _workbench(vault, host, now=None):
     c = _ro(Path(vault) / "data" / "workbench.db")
     if c is None:
         return []
     try:
         rows = c.execute(_NEWEST).fetchall()
+        topics = c.execute(
+            "SELECT d.*, CAST(strftime('%s', d.decided_at) AS INTEGER) AS t FROM decisions d "
+            "WHERE d.kind IN ('topic', 'interview') AND d.seq = "
+            "(SELECT MAX(seq) FROM decisions WHERE build_slug=d.build_slug AND kind IN ('topic', 'interview'))").fetchall()
     finally:
         c.close()
+    now = now or time.time()
+
+    def grading(slug):
+        # Forge purpose-book grading cards get the Forge prompt (answers, reply, handled).
+        try:
+            p = Path(vault) / "data" / "workbench" / "interviews" / f"{slug}.json"
+            return json.loads(p.read_text(encoding="utf-8")).get("kind") == "grading"
+        except (OSError, ValueError, AttributeError):
+            return False
+
+    def forge(slug):
+        return (f"Forge grading card {slug}: he clicked on it. Follow forge/CLAUDE-items-and-runes.md "
+                f"'Answering a grading card': run python3 forge/purposes.py answers {slug} from dashboard/hub "
+                "and handle every line.")
+
     out = []
     for r in rows:
-        if r["origin_host"] != host or r["verdict"] not in ("approved", "sent_back"):
+        if r["origin_host"] != host or r["t"] is None or now - r["t"] > WINDOW_S:
             continue
-        prompt = f"Workbench decision for {r['build_slug']}: kind {r['kind']}, verdict {r['verdict']}."
-        if r["comment"]:
-            prompt += f" Comment: {r['comment']}"
+        if grading(r["build_slug"]):
+            prompt = forge(r["build_slug"])
+        else:
+            prompt = f"Workbench decision for {r['build_slug']}: kind {r['kind']}, verdict {r['verdict']}."
+            if r["comment"]:
+                prompt += f" Comment: {r['comment']}"
         out.append(Item("wb", f"wb:{r['id']}", "decision", prompt, r["build_slug"], r["doc_path"]))
+    for r in topics:
+        if r["origin_host"] != host or r["t"] is None or not TOPIC_SETTLE_S <= now - r["t"] <= WINDOW_S:
+            continue
+        slug = r["build_slug"]
+        prompt = forge(slug) if grading(slug) else (
+            f"Workbench interview {slug}: he clicked on it. Run cli.py answers {slug} <cursor from your pending file, "
+            f"0 if none> and cli.py interview {slug} and act on what changed (interview.md \"Live answers\").")
+        out.append(Item("wb", f"wb-answers:{slug}:{r['seq']}", "decision", prompt, slug, r["doc_path"]))
     return out
 
 
@@ -115,7 +152,8 @@ def _marks(vault, host):
         name = s["session"]
         if name.split("-", 4)[-1] != host:  # folder machine, as add_mark recovers it
             continue
-        live = lambda m: m.get("owner") and marks_store.lane_alive(m["owner"])
+        def live(m):
+            return m.get("owner") and marks_store.lane_alive(m["owner"])
         free = [m for m in s["marks"] if (name, int(m["n"])) not in held]
         # new (open) marks nobody works yet: one item for the folder
         tags = [str(m["n"]) for m in free if m.get("status") == "open" and not live(m)]
@@ -123,13 +161,55 @@ def _marks(vault, host):
         backs = [m for m in free if m.get("status") == "fixing" and m.get("reply")]
         tags += [f"{m['n']}:{m['reply']}:{m.get('sent_at')}" for m in backs if not live(m)]
         if tags:
-            h = hashlib.sha1("\n".join(tags).encode()).hexdigest()[:8]
+            h = hashlib.sha1("\n".join(tags).encode(), usedforsecurity=False).hexdigest()[:8]
             out.append(Item("mark", f"mark:{name}:{h}", "mark", f"/marks {name}", name, str(root / name)))
         for m in backs:
-            if live(m):
-                h = hashlib.sha1(f"{m['reply']}:{m.get('sent_at')}".encode()).hexdigest()[:8]
+            if pid := (m.get("owner") and marks_store.live_pid(m["owner"])):  # a resumed tab's new pid
+                h = hashlib.sha1(f"{m['reply']}:{m.get('sent_at')}".encode(), usedforsecurity=False).hexdigest()[:8]
                 out.append(Item("mark", f"mark:{name}:{m['n']}:{h}", "mark", f"/marks {name}", name,
-                                str(root / name), int(m["owner"]["pid"])))
+                                str(root / name), pid))
+    return out
+
+
+CLOSE_SETTLE_S = 90  # his Closes land a few seconds apart: one wake per batch, not per click
+
+
+def _closes(vault, host, now=None):
+    """His Close clicks on a walk wake the live tab that walked it, so its report's Waiting line is
+    rewritten instead of staying on screen after he dealt with it (2026-12-07). One item per
+    (walk, tab), keyed on the newest close, listed once the closes have settled; a newer close
+    re-keys a still queued item, which tick() then drops. decide() stamps the tab as snapshot.wake
+    only on his Hub clicks, so a close Claude ran itself wakes nobody."""
+    c = _ro(Path(vault) / "data" / "workbench.db")
+    if c is None:
+        return []
+    try:
+        rows = c.execute(
+            "SELECT id, build_slug, choice, snapshot, CAST(strftime('%s', decided_at) AS INTEGER) AS t "
+            "FROM decisions WHERE kind='mark' AND verdict='approved' AND origin_host=? "
+            "AND decided_at > datetime('now', '-1 day') ORDER BY seq", (host,)).fetchall()
+    finally:
+        c.close()
+    now = now or time.time()
+    batches = {}
+    for r in rows:
+        try:
+            wake = json.loads(r["snapshot"] or "{}").get("wake")
+        except ValueError:
+            continue
+        if isinstance(wake, dict) and str(wake.get("pid", "")).isdigit():
+            batches.setdefault((r["build_slug"], int(wake["pid"])), []).append((r, wake))
+    out = []
+    for (walk, pid), b in batches.items():
+        last, wake = b[-1]
+        # the tab that walked it, or the one that resumed its session after a restart (2026-12-15)
+        if now - last["t"] < CLOSE_SETTLE_S or not (to := marks_store.live_pid(wake)):
+            continue
+        ns = ", ".join(f"#{r['choice']}" for r, _ in b)
+        prompt = (f"Workbench: he closed mark {ns} on walk {walk}. Your last report's Waiting line is stale. "
+                  "Run `M waiting` (/marks skill: M = marks/cli.py) and end on a fresh short report: Required carries exactly what "
+                  "it prints, or none when it prints nothing. Do no other work.")
+        out.append(Item("close", f"close:{walk}:{pid}:{last['id']}", "click", prompt, walk, None, to))
     return out
 
 
@@ -186,7 +266,7 @@ def _handoffs(vault, proc="/proc"):
 
 def _tasks(vault):
     db = Path(vault) / "data" / "tasks.db"
-    c = _ro(db)  # same filter as /tasks leg 1
+    c = _ro(db)  # same filter as /burn tasks leg 1
     if c is None:
         return []
     try:
@@ -232,7 +312,7 @@ def _chains(vault, conn):
                     or fm.get("chain_run") != t.get("run") or not fm.get("chain_seq", "").isdigit()):
                 continue
             seq = int(fm["chain_seq"]) + 1
-            leg = next((l for l in t["legs"] if l["seq"] == seq), None)
+            leg = next((lg for lg in t["legs"] if lg["seq"] == seq), None)
             if leg is None or leg.get("state") != "queued":
                 continue
             rel = f.relative_to(vault).as_posix()
@@ -279,7 +359,8 @@ def _merges(vault, host):
 def scan(vault, host, conn=None) -> list[Item]:
     """Every source's items; one source that raises is logged and skipped, never the whole scan (F13)."""
     out = []
-    for fn in (lambda: _workbench(vault, host), lambda: _marks(vault, host), lambda: _handoffs(vault),
+    for fn in (lambda: _workbench(vault, host), lambda: _marks(vault, host), lambda: _closes(vault, host),
+               lambda: _handoffs(vault),
                lambda: _tasks(vault), lambda: _chains(vault, conn), lambda: _burn(vault), lambda: _merges(vault, host)):
         try:
             out += fn()

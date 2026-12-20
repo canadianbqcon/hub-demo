@@ -70,19 +70,31 @@ def api_terminals():
         return jsonify({"error": f"could not list terminals: {type(e).__name__}"}), 502
 
 
+MAX_LINE = 100_000  # one argv string; Linux caps a single argument at 128 KiB
+
+
 @bp.post("/api/send")
 def api_send():
-    """Type a line into a Claude terminal pointing it at one item's files (or page)."""
+    """Type one line into a Claude terminal pointing it at one or more items' files (or pages)."""
     if not _same_site():
         return jsonify({"error": "cross-site send refused"}), 403
     body = request.get_json(silent=True) or {}
-    it = next((i for i in store.feed() if i["id"] == body.get("item")), None)
-    if it is None:
+    many = body.get("items")
+    ids: list = many if isinstance(many, list) else [body.get("item")]
+    by_id = {i["id"]: i for i in store.feed()}
+    want = list(dict.fromkeys(i for i in ids if isinstance(i, str)))
+    picked = [by_id[i] for i in want if i in by_id]
+    if not picked or len(picked) < len(want) or any(not isinstance(i, str) for i in ids):  # one bad id refuses all
         return jsonify({"error": "no such item"}), 404
-    what = it.get("url") if it["kind"] == "web" else " ".join(f'"{p}"' for p in store.paths(it))
+    what = " ".join(
+        it["url"] if it["kind"] == "web" and it.get("url") else " ".join(f'"{p}"' for p in store.paths(it))
+        for it in picked).strip()
     if not what:
         return jsonify({"error": "item has nothing to send"}), 400
-    line = f"Look at what I sent you from the Hub Viewer ({it['title']}): {what}"
+    title = picked[0]["title"] if len(picked) == 1 else f"{len(picked)} items"
+    line = f"Look at what I sent you from the Hub Viewer ({title}): {what}"
+    if len(line.encode()) > MAX_LINE:
+        return jsonify({"error": "too many to send at once, pick fewer"}), 413
     try:
         ok = terminals.send(str(body.get("pane") or ""), line)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:

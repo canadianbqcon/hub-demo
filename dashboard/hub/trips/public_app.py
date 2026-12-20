@@ -87,16 +87,19 @@ if __name__ == "__main__":
 # `Flask` is used directly below now (the rest moved with the routes that used
 # them), but all are on the pre-split manifest, so they stay imported -- Rule 4.
 from flask import (  # noqa: E402,F401
-    Flask, jsonify, make_response, redirect, render_template, request, session,
+    Flask, abort, g, jsonify, make_response, redirect, render_template, request, session,
 )
 import config  # noqa: E402
 import public_area  # noqa: E402
+import wheel  # noqa: E402
 import sqlite_helpers  # noqa: E402,F401 -- unused here; kept for the frozen manifest (Rule 4)
 import zoom_lock  # noqa: E402
 from vault_path import vault_root  # noqa: E402
 
 from trips import api as trips_api  # noqa: E402
 from trips import db as trips_db  # noqa: E402
+from marks import api as marks_api  # noqa: E402
+from checklists import db as checklists_db  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +136,9 @@ _WITHHELD_PREFIXES = (
     #   /trips/crew       — the crew page: every guest's name, passcode, phone,
     #                       email and address, and the approve buttons.
     "/trips/crew",
+    #   /trips/research   — Sam's fare shopping: routes, scans, awards, and the
+    #                       endpoints that spend his SerpApi searches.
+    "/trips/research",
     #   /trips/api/packing — Sam's own packing lists. Personal, not the trip's.
     "/trips/api/packing",
     "/trips/log",
@@ -156,7 +162,12 @@ _WITHHELD_PREFIXES = (
     #   /trips/api/intakes — Sam's approval queue: every guest's pending
     #                     submission across every trip, plus approve and reject.
     "/trips/api/intakes",
+    #   /marks/ — mark mode is his tool; the blueprint is mounted here but only an admin passes.
+    "/marks/",
 )
+# Refused for admin too: the walk-through and its screenshots are Hub-only (the ledger and every session PNG).
+# The only /marks/ routes mark mode calls; every other one 404s, admin included.
+_ADMIN_MARKS = frozenset({"/marks/frame", "/marks/api/session", "/marks/api/mark"})
 
 # The only paths that may be written to. A literal allowlist, not a prefix:
 # "/gate" as a prefix would silently make any future /gate/* route writable.
@@ -179,6 +190,29 @@ _WITHHELD_PREFIXES = (
 _INTAKE_POST = re.compile(r"^/trips/api/trips/\d+/intake$")
 # A whole-trip form is bigger than the 4 KB every other mirror body is capped at.
 _INTAKE_MAX_BYTES = 65536
+# Crew packing and per-person ticks (2026-12-09). One anchored (method, regex) per
+# route, so a route added later under the same prefix stays read-only until it is
+# listed here. The host-only `optional` routes are deliberately absent: 405 here.
+_CP = r"^/trips/api/crew-packing/\d+"
+_GUEST_WRITES = tuple((m, re.compile(rx)) for m, rx in (
+    ("POST", _CP + r"/lists$"),
+    ("PATCH", _CP + r"/lists/\d+$"),
+    ("DELETE", _CP + r"/lists/\d+$"),
+    ("POST", _CP + r"/lists/\d+/items$"),
+    ("POST", _CP + r"/lists/\d+/reset$"),
+    ("PATCH", _CP + r"/items/\d+$"),
+    ("DELETE", _CP + r"/items/\d+$"),
+    ("POST", _CP + r"/import$"),
+    ("PUT", r"^/trips/api/reader-ticks/\d+$"),
+    ("POST", r"^/trips/api/reader-ticks/\d+/carry$"),
+))
+# The two that carry a whole file or a browser's worth of ticks get the 64 KB body.
+_BIG_POST = re.compile(r"^/trips/api/(crew-packing/\d+/import|reader-ticks/\d+/carry)$")
+_IMPORT_POST = re.compile(_CP + r"/import$")
+# ponytail: in process memory like _FAILS; one threaded process, a restart forgives.
+_CREW_WRITES: dict[str, list[float]] = {}
+_CREW_IMPORTS: dict[str, list[float]] = {}
+_CREW_WRITE_LIMIT, _CREW_IMPORT_LIMIT, _CREW_WINDOW = 600, 20, 3600
 _WRITABLE_PATHS = (
     "/gate", "/gate/request", "/gate/me", "/trips/api/prefs/submit",
     "/trips/api/prefs/card",
@@ -197,6 +231,8 @@ _WRITABLE_PATHS = (
 # which is the only version of this rule that stays true without being remembered.
 _STATIC_ALLOW = frozenset({
     "css/base.css",
+    # the shared Event ticket look (keypad page now, forms page next)
+    "css/trips-ticket.css",
     # the head script that starts a page's data requests during parse (added
     # 2026-10-22); listed because public_area.SHARED_STATIC names it
     "js/early-fetch.js",
@@ -221,12 +257,14 @@ _STATIC_ALLOW = frozenset({
     "js/basemap.js",
     "js/food-view.js",
     "js/theme-switch.js",
+    "js/hub-boot.js",  # pre-paint theme + surface bootstrap, blocking in every <head>
     # theme-switch.js injects both on every page (liquid scroll bar); missing
     # here, every guest page 404'd on the script (2026-11-03)
     "css/liquid-scrollbar.css",
     "js/liquid-scrollbar.js",
     "js/liquid-select.js",  # theme-switch.js injects it on every page (liquid select menu)
     "js/hub-tooltip.js",  # theme-switch.js injects it on every page (hover tooltip)
+    "js/tab-glide.js",  # theme-switch.js injects it on every page (liquid tab pill, 2026-12-01)
     # the shared top bar is React (topbar.jsx, served by its own route below)
     "vendor/react.production.min.js",
     "vendor/react-dom.production.min.js",
@@ -311,21 +349,24 @@ _PREFS_EXEMPT = (
     "/jsx/trips/frontend/static/trips-cost.jsx", "/jsx/trips/frontend/static/trips-landing.jsx",
     "/jsx/trips/frontend/static/addr-combo.jsx", "/jsx/trips/frontend/static/account-core.jsx",
     "/jsx/trips/frontend/static/account.jsx",
-    "/jsx/trips/frontend/static/trips-core.jsx",
-    "/jsx/trips/frontend/static/trips-nav.jsx",
-    "/jsx/trips/frontend/static/trips-transit.jsx",
-    "/jsx/trips/frontend/static/trips-money.jsx",
-    "/jsx/trips/frontend/static/trips-daymap.jsx",
-    "/jsx/trips/frontend/static/trips-flights.jsx",
-    "/jsx/trips/frontend/static/trips-tickets.jsx",
-    "/jsx/trips/frontend/static/trips-housing.jsx",
-    "/jsx/trips/frontend/static/trips-crew.jsx",
-    "/jsx/trips/frontend/static/trips-context.jsx",
-    "/jsx/trips/frontend/static/trips-board.jsx",
-    "/jsx/trips/frontend/static/trips-editors.jsx",
-    "/jsx/trips/frontend/static/trips-selfcheck.jsx",
-    "/jsx/trips/frontend/static/trips.jsx",
 )
+# The trip board's scripts: the same list trips.html writes its tags from
+# (trips/api.py BOARD_SCRIPTS), minus the cache-bust, so the mirror serves exactly
+# what the page loads. A hand-kept copy here missed trips-briefing.jsx and
+# charts.jsx (2026-12-02); reading trips.html with a regex broke four ways after.
+_BOARD_JSX = frozenset(s.split("?")[0] for s in trips_api.BOARD_SCRIPTS)
+_PREFS_EXEMPT += tuple(sorted(_BOARD_JSX))
+
+# Admin only, exact paths, never "any file" (the Hub static dir still holds the vault index).
+# crew.html: entry-3-pane.css, crew.jsx. trips-research.html: trips-research.jsx.
+# marks.js: marks.css, marks.js itself. marks/frontend/frame.html: marks.css, frame.jsx.
+_ADMIN_STATIC = frozenset({"css/origins/entry-3-pane.css", "css/marks.css", "js/marks.js"})
+_ADMIN_JSX = frozenset({
+    "/jsx/trips/frontend/static/crew.jsx",
+    "/jsx/trips/frontend/static/trips-research.jsx",
+    "/jsx/marks/frontend/static/frame.jsx",
+})
+_ADMIN_MAX_BYTES = 25 * 1024 * 1024   # marks/api.py MAX_UPLOAD
 
 _CODE_RE = re.compile(r"^\d{4}$")
 _MAX_NAME = 40
@@ -346,6 +387,7 @@ _MAX_PENDING = 100
 # alternative is a table and a cleanup job for a friends-only itinerary. Move it
 # into SQLite if the gate ever guards something that matters.
 _FAILS: dict[str, list[float]] = {}
+
 _SIGNUPS: dict[str, list[float]] = {}
 _FAIL_LIMIT, _FAIL_WINDOW = 10, 300      # 10 wrong codes from one IP → 5 min cooldown
 _SIGNUP_LIMIT, _SIGNUP_WINDOW = 10, 3600  # 10 signup requests per IP per hour
@@ -375,7 +417,8 @@ _CSP = "; ".join((
     "default-src 'self'",
     "base-uri 'none'",
     "object-src 'none'",
-    "frame-ancestors 'none'",
+    # 'self': phone view (friends' gear too) and mark mode (/marks/frame) frame the page from this same origin.
+    "frame-ancestors 'self'",
     "form-action 'self'",
     "script-src 'self' 'unsafe-inline'",
     # Google Fonts is gone from every trips template — the faces are vendored
@@ -393,7 +436,7 @@ _CSP = "; ".join((
     # (their tiles now render watermarked "API KEY REQUIRED"), and a styled map is
     # not worth a paid dependency, a key in the repo, and a second host on this line.
     "img-src 'self' data: https://server.arcgisonline.com",
-    "connect-src 'self' https://router.project-osrm.org",
+    "connect-src 'self' https://router.project-osrm.org https://api.open-meteo.com",
 ))
 
 # How stale `last_seen` is allowed to get before the gate moves it. The access
@@ -434,8 +477,12 @@ def create_app() -> Flask:
     app.permanent_session_lifetime = timedelta(days=30)
     app.config["MAX_CONTENT_LENGTH"] = 4096
 
-    trips_db.init(vault_root() / "data" / "trips.db")
+    # Without the wheel both databases are read-only: start anyway, _locked_copy_gate refuses writes.
+    wheel.boot(trips_db.init, vault_root() / "data" / "trips.db")
+    # Admin's packing tab reads and writes his /checklists packing lists (the host branch).
+    wheel.boot(checklists_db.init, vault_root() / "data" / "checklists.db")
     app.register_blueprint(trips_api.bp)
+    app.register_blueprint(marks_api.bp)
 
     # What the two list routes may show, and who the board orders first for.
     # The shared blueprint reads these off app.config; without them installed,
@@ -446,13 +493,18 @@ def create_app() -> Flask:
     # Registration order matters here: before_request hooks run in the order
     # registered, after_request hooks run in reverse. _static_allowlist first,
     # so a path off the list is gone before any other hook has an opinion.
+    # _admin_flag is first of all: every later hook may read g.trips_admin.
+    app.before_request(_admin_flag)
     app.before_request(_static_allowlist)
     app.teardown_request(_release_sqlite)
     app.after_request(zoom_lock.lock_zoom)
+    app.after_request(_inject_marks)
     app.after_request(_harden)
     app.before_request(_intake_body_limit)
     app.before_request(_read_only_gate)
     app.before_request(_gate)
+    app.before_request(_locked_copy_gate)  # after _gate, so a withheld or locked path answers as usual
+    app.before_request(_crew_rate_limit)
 
     # A fixed key, not one derived from the session secret: that secret is
     # per-machine and gitignored, so the PC and the Mac each minted a different
@@ -472,20 +524,8 @@ def create_app() -> Flask:
     app.add_url_rule("/jsx/trips/frontend/static/addr-combo.jsx", "addr_combo_jsx", addr_combo_jsx)
     app.add_url_rule("/jsx/trips/frontend/static/account-core.jsx", "account_core_jsx", account_core_jsx)
     app.add_url_rule("/jsx/trips/frontend/static/account.jsx", "account_jsx", account_jsx)
-    app.add_url_rule("/jsx/trips/frontend/static/trips-core.jsx", "trips_core_jsx", _trips_part_jsx("trips-core"))
-    app.add_url_rule("/jsx/trips/frontend/static/trips-nav.jsx", "trips_nav_jsx", _trips_part_jsx("trips-nav"))
-    app.add_url_rule("/jsx/trips/frontend/static/trips-transit.jsx", "trips_transit_jsx", _trips_part_jsx("trips-transit"))
-    app.add_url_rule("/jsx/trips/frontend/static/trips-money.jsx", "trips_money_jsx", _trips_part_jsx("trips-money"))
-    app.add_url_rule("/jsx/trips/frontend/static/trips-daymap.jsx", "trips_daymap_jsx", _trips_part_jsx("trips-daymap"))
-    app.add_url_rule("/jsx/trips/frontend/static/trips-flights.jsx", "trips_flights_jsx", _trips_part_jsx("trips-flights"))
-    app.add_url_rule("/jsx/trips/frontend/static/trips-tickets.jsx", "trips_tickets_jsx", _trips_part_jsx("trips-tickets"))
-    app.add_url_rule("/jsx/trips/frontend/static/trips-housing.jsx", "trips_housing_jsx", _trips_part_jsx("trips-housing"))
-    app.add_url_rule("/jsx/trips/frontend/static/trips-crew.jsx", "trips_crew_jsx", _trips_part_jsx("trips-crew"))
-    app.add_url_rule("/jsx/trips/frontend/static/trips-context.jsx", "trips_context_jsx", _trips_part_jsx("trips-context"))
-    app.add_url_rule("/jsx/trips/frontend/static/trips-board.jsx", "trips_board_jsx", _trips_part_jsx("trips-board"))
-    app.add_url_rule("/jsx/trips/frontend/static/trips-editors.jsx", "trips_editors_jsx", _trips_part_jsx("trips-editors"))
-    app.add_url_rule("/jsx/trips/frontend/static/trips-selfcheck.jsx", "trips_selfcheck_jsx", _trips_part_jsx("trips-selfcheck"))
-    app.add_url_rule("/jsx/trips/frontend/static/trips.jsx", "trips_jsx", _trips_part_jsx("trips"))
+    # Fixed /jsx/ rules above win over this one in werkzeug's matching.
+    app.add_url_rule("/jsx/<path:rel>", "board_jsx", board_jsx)
     app.add_url_rule("/", "root", root)
     app.add_url_rule("/robots.txt", "robots", robots)
     public_area.register(app)
@@ -497,7 +537,7 @@ def create_app() -> Flask:
     app.add_url_rule("/gate/me", "gate_me", gate_me, methods=["POST"])
     app.add_url_rule("/gate/logout", "gate_logout", gate_logout)
     app.add_url_rule("/gate/request", "gate_request", gate_request, methods=["POST"])
-    app.add_url_rule("/gate/out", "gate_out", gate_out)
+    app.add_url_rule("/gate/out", "gate_out", gate_logout)
 
     return app
 
@@ -509,12 +549,13 @@ def create_app() -> Flask:
 # because test_trips_facades.py's identity check requires every top-level
 # section function to resolve on this facade as the same object.
 from .public_gate import (  # noqa: E402,F401
-    _allowed_trips, _client_ip, _gate, _guest_code, _json_body, _prefs_done,
+    _admin_flag, _his_row, _next_for,
+    _allowed_trips, _client_ip, _crew_rate_limit, _gate, _guest_code, _guest_write, _json_body, _prefs_done,
     _read_only_gate, _record, _too_many, _viewer_key, gate, gate_logout,
-    gate_me, gate_out, gate_prefs, gate_request, gate_submit,
+    gate_me, gate_prefs, gate_request, gate_submit,
 )
 from .public_hooks import (  # noqa: E402,F401
-    _harden, _intake_body_limit, _release_sqlite, _static_allowlist, hub_modules_js, robots, root,
+    _harden, _inject_marks, _intake_body_limit, _release_sqlite, _static_allowlist, hub_modules_js, robots, root,
     topbar_jsx,
 )
 from .public_lostlands import (  # noqa: E402,F401
@@ -575,15 +616,28 @@ def account_jsx():
     return resp
 
 
-def _trips_part_jsx(name):
-    # One of the trips board's JSX parts, transpiled like trip_intake_jsx.
-    def view():
-        import jsx_build
-        resp = make_response(jsx_build.transpile(_TRIPS_DIR / "frontend" / "static" / f"{name}.jsx"))
-        resp.headers["Content-Type"] = "application/javascript; charset=utf-8"
-        resp.headers["Cache-Control"] = "no-cache"
-        return resp
-    return view
+def board_jsx(rel):
+    # A trip board script, served only if it is on BOARD_SCRIPTS.
+    if "/jsx/" + rel not in _BOARD_JSX and not (g.get("trips_admin", False) and "/jsx/" + rel in _ADMIN_JSX):
+        abort(404)
+    import jsx_build
+    resp = make_response(jsx_build.transpile(_HUB_DIR / rel))
+    resp.headers["Content-Type"] = "application/javascript; charset=utf-8"
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+def _locked_copy() -> bool:
+    """True on the machine without the wheel: trips.db is flagged read-only (wheel/fence.py)."""
+    return not os.access(str(trips_db._db_path), os.W_OK)
+
+
+def _locked_copy_gate():
+    # Keypad tries included: wrong codes are counted in trips.db, so a copy that cannot
+    # count them must not check them either, or the guess limit is gone.
+    if request.method in ("GET", "HEAD", "OPTIONS") or not _locked_copy():
+        return None
+    return jsonify({"error": "this copy is read-only right now"}), 409
 
 
 app = create_app()

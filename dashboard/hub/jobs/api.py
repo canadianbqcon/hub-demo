@@ -596,16 +596,62 @@ def _screenshot_url(app: dict) -> str:
     return f"/jobs/api/applications/{app['id']}/screenshot" if app.get("screenshot_path") else ""
 
 
+def _ready_extras(ids: list[int]) -> tuple[dict, dict]:
+    """Forms and resume urls for many applications in IN(...) queries, 900 ids a chunk.
+
+    Same SELECTs, joins and ORDER BY as db.get_form and db.list_app_resumes; both
+    orders end on a unique id, so grouping rows in Python keeps each application's
+    row order identical to the single-row queries.
+    """
+    import json
+
+    ids = list(dict.fromkeys(ids))
+    forms: dict[int, list] = {i: [] for i in ids}
+    pdfs: dict[int, str] = {}
+    for n in range(0, len(ids), 900):
+        chunk = ids[n:n + 900]
+        marks = ",".join("?" for _ in chunk)
+        with db._conn() as conn:
+            frows = conn.execute(
+                f"""SELECT ff.id, ff.application_id, ff.ord, ff.label, ff.name, ff.field_type,
+                          ff.required, ff.options_json, ff.is_demographic, ff.max_length,
+                          a.value AS answer, a.draft AS draft, a.rewritten AS rewritten
+                   FROM form_fields ff
+                   LEFT JOIN answers a ON a.form_field_id = ff.id
+                   WHERE ff.application_id IN ({marks})
+                   ORDER BY ff.ord, ff.id""",  # noqa: S608  # only ? placeholders are interpolated, values bound
+                chunk,
+            ).fetchall()
+            rrows = conn.execute(
+                f"SELECT * FROM resumes WHERE application_id IN ({marks}) AND COALESCE(variant, '') != ? "  # noqa: S608  # only ? placeholders are interpolated, values bound
+                "ORDER BY created DESC, id DESC",
+                (*chunk, db.COVER_VARIANT),
+            ).fetchall()
+        for r in frows:
+            d = dict(r)
+            try:
+                d["options"] = json.loads(d.get("options_json") or "[]")
+            except (TypeError, ValueError):
+                d["options"] = []
+            forms[d["application_id"]].append(d)
+        for r in rrows:
+            if r["application_id"] not in pdfs and (r["file_path"] or "").lower().endswith(".pdf"):
+                pdfs[r["application_id"]] = f"/jobs/api/resumes/{r['id']}/view"
+    return forms, pdfs
+
+
 @bp.route("/api/ready", methods=["GET"])
 def list_ready():
+    ready_apps, needs_apps = db.list_ready(), db.list_needs_you()
+    forms, pdfs = _ready_extras([a["id"] for a in ready_apps + needs_apps])
     ready = [
-        {**a, "form": db.get_form(a["id"]), "resume_url": _resume_url(a["id"])}
-        for a in db.list_ready()
+        {**a, "form": forms[a["id"]], "resume_url": pdfs.get(a["id"], "")}
+        for a in ready_apps
     ]
     needs_you = [
         {**a, "reason": a.get("submit_log", ""), "screenshot_url": _screenshot_url(a),
-         "form": db.get_form(a["id"]), "resume_url": _resume_url(a["id"])}
-        for a in db.list_needs_you()
+         "form": forms[a["id"]], "resume_url": pdfs.get(a["id"], "")}
+        for a in needs_apps
     ]
     return jsonify({"ready": ready, "needs_you": needs_you})
 

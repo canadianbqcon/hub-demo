@@ -14,14 +14,14 @@ const { absDate, defaultDir, bindRows, itineraryModel, dayLabel, dayShort, stamp
   readerMember, timelineReads, crewLegs, crewArrivals, dayReadHTML, legKey, flightlessMembers,
   viewerFlightMissing, prefsWait, shortName, detailActivity, detailLogistics, detailMember, detailExpense,
   gSections, wxLabel, wxArt, wxAnchor, wxWindow, wxUrl, wxRows, wxHours, wxDate, wxLongDay, wxWet, wxNum, wxHas,
-  wxClock, wxHourLabel, wxSunHour, wxDaylight, wxDir, wxUvWord, wxTripChart, wxHourChart, wxKey, confirmDialog
+  wxClock, wxHourLabel, wxSunHour, wxDaylight, wxDir, wxUvWord, WxTripChart, WxHourChart, WxKey, wxMount, wxUnmount, confirmDialog
 } = U.fwd("absDate", "defaultDir", "bindRows", "itineraryModel", "dayLabel", "dayShort", "stampShort",
   "ptOf", "airportPt", "driveMin", "dur", "absOf", "baseOf", "bookedCar", "rowBrand", "carAddr", "noteVal", "onCar",
   "readerLegs", "readerMember", "timelineReads", "crewLegs", "crewArrivals", "dayReadHTML", "legKey",
   "flightlessMembers", "viewerFlightMissing", "prefsWait", "shortName", "detailActivity", "detailLogistics",
   "detailMember", "detailExpense", "gSections", "wxLabel", "wxArt", "wxAnchor", "wxWindow", "wxUrl", "wxRows",
   "wxHours", "wxDate", "wxLongDay", "wxWet", "wxNum", "wxHas", "wxClock", "wxHourLabel", "wxSunHour", "wxDaylight",
-  "wxDir", "wxUvWord", "wxTripChart", "wxHourChart", "wxKey", "confirmDialog");
+  "wxDir", "wxUvWord", "WxTripChart", "WxHourChart", "WxKey", "wxMount", "wxUnmount", "confirmDialog");
 // the crew card vocabulary, as the plain page destructures it from CC (crewcard.js)
 const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
 
@@ -31,6 +31,8 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
   // one's name — the same guard the fetch callback already makes, kept here
   // because renderContext runs on its own and has no callback to check.
   let wxData = null;
+  // Where a React chart goes in the string board; wxMount (trips-context.jsx) renders into it.
+  const wxHost = (k) => `<div data-wx="${k}" style="display:contents"></div>`;
 
   function listWeather(head, list) {
     const t = state.trip;
@@ -38,23 +40,24 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     const a = wxAnchor(t);
     const win = wxWindow(days, todayISO());
 
-    const say = (fig, label, line) => setHTML(head, `
+    const say = (fig, label, line, stats) => setHTML(head, `
       <div class="hub-figure">
         <div class="hub-figure-fig">
           <span class="hub-figure-n">${fig}</span>
           <span class="hub-figure-l">${esc(label)}</span>
         </div>
+        ${stats ? `<div class="hub-stat-grid wxhead-stats">${stats}</div>` : ""}
         <div class="hub-figure-split">${line}</div>
       </div>`);
-    const dead = (msg) => { wxData = null; state.selId = null; setHTML(list, `<div class="hub-empty-state focus-empty">${msg}</div>`); renderContext(); };
+    const dead = (msg) => { wxUnmount(); wxData = null; state.selId = null; setHTML(list, msg ? `<div class="hub-empty-state focus-empty">${msg}</div>` : ""); renderContext(); };
 
     if (!a) {
       say("—", "no forecast", "no stay on this trip has been placed on the map yet, and the stay is what the forecast is measured from. Geocode a room on the housing tab and this fills in.");
       return dead("nowhere to read the weather from");
     }
     if (win.state === "past") {
-      say("—", "trip is over", `${esc(a.name)} · these days have already happened, so there is nothing left to forecast`);
-      return dead("this trip is in the past");
+      say("—", "trip over", esc(a.name));
+      return dead("");
     }
     if (win.state === "far") {
       say(String(days.length), days.length === 1 ? "day" : "days", `${esc(a.name)} · the forecast only runs ${U.WX_HORIZON + 1} days out, so it opens on ${esc(wxDate(win.opens))}`);
@@ -91,7 +94,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     const rows = data.rows;
     if (!rows.length) {
       say("—", "no forecast", `${esc(a.name)} · the service returned no days for this range`);
-      wxData = null; state.selId = null;
+      wxUnmount(); wxData = null; state.selId = null;
       setHTML(list, `<div class="hub-empty-state focus-empty">no days came back</div>`);
       return renderContext();
     }
@@ -106,9 +109,25 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
       : "";
     const rain = !wet ? "nothing wet in the run"
       : `${wet} of ${rows.length} ${rows.length === 1 ? "day" : "days"} ${wet === 1 ? "carries" : "carry"} a real chance of rain`;
+    // The header answers the trip-sized packing questions the day view cannot:
+    // how hot it FEELS at worst, the one day to watch for rain, how hard the sun
+    // is, and what the sky mostly does (mark 043707 #4: "two temperatures is not a header").
+    const top = (k) => rows.filter((r) => wxHas(r[k])).sort((x, y) => y[k] - x[k])[0];
+    const hot = top("feelsHi"), wetDay = top("pop"), sun = top("uv");
+    const skies = {};
+    rows.forEach((r) => { const w = wxLabel(r.code); skies[w] = (skies[w] || 0) + 1; });
+    const sky = Object.entries(skies).sort((x, y) => y[1] - x[1])[0];
+    const hstat = (l, v, sub) => `<div class="wxs hub-stat hub-stat--tile">
+      <div class="wxs-l">${esc(l)}</div><div class="wxs-v hub-stat-v">${v}</div><div class="wxs-s">${esc(sub)}</div></div>`;
+    const stats = [
+      hot ? hstat("hottest feel", wxNum(hot.feelsHi, "°"), wxDate(hot.date)) : "",
+      wetDay ? hstat("wettest day", wxNum(wetDay.pop, "%"), wxWet(wetDay) ? `${wxDate(wetDay.date)} · pack a shell` : `${wxDate(wetDay.date)} · still dry`) : "",
+      sun ? hstat("uv peak", wxNum(sun.uv, ""), `${wxUvWord(sun.uv)}${sun.uv >= 6 ? " · sunscreen" : ""}`) : "",
+      sky ? hstat("sky", esc(sky[0]), `${sky[1]} of ${rows.length} ${rows.length === 1 ? "day" : "days"}`) : "",
+    ].join("");
     say(`${wxNum(Math.min(...los), "°")} – ${wxNum(Math.max(...his), "°")}`,
         "across the trip",
-        `${esc(a.name)}${a.firm ? "" : " (not booked yet)"} · ${rain}${tail}`);
+        `${esc(a.name)}${a.firm ? "" : " (not booked yet)"} · ${rain}${tail}`, stats);
 
     // The day that opens by default is today if the trip is running, otherwise its
     // first day — never nothing, because a board that ends on a list you have to
@@ -119,14 +138,17 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
       state.selId = rows.some((r) => r.date === today) ? today : rows[0].date;
     }
 
-    setHTML(list, `
+    const pick = (id) => { state.selId = id; paintWeather(head, list, data, a, win, say); };
+    const det = detailWeather();
+    // .wxleft holds the run and the day list as one column on a wide window
+    // (mark 043707 #3); under 1280 it is display: contents and changes nothing.
+    setHTML(list, `<div class="wxleft">
       <div class="lcard hub-t3p-card hub-plate-card">
         <div class="hub-section-head lgroup-head lgroup-sub">
           <span class="hub-section-head-t lgroup-l">the shape of the run</span>
           <span class="hub-section-head-sum lgroup-sum">${rows.length} ${rows.length === 1 ? "day" : "days"}</span>
         </div>
-        ${wxTripChart(rows)}
-        ${wxKey([{ cls: "is-hi", label: "high" }, { cls: "is-lo", label: "low" }, { cls: "is-bar", label: "chance of rain" }])}
+        ${wxHost("trip")}
       </div>
       <div class="lcard hub-t3p-card hub-plate-card">
         <div class="hub-section-head lgroup-head lgroup-sub">
@@ -152,8 +174,15 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
             </div>
             <div class="wxrow-g"><b>${wxNum(r.wind, "")}</b><span>mph ${esc(wxDir(r.dir))}</span></div>
           </div>`).join("")}</div>
-      </div>
-      ${detailWeather()}`);
+      </div></div>
+      ${det.html}`);
+    // The chart's day columns are the same control as the rows under them (onPick).
+    wxMount(list, Object.assign({
+      trip: <>
+        <WxTripChart rows={rows} selId={state.selId} onPick={pick} />
+        <WxKey items={[{ cls: "is-hi", label: "high" }, { cls: "is-lo", label: "low" }, { cls: "is-bar", label: "chance of rain" }]} />
+      </>,
+    }, det.parts));
 
     // Picking a day repaints this whole column, so the scroll offset has to be
     // carried across it — without this the board jumps back to the chart every
@@ -161,14 +190,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     // is load-bearing: it forces the layout the fresh HTML has not had yet, and
     // without it the assignment clamps against a stale height and lands short.
     if (keepTop) { void list.scrollHeight; list.scrollTop = keepTop; }
-    bindRows(list, (id) => { state.selId = id; paintWeather(head, list, data, a, win, say); }, ".wxrow");
-    // The chart's day columns are the same control as the rows under them, so a
-    // click on the peak you are squinting at opens that day rather than doing
-    // nothing — which is what a chart that is not a control teaches you it does.
-    list.querySelectorAll("[data-wxday]").forEach((g) => {
-      g.style.cursor = "pointer";
-      g.onclick = () => { state.selId = g.dataset.wxday; paintWeather(head, list, data, a, win, say); };
-    });
+    bindRows(list, pick, ".wxrow");
     renderContext();
   }
 
@@ -179,9 +201,9 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
   // answer to "what is Saturday like" was one line of text.
   function detailWeather() {
     const t = state.trip;
-    if (!wxData || !t || wxData.tripId !== t.id) return "";
+    if (!wxData || !t || wxData.tripId !== t.id) return { html: "", parts: {} };
     const day = wxData.rows.filter((r) => r.date === state.selId)[0];
-    if (!day) return `<div class="lcard hub-t3p-card hub-plate-card is-wxday"><div class="wxdet"><div class="ctx-sub">pick a day above to open it.</div></div></div>`;
+    if (!day) return { html: `<div class="lcard hub-t3p-card hub-plate-card is-wxday"><div class="wxdet"><div class="ctx-sub">pick a day above to open it.</div></div></div>`, parts: {} };
     const hrs = (wxData.hours[day.date] || []).slice().sort((x, y) => x.hour - y.hour);
     const today = todayISO();
 
@@ -209,7 +231,17 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
       wxHas(day.uv) && day.uv >= 6 ? `${wxUvWord(day.uv)} sun at midday` : "",
     ].filter(Boolean).join(" · ");
 
-    return `
+    const hour = (kind, keys) => <>
+      <WxHourChart hrs={hrs} kind={kind} day={day} today={today} />
+      <WxKey items={keys} />
+    </>;
+    const parts = {
+      temp: hour("temp", [{ cls: "is-0", label: "air" }, { cls: "is-1", label: "feels like" }, { cls: "is-night", label: "dark" }]),
+      rain: hour("rain", [{ cls: "is-bar", label: "chance" }, { cls: "is-wetbar", label: "rain actually falling" }]),
+      wind: hour("wind", [{ cls: "is-0", label: "gusts" }, { cls: "is-1", label: "sustained" }]),
+      hum: hour("hum", [{ cls: "is-0", label: "humidity" }, { cls: "is-1", label: "cloud cover" }]),
+    };
+    const html = `
       <div class="lcard hub-t3p-card hub-plate-card is-wxday">
         <div class="hub-section-head lgroup-head lgroup-sub">
           <span class="hub-section-head-t lgroup-l">${esc(wxLongDay(day.date))}</span>
@@ -240,23 +272,19 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
         ${hrs.length ? `
         <div class="wxblock">
           <div class="wxblock-h">temperature<span>${peak ? `peaks ${wxNum(peak.temp, "°")} at ${wxHourLabel(peak.hour)}` : ""}</span></div>
-          ${wxHourChart(hrs, "temp", day, today)}
-          ${wxKey([{ cls: "is-0", label: "air" }, { cls: "is-1", label: "feels like" }, { cls: "is-night", label: "dark" }])}
+          ${wxHost("temp")}
         </div>
         <div class="wxblock">
           <div class="wxblock-h">chance of rain<span>${wettest ? `worst ${wxNum(wettest.pop, "%")} at ${wxHourLabel(wettest.hour)}` : ""}</span></div>
-          ${wxHourChart(hrs, "rain", day, today)}
-          ${wxKey([{ cls: "is-bar", label: "chance" }, { cls: "is-wetbar", label: "rain actually falling" }])}
+          ${wxHost("rain")}
         </div>
         <div class="wxblock">
           <div class="wxblock-h">wind<span>${gustiest ? `gusts ${wxNum(gustiest.gust, "")} mph at ${wxHourLabel(gustiest.hour)}` : ""}</span></div>
-          ${wxHourChart(hrs, "wind", day, today)}
-          ${wxKey([{ cls: "is-0", label: "gusts" }, { cls: "is-1", label: "sustained" }])}
+          ${wxHost("wind")}
         </div>
         <div class="wxblock">
           <div class="wxblock-h">humidity and cloud<span>mugginess and cover</span></div>
-          ${wxHourChart(hrs, "hum", day, today)}
-          ${wxKey([{ cls: "is-0", label: "humidity" }, { cls: "is-1", label: "cloud cover" }])}
+          ${wxHost("hum")}
         </div>
         <div class="wxhours">
           <div class="wxblock-h">hour by hour</div>
@@ -279,82 +307,194 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
         </div>` : `<div class="ctx-sub">the service returned no hourly readings for this day.</div>`}
         </div>
       </div>`;
+    return { html, parts };
   }
 
-  // ── PACKING: Sam's own lists, portalled from /checklists ─────────────────
-  // The rows are /checklists' rows (category packing, plus Camera Gear beside
-  // them, plus whichever of Beach/Snowboarding/Rave this trip has added); the
-  // CONTENTS are never copied, so an edit over there shows up here on the next
-  // open. The TICKS are this trip's alone — they live in trips.db keyed by trip,
-  // and /checklists never sees them, because "packed" is a fact about one trip
-  // and the same list gets packed again for the next one.
+  // ── PACKING: one tab for everyone ────────────────────────────────────────────
+  // /crew-packing answers for whoever is looking: Sam gets his /checklists
+  // lists (the CONTENTS are theirs and never copied), a guest gets their own
+  // lists, and Hub under "view as" gets that guest's, read-only (writable false).
+  // The TICKS are this trip's alone, stored per trip, so the same list can be
+  // packed again for the next one.
+  const PK_KEY = (t) => `trips.packing.${t.id}`;   // the retired local optional picks, carried to the server once
+  const pkBase = (tid) => `/crew-packing/${tid}`;
+  const PK_CAP = 64 * 1024 - 512;   // the import body limit (public_hooks 64 KB lift), less room for headers' slack
+  // the reply of a refused write is {"error": msg}: show msg as is
+  const pkErr = (e) => { const m = errMsg(e); try { return JSON.parse(m).error || m; } catch { return m; } };
+
   function listPacking(head, list) {
     setHTML(head, "");
     setHTML(list, `<div class="hub-empty-state focus-empty">reading your lists…</div>`);
-    const tid = state.trip.id;
-    API.get(`/packing/${tid}`).then((lists) => {
-      // moved on — or switched trips — before the read landed. The payload is
-      // scoped to one trip now, so a stale one would paint the wrong ticks.
-      if (state.mode !== "packing" || !state.trip || state.trip.id !== tid) return;
-      paintPacking(head, list, lists || []);
-    }).catch((e) => setHTML(list, `<div class="hub-empty-state focus-empty">couldn't read the lists — ${esc(errMsg(e))}</div>`));
+    const tid = state.trip.id, trip = state.trip;
+    const stale = () => state.mode !== "packing" || !state.trip || state.trip.id !== tid;
+    const paint = (p) => { if (!stale()) paintPacking(head, list, p, { open: false, reply: "" }); };
+    const fail = (e) => setHTML(list, `<div class="hub-empty-state focus-empty">couldn't read the lists: ${esc(pkErr(e))}</div>`);
+    API.get(pkBase(tid)).then((p) => {
+      // moved on, or switched trips, before the read landed: the payload is
+      // scoped to one trip, so a stale one would paint the wrong ticks.
+      if (stale()) return;
+      let old = null;
+      try { old = localStorage.getItem(PK_KEY(trip)); } catch { /* private mode */ }
+      if (!p.host || old == null) return paint(p);
+      let ids = [];
+      try { const v = JSON.parse(old); if (Array.isArray(v)) ids = v; } catch { /* unreadable: drop it */ }
+      API.post(`${pkBase(tid)}/optional/carry`, { ids }).then(() => {
+        try { localStorage.removeItem(PK_KEY(trip)); } catch { /* private mode */ }
+        return API.get(pkBase(tid));
+      }).then(paint, () => paint(p));
+    }).catch(fail);
   }
 
-  // Which of the optional lists this trip has pulled in. Per trip and per reader,
-  // same shape and same reasoning as HM_KEY — a beach list added to Austin has no
-  // business appearing on the snowboarding trip.
-  const PK_KEY = (t) => `trips.packing.${t.id}`;
-  function pkAdded(t) {
-    try { const v = JSON.parse(localStorage.getItem(PK_KEY(t)) || "[]"); return new Set(Array.isArray(v) ? v : []); }
-    catch { return new Set(); }
-  }
-  function pkAdd(t, id, on) {
-    const v = pkAdded(t); if (on) v.add(id); else v.delete(id);
-    try { localStorage.setItem(PK_KEY(t), JSON.stringify([...v])); } catch { /* private mode */ }
-  }
-
-  function paintPacking(head, list, lists) {
-    // The three activity lists are opt-in: most trips are not a rave. They come
-    // back flagged from /api/packing/<trip> and only draw once this trip has added one.
+  function paintPacking(head, list, payload, ui) {
+    head.pkUi = ui;   // entering the tab again makes a new ui: a file read or reply begun under the old one is stale
+    const lists = payload.lists || [], writable = !!payload.writable, host = !!payload.host;
+    const tid = state.trip.id, base = pkBase(tid);
+    // the optional lists (host only) are opt-in: most trips are not a rave
     const optional = lists.filter((l) => l.optional);
-    const on       = pkAdded(state.trip);
-    const shown    = lists.filter((l) => !l.optional || on.has(l.id));
+    const shown    = lists.filter((l) => !l.optional || l.on);
     const all = shown.flatMap((l) => l.items || []);
-    const packed = all.filter((i) => Number(i.checked)).length;
-    setHTML(head, `
+    const packedN = () => all.filter((i) => Number(i.checked)).length;
+    let renaming = null;   // the list id whose name is being edited
+    const repaint = () => paintPacking(head, list, payload, ui);
+    // re-read after a write that changes which lists exist (import)
+    const here = () => state.mode === "packing" && state.trip && state.trip.id === tid;
+    const reread = () => API.get(base).then((p) => {
+      if (here()) paintPacking(head, list, p, ui);
+    }, (e) => toast(`couldn't re-read: ${pkErr(e)}`));
+    const paintHead = () => {
+      setHTML(head, `
       <div class="hub-figure">
         <div class="hub-figure-fig">
-          <span class="hub-figure-n${packed === all.length && all.length ? " docount-all" : ""}">${packed} of ${all.length}</span>
+          <span class="hub-figure-n${packedN() === all.length && all.length ? " docount-all" : ""}">${packedN()} of ${all.length}</span>
           <span class="hub-figure-l">packed</span>
         </div>
-        <div class="hub-figure-split">${shown.length} lists, the same ones as <a href="/checklists/">/checklists</a> — edit them there; ticks stay on this trip</div>
-        ${optional.length ? `<div class="pkopts"><span class="hub-figure-split">for this trip</span>${
-          optional.map((l) => `<button class="hub-section-head-act lgroup-act${on.has(l.id) ? " is-on" : ""}" data-pkopt="${esc(String(l.id))}">${
-            on.has(l.id) ? "" : "+ "}${esc(l.name)}</button>`).join("")}</div>` : ""}
+        <div class="hub-figure-split pkrows">
+          <span class="pkrows-l">${shown.length} lists</span><span class="pkrows-acts">${
+            host ? `<a class="pkchip" href="/checklists/">edit in checklists</a>` : ""}${
+            writable ? `<button type="button" class="pkchip" data-pkimport>${ui.open ? "close import" : "import a list"}</button>` : ""}</span>
+          ${optional.length ? `<span class="pkrows-l">for this trip</span><span class="pkrows-acts">${
+            optional.map((l) => `<button type="button" class="pkchip${l.on ? " is-on" : ""}" aria-pressed="${l.on}" data-pkopt="${esc(String(l.id))}">${
+              l.on ? "✓ " : "+ "}${esc(l.name)}</button>`).join("")}</span>` : ""}
+        </div>
+        ${writable && ui.open ? `<div class="pkimport">
+          <textarea class="cl-add-item-input pkimport-text" data-pkimp-text rows="5" aria-label="items to import" placeholder="one item per line">${esc(ui.text || "")}</textarea>
+          <div class="pkimport-row">
+            <button type="button" class="hub-btn" data-pkimp-pick>pick a file</button>
+            <input type="file" data-pkimp-file accept=".json,.csv,.txt,.md" hidden>
+            <span class="pkimport-fname" data-pkimp-fname>${esc(ui.fname || "")}</span>
+            <input type="text" class="cl-add-item-input" data-pkimp-name aria-label="list name" placeholder="list name (optional)" maxlength="120" value="${esc(ui.name || "")}">
+            <button type="button" class="hub-btn hub-btn--accent" data-pkimp-go${ui.busy ? " disabled" : ""}>import</button>
+          </div>
+          <div class="pkimport-reply" data-pkimp-reply aria-live="polite">${esc(ui.reply)}</div></div>` : ""}
       </div>`);
-    head.querySelectorAll("[data-pkopt]").forEach((b) => {
-      b.onclick = () => {
-        const id = Number(b.dataset.pkopt);
-        pkAdd(state.trip, id, !on.has(id));
-        paintPacking(head, list, lists);
+      const q = (s) => head.querySelector(s);
+      head.querySelectorAll("[data-pkopt]").forEach((b) => {
+        b.onclick = () => {
+          const l = lists.find((x) => String(x.id) === b.dataset.pkopt);
+          if (!l) return;
+          const want = !l.on;
+          (want ? U.req("PUT", `${base}/optional/${l.id}`, {}) : API.del(`${base}/optional/${l.id}`)).then(() => {
+            l.on = want;
+            repaint();
+          }, (e) => toast(`couldn't save: ${pkErr(e)}`));
+        };
+      });
+      const imp = q("[data-pkimport]");
+      if (imp) imp.onclick = () => { ui.open = !ui.open; ui.reply = ""; paintHead(); };
+      // text, file name and list name live in ui, so a repaint (an item added below) keeps them
+      const say = (m) => { ui.reply = m; const r = q("[data-pkimp-reply]"); if (r) r.textContent = m; };
+      const txt = q("[data-pkimp-text]"), file = q("[data-pkimp-file]"), nm = q("[data-pkimp-name]");
+      const pick = q("[data-pkimp-pick]");
+      const setFname = (n) => { ui.fname = n; const e = q("[data-pkimp-fname]"); if (e) e.textContent = n; };
+      // only 60 K ever goes, so a huge paste is not escaped back in on every repaint
+      if (txt) txt.oninput = () => { ui.text = txt.value.slice(0, 60 * 1024 + 1); if (ui.fname) setFname(""); };
+      if (pick && file) pick.onclick = () => file.click();   // the native picker stays hidden; this is the visible control
+      if (nm) nm.oninput = () => { ui.name = nm.value; };
+      if (file) file.onchange = () => {
+        const f = file.files && file.files[0];
+        if (!f) return;
+        // a repaint draws a new file input, so the latest pick is tracked in ui, not on the element
+        const seq = ui.pickSeq = (ui.pickSeq || 0) + 1;
+        const stale = () => ui.pickSeq !== seq || head.pkUi !== ui || !here();
+        // a cut .json would not parse, so refuse it whole; text is trimmed to fit at import
+        // a refused or unreadable pick drops the file loaded before it, or import would send that one instead
+        const refuse = (m) => {
+          if (stale()) return;   // a later pick owns the panel
+          file.value = "";
+          if (ui.fname) { ui.text = ""; setFname(""); const t = q("[data-pkimp-text]"); if (t) t.value = ""; }
+          say(m);
+        };
+        const big = () => refuse("file too big once encoded");
+        if (/\.json$/i.test(f.name) && f.size > 60 * 1024) return big();
+        const rd = new FileReader();
+        rd.onerror = () => refuse("couldn't read that file");
+        rd.onload = () => {
+          if (stale()) return;   // a later pick owns the panel
+          file.value = "";   // so picking the same file again fires change
+          const text = String(rd.result || "");
+          // escapes and non-ASCII grow in the JSON body: refuse here, not at import
+          const json = /\.json$/i.test(f.name);
+          if (json && new Blob([JSON.stringify({ name: "", content: text, filename: f.name })]).size > PK_CAP) return big();
+          // only 60 K ever goes; one char over keeps the "cut to fit" note at import, and a 20 MB
+          // file is not escaped back into the panel on every repaint
+          ui.text = json ? text : text.slice(0, 60 * 1024 + 1); setFname(f.name);
+          const t = q("[data-pkimp-text]");   // a repaint since the pick drew a new textarea
+          if (t) t.value = ui.text;
+        };
+        // text past 60 K is never sent, so a huge log is not read whole (4 bytes per char at most)
+        rd.readAsText(/\.json$/i.test(f.name) ? f : f.slice(0, 4 * (60 * 1024 + 1)));
       };
-    });
+      const go = q("[data-pkimp-go]");
+      if (go) go.onclick = () => {
+        const raw = ui.text || "";
+        if (!raw.trim()) return say("nothing to import");
+        const body = (n) => ({ name: (ui.name || "").trim(), content: raw.slice(0, n), filename: ui.fname || "" });
+        // the server caps the JSON body, not the text: newlines and non-ASCII grow in it
+        const fits = (n) => new Blob([JSON.stringify(body(n))]).size <= PK_CAP;
+        let n = Math.min(raw.length, 60 * 1024);   // packing_import.MAX_CONTENT cuts there anyway
+        if (n < raw.length || !fits(n)) {
+          if (/\.json$/i.test(ui.fname || "")) {
+            const bare = new Blob([JSON.stringify({ ...body(n), name: "" })]).size <= PK_CAP;
+            return say(bare ? "list name too long for this file" : "file too big once encoded");
+          }
+          let lo = 0;
+          while (lo < n) { const mid = (lo + n + 1) >> 1; if (fits(mid)) lo = mid; else n = mid - 1; }
+          // cut on a line end (no half item), never inside a surrogate pair (a lone half 500s the server)
+          const nl = raw.lastIndexOf("\n", n - 1);
+          if (nl > 0) n = nl;
+          else if (n && raw.charCodeAt(n - 1) >= 0xD800 && raw.charCodeAt(n - 1) <= 0xDBFF) n--;
+        }
+        if (ui.busy) return;   // a repaint mid-request draws a fresh button; ui.busy keeps it off
+        ui.busy = true; go.disabled = true;
+        API.post(`${base}/import`, body(n)).then((r) => {
+          ui.busy = false;
+          const k = (r.lists || []).length;
+          if (ui.text === raw) ui.text = ui.fname = ui.name = "";   // text typed during the request stays
+          const msg = `${n < raw.length ? "too long, cut to fit · " : ""}imported ${k} list${k === 1 ? "" : "s"}: kept ${r.kept}, cut ${r.cut}`;
+          // a live region drawn with its text already in is not announced: paint it empty, then say
+          if (here()) { ui.reply = ""; paintHead(); setTimeout(() => { if (here() && head.pkUi === ui && ui.open && !ui.reply) say(msg); }, 100); }   // another tab may own #focusHead by now
+          else ui.reply = msg;
+          return reread();
+        }, (e) => { ui.busy = false; const b = q("[data-pkimp-go]"); if (b) b.disabled = false; say(pkErr(e)); });
+      };
+    };
     const sumOf = (items) => {
       const got = items.filter((i) => Number(i.checked)).length;
       return !items.length ? "nothing on it" : got === items.length ? "all packed"
         : got ? `${items.length - got} still to pack` : `${items.length} things`;
     };
-    const row = (l, g) => `<li class="hub-checklist-item doitem gitem">
+    const row = (l, g) => `<li class="hub-checklist-item doitem gitem cl-item">
             <label class="hub-checkbox-label"><input type="checkbox" data-pk="${esc(String(l.id))}:${esc(String(g.id))}"${
-              Number(g.checked) ? " checked" : ""}>
+              Number(g.checked) ? " checked" : ""}${writable ? "" : " disabled"}>
               <span class="hub-checklist-text"><b class="gitem-n">${esc(g.text || "")}</b>${
                 g.qty ? `<i class="gqty">${esc(g.qty)}</i>` : ""}${
                 g.note ? `<span class="gnote">${esc(g.note)}</span>` : ""}${
-              Number(g.covered) ? `<span class="gnote">${esc(state.trip.grocery_stay || "the stay")} has it</span>` : ""}</span></label>
+              Number(g.covered) ? `<span class="gnote">${esc(state.trip.grocery_stay || "the stay")} has it</span>` : ""}</span></label>${
+            writable ? `<button type="button" class="hub-row-delete pkdel" data-pkdel="${esc(String(l.id))}:${esc(String(g.id))}" title="remove ${esc(g.text || "item")}" aria-label="remove ${esc(g.text || "item")}">×</button>` : ""}
           </li>`;
-    const cnt = head.querySelector(".decide-n");
     const recount = () => {
-      const n = all.filter((i) => Number(i.checked)).length;
+      const cnt = head.querySelector(".hub-figure-n");
+      const n = packedN();
       if (cnt) { cnt.textContent = `${n} of ${all.length}`; cnt.classList.toggle("docount-all", n === all.length && all.length > 0); }
     };
     // Each list runs the full width, head across the top, and ITS items flow into
@@ -363,22 +503,28 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     // A tick moves the row out of its list and into the completed card at the
     // bottom, so the board above always reads as what is still left to do — which
     // means a tick redraws the grid rather than only restyling the row in place.
-    // Trips-only in both directions: the tick is stored against this trip, and
-    // /checklists goes on drawing its lists whole and knows nothing about it.
     const drawGrid = () => {
       const top = list.scrollTop;   // setHTML on the scroller drops you back to Travel
       const done = shown.flatMap((l) => (l.items || []).filter((i) => Number(i.checked)).map((i) => [l, i]));
       setHTML(list, shown.length ? `<div class="pkgrid">` + shown.map((l) => {
         const items = l.items || [];
         const open  = items.filter((i) => !Number(i.checked));
-        return `<div class="pklist hub-t3p-card hub-plate-card"><div class="hub-section-head lgroup-head lgroup-sub" data-pklist="${esc(String(l.id))}">
-            <span class="hub-section-head-t lgroup-l">${esc(l.name)}</span>
+        const lid = esc(String(l.id));
+        const title = renaming === l.id
+          ? `<input type="text" class="cl-rename-input" data-pkrename-in="${lid}" value="${esc(l.name)}" maxlength="120">`
+          : `<span class="hub-section-head-t lgroup-l">${esc(l.name)}</span>`;
+        return `<div class="pklist hub-t3p-card hub-plate-card"><div class="hub-section-head lgroup-head lgroup-sub" data-pklist="${lid}">
+            ${title}
             <span class="hub-section-head-sum lgroup-sum">${esc(sumOf(items))}</span>
-            <button class="hub-section-head-act lgroup-act" data-pkreset="${esc(String(l.id))}"${items.some((i) => Number(i.checked)) ? "" : " hidden"}>clear ticks</button></div>`
+            ${writable ? `<span class="pkacts">${items.some((i) => Number(i.checked)) ? `<button class="hub-section-head-act lgroup-act" data-pkreset="${lid}">clear ticks</button>` : ""}`
+              + `<button class="hub-section-head-act lgroup-act" data-pkrename="${lid}">rename</button><button class="hub-section-head-act lgroup-act" data-pkdellist="${lid}">delete</button></span>` : ""}</div>`
           + (open.length ? `<div class="hub-column-list pkcols">`
             + gSections(open).map(([sec, rows]) => `<div class="pksec">` + (sec ? `<div class="hub-list-eyebrow gsec">${esc(sec)}</div>` : "")
               + `<ul class="hub-checklist dolist glist">${rows.map((g) => row(l, g)).join("")}</ul></div>`).join("") + `</div>`
             : `<div class="hub-section-empty">${items.length ? "all of it is packed" : "nothing on it"}</div>`)
+          + (writable ? `<div class="cl-item cl-add-item-row pkadd" data-pkadd="${lid}">
+              <input type="text" class="cl-add-item-input" placeholder="add item…" maxlength="200">
+              <button type="button" class="hub-btn hub-btn--accent">add</button></div>` : "")
           + `</div>`;
       }).join("")
       // The completed card. Grouped by the list each row came from, because "where
@@ -390,41 +536,113 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
             <div class="hub-list-eyebrow gsec">${esc(l.name)}</div>
             <ul class="hub-checklist dolist glist">${done.filter(([x]) => x === l).map(([, g]) => row(l, g)).join("")}</ul></div>`).join("")
         + `</div></div>` : "")
-      + `</div>` : `<div class="hub-section-empty">no packing lists on /checklists yet</div>`);
+      + `</div>` : `<div class="hub-section-empty">no lists yet</div>`);
       list.scrollTop = top;
       recount();
       bind();
+      const ri = list.querySelector("[data-pkrename-in]");
+      if (ri) { ri.focus(); ri.select(); }
     };
+    const listOf = (id) => shown.find((x) => String(x.id) === String(id));
     const bind = () => {
       list.querySelectorAll("[data-pk]").forEach((b) => {
         b.onchange = () => {
           const [cid, iid] = b.dataset.pk.split(":");
-          const l = shown.filter((x) => String(x.id) === cid)[0];
-          const g = l && (l.items || []).filter((x) => String(x.id) === iid)[0];
+          const l = listOf(cid);
+          const g = l && (l.items || []).find((x) => String(x.id) === iid);
           const was = g ? g.checked : 0;
           const now = b.checked ? 1 : 0;
           if (g) g.checked = now;
           drawGrid();
-          API.patch(`/packing/${state.trip.id}/${cid}/items/${iid}`, { checked: now }).catch((e) => {
+          API.patch(`${base}/items/${iid}`, { checked: now }).catch((e) => {
             // The tick did not land, so it must not stay drawn — and the row has to
             // travel back to the card it just left.
             if (g) g.checked = was;
             drawGrid();
-            toast(`tick didn't save — ${errMsg(e)}`);
+            toast(`tick didn't save: ${pkErr(e)}`);
           });
         };
       });
       list.querySelectorAll("[data-pkreset]").forEach((btn) => {
         btn.onclick = () => {
-          const l = shown.filter((x) => String(x.id) === btn.dataset.pkreset)[0];
+          const l = listOf(btn.dataset.pkreset);
           if (!l) return;
-          API.post(`/packing/${state.trip.id}/${l.id}/reset`).then(() => {
+          API.post(`${base}/lists/${l.id}/reset`).then(() => {
             (l.items || []).forEach((i) => { i.checked = 0; });
             drawGrid();
-          }, (e) => { toast(`couldn't clear — ${errMsg(e)}`); });
+          }, (e) => { toast(`couldn't clear: ${pkErr(e)}`); });
+        };
+      });
+      if (!writable) return;
+      list.querySelectorAll("[data-pkdel]").forEach((btn) => {
+        btn.onclick = () => {
+          const [cid, iid] = btn.dataset.pkdel.split(":");
+          const l = listOf(cid);
+          API.del(`${base}/items/${iid}`).then(() => {
+            if (l) l.items = (l.items || []).filter((x) => String(x.id) !== iid);
+            const i = all.findIndex((x) => String(x.id) === iid); if (i >= 0) all.splice(i, 1);
+            paintHead(); drawGrid();
+          }, (e) => toast(`couldn't remove: ${pkErr(e)}`));
+        };
+      });
+      list.querySelectorAll("[data-pkadd]").forEach((rowEl) => {
+        const inp = rowEl.querySelector("input");
+        const submit = () => {
+          const text = inp.value.trim();
+          const l = listOf(rowEl.dataset.pkadd);
+          if (!text || !l) return;
+          API.post(`${base}/lists/${l.id}/items`, { text }).then((item) => {
+            (l.items = l.items || []).push(item); all.push(item);
+            paintHead(); drawGrid();
+            const again = list.querySelector(`[data-pkadd="${l.id}"] input`);
+            if (again) again.focus();
+          }, (e) => toast(`couldn't add: ${pkErr(e)}`));
+        };
+        inp.onkeydown = (e) => { if (e.key === "Enter") submit(); };
+        rowEl.querySelector("button").onclick = submit;
+      });
+      list.querySelectorAll("[data-pkrename]").forEach((btn) => {
+        btn.onclick = () => { renaming = Number(btn.dataset.pkrename); drawGrid(); };
+      });
+      list.querySelectorAll("[data-pkrename-in]").forEach((inp) => {
+        const l = listOf(inp.dataset.pkrenameIn);
+        // Swap the input back to a title in place: a full redraw on blur would pull
+        // the next button out from under the click that caused the blur.
+        const done = () => {
+          renaming = null;
+          const t = document.createElement("span");
+          t.className = "hub-section-head-t lgroup-l"; t.textContent = l ? l.name : "";
+          inp.replaceWith(t);
+        };
+        let fin = false;
+        const commit = () => {
+          if (fin) return; fin = true;
+          const name = inp.value.trim();
+          if (!l || !name || name === l.name) return done();
+          const was = l.name;
+          l.name = name; done();   // shown at once, so a second rename starts from it
+          API.patch(`${base}/lists/${l.id}`, { name }).then(drawGrid,
+            (e) => { l.name = was; toast(`couldn't rename: ${pkErr(e)}`); drawGrid(); });
+        };
+        inp.onkeydown = (e) => { if (e.key === "Enter") commit(); else if (e.key === "Escape") { fin = true; done(); } };
+        inp.onblur = commit;
+      });
+      list.querySelectorAll("[data-pkdellist]").forEach((btn) => {
+        btn.onclick = () => {
+          const l = listOf(btn.dataset.pkdellist);
+          if (!l) return;
+          confirmDialog("delete list", `Delete "${l.name}" and its ${(l.items || []).length} items? This can't be undone.`,
+            { danger: true, confirmLabel: "delete" }).then((ok) => {
+            if (!ok) return;
+            API.del(`${base}/lists/${l.id}`).then(() => {
+              payload.lists = lists.filter((x) => x !== l);
+              repaint();
+            }, (e) => toast(pkErr(e)));
+          });
         };
       });
     };
+    paintHead();
     drawGrid();
   }
 
@@ -492,22 +710,25 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     if (state.mode === "weather") { setHTML(c, ""); rail.classList.remove("context--summary"); return; }
     // Packing likewise: the lists ARE the read, nothing belongs beside them.
     if (state.mode === "packing") { setHTML(c, ""); rail.classList.remove("context--summary"); return; }
+    if (state.mode === "briefing") { setHTML(c, ""); rail.classList.remove("context--summary"); return; }
     const t = state.trip;
     const next = nextScheduled();
     const anc = chosenStay();   // the row you booked or picked, never just the first one
     const total = tripMoney();   // every money table, not just `expenses`
     const acts = t.activities || [];
+    // a finished trip has no "up next", and the activities tab already shows these counts as its stat tiles
+    const over = !!t.end_date && t.end_date < todayISO();
     setHTML(c, `
-      <div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">up next</div>
-        ${next ? `<div class="hub-kv-row ctx-row"><b>${esc(next.name)}</b></div><div class="ctx-sub">${esc(next.scheduled_date)}${next.scheduled_time ? ` · ${esc(T.fmtClockText(next.scheduled_time))}` : ""}</div>` : `<div class="ctx-sub">nothing scheduled yet</div>`}</div>
-      <div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">activities</div>
+      ${over ? "" : `<div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">up next</div>
+        ${next ? `<div class="hub-kv-row ctx-row"><b>${esc(next.name)}</b></div><div class="ctx-sub">${esc(stampShort(next.scheduled_date))}${next.scheduled_time ? ` · ${esc(T.fmtClockText(next.scheduled_time))}` : ""}</div>` : `<div class="ctx-sub">nothing scheduled yet</div>`}</div>`}
+      ${state.mode === "activities" ? "" : `<div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">activities</div>
         <div class="hub-kv-row ctx-row"><span>considering</span><b>${acts.filter((a) => a.status === "considering").length}</b></div>
         <div class="hub-kv-row ctx-row"><span>queue</span><b>${acts.filter((a) => a.status === "deciding").length}</b></div>
-        <div class="hub-kv-row ctx-row"><span>scheduled</span><b>${acts.filter((a) => a.status === "scheduled").length}</b></div></div>
-      <div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">where you're staying</div>
+        <div class="hub-kv-row ctx-row"><span>scheduled</span><b>${acts.filter((a) => a.status === "scheduled").length}</b></div></div>`}
+      <div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">${window.TripCost.say("where you're staying", "where Sam's staying")}</div>
         ${anc ? `<div class="hub-kv-row ctx-row"><b>${esc(anc.name || anc.address || "stay")}</b></div>${anc.check_in ? `<div class="ctx-sub">${esc(stampShort(anc.check_in))} → ${esc(anc.check_out ? stampShort(anc.check_out) : "")}</div>` : ""}`
           : `<div class="ctx-sub">${(t.housing || []).length ? `still deciding · ${(t.housing || []).length} options` : "no housing set"}</div>`}</div>
-      <div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">your share</div>
+      <div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">${window.TripCost.say("your share", "Sam's share")}</div>
         <div class="ctx-big">${priceText(total.committed)}</div>
         <div class="ctx-sub">committed · ${priceText(total.projected)} projected${total.party > 1 ? ` · split ${total.party}\u00a0ways` : ""}</div>
         ${costChart(total)}</div>`);
@@ -560,9 +781,9 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
   function nearHead(h) {
     const addr = h.address || "";
     const href = addr ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}` : "";
-    return `<div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">you're staying at</div>
+    return `<div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">${window.TripCost.say("you're staying at", "Sam's staying at")}</div>
       <div class="near-stay">${esc(h.name || addr || "the stay")}</div>
-      ${addr ? `<div class="hub-text-act near-addr"><span>${esc(addr)}</span>${href
+      ${addr && state.mode !== "housing" ? `<div class="hub-text-act near-addr"><span>${esc(addr)}</span>${href
         ? `<a class="hub-link-chip llink" href="${esc(href)}" target="_blank" rel="noopener">map ↗</a>` : ""}</div>` : ""}</div>`;
   }
 
@@ -669,7 +890,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     const gap = flightlessMembers(t);
     return `<div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">when everyone lands</div>${
       items.map((x) => `<div class="hub-kv-row ctx-row${x.you ? " ctx-row-you" : ""}${x.mark ? " ctx-row-mark" : ""}">
-        <span>${esc(x.label)}${x.you ? " · you" : ""}</span><b>${esc(x.when)}</b></div>`).join("")}${
+        <span>${esc(x.label)}${x.you ? window.TripCost.say(" · you", " · Sam") : ""}</span><b>${esc(x.when)}</b></div>`).join("")}${
       gap.length ? `<div class="ctx-sub ctx-sub-warn">no flight on the board: ${
         esc(gap.map((m) => shortName(m.name)).join(", "))}</div>` : ""}</div>`;
   }
@@ -736,7 +957,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     // times — so say the fact instead of drawing a one-row grid of it.
     const solo = rows.length === 1 && rows[0].you;
     const body = solo
-      ? `<div class="ctx-sub">you're the only one on the board for this leg</div>`
+      ? `<div class="ctx-sub">${window.TripCost.say("you're the only one", "Sam's the only one")} on the board for this leg</div>`
       : rows.map((r) => {
         const base = baseOf(r.row.departure_time);
         // No landing time is a blank, never a dash: a dash reads as a checked
@@ -748,7 +969,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
         const when = r.dep == null ? ""
           : dayClock(r.dep, base) + (r.land != null ? `\u00a0\u2192\u00a0${dayClock(r.land, base)}` : "");
         return `<div class="hub-kv-row ctx-row${r.you ? " ctx-row-you" : ""}">
-          <span>${esc(r.names.map(shortName).join(" + "))}${r.you ? " · you" : ""}</span>
+          <span>${esc(r.names.map(shortName).join(" + "))}${r.you ? window.TripCost.say(" · you", " · Sam") : ""}</span>
           <b>${esc((r.offday ? `${dayShort(absDate(r.dep))} ` : "") + when)}</b></div>`;
       }).join("");
     return `<div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">the crew today</div>${body}${
@@ -817,7 +1038,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
       rows.push([label, what]);
       const open = stay && absOf(stay.check_in);
       if (open != null && open > land) {
-        out.note = `You are on the ground about ${dur(open - land)} before the house opens.`;
+        out.note = `${window.TripCost.say("You are", "Sam is")} on the ground about ${dur(open - land)} before the house opens.`;
       }
     }
     return out;
@@ -899,7 +1120,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     const reads = sel.length ? timelineReads(t, sel) : [];
     // A reader with no ticket on the board is told that, in their own terms — not
     // handed the owner's day with no word that it isn't theirs.
-    const none = reads.length ? "" : `<div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">your day</div>
+    const none = reads.length ? "" : `<div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">${window.TripCost.say("your day", "Sam's day")}</div>
       <div class="ctx-sub">${viewerFlightMissing(t)
         ? "your flight isn't on this board yet — forward the confirmation email to Sam and he'll add it"
         : "nothing on the board yet — the arrival and departure read lands once a leg has a fare"}</div></div>`;

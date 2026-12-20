@@ -88,7 +88,7 @@ def _pick_pairs():
 
 PAIR_READ, PAIR_THIN, ITEM_NAME = _pick_pairs()
 print(f'fixtures: rush {RUSH}, pair read {PAIR_READ}, pair thin {PAIR_THIN}')
-RUSH_N, READ_N = ITEM_NAME[RUSH], ITEM_NAME.get(PAIR_READ, '?')
+RUSH_N, READ_N = ITEM_NAME[RUSH], ITEM_NAME.get(PAIR_READ or '', '?')
 
 SET_RUSH = json.dumps({
     "title": "verify-rush",
@@ -337,7 +337,7 @@ def draft_pass(b):
         pd = cd.new_page()
         payload = json.dumps(body)
         pd.route('**/forge/api/draft', lambda r: r.fulfill(
-            status=200, content_type='application/json', body=payload))
+            status=200, content_type='application/json', body=payload))  # noqa: B023  # called within the same iteration
         pd.goto(f'{BASE}/draft')
         pd.wait_for_selector('[data-react-mounted="forge-draft"] #allies', timeout=15000)
         pd.wait_for_timeout(800)
@@ -391,7 +391,7 @@ def draft_pass(b):
             # Save as set against a stub, so the check never writes his set library;
             # the body is held to the same rules api._set_body_error applies.
             posted = []
-            pd.route('**/forge/api/sets', lambda r: (posted.append(r.request.post_data_json),
+            pd.route('**/forge/api/sets', lambda r: (posted.append(r.request.post_data_json),  # noqa: B023  # called within the same iteration
                                                      r.fulfill(status=200, content_type='application/json',
                                                                body='{"ok": true}')))
             pd.click('#saveSet')

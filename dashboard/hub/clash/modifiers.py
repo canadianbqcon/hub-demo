@@ -21,20 +21,51 @@ def tier(value):
     return t
 
 
-def effective(c, item, at, account):
-    """item = {facility, resource, cls, secs, cost, th}; at = db.FMT string; account = tag.
-    Cuts multiply: product of (1 - cut/100), separately for time and cost, rounded half up. The Gold Pass tier
-    cuts both (his word 2026-11-16: "the gold pass boosts applies to costs not just timers")."""
+# A Gold Pass tier lasts one season: the calendar month, turning over at 08:00 UTC on the 1st (migration 027's
+# default stamps it on every write). Every read of modifier adds this, so last season's pick reads as blank.
+THIS_SEASON = "season = strftime('%Y-%m', 'now', '-8 hours')"
+
+
+def tiers(c, account):
+    """{facility: tier} for this season only."""
+    return {r[0]: r[1] for r in c.execute(f"SELECT facility, tier FROM modifier WHERE tag = ? AND {THIS_SEASON}", (account,))}  # noqa: S608  # only code constants are interpolated, values bound
+
+
+def table(c, account):
+    """The village's Gold Pass tiers and every event, read once. A caller pricing many items passes it to
+    effective(): each read is a disk round trip on /mnt/c, and ~600 per village poll took 3-7 s (2026-11-27)."""
+    tiers_ = tiers(c, account)
+    evs = [{**dict(e), "resources": json.loads(e["resources"]), "excludes": json.loads(e["excludes"])}
+           for e in c.execute("SELECT * FROM event")]
+    return tiers_, evs
+
+
+def effective(c, item, at, account, tab=None):
+    """item = {facility, resource, cls, secs, cost, th}; at = db.FMT string; account = tag; tab = table(c, account).
+    Cuts multiply: product of (1 - cut/100), separately for time and cost. The Gold Pass tier cuts both (his word
+    2026-11-16: "the gold pass boosts applies to costs not just timers"). Rounding is the game's (Clash wiki,
+    Season Challenges, "Builder and Research Boosts"; his in-game 7d 13h 59m on a 9d 12h upgrade at 20%,
+    2026-12-08): see cut_secs; cost fractions round up. Events are rounded the same way (assumed, not checked)."""
+    tiers, evs = tab or table(c, account)
     t = k = Fraction(1)
-    row = c.execute("SELECT tier FROM modifier WHERE tag = ? AND facility = ?", (account, item["facility"])).fetchone()
-    if row and row[0]:
-        t = k = 1 - Fraction(str(row[0])) / 100
-    for e in c.execute("SELECT * FROM event WHERE starts_at <= ? AND ? < ends_at", (at, at)):
-        if (item["resource"] in json.loads(e["resources"]) and item["cls"] not in json.loads(e["excludes"])
+    if tier_ := tiers.get(item["facility"]):
+        t = k = 1 - Fraction(str(tier_)) / 100
+    for e in evs:
+        if (e["starts_at"] <= at < e["ends_at"] and item["resource"] in e["resources"] and item["cls"] not in e["excludes"]
                 and item["th"] >= e["th_min"]):
             t *= 1 - Fraction(str(e["time_cut"])) / 100
             k *= 1 - Fraction(str(e["cost_cut"])) / 100
-    return {"secs": math.floor(item["secs"] * t + Fraction(1, 2)), "cost": math.floor(item["cost"] * k + Fraction(1, 2))}
+    return {"secs": cut_secs(item["secs"], t), "cost": math.ceil(item["cost"] * k)}
+
+
+def cut_secs(secs, t):
+    """The game's discounted length, judged on the uncut length: over 1 day rounds down to the hour, 30 min to
+    1 day down to 10 minutes, under 30 min only fractional seconds round up. No cut, no rounding."""
+    if t == 1:
+        return secs
+    x = secs * t
+    step = 3600 if secs > 86400 else 600 if secs >= 1800 else None
+    return math.floor(x / step) * step if step else math.ceil(x)
 
 
 def seed_hammer_jam(c):
@@ -72,14 +103,15 @@ def parse_jam(title, text, posted_on):
         b = b.replace(year=b.year + 1)
     if b <= a:
         return None
-    cut = lambda word: next((float(x) for x in re.findall(r"(\d+(?:\.\d+)?)\s*%\s+(?:\w+\s+){0,3}" + word, blob, re.I)), 0.0)
+    def cut(word):
+        return next((float(x) for x in re.findall(r"(\d+(?:\.\d+)?)\s*%\s+(?:\w+\s+){0,3}" + word, blob, re.I)), 0.0)
     fmt = "%Y-%m-%dT%H:%M:%SZ"
     return {"name": " ".join(w_.capitalize() for w_ in name[0].split()), "starts_at": a.strftime(fmt), "ends_at": b.strftime(fmt),
             "time_cut": cut("time"), "cost_cut": cut("cost"),
             "resources": [r for r, pat in _RES if re.search(pat, blob)], "source": "release-notes"}
 
 
-_MONTHS = "january february march april may june july august september october november december".split()
+_MONTHS: list[str] = list("january february march april may june july august september october november december".split())
 _CAL = re.compile(r"^\s*(" + "|".join(_MONTHS) + r")\s+(\d{1,2})(?:\s*[-–]\s*(?:(" + "|".join(_MONTHS)
                   + r")\s+)?(\d{1,2}))?\s*:\s*(.+?)\.?\s*$", re.I)
 _KINDS = (("cwl", r"\bClan War Leagues?\b|\bCWL\b"), ("clan-games", r"\bClan Games\b"), ("jam", r"\bJam\b"))

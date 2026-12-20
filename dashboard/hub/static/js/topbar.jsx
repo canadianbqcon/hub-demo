@@ -61,6 +61,15 @@ function useDialogA11y(onClose, active = true) {
   return ref;
 }
 
+/* in-page navigation (Workbench rows, trips crew) moves the URL by pushState / replaceState, which fire
+   no event: each one, and Back, raises hub:urlchange so the pins read the page he is on (run 29 finding 202).
+   A microtask, so a page calling these inside its own render never updates the bar mid-render */
+["pushState", "replaceState"].forEach((k) => {
+  const f = history[k];
+  history[k] = function () { const r = f.apply(this, arguments); queueMicrotask(() => document.dispatchEvent(new Event("hub:urlchange"))); return r; };
+});
+addEventListener("popstate", () => document.dispatchEvent(new Event("hub:urlchange")));
+
 /* re-render on a document event; the bar has no props that change */
 function useDocEvent(name) {
   const [, bump] = useState(0);
@@ -103,7 +112,7 @@ function phoneView(on) {
       "html.hub-phone header.topbar{position:relative;z-index:1100}" +
       // frosted glass over the page itself (his ask 2026-11-07: liquid glass, not flat black); the page
       // behind sits at the top with its theme wall, so the blur picks up its colour.
-      "#hub-phone-view{position:fixed;left:0;right:0;bottom:0;z-index:1050;display:flex;justify-content:center;align-items:flex-start;padding:16px 0;box-sizing:border-box;overflow:hidden;" +
+      "#hub-phone-view{position:fixed;left:0;right:0;bottom:0;z-index:1050;display:flex;justify-content:center;align-items:flex-start;padding:var(--s-4, 16px) 0;box-sizing:border-box;overflow:hidden;" +
       "background:linear-gradient(135deg,rgba(255,255,255,.22),rgba(255,255,255,.04) 45%,rgba(255,255,255,.14)),color-mix(in srgb,var(--bg) 30%,transparent);" +
       "-webkit-backdrop-filter:blur(48px) saturate(190%);backdrop-filter:blur(48px) saturate(190%)}" +
       // where glass is turned off (liquid's solid setting, a11y modes) the blur goes, so the fill turns opaque
@@ -144,7 +153,7 @@ function phoneView(on) {
       "#hub-phone-view .pv-notch::before{left:-6px}" +
       "#hub-phone-view .pv-notch::after{right:-6px;transform:scaleX(-1)}" +
       "#hub-phone-view .pv-home{position:absolute;left:50%;bottom:9px;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:var(--fg);opacity:.85}" +
-      "#hub-phone-view .pv-track{position:relative;width:8px;margin-left:10px;flex:none;border-radius:4px;background:rgba(255,255,255,.18);box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12)}" +
+      "#hub-phone-view .pv-track{position:relative;width:8px;margin-left:var(--s-2-5, 10px);flex:none;border-radius:4px;background:rgba(255,255,255,.18);box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12)}" +
       "#hub-phone-view .pv-thumb{position:absolute;left:0;right:0;border-radius:4px;background:rgba(128,128,128,.55);cursor:grab;touch-action:none}";
     document.head.appendChild(s);
   }
@@ -292,6 +301,46 @@ function phoneScrollbar(f, box) {
   return track;
 }
 
+/* ---------------- Workbench drawer loader ----------------
+   The gear's "workbench" row and a sign-off link (?wb=, read in mount below) open the Workbench
+   drawer over this page: only what waits on him, as cards he acts on in place (spec
+   docs/specs/2026-12-07-workbench-drawer-design.md). Its code is wb-drawer.js and wb-drawer.css,
+   loaded on the first open, since every Hub page loads this file and most never open it.
+   hero: {build, step} or {walk}, plus q (the raw Workbench query) for the "no longer waiting" link. */
+const wbStore = (s, k, v) => {
+  try {
+    const st = window[s];
+    if (v === undefined) return st.getItem(k);
+    if (v === null) st.removeItem(k); else st.setItem(k, v);
+  } catch { /* storage blocked: the panel still works, it just forgets */ }
+  return null;
+};
+// the gear row and the drawer: every top-level Hub page, Workbench too (universal chrome, run 20);
+// not inside a frame (previews), not login
+const wbTop = () => window.top === window && (window.MODULES || []).length > 0 && !/^\/(marks\/frame|login)(\/|$)/.test(location.pathname);
+// hub.wb.last and the ?wb= bounce: never Workbench itself, or its panel=1 bounce would land back on it
+const wbAllowed = () => wbTop() && !/^\/workbench(\/|$)/.test(location.pathname);
+let wbLoad = null;
+function hubDrawer(hero) {
+  if (!wbTop()) return;
+  if (!wbLoad) {
+    wbLoad = new Promise((ok, no) => {
+      const l = document.createElement("link");
+      l.rel = "stylesheet"; l.href = "/static/css/wb-drawer.css?v=7";
+      document.head.appendChild(l);
+      const s = document.createElement("script");
+      s.src = "/static/js/wb-drawer.js?v=24"; s.onload = ok;
+      s.onerror = () => { wbLoad = null; l.remove(); s.remove(); no(); };
+      document.head.appendChild(s);
+    });
+  }
+  // the drawer would not load: the full Workbench page still has every item. A throw inside open()
+  // is a drawer bug, logged, never a reason to take him off the page he is on
+  wbLoad.then(() => { try { window.WBDrawer.open(hero); } catch (e) { console.error(e); } },
+    () => { location.href = `/workbench/${hero && hero.q ? `?${hero.q}` : ""}`; });
+}
+window.hubDrawer = hubDrawer;
+
 /* ---------------- ControlPane ----------------
    One gear in the bar opens the panel holding light/dark, the theme, liquid's
    transparency and sign out (Workbench pick "Gear button, sectioned panel",
@@ -336,7 +385,8 @@ function ControlPane() {
     setThemeState(code);
   };
   const setSurface = (s) => { S.set(s); setMeta(VT.meta()); };
-  const setGlass = (g) => { VT.glass.set(g); setGlassState(g); };
+  // Workbench posts the glass level for headless stills on this event (run 7, finding 64)
+  const setGlass = (g) => { VT.glass.set(g); setGlassState(g); document.dispatchEvent(new CustomEvent("hub:glasschange")); };
   const light = S.get() === "light";
 
   return (
@@ -358,7 +408,7 @@ function ControlPane() {
               <button type="button" className="cp-seg-i" aria-pressed={!light} onClick={() => setSurface("dark")}>☾︎ dark</button>
             </span>
           </div>
-          <div className="cp-row cp-col">
+          {VT.list.length > 1 && (<div className="cp-row cp-col">
             <span className="cp-lbl">theme</span>
             <div className="cp-themes" role="radiogroup" aria-label="theme">
               {VT.list.map((code) => {
@@ -373,7 +423,7 @@ function ControlPane() {
                 );
               })}
             </div>
-          </div>
+          </div>)}  {/* one authored theme: a row of one tile is not a choice */}
           {theme === "liquid" && (
             <div className="cp-row">
               <span className="cp-lbl">transparency</span>
@@ -406,9 +456,22 @@ function ControlPane() {
               </span>
             </div>
           ) : null}
+          {window.__TRIPS_ADMIN__ ? (
+            <div className="cp-row">
+              <span className="cp-lbl">admin</span>
+              <span className="cp-seg"><span className="cp-seg-i" aria-pressed="true">on</span></span>
+            </div>
+          ) : null}
           {/* only when the password gate is on (window.__HUB_EXPOSED__, served in
-              /hub-modules.js). POST form so a prefetch can't sign you out. */}
-          {window.__HUB_EXPOSED__ ? (
+              /hub-modules.js). POST form so a prefetch can't sign you out. The public
+              trips site sets window.__TRIPS_SIGNOUT__ for anyone signed in there (guest
+              or him): its sign out is a GET route and lives here too, not in the bar
+              (his mark 2026-12-15, "move the sign out to the control panel"). */}
+          {window.__TRIPS_SIGNOUT__ ? (
+            <form method="GET" action={window.__TRIPS_SIGNOUT__} className="cp-out-form">
+              <button type="submit" className="cp-out">sign out</button>
+            </form>
+          ) : window.__HUB_EXPOSED__ ? (
             <form method="POST" action="/logout" className="cp-out-form">
               <button type="submit" className="cp-out">sign out</button>
             </form>
@@ -443,7 +506,7 @@ function ModuleLauncher({ open, modules, onClose }) {
     onClose();
     if (!m.href || isCurrentPath(m.href)) return;
     if (m.ext || !m.href.startsWith("/")) window.open(m.href, "_blank", "noreferrer");
-    else window.location.href = m.href;
+    else location.href = m.href;
   };
   const sections = LAUNCH_TIERS.map((tier) => {
     const items = modules.filter((m) => m.tier === tier.key);
@@ -503,19 +566,19 @@ function ModuleLauncher({ open, modules, onClose }) {
 const NB_CSS = `.nb { position: relative; display: flex; align-items: center; }
 .nb-btn { position: relative; color: var(--fg); }
 .nb-g { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.nb-pane { position: absolute; top: calc(100% + 14px); right: 0; width: 380px; max-width: calc(100vw - 20px); box-sizing: border-box; padding: 8px; z-index: 1100;
-  border-radius: 24px; background: var(--lq-frost-fill, var(--bg-elev));
+.nb-pane { position: absolute; top: calc(100% + 14px); right: 0; width: 380px; max-width: calc(100vw - 20px); box-sizing: border-box; padding: var(--s-2, 8px); z-index: 1100;
+  border-radius: var(--r-5, 24px); background: var(--lq-frost-fill, var(--bg-elev));
   backdrop-filter: blur(var(--lq-frost-blur, 40px)) saturate(180%); -webkit-backdrop-filter: blur(var(--lq-frost-blur, 40px)) saturate(180%);
   box-shadow: var(--lg-ov-rim, none), var(--lq-menu-shade, none); color: var(--fg); }
-.nb-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px 10px; font-size: var(--fs-footnote); }
+.nb-head { display: flex; align-items: center; gap: var(--s-2-5, 10px); padding: var(--s-2, 8px) var(--s-2-5, 10px) var(--s-2-5, 10px); font-size: var(--fs-footnote); }
 .nb-head > b { font-family: var(--font-display); font-size: var(--fs-subhead); }
 .nb-fail { color: var(--fg-dim); font-size: var(--fs-caption); }
-.nb-all { margin-left: auto; background: none; border: 0; color: var(--fg-dim); font: inherit; font-size: var(--fs-caption); cursor: pointer; padding: 4px 6px; border-radius: 8px; }
+.nb-all { margin-left: auto; background: none; border: 0; color: var(--fg-dim); font: inherit; font-size: var(--fs-caption); cursor: pointer; padding: var(--s-1, 4px) var(--s-1-5, 6px); border-radius: var(--r-2, 8px); }
 .nb-all:hover { color: var(--fg); background: var(--line-soft); }
 .nb-list { max-height: min(70vh, 520px); overflow: auto; }
-.nb-grp { margin: 8px 10px 4px; font-size: var(--fs-caption); letter-spacing: .06em; color: var(--fg-dim); }
+.nb-grp { margin: var(--s-2, 8px) var(--s-2-5, 10px) var(--s-1, 4px); font-size: var(--fs-caption); letter-spacing: .06em; color: var(--fg-dim); }
 /* a source with 2+ rows folds under one header (mark 045815 #1); the fold is remembered per source */
-.nb-src { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border: 0; border-radius: 12px; background: none;
+.nb-src { display: flex; align-items: center; gap: var(--s-2-5, 10px); width: 100%; padding: var(--s-1-5, 6px) var(--s-2-5, 10px); border: 0; border-radius: var(--r-3, 12px); background: none;
   color: var(--fg-dim); font: inherit; font-size: var(--fs-caption); cursor: pointer; text-align: left; }
 .nb-src:hover { background: var(--line-soft); color: var(--fg); }
 .nb-src:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -523,39 +586,44 @@ const NB_CSS = `.nb { position: relative; display: flex; align-items: center; }
 .nb-src .nb-n { font-variant-numeric: tabular-nums; }
 .nb-src .nb-chev { margin-left: auto; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
 .nb-src[aria-expanded="false"] .nb-chev { transform: rotate(-90deg); }
-.nb-fold .nb-item { margin-left: 8px; }
-.nb-row { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 14px; color: var(--fg-dim); text-decoration: none; }
+/* group header row: the fold toggle plus the group's clear all (a button cannot sit inside the toggle button);
+   grouped rows are not indented, so every glyph tile shares one column (mark 051745 #2) */
+.nb-srch { display: flex; align-items: center; gap: var(--s-1, 4px); }
+.nb-srch .nb-src { flex: 1; min-width: 0; }
+.nb-clr { margin-left: 0; flex: none; }
+.nb-row { display: flex; align-items: center; gap: var(--s-3, 12px); padding: var(--s-2, 8px) var(--s-2-5, 10px); border-radius: var(--r-3, 12px); color: var(--fg-dim); text-decoration: none; }
 .nb-row:hover { background: var(--line-soft); }
 .nb-row.is-unread { color: var(--fg); }
 .nb-row b { font-weight: 500; font-size: var(--fs-footnote); overflow-wrap: anywhere; }
 .nb-row.is-unread b { font-weight: 650; }
-.nb-tx { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.nb-body { font-size: var(--fs-caption); color: var(--fg-dim); overflow-wrap: anywhere; }
+.nb-tx { display: flex; flex-direction: column; gap: var(--s-0-5, 2px); flex: 1; min-width: 0; }
+.nb-body { font-size: var(--fs-footnote); color: var(--fg-dim); overflow-wrap: anywhere; }
 /* source = the module's own launcher glyph in a glass tile, the row's visual anchor; accent tint while unread */
-.nb-ic { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; color: var(--fg-dim);
+.nb-ic { flex: none; width: 36px; height: 36px; border-radius: var(--r-3, 12px); display: grid; place-items: center; color: var(--fg-dim);
   background: var(--line-soft); box-shadow: inset 0 0 0 1px var(--line); }
 .nb-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
 .nb-ic .nb-dot { fill: currentColor; stroke: none; }
 .nb-row.is-unread .nb-ic { color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
-.nb-when { font-size: var(--fs-caption); color: var(--fg-dim); white-space: nowrap; font-variant-numeric: tabular-nums; align-self: flex-start; margin-top: 4px; }
+.nb-when { font-size: var(--fs-caption); color: var(--fg-dim); white-space: nowrap; font-variant-numeric: tabular-nums; align-self: flex-start; margin-top: var(--s-1, 4px); }
 /* delete: a quiet x over the time on hover or focus; always shown where there is no hover (touch) */
 .nb-item { position: relative; }
-.nb-del { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px;
+.nb-del { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-2, 8px);
   background: var(--bg-elev); color: var(--fg-dim); cursor: pointer; opacity: 0; }
 .nb-del svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 .nb-item:hover .nb-del, .nb-del:focus-visible { opacity: 1; }
 .nb-del:hover { color: var(--fg); background: var(--line-soft); }
 .nb-del:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (hover: none) { .nb-del { opacity: 1; top: 4px; right: 0; width: 44px; height: 44px; background: none; } .nb-row { padding-right: 44px; } }
-.nb-badge { position: absolute; top: -3px; right: -5px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent);
+.nb-badge { position: absolute; top: -3px; right: -5px; min-width: 18px; height: 18px; padding: 0 var(--s-1, 4px); border-radius: 999px; background: var(--accent);
   color: var(--bg); font-size: var(--fs-caption); font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg); box-sizing: border-box; }
 /* phone: the controls are a bottom dock, so the pane opens upward as a sheet */
 @media (max-width: 640px) {
   .nb { position: static; }
   .nb-pane { position: fixed; top: auto; left: 12px; right: 12px; bottom: calc(var(--dock-gap, 16px) + 72px); width: auto; max-width: none; max-height: 62vh; overflow: auto; background: var(--bg-elev); }  /* solid on the phone, as the control pane does */
   .nb-list { max-height: none; overflow: visible; }
-  .nb-all { min-height: 44px; padding: 0 12px; }  /* phone tap target */
+  .nb-all { min-height: 44px; padding: 0 var(--s-3, 12px); }  /* phone tap target */
+  .nb-src { min-height: 44px; }
 }`;
 if (!document.getElementById("nb-css")) {
   const st = document.createElement("style"); st.id = "nb-css"; st.textContent = NB_CSS; document.head.appendChild(st);
@@ -626,13 +694,17 @@ function NotifyGroups({ items, folded, onFold, onRead, onDelete }) {
   return nbGroups(items).map(([src, rows]) => {
     const list = rows.map((i) => <NotifyRow key={i.id} it={i} onRead={onRead} onDelete={onDelete} />);
     if (rows.length < 2) return list;
-    const open = !folded.includes(src);
+    const open = !folded.includes(src), label = NB_LABEL[src] || src;
     return (
       <div key={"g" + src} className="nb-fold">
-        <button type="button" className="nb-src" aria-expanded={open} onClick={() => onFold(src)}>
-          <b>{NB_LABEL[src] || src}</b><span className="nb-n">{rows.length}</span>
-          <svg className="nb-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
-        </button>
+        <div className="nb-srch">
+          <button type="button" className="nb-src" aria-expanded={open} onClick={() => onFold(src)}>
+            <b>{label}</b><span className="nb-n">{rows.length}</span>
+            <svg className="nb-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
+          </button>
+          <button type="button" className="nb-all nb-clr" onClick={() => onDelete(rows.map((i) => i.id))}
+            aria-label={"clear all " + rows.length + " " + label}>clear all</button>
+        </div>
         <HubCollapse open={open}>{list}</HubCollapse>
       </div>
     );
@@ -703,12 +775,18 @@ function NotifyBellInner() {
   });
   const mark = (ids) => send("/notify/api/read", ids);
   const onRead = (id, post) => { gen.current++; readLocal([id]); if (post) mark([id]); };
-  const onDelete = (id) => {  // no confirm, as he asked: the row goes at once
+  const onDelete = (id) => {  // no confirm, as he asked: the row goes at once; an array is a group's clear all
+    const ids = [].concat(id);
     gen.current++;
-    setSt((s) => ({ ...s, unread: Math.max(0, s.unread - s.items.filter((i) => i.id === id && !i.read).length),
-      items: s.items.filter((i) => i.id !== id) }));
-    send("/notify/api/delete", [id]);
+    setSt((s) => ({ ...s, unread: Math.max(0, s.unread - s.items.filter((i) => ids.includes(i.id) && !i.read).length),
+      items: s.items.filter((i) => !ids.includes(i.id)) }));
+    send("/notify/api/delete", ids);
   };
+  // publish every applied state so the pin strip's badges reuse this poll instead of fetching again
+  useEffect(() => {
+    window.hubNotifyState = { items: st.items };
+    document.dispatchEvent(new CustomEvent("hub:notify-state", { detail: { items: st.items } }));
+  }, [st]);
   const readAll = () => {  // the ids shown, from one snapshot: a row that came due since stays unread
     const ids = st.items.filter((i) => !i.read).map((i) => i.id);
     if (ids.length) { readLocal(ids); mark(ids); }
@@ -754,6 +832,281 @@ function hubHome(path) {
   return seg ? `/${HUB_PARENT[seg] || seg}/` : null;
 }
 
+/* ---------------- pinned pages (Workbench pick hub-pin-strip B, 2026-12-07) ----------------
+   Up to 8 pages as icon tabs in the bar (a floating tab bar above the dock on phone) and a pushpin
+   toggle beside the crumb. The list lives on the server (/api/pins). Twin CSS: PIN_CSS here, chrome.css. */
+const PIN_CSS = `.pins { display: flex; align-items: center; gap: var(--s-0-5, 2px); }
+/* shrink 1e6, not 1000: at 1000 the crumb still got a sub-pixel share of the squeeze and showed an ellipsis */
+/* left of the bar, after the crumb, behind a divider (mark 191140 #1); margin-right auto keeps the controls right */
+.topbar > .pins { flex: 0 1000000 auto; min-width: 0; margin: 0 auto 0 var(--s-4, 16px); padding-left: var(--s-4, 16px); border-left: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.topbar > .pins::-webkit-scrollbar { display: none; }
+.topbar > .pins[data-more] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+.pin-w { position: relative; flex: none; display: flex; }
+/* one width for every tab whatever its title (mark 173732 #2): 96px holds a 12-character title in Segoe UI
+   Semibold 11px (Measurements = 74px) and in Inter (80px) inside 8px padding; longer titles ellipsize */
+.pin-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-1, 4px); box-sizing: border-box; width: 96px; height: 52px; padding: 0 var(--s-2, 8px); border-radius: var(--r-4, 16px); color: var(--fg-dim); text-decoration: none; }
+.pins .pin-tab:hover { background: var(--lg-vib); color: var(--fg); }
+.pin-tab[aria-current] { color: var(--accent); }
+.pins .pin-tab[aria-current] { background: var(--lg-vib); }
+.pin-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pin-i { position: relative; display: flex; }
+.pin-g { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.pin-g .nb-dot { fill: currentColor; stroke: none; }
+.pin-t { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--fs-caption)/1 var(--font); }
+.pin-badge { position: absolute; top: -6px; left: 12px; min-width: 16px; height: 16px; padding: 0 var(--s-1, 4px); box-sizing: border-box; border-radius: 999px; background: var(--accent); color: var(--bg); font: 700 var(--fs-caption)/16px var(--font); text-align: center; }
+/* hold a tab to lift it, drag to reorder (mark 191140 #1): the lift and the settle use one curve both ways */
+.pin-tab { -webkit-user-drag: none; -webkit-touch-callout: none; user-select: none; transition: transform 200ms cubic-bezier(.22,1,.36,1), box-shadow 200ms cubic-bezier(.22,1,.36,1); }
+.pins[data-drag] .pin-w:not(.is-lift), .pins-ph[data-drag] .pin-w:not(.is-lift) { transition: transform 240ms cubic-bezier(.22,1,.36,1); }
+.pin-w.is-lift { z-index: 2; }
+.pin-w.is-lift > .pin-tab { transform: scale(1.08); background: var(--lg-thick-fill, var(--bg-elev)); -webkit-backdrop-filter: blur(var(--lg-thick-blur, 24px)) saturate(var(--lg-thick-sat, 200%)); backdrop-filter: blur(var(--lg-thick-blur, 24px)) saturate(var(--lg-thick-sat, 200%)); color: var(--fg); box-shadow: 0 8px 24px rgba(0,0,0,.28), 0 2px 6px rgba(0,0,0,.18); cursor: grabbing; }
+.pin-tog { flex: none; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 999px; background: var(--lg-vib); color: var(--fg-dim); cursor: pointer; margin-left: calc(var(--s-2, 8px) * -1); }
+.pin-tog:hover { color: var(--fg); }
+.pin-tog[aria-pressed="true"] { color: var(--accent); }
+.pin-tog[aria-pressed="true"] .pin-tog-g { fill: currentColor; }
+.pin-tog[aria-disabled="true"] { opacity: .5; cursor: default; }
+.pin-tog:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pin-tog-g { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+[data-theme="liquid"] .topbar-l > .crumb-block ~ .pin-tog { flex: none; min-width: 32px; overflow: visible; mask-image: none; -webkit-mask-image: none; }
+.pins-ph { display: none; }
+@media (max-width: 640px) {
+  html.has-pins { --pins-h: 68px; }
+  .topbar > .pins { display: none; }
+  .pin-tog { margin-left: 0; }
+  .pins-ph { display: flex; position: fixed; z-index: 1040; left: 14px; right: 14px; bottom: calc(var(--dock-gap, 14px) + 68px); height: 60px; padding: 0 var(--s-1, 4px); box-sizing: border-box; overflow-x: auto; scrollbar-width: none; border-radius: 999px;
+    background: var(--lg-thick-fill); -webkit-backdrop-filter: blur(24px) saturate(200%); backdrop-filter: blur(var(--lg-thick-blur)) saturate(var(--lg-thick-sat)); box-shadow: var(--lg-thick-rim), 0 0 0 .5px var(--lg-edge); }
+  .pins-ph::-webkit-scrollbar { display: none; }
+  .pins-ph .pin-w { flex: 1 1 0; min-width: 52px; }
+  .pins-ph .pin-tab { flex: 1 1 auto; min-width: 0; width: auto; height: 56px; margin: var(--s-0-5, 2px) 0; }
+  .pins-ph .pin-t { max-width: 100%; font-size: var(--fs-caption); }
+}`;
+if (!document.getElementById("pin-css")) {
+  const st = document.createElement("style"); st.id = "pin-css"; st.textContent = PIN_CSS; document.head.appendChild(st);
+}
+const PIN_MAX = 8;
+// one identity: path without a trailing slash (root stays "/"), no fragment, query keys sorted
+function pinCanon(href) {
+  const u = new URL(href, location.origin);
+  u.searchParams.sort();
+  const q = u.searchParams.toString();
+  return (u.pathname.replace(/\/+$/, "") || "/") + (q ? "?" + q : "");
+}
+// current when the paths match and every parameter of the pin's query has the same value here
+function pinActive(pin) {
+  const p = new URL(pin.href, location.origin), h = new URLSearchParams(location.search);
+  if (pinCanon(p.pathname) !== pinCanon(location.pathname)) return false;
+  return Array.from(p.searchParams).every(([k, v]) => h.getAll(k).includes(v));
+}
+const pinSeg = (href) => href.split("?")[0].split("/")[1] || "";
+// the module whose href is /<segment>/, else the hub it sits under, "/" is home, else the bell's dot
+function pinIcon(href) {
+  const seg = pinSeg(href), mods = window.MODULES || [];
+  const find = (h) => mods.find((m) => m.href === h);
+  const hit = seg ? find(`/${seg}/`) || (HUB_PARENT[seg] && find(`/${HUB_PARENT[seg]}/`)) : find("/");
+  return hit && hit.icon ? { __html: hit.icon } : NB_DOT;
+}
+function usePins(on) {
+  const [pins, setPinsRaw] = useState(null);
+  const s = useRef({ list: null, run: false, next: null, seq: 0 });
+  const put = (list) => { s.current.list = list; s.current.seq++; setPinsRaw(list); };
+  // a GET is dropped when a write is queued or running, or any change landed while it was in flight
+  const read = () => {
+    const c = s.current;
+    if (c.run || c.next) return;
+    const seq = c.seq;
+    fetch("/api/pins", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if (d && Array.isArray(d.pins) && !c.run && !c.next && seq === c.seq) { c.list = d.pins; setPinsRaw(d.pins); }
+    }).catch(() => {});
+  };
+  useEffect(() => {
+    if (!on) return;
+    read();
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
+  }, [on]);
+  // one PUT at a time per tab; the server's answer becomes the state; a failure re-reads instead of rolling back
+  const flush = async () => {
+    const c = s.current;
+    if (c.run) return;
+    c.run = true;
+    while (c.next) {
+      const body = c.next; c.next = null;
+      try {
+        const r = await fetch("/api/pins", { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pins: body }) });
+        if (!r.ok) throw new Error("pins " + r.status);
+        const d = await r.json();
+        if (!c.next && Array.isArray(d.pins)) put(d.pins);
+      } catch (e) { if (c.next) continue; c.run = false; read(); return; }   // a pin made meanwhile is still sent
+    }
+    c.run = false;
+  };
+  const write = (list) => { put(list); s.current.next = list; flush(); };
+  return { pins, write, list: () => s.current.list };
+}
+// hold a tab (or drag it with a mouse) to lift it, slide to reorder, drop to save the order (mark 191140 #1)
+const PIN_HOLD = 280, PIN_SLOP = 8, PIN_EASE = "cubic-bezier(.22,1,.36,1)";
+const pinCentres = (nav) => new Map(Array.from(nav.querySelectorAll(".pin-w"), (w) => { const r = w.getBoundingClientRect(); return [w.dataset.href, r.left + r.width / 2]; }));
+// each tab glides from where it was drawn (`from`) to its slot now
+function pinSettle(nav, from) {
+  const now = pinCentres(nav);
+  nav.querySelectorAll(".pin-w").forEach((w) => {
+    const dx = from.get(w.dataset.href) - now.get(w.dataset.href);
+    if (Math.abs(dx) > 0.5) w.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: 260, easing: PIN_EASE });
+  });
+}
+// no unpin x on the tabs: he unpins from the page's own pushpin (mark 191140 #1)
+function PinStrip({ pins, write }) {
+  const [items, setItems] = useState(() => (window.hubNotifyState || {}).items || []);
+  useEffect(() => {
+    const on = (e) => setItems((e.detail && e.detail.items) || []);
+    document.addEventListener("hub:notify-state", on);
+    return () => document.removeEventListener("hub:notify-state", on);
+  }, []);
+  const has = pins.length > 0;
+  useEffect(() => {
+    document.documentElement.classList.toggle("has-pins", has);
+    return () => document.documentElement.classList.remove("has-pins");
+  }, [has]);
+  // data-more while tabs sit past the right edge: the fade is the only sign they exist (the scrollbar is hidden)
+  const nRef = useRef(null);
+  useLayoutEffect(() => {
+    const n = nRef.current;
+    if (!n) return;
+    const f = () => n.toggleAttribute("data-more", n.scrollWidth - n.scrollLeft - n.clientWidth > 1);
+    const ro = new ResizeObserver(f);
+    ro.observe(n);
+    n.addEventListener("scroll", f, { passive: true });
+    f();
+    return () => { ro.disconnect(); n.removeEventListener("scroll", f); };
+  }, [pins]);
+  const drag = useRef(null), eat = useRef(false), flip = useRef(null), phRef = useRef(null);
+  // the drop re-renders in the new order before paint; the tabs then glide into it
+  useLayoutEffect(() => {
+    const f = flip.current;
+    flip.current = null;
+    if (f && f.nav.isConnected) pinSettle(f.nav, f.from);
+  }, [pins]);
+  // a lifted tab owns the finger: without this the phone bar scrolls instead
+  useEffect(() => {
+    const tm = (e) => { if (drag.current && drag.current.lifted) e.preventDefault(); };
+    const navs = [nRef.current, phRef.current].filter(Boolean);
+    navs.forEach((n) => n.addEventListener("touchmove", tm, { passive: false }));
+    return () => navs.forEach((n) => n.removeEventListener("touchmove", tm));
+  }, [has]);
+  const lift = () => {
+    const d = drag.current;
+    clearTimeout(d.t);
+    d.lifted = true;
+    const ws = Array.from(d.nav.querySelectorAll(".pin-w"));
+    d.ws = ws;
+    d.c = ws.map((w) => { const r = w.getBoundingClientRect(); return r.left + r.width / 2; });
+    d.to = d.i;
+    try { d.nav.setPointerCapture(d.id); } catch (e) {}
+    d.nav.setAttribute("data-drag", "");
+    d.el.classList.add("is-lift");
+    d.a = d.el.firstChild; d.title = d.a.title; d.a.removeAttribute("title");   // the long press showed it as a tooltip
+  };
+  const down = (e) => {
+    const w = e.button === 0 && e.target.closest(".pin-w");
+    if (!w || drag.current) return;
+    const nav = e.currentTarget;
+    drag.current = { nav, el: w, id: e.pointerId, mouse: e.pointerType === "mouse", x0: e.clientX, y0: e.clientY, lifted: false,
+      i: Array.prototype.indexOf.call(nav.querySelectorAll(".pin-w"), w) };
+    drag.current.t = setTimeout(lift, PIN_HOLD);
+  };
+  const move = (e) => {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.id) return;
+    if (!d.lifted) {
+      if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) <= PIN_SLOP) return;
+      if (d.mouse) lift();                                   // a mouse may drag straight away
+      else { clearTimeout(d.t); drag.current = null; return; } // a finger moving before the hold is a scroll
+    }
+    const c = d.c, n = c.length;
+    const dx = Math.min(Math.max(e.clientX - d.x0, c[0] - c[d.i]), c[n - 1] - c[d.i]);
+    d.el.style.transform = `translateX(${dx}px)`;
+    const at = c[d.i] + dx;
+    d.to = c.filter((x, j) => j !== d.i && x < at).length;
+    // the tabs it passed step one slot toward where it came from
+    d.ws.forEach((w, j) => {
+      if (j === d.i) return;
+      const off = d.i < j && j <= d.to ? c[j - 1] - c[j] : d.to <= j && j < d.i ? c[j + 1] - c[j] : 0;
+      w.style.transform = off ? `translateX(${off}px)` : "";
+    });
+  };
+  const up = (e) => {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.id) return;
+    clearTimeout(d.t);
+    drag.current = null;
+    if (!d.lifted) return;
+    eat.current = true;                                      // the click this release makes is not a visit
+    setTimeout(() => { eat.current = false; });
+    const from = pinCentres(d.nav);
+    d.ws.forEach((w) => { w.style.transform = ""; });
+    d.nav.removeAttribute("data-drag");
+    d.el.classList.remove("is-lift");
+    d.a.title = d.title;
+    if (e.type === "pointerup" && d.to !== d.i) {
+      const list = pins.slice();
+      list.splice(d.to, 0, list.splice(d.i, 1)[0]);
+      flip.current = { nav: d.nav, from };
+      write(list);
+    } else pinSettle(d.nav, from);                           // cancelled or dropped home: glide back
+  };
+  const h = {
+    onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up,
+    onClickCapture: (e) => { if (eat.current) { e.preventDefault(); e.stopPropagation(); eat.current = false; } },
+    onContextMenu: (e) => { if (drag.current) e.preventDefault(); },   // a long press is a lift, not the link menu
+  };
+  if (!has) return null;
+  // the Workbench pin opens the drawer over this page (mark 193504 #7, it replaced the gear's workbench row);
+  // a modified click, or a click on Workbench itself, still goes to the page
+  const pinWb = (e) => {
+    if (!wbAllowed() || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    hubDrawer();
+  };
+  const tab = (p) => {
+    const n = items.filter((i) => !i.read && i.source === pinSeg(p.href)).length;
+    return (
+      <span className="pin-w" key={p.href} data-href={p.href}>
+        <a className="pin-tab" href={p.href} draggable={false} title={p.label} aria-current={pinActive(p) ? "page" : undefined}
+           onClick={pinSeg(p.href) === "workbench" ? pinWb : undefined}>
+          <span className="pin-i">
+            <svg className="pin-g" viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={pinIcon(p.href)} />
+            {n ? <span className="pin-badge" aria-label={n + " unread"}>{n > 99 ? "99+" : n}</span> : null}
+          </span>
+          <span className="pin-t">{p.label}</span>
+        </a>
+      </span>
+    );
+  };
+  return (
+    <>
+      <nav className="pins" ref={nRef} aria-label="pinned pages" {...h}>{pins.map(tab)}</nav>
+      {ReactDOM.createPortal(<nav className="pins-ph" ref={phRef} aria-label="pinned pages" {...h}>{pins.map(tab)}</nav>, document.body)}
+    </>
+  );
+}
+function PinToggle({ pins, write, list, crumbRef }) {
+  const here = pinCanon(location.pathname + location.search);
+  const on = pins.some((p) => p.href === here), full = !on && pins.length >= PIN_MAX;
+  const label = on ? "Unpin this page" : full ? "8 pins is the limit" : "Pin this page";
+  const click = () => {
+    if (full) return;
+    const cur = list();
+    if (on) { write(cur.filter((p) => p.href !== here)); return; }
+    const c = crumbRef.current && crumbRef.current.querySelector(".crumb");
+    const t = ((c && c.textContent) || "").replace(/\s+/g, " ").trim() || document.title.trim() || location.pathname;
+    write(cur.concat([{ href: here, label: Array.from(t.charAt(0).toUpperCase() + t.slice(1)).slice(0, 40).join("") }]));
+  };
+  return (
+    <button type="button" className="pin-tog" aria-pressed={on} aria-disabled={full ? "true" : undefined} title={label} aria-label={label} onClick={click}>
+      <svg className="pin-tog-g" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 3.5h5l-.8 5.2 3.6 3.6H6.7l3.6-3.6z" /><path d="M12 12.3v8.2" /></svg>
+    </button>
+  );
+}
+
 /* ---------------- the bar ----------------
    brand lockup ("hub" over the active theme's slogan), the page's crumb, then the
    controls. `slots` is the page's own extras (see the top of this file); React
@@ -761,6 +1114,7 @@ function hubHome(path) {
    leaves the launcher out rather than opening an empty grid. */
 function TopbarInner({ crumb, slots }) {
   useDocEvent("hub:themechange");   // the slogan follows the theme
+  useDocEvent("hub:urlchange");     // the pin button and the strip's current tab follow in-page navigation
   const [launch, setLaunch] = useState(false);
   const lRef = useRef(null), cRef = useRef(null), rRef = useRef(null);
   useLayoutEffect(() => {
@@ -773,6 +1127,9 @@ function TopbarInner({ crumb, slots }) {
     slots.right.forEach((n) => { r.insertBefore(n, first); });
   }, []);
   const modules = window.MODULES || [];
+  const pinOn = modules.length > 0 && window.top === window;  // framed pages (previews) draw no strip
+  const pn = usePins(pinOn);
+  const showPins = pinOn && pn.pins !== null;
   const home = modules.length ? hubHome(location.pathname) : null;
   // the page title crumb goes to its hub's base page (mark 054750 #1); a crumb that
   // already holds its own link (food, recipes) keeps it
@@ -799,13 +1156,17 @@ function TopbarInner({ crumb, slots }) {
         <div className="crumb-block" ref={cRef} onClick={goHome} onKeyDown={goHome}>
           {crumb != null ? <span className="crumb">{crumb}</span> : null}
         </div>
+        {showPins ? <PinToggle pins={pn.pins} write={pn.write} list={pn.list} crumbRef={cRef} /> : null}
       </div>
+      {/* its own bar item, not inside .topbar-r: the controls stay flex-shrink 0 and the tabs alone give way (Check 12) */}
+      {showPins ? <PinStrip pins={pn.pins} write={pn.write} /> : null}
       <div className="topbar-r" ref={rRef}>
         {modules.length ? <NotifyBoundary><NotifyBellInner /></NotifyBoundary> : null}
         <WheelSegment dock />
         <ControlPane />
         {modules.length ? (
           <button type="button" className="launcher launcher-icon module-launcher" aria-label="modules" title="modules"
+                  data-parity-ok="the bar's main control, taller than the 44px controls on purpose (theme-switch.js)"
                   onClick={() => setLaunch(true)}>
             {/* drawn, not the ⊞ character: no Hub font has U+229E, so the fallback font blurred it and set it off-centre */}
             <svg className="launcher-g module-g" viewBox="0 0 18 18" aria-hidden="true">
@@ -842,29 +1203,31 @@ if (!window.hubWheel) {
 const WHEEL_CSS = `:root { --wbx-warn-ink: color-mix(in oklab, var(--warn) 58%, black); }
 [data-surface="dark"] { --wbx-warn-ink: color-mix(in oklab, var(--warn) 70%, white); }
 .wbx-g { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.wbx-c { display: inline-flex; align-items: center; gap: 6px; color: var(--fg); text-decoration: none; }
+.wbx-c { display: inline-flex; align-items: center; gap: var(--s-1-5, 6px); color: var(--fg); text-decoration: none; }
 .wbx-c .wbx-g { width: 15px; height: 15px; color: var(--good); }
 .wbx-c b { font-weight: 600; }
 .wbx-c span { color: var(--wbx-warn-ink); font-weight: 600; }
 .wbx-c.is-view .wbx-g { color: var(--warn); }
-.wbx-c-dock { display: none; order: 6; align-items: center; gap: 6px; height: 44px; padding: 0 6px; color: var(--fg); text-decoration: none; font: 600 var(--fs-footnote)/1.1 var(--font); }
+.wbx-c-dock { display: none; order: 6; align-items: center; gap: var(--s-1-5, 6px); min-width: 0; height: 44px; padding: 0 var(--s-1-5, 6px); color: var(--fg); text-decoration: none; font: 600 var(--fs-footnote)/1.1 var(--font); white-space: nowrap; }
 .wbx-c-dock .wbx-g { color: var(--good); }
-.wbx-c-dock span { font-weight: 500; color: var(--fg-dim); }
+.wbx-c-dock span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--fg-dim); }
 .wbx-c-dock.is-view .wbx-g { color: var(--warn); }
 .wbx-c-dock.is-view span { color: var(--wbx-warn-ink); }
 @media (max-width: 900px) { .wbx-c { display: none; } .wbx-c-dock { display: inline-flex; } }
+/* Under 380 the trips landing's six dock buttons overran a 360 screen: the chip keeps glyph and name; the link's label says the rest. "view only" stays, it is a warning. */
+@media (max-width: 379px) { .wbx-c-dock:not(.is-view) span { display: none; } }
 .wbx-q { font: 600 var(--fs-headline)/1.25 var(--font); color: var(--fg); }
 .wbx-sub { font: 500 var(--fs-footnote)/1.4 var(--font); color: var(--fg-dim); }
-.wbx-act { display: flex; gap: 8px; flex-wrap: wrap; }
+.wbx-act { display: flex; gap: var(--s-2, 8px); flex-wrap: wrap; }
 .wbx-act .hub-btn { height: 36px; white-space: nowrap; }
-.wbx-toast.hub-toast { left: 50%; bottom: 58px; transform: translateX(-50%); z-index: 30; gap: 12px; min-height: 56px; padding: 6px 6px 6px 16px; white-space: nowrap; }
+.wbx-toast.hub-toast { left: 50%; bottom: 58px; transform: translateX(-50%); z-index: 30; gap: var(--s-3, 12px); min-height: 56px; padding: var(--s-1-5, 6px) var(--s-1-5, 6px) var(--s-1-5, 6px) var(--s-4, 16px); white-space: nowrap; }
 .wbx-toast > .wbx-g { color: var(--accent); }
 .wbx-toast .wbx-act { flex: none; flex-wrap: nowrap; }
 .wbx-toast .wbx-sub { margin-left: -4px; }
 .wbx-toast .wbx-ph { display: none; }
 @media (max-width: 900px) {
   .wbx-act .hub-btn { flex: 1 1 0; height: 44px; }
-  .wbx-toast.hub-toast { left: 12px; right: 12px; bottom: 88px; transform: none; display: grid; grid-template-columns: auto 1fr; row-gap: 12px; column-gap: 10px; padding: 14px; border-radius: 28px; white-space: normal; }
+  .wbx-toast.hub-toast { left: 12px; right: 12px; bottom: 88px; transform: none; display: grid; grid-template-columns: auto 1fr; row-gap: var(--s-3, 12px); column-gap: var(--s-2-5, 10px); padding: var(--s-3, 12px); border-radius: var(--r-6, 30px); white-space: normal; }
   .wbx-toast .wbx-sub { margin: 0; grid-column: 2; }
   .wbx-toast .wbx-act { grid-column: 1 / -1; }
   .wbx-toast .wbx-ph { display: inline; }
@@ -886,8 +1249,18 @@ function WheelSegment({ dock }) {
   if (!s || !s.holder_label) return null;
   const view = !s.holds;
   const cls = (dock ? "wbx-c-dock" : "wbx-c") + (view ? " is-view" : "");
+  // saves made here while the holder is away (spec point 13): "<holder> not reachable · 7 waiting"
+  const n = view && s.offline ? s.offline.count : 0;
+  if (n) {
+    const head = s.offline.unreachable ? `${s.holder_label} not reachable` : `${s.holder_label} has the wheel`;
+    return dock ? (
+      <a className={cls} href="/machines/?tab=wheel" aria-label={`${head}, ${n} waiting`}>{WHEEL_GLYPH}<b>{s.holder_label}</b><span>{n} waiting</span></a>
+    ) : (
+      <a className={cls} href="/machines/?tab=wheel">{WHEEL_GLYPH}<b>{head}</b><span>{n} waiting</span></a>
+    );
+  }
   return dock ? (
-    <a className={cls} href="/machines/?tab=wheel">{WHEEL_GLYPH}<b>{s.holder_label}</b>{view ? <span>view only</span> : <span>has the wheel</span>}</a>
+    <a className={cls} href="/machines/?tab=wheel" aria-label={s.holder_label + (view ? " has the wheel, view only here" : " has the wheel")}>{WHEEL_GLYPH}<b>{s.holder_label}</b>{view ? <span>view only</span> : <span>has the wheel</span>}</a>
   ) : (
     <a className={cls} href="/machines/?tab=wheel">{WHEEL_GLYPH}<b>{s.holder_label + " has the wheel"}</b>{view ? <span>view only here</span> : null}</a>
   );
@@ -941,8 +1314,6 @@ function StatusInner({ children, nodes }) {
   const jan1 = Date.UTC(yr, 0, 1);
   const doy = Math.round((Date.UTC(yr, now.getMonth(), now.getDate()) - jan1) / 86400000) + 1;
   const daysInYear = (Date.UTC(yr + 1, 0, 1) - jan1) / 86400000;
-  const onejan = new Date(yr, 0, 1);
-  const wk = Math.ceil((((now - onejan) / 86400000) + onejan.getDay() + 1) / 7);
   const day = ["sun","mon","tue","wed","thu","fri","sat"][now.getDay()];
   const mon = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"][now.getMonth()];
 
@@ -955,7 +1326,7 @@ function StatusInner({ children, nodes }) {
     <>
       <span className="clock">{t}</span>
       <WheelSegment />
-      <span className="ambient">{`${day} · ${mon} ${now.getDate()} · week ${wk} · day ${doy}/${daysInYear}`}</span>
+      <span className="ambient">{`${day} · ${mon} ${now.getDate()} · day ${doy}/${daysInYear}`}</span>
       {children}
       {nodes ? <span className="status-ctx" ref={ctx} /> : null}
       {cx ? (
@@ -970,14 +1341,249 @@ function StatusInner({ children, nodes }) {
           {dot(cx.ynab, "ynab")}
         </span>
       ) : null}
-      <span className="src">{`HUB · build 1.1 · ${location.pathname}`}</span>
+      <span className="src">{`HUB · build 1.1 · ${shownPath()}`}</span>
     </>
   );
 }
 
+// a malformed escape (/forge/c/%E0%A4%A serves 200) made decodeURI throw and took the strip down (run 6, finding 58)
+const shownPath = () => { try { return decodeURI(location.pathname); } catch (e) { return location.pathname; } };
+
 function StatusStrip({ children, id }) {
   return <footer className="status" id={id}><StatusInner>{children}</StatusInner></footer>;
 }
+
+/* ---------------- Waiting answers: the 5 s Undo toast; the server holds the answer ----------------
+   His ask 2026-11-25: a waiting write never blocks a page switch; it follows him to the next page.
+   Since amendment (h) (2026-12-10) the answer is checked at the click and waits on the server
+   (workbench/holds.py); every page draws its toast bottom right from GET /workbench/api/holds.
+   hubAnchor/hubPlace/hubStack stay for Checklists' undo toast and Home's hero, not for holds. */
+const GAP = 16, PAD = 12, HOLD_API = "/workbench/api", GONE = "hub.holds.dismissed";
+let lastHit = null;
+// the last activation in this document, so a hold started straight from a click needs no anchor passed;
+// Checklists snapshots its own before its request, since this one goes stale across an await
+document.addEventListener("click", (e) => { lastHit = { a: hubAnchor(e), t: Date.now() }; }, true);
+function hubAnchor(e) {
+  if (!e) return lastHit && Date.now() - lastHit.t < 1500 ? lastHit.a : null;
+  // detail 0 = keyboard or assistive activation: anchor to the focused control, not to (0, 0)
+  if (e.detail !== 0 && typeof e.clientX === "number") return { x: e.clientX, y: e.clientY, top: e.clientY, bottom: e.clientY };
+  const el = document.activeElement;
+  if (!el || el === document.body) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, bottom: r.bottom };
+}
+/* Fixed at the anchor: 16 px below, or wholly above when that runs off the bottom, clamped 12 px
+   inside the viewport, stepped clear of other placed chips. Returns false (inline position cleared)
+   when there is no anchor, the window is phone-narrow, or no clear spot is left: the caller then
+   uses its bottom stack. The pointer never starts over the chip, so a double-click cannot undo. */
+function hubPlace(el, anchor) {
+  const clear = () => { el.classList.remove("hub-placed"); ["position", "left", "top", "bottom", "right", "transform"].forEach((p) => { el.style[p] = ""; }); return false; };
+  const wide = (() => { try { return window.top.innerWidth; } catch { return window.innerWidth; } })();
+  if (!anchor || wide < 600) return clear();
+  if (!el.isConnected) document.body.appendChild(el);
+  Object.assign(el.style, { position: "fixed", left: "0px", top: "0px", bottom: "auto", right: "auto", transform: "none" });
+  el.classList.add("hub-placed");
+  const w = el.offsetWidth, h = el.offsetHeight, W = window.innerWidth, H = window.innerHeight;
+  const left = Math.max(PAD, Math.min(anchor.x - w / 2, W - PAD - w));
+  const others = [...document.querySelectorAll(".hub-placed")].filter((o) => o !== el).map((o) => o.getBoundingClientRect());
+  const free = (t) => t >= PAD && t + h <= H - PAD && !others.some((r) => left < r.right && left + w > r.left && t < r.bottom + 8 && t + h + 8 > r.top);
+  let t = null;
+  for (let y = anchor.bottom + GAP; y + h <= H - PAD; y += h + 8) if (free(y)) { t = y; break; }
+  if (t === null) for (let y = anchor.top - GAP - h; y >= PAD; y -= h + 8) if (free(y)) { t = y; break; }
+  if (t === null) return clear();
+  el.style.left = `${Math.round(left)}px`; el.style.top = `${Math.round(t)}px`;
+  return true;
+}
+// the shared bottom stack: placement fallback, and where chips land on a page he moved to (no click to anchor to)
+function hubStack() {
+  let s = document.getElementById("hub-island");
+  if (!s) { s = document.createElement("div"); s.id = "hub-island"; s.className = "hub-island"; document.body.appendChild(s); }
+  return s;
+}
+
+/* The hold client (spec docs/specs/2026-12-07-workbench-drawer-design.md section 6, amendment h).
+   A hold is the server's row: {id, label, url, answer, meta, until, state, why}; state is waiting,
+   then sent, refused (a check that changed in the 5 s said no) or undone. Every check ran at the
+   click, so a push either answers 201 (the row waits 5 s behind its toast) or the route's own
+   refusal, which the caller shows on its card; nothing waits then.
+   Every page reads the listing on load, on focus, and each second while a row waits, and draws one
+   toast per row in the bottom-right stack, so a waiting answer follows him to the next page. A settle
+   this page sees go by (or one of its own pushes, however it is first seen) calls islandDone with the
+   row, so Workbench and the drawer reload what changed. Every answer carries the db's gen and seq:
+   a listing older than one already applied is dropped, a new gen (a restored db) starts over. */
+function islandDone(msg) {
+  try {
+    if (window.WorkbenchUI && window.WorkbenchUI.islandDone) window.WorkbenchUI.islandDone(msg);
+    if (window.WBDrawer && window.WBDrawer.islandDone) window.WBDrawer.islandDone(msg);
+  } catch { /* neither on this page: its next load reads the ledger */ }
+}
+const LIVE = (h) => h.state === "waiting";
+const holds = new Map(), toasts = new Map(), mine = new Set();  // mine: ids pushed here whose settle is not yet fired
+let skew = 0, pollT = null, tickT = null;  // skew: server clock minus ours, so the countdown runs on the Hub's time
+let seen = { gen: null, seq: -1 };
+const holdId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("");
+// dismissed refused toasts: a per-tab convenience (the row itself is settled on the server); goneHere
+// keeps them gone on this page when storage is blocked (run 21, 161)
+const goneHere = new Set();
+const gone = () => { let s; try { s = new Set(JSON.parse(sessionStorage.getItem(GONE)) || []); } catch { s = new Set(); } goneHere.forEach((x) => s.add(x)); return s; };
+
+// 16 px above the Hub's bottom bar: the clock bar on desktop, the pin strip and dock on phone
+function holdStack() {
+  let s = document.getElementById("hub-holds");
+  if (!s) { s = document.createElement("div"); s.id = "hub-holds"; s.className = "hub-holds"; document.body.appendChild(s); }
+  const H = window.innerHeight;
+  const tops = [...document.querySelectorAll(".status, .pins-ph, .topbar-r")].map((e) => e.getBoundingClientRect())
+    .filter((r) => r.height > 0 && r.top > H / 2 && r.top < H).map((r) => r.top);
+  s.style.bottom = `${Math.round(tops.length ? H - Math.min(...tops) + 16 : 16)}px`;
+  return s;
+}
+function holdToast(h, wasLive) {
+  let t = toasts.get(h.id);
+  // waiting: always; sent: 2 s, only when this page saw it wait; refused: until dismissed; undone: gone
+  const show = LIVE(h) || (h.state === "sent" && (t || wasLive)) || (h.state === "refused" && !gone().has(h.id));
+  if (!show) { if (t) t.remove(); toasts.delete(h.id); return; }
+  if (!t) {
+    t = document.createElement("div"); t.className = "hub-hold"; t.setAttribute("role", "status");
+    t.innerHTML = '<div class="hub-hold-body"><span class="hub-hold-label"></span><span class="hub-hold-sub"></span></div>'
+      + '<button type="button" class="hub-btn hub-btn--accent hub-hold-act"></button><span class="hub-hold-bar"></span>';
+    if (h.meta && h.meta.item) t.dataset.wbd = "";  // a drawer answer: hidden while the drawer is open (wb-drawer.css)
+    toasts.set(h.id, t);
+  }
+  if (!t.isConnected) holdStack().appendChild(t);
+  if (t.dataset.state !== h.state) {
+    t.dataset.state = h.state;
+    const b = t.querySelector(".hub-hold-act");
+    b.hidden = h.state === "sent";
+    if (LIVE(h)) { b.textContent = "Undo"; b.onclick = () => hubHolds.undo(h.id); }
+    else { b.textContent = "Dismiss"; b.onclick = () => hubHolds.drop(h.id); }
+    if (h.state === "sent") setTimeout(() => { if (toasts.get(h.id) === t) { t.remove(); toasts.delete(h.id); } }, 2000);
+  }
+  t.querySelector(".hub-hold-label").textContent = h.state === "sent" ? `${h.label} sent` : h.label;
+  const left = Math.max(0, h.until - (Date.now() + skew));
+  t.querySelector(".hub-hold-sub").textContent = LIVE(h) ? `Sends in ${Math.ceil(left / 1000)}s` : h.state === "refused" ? `Not sent: ${h.why}` : "";
+  t.style.setProperty("--p", LIVE(h) ? Math.min(1, left / 5000).toFixed(3) : "0");
+}
+function holdTick() {
+  clearTimeout(tickT); tickT = null;
+  holds.forEach((h) => { if (LIVE(h)) holdToast(h); });
+  if ([...holds.values()].some(LIVE)) tickT = setTimeout(holdTick, 100);
+}
+function holdSeen(h) {
+  const was = holds.get(h.id), wasLive = !!was && LIVE(was);
+  holds.set(h.id, h);
+  holdToast(h, wasLive);
+  if (LIVE(h) !== wasLive || !was) holdsChanged();
+  // once per row: a settle seen going by, or this page's own push however it was first seen
+  if (!LIVE(h) && (wasLive || mine.has(h.id))) {
+    mine.delete(h.id);
+    const m = h.meta || {};
+    islandDone({ done: h.id, ok: h.state === "sent", state: h.state, why: h.why, label: h.label, answer: h.answer, meta: m, markKey: m.markKey });
+  }
+  if (LIVE(h) && !tickT) holdTick();
+}
+let changedT = null;  // one event per batch of changes (a listing settles several rows at once)
+function holdsChanged() {
+  if (!changedT) changedT = setTimeout(() => { changedT = null; document.dispatchEvent(new Event("hub:holds")); }, 0);
+}
+// a listing (GET /holds, or the one a push or undo answers with); false when older than one applied.
+// sent: Date.now() when the request left, so the skew uses the midpoint of the trip (run 33 R7)
+function holdListing(d, full, sent) {
+  if (!d || !Array.isArray(d.holds)) return false;
+  // unavailable: no workbench.db for now (a /pull swapping it): no gen, and its empty list proves
+  // nothing, so it is neither a new series nor a sign a waiting row settled (run 25, 185; run 32, N2)
+  if (d.unavailable) return false;
+  if (d.gen === seen.gen && d.seq < seen.seq) return false;
+  if (d.gen !== seen.gen) holds.forEach((h, id) => { if (!LIVE(h)) { holds.delete(id); if (toasts.has(id)) toasts.get(id).remove(); toasts.delete(id); } });  // a restored db: a new series
+  seen = { gen: d.gen, seq: d.seq };
+  if (typeof d.now === "number") skew = d.now - (sent ? (sent + Date.now()) / 2 : Date.now());
+  const listed = new Set(d.holds.map((h) => h.id));
+  d.holds.forEach((h) => holdSeen(h));
+  // a waiting row that fell out of a full listing settled long ago (a slept tab)
+  if (full) holds.forEach((h, id) => { if (!listed.has(id) && LIVE(h)) holdSeen(Object.assign({}, h, { state: "refused", why: "no longer listed; check the ledger" })); });
+  return true;
+}
+function holdPoll() {
+  clearTimeout(pollT); pollT = null;
+  // ids: this page's waiting rows, listed by the server however long ago they settled
+  const ids = [...holds.values()].filter((h) => LIVE(h)).map((h) => h.id).concat([...mine]);
+  const sent = Date.now();
+  return fetch(`${HOLD_API}/holds${ids.length ? `?ids=${[...new Set(ids)].join(",")}` : ""}`, { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null)).then((d) => { holdListing(d, true, sent); })
+    .catch(() => { /* the Hub restarting: the next poll asks again */ })
+    .finally(() => { if ([...holds.values()].some(LIVE) || mine.size) pollT = setTimeout(holdPoll, 1000); });
+}
+// keepalive: a push still in flight when the page goes on to land (run 23 finding 169). The browser
+// rejects a keepalive body over 64 KiB every time, so a bigger one goes plain (run 28 finding 198)
+const holdPost = (url, body, keepalive) => {
+  const s = JSON.stringify(body), sent = Date.now();
+  return fetch(url, { method: "POST", keepalive: !!keepalive && new Blob([s]).size < 60000, headers: { "Content-Type": "application/json" }, body: s })
+    .then((r) => r.json().catch(() => ({})).then((b) => ({ ok: r.ok, status: r.status, b, sent })));
+};
+// A push the Hub did not answer is sent again every 2 s while the page is open, with the same id, so a
+// retry the first try already landed answers that row. 502-504 with no Hub error body is the HTTPS
+// proxy answering for a restarting Hub; 503 with no error is a busy db. Any `error` is a refusal.
+// ponytail: a dead Hub keeps one POST every 2 s per open push; add a backoff if that ever matters
+function holdPostRetry(url, body) {
+  const again = () => new Promise((ok) => setTimeout(ok, 2000)).then(() => holdPostRetry(url, body));
+  return holdPost(url, body, true).then((a) => (a.status >= 502 && a.status <= 504 && !a.b.error ? again() : a), again);
+}
+// pushes the Hub has not answered: the caller already folded the card, so leaving now could drop the
+// answer (a retry only runs while the page is open); the browser asks before it goes (run 23 finding 169)
+let unacked = 0;
+addEventListener("beforeunload", (e) => { if (unacked) { e.preventDefault(); e.returnValue = ""; } });
+addEventListener("resize", () => { if (document.getElementById("hub-holds")) holdStack(); });
+window.hubHolds = {
+  // a fresh id, so the caller can key its card before the push answers
+  newId: holdId,
+  /* c: {id?, label, url, body, meta}. Resolves to the row once the server has it (state waiting, or
+     already settled when a retry finds the first try landed), or {id, state: "refused", why, status}
+     when the route's check said no: nothing waits, no toast; the caller shows why on its card. */
+  push(c) {
+    const id = c.id || holdId();
+    mine.add(id); unacked++;
+    return holdPostRetry(`${HOLD_API}/hold`, { id, label: c.label, url: c.url, body: c.body, meta: c.meta || null })
+      .finally(() => { unacked--; })
+      .then(({ ok, status, b, sent }) => {
+        if (!ok) { mine.delete(id); return { id, state: "refused", why: b.error || "refused", status }; }
+        // a delete joined to one already waiting answers that row: ours never gets one, so follow theirs
+        if (b.hold && b.hold.id !== id) { mine.delete(id); mine.add(b.hold.id); }
+        holdListing(b, false, sent);
+        const h = b.hold ? holds.get(b.hold.id) || b.hold : { id, state: "waiting" };
+        if (b.hold && !holds.has(b.hold.id)) holdSeen(b.hold);  // the listing was older than one applied
+        if (!pollT) pollT = setTimeout(holdPoll, 1000);
+        return h;
+      });
+  },
+  // read the listing now; resolves once it is in
+  refresh: holdPoll,
+  // the rows this page knows of; waiting ones carry `targets`, what they reserve
+  list() { return [...holds.values()]; },
+  // true when undone; the server's reason when it can no longer be (already sent, refused, undone);
+  // null when the Hub did not answer, so it may still be undoable
+  undo(id) {
+    return holdPost(`${HOLD_API}/hold/undo`, { id }).catch(() => null).then((r) => {
+      if (r && r.ok) { holdListing(r.b, false, r.sent); return true; }
+      holdPoll();
+      return r && r.status === 409 ? (r.b && r.b.error) || "refused" : null;
+    });
+  },
+  // the ids of refused rows dismissed in this tab (run 22, 167)
+  dismissed() { return [...gone()]; },
+  // dismiss a refused toast
+  drop(id) {
+    goneHere.add(id);
+    try { sessionStorage.setItem(GONE, JSON.stringify([...gone()].slice(-50))); } catch { /* blocked: goneHere keeps it gone on this page */ }
+    const t = toasts.get(id);
+    if (t) t.remove();
+    toasts.delete(id);
+  },
+};
+if (window.top === window) {
+  holdPoll();
+  // a hidden tab's timers are throttled: read the listing again when he comes back
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") holdPoll(); });
+}
+window.hubAnchor = hubAnchor; window.hubPlace = hubPlace; window.hubStack = hubStack;
 
 /* ---------------- mount on plain pages ----------------
    flushSync so the bar is in the DOM before any later script (a page's own
@@ -1013,6 +1619,24 @@ function mount() {
   if (pickerSpot) {
     const root = ReactDOM.createRoot(pickerSpot);
     ReactDOM.flushSync(() => root.render(<ControlPane />));
+  }
+  if (wbAllowed()) {
+    // ponytail: the old framed panel's keys, removed 2026-12-07; this line can go once no browser holds them
+    ["hub.wb.open", "hub.wb.url", "hub.wb.min"].forEach((k) => wbStore("sessionStorage", k, null));
+    wbStore("localStorage", "hub.wb.w", null);
+    // a sign-off link arrives as ?wb=<Workbench query>: workbench.html's panel=1 bounce sends it
+    // to the last Hub page with this, so it opens in the drawer there with that item on top
+    const q = new URLSearchParams(location.search);
+    let hero = null;
+    if (q.has("wb")) {
+      const w = new URLSearchParams(q.get("wb"));
+      hero = { build: w.get("build"), step: w.get("step"), walk: w.get("walk"), q: q.get("wb") };
+      q.delete("wb");
+      const rest = q.toString();
+      history.replaceState(history.state, "", location.pathname + (rest ? `?${rest}` : "") + location.hash);
+    }
+    wbStore("localStorage", "hub.wb.last", location.pathname + location.search + location.hash);
+    if (hero) hubDrawer(hero);
   }
 }
 

@@ -21,6 +21,7 @@ from pathlib import Path
 from flask import jsonify, request
 
 from checklists import db as checklists_db
+from wheel import offline
 
 from . import api as _api
 from . import db
@@ -134,6 +135,35 @@ def _add_fare_candidates(trip_id, results: list, direction: str, depart: str,
     return added
 
 
+def _run_fare_search(origin, dest, depart, ret="") -> dict:
+    """Run bin/flight-search.py --json. Returns {"fares": [...], "errors": [...]}.
+
+    Never raises. A failed run (missing script, timeout, bad exit, bad JSON)
+    returns no fares, one errors entry, and a "status" key with the HTTP code
+    api_search_fares uses for it; a successful run has no "status" key.
+    """
+    import subprocess
+
+    script = _code_root() / "bin" / "flight-search.py"
+    if not script.exists():
+        return {"fares": [], "errors": ["flight-search.py not found"], "status": 500}
+    cmd = [sys.executable, str(script), origin, dest, depart]
+    if ret:
+        cmd.append(ret)
+    cmd.append("--json")
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=_FARE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return {"fares": [], "errors": [f"fare search timed out after {_FARE_TIMEOUT}s"], "status": 504}
+    if proc.returncode != 0:
+        return {"fares": [], "errors": [(proc.stderr or "fare search failed").strip()[:400]], "status": 502}
+    try:
+        payload = json.loads(proc.stdout)
+    except ValueError:
+        return {"fares": [], "errors": ["fare search returned no usable data"], "status": 502}
+    return {"fares": payload.get("results") or [], "errors": payload.get("errors") or []}
+
+
 @_api.bp.route("/api/trips/<int:trip_id>/flights/search", methods=["POST"])
 def api_search_fares(trip_id):
     """Run the vault's own fare search and write the top results in as candidates.
@@ -142,8 +172,6 @@ def api_search_fares(trip_id):
     the whole point of the logistics comparison table is that candidates sit side
     by side until one is picked.
     """
-    import subprocess
-
     body = request.get_json(force=True, silent=True) or {}
     origin = str(body.get("origin") or "").strip().upper()
     dest = str(body.get("dest") or "").strip().upper()
@@ -153,27 +181,12 @@ def api_search_fares(trip_id):
     if err:
         return jsonify({"error": err}), 400
 
-    script = _code_root() / "bin" / "flight-search.py"
-    if not script.exists():
-        return jsonify({"error": "flight-search.py not found"}), 500
-    cmd = [sys.executable, str(script), origin, dest, depart]
-    if ret:
-        cmd.append(ret)
-    cmd.append("--json")
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=_FARE_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        return jsonify({"error": f"fare search timed out after {_FARE_TIMEOUT}s"}), 504
-    if proc.returncode != 0:
-        return jsonify({"error": (proc.stderr or "fare search failed").strip()[:400]}), 502
-    try:
-        payload = json.loads(proc.stdout)
-    except ValueError:
-        return jsonify({"error": "fare search returned no usable data"}), 502
-
-    results = payload.get("results") or []
+    res = _run_fare_search(origin, dest, depart, ret)
+    if res.get("status"):
+        return jsonify({"error": res["errors"][0]}), res["status"]
+    results = res["fares"]
     if not results:
-        errs = "; ".join(payload.get("errors") or []) or "no fares returned"
+        errs = "; ".join(res["errors"]) or "no fares returned"
         return jsonify({"error": errs, "added": 0}), 200
 
     # Google prices a search with a return date as one round-trip fare, and the
@@ -182,7 +195,7 @@ def api_search_fares(trip_id):
     # value and the notes say which times you are looking at.
     direction = "roundtrip" if ret else "outbound"
     added = _add_fare_candidates(trip_id, results, direction, depart, origin, dest, ret)
-    return jsonify({"added": len(added), "flights": added, "errors": payload.get("errors") or []})
+    return jsonify({"added": len(added), "flights": added, "errors": res["errors"]})
 
 
 def _code_root() -> Path:
@@ -256,7 +269,11 @@ def api_add_grocery(trip_id):
 @_api.bp.route("/api/trips/<int:trip_id>/grocery/<int:gid>", methods=["PATCH"])
 def api_update_grocery(trip_id, gid):
     """A tick lands on this trip; any other field edits the shared row."""
-    data = _as_item(request.get_json(force=True, silent=True) or {})
+    raw = request.get_json(force=True, silent=True) or {}
+    for f in ("checked", "got"):   # true/false or 1/0; "false" is truthy and would tick
+        if isinstance(raw, dict) and f in raw and raw[f] not in (0, 1):
+            return jsonify({"error": f"{f} must be true or false"}), 400
+    data = _as_item(raw)
     cl = db.grocery_list()
     if cl is None:
         return jsonify({"error": "checklists unavailable"}), 503
@@ -267,7 +284,10 @@ def api_update_grocery(trip_id, gid):
     if data:
         row = checklists_db.update_item(cl["id"], gid, data)
     if checked is not None:
-        db.set_packing_tick(trip_id, cl["id"], gid, bool(checked))
+        try:
+            db.set_packing_tick(trip_id, cl["id"], gid, bool(checked))
+        except LookupError:   # the trip is gone; the shared row edit above is still his
+            return jsonify({"error": "not found"}), 404
     # Row deleted between the read above and the update: the tick still lands
     # and the request 500s, exactly as before the split (zero behaviour change).
     assert row is not None
@@ -292,6 +312,8 @@ def _seed_departures(trip_id: int) -> None:
     scheduled. Never overwrites an existing departure — see db.ensure_departures.
     Best-effort: a trip still schedules fine if this cannot work out a drive time.
     """
+    if offline.writing():
+        return  # the holder adds them after the merge (wheel/offline.py), never both machines
     try:
         db.ensure_departures(trip_id)
     except Exception:
@@ -312,38 +334,59 @@ def api_update_activity(trip_id, aid):
     if not row:
         return jsonify({"error": "not found"}), 404
     _seed_departures(trip_id)
-    if _api._cal_ready():
-        trip = db.get_trip(trip_id)
-        if trip:
-            trip["tz"] = db.trip_tz(trip_id)
-            is_scheduled = row.get("status") == "scheduled" and row.get("scheduled_date")
-            cal_event_id = row.get("cal_event_id")
-            if is_scheduled:
-                try:
-                    new_id = _api.gcal.push_activity(row, trip)
-                    if new_id and new_id != cal_event_id:
-                        db.set_activity_cal_event_id(aid, new_id)
-                        row["cal_event_id"] = new_id
-                except Exception:
-                    _api.logger.exception("push_activity failed")
-            elif cal_event_id and row.get("status") not in ("scheduled",):
-                try:
-                    _api.gcal.delete_event(cal_event_id)
-                    db.set_activity_cal_event_id(aid, None)
-                    row["cal_event_id"] = None
-                except Exception:
-                    _api.logger.exception("delete_event (unschedule) failed")
+    if not offline.writing():
+        row["cal_event_id"] = push_activity_effects(trip_id, aid, row=row)
     return jsonify(row)
+
+
+def push_activity_effects(trip_id: int, aid: int, deleted_event_id: str | None = None,
+                          row: dict | None = None) -> str | None:
+    """Google Calendar work for one activity as it stands now; a failure is logged, never raised.
+
+    deleted_event_id: the activity is gone, remove its event. Otherwise a scheduled activity is
+    pushed and an unscheduled one loses its event. Used right after a save on the machine with the
+    wheel, and by the offline worker on the holder. Returns the activity's event id afterwards.
+    """
+    if deleted_event_id:
+        if _api._cal_ready():
+            try:
+                _api.gcal.delete_event(deleted_event_id)
+            except Exception:
+                _api.logger.exception("delete_event (activity delete) failed")
+        return None
+    row = row or db.get_activity(aid, trip_id)
+    if not row:
+        return None
+    cal_event_id = row.get("cal_event_id")
+    if not _api._cal_ready():
+        return cal_event_id
+    trip = db.get_trip(trip_id)
+    if not trip:
+        return cal_event_id
+    trip["tz"] = db.trip_tz(trip_id)
+    if row.get("status") == "scheduled" and row.get("scheduled_date"):
+        try:
+            new_id = _api.gcal.push_activity(row, trip)
+            if new_id and new_id != cal_event_id:
+                db.set_activity_cal_event_id(aid, new_id)
+                cal_event_id = new_id
+        except Exception:
+            _api.logger.exception("push_activity failed")
+    elif cal_event_id and row.get("status") != "scheduled":
+        try:
+            _api.gcal.delete_event(cal_event_id)
+            db.set_activity_cal_event_id(aid, None)
+            cal_event_id = None
+        except Exception:
+            _api.logger.exception("delete_event (unschedule) failed")
+    return cal_event_id
 
 
 @_api.bp.route("/api/trips/<int:trip_id>/activities/<int:aid>", methods=["DELETE"])
 def api_delete_activity(trip_id, aid):
     activity = db.get_activity(aid, trip_id)
-    if activity and activity.get("cal_event_id") and _api._cal_ready():
-        try:
-            _api.gcal.delete_event(activity["cal_event_id"])
-        except Exception:
-            _api.logger.exception("delete_event (activity delete) failed")
+    if activity and activity.get("cal_event_id") and not offline.writing():
+        push_activity_effects(trip_id, aid, deleted_event_id=activity["cal_event_id"])
     return jsonify({"ok": db.delete_activity(trip_id, aid)})
 
 

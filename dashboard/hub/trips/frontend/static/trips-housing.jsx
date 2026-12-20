@@ -108,8 +108,8 @@ const { terminalOf, terminalText, geocodeTrip, renderDayMap, dayShort, stampShor
           target="_blank" rel="noopener"
           title="${track ? "track this flight" : "open the route board"}"
           aria-label="${track ? "track this flight" : "open the route board"}">${U.PASS_ICON.out}</a>` : ""
-        }<button class="hub-section-head-act hub-section-head-act-i lgroup-act" data-editrow="flights:${esc(f.id)}"
-          title="edit this leg" aria-label="edit this leg">${U.PASS_ICON.edit}</button></span>
+        }${isGuest() ? "" : `<button class="hub-section-head-act hub-section-head-act-i lgroup-act" data-editrow="flights:${esc(f.id)}"
+          title="edit this leg" aria-label="edit this leg">${U.PASS_ICON.edit}</button>`}</span>
       </div>
       <div class="pass-route">
         ${end(f.from_airport, terminalText(f.terminal_from || terminalOf(f)?.code), 0)}
@@ -228,15 +228,15 @@ const { terminalOf, terminalText, geocodeTrip, renderDayMap, dayShort, stampShor
       flightLegBlock(t, lg, lg.rows.filter(isCommitted)[0] || lg.rows[0],
         nms(g).length === 1 ? nms(g)[0] : "")).join("")}</div>`;
     // One traveller needs no name repeated under a head that already names them.
-    if (mine) return `<div class="hub-section-head lgroup-head lgroup-sub lgroup-you"><span class="hub-section-head-t lgroup-l">your flights</span>
+    if (mine) return `<div class="hub-section-head lgroup-head lgroup-sub lgroup-you"><span class="hub-section-head-t lgroup-l">${window.TripCost.say("your flights", "Sam's flights")}</span>
       <span class="hub-section-head-sum lgroup-sum">${esc(nm(crew[0]))} · ${legs} ${legs === 1 ? "leg" : "legs"} on ${
-        nms(crew[0]).length > 1 ? "the booking you share" : "your own ticket"}</span></div>
+        nms(crew[0]).length > 1 ? window.TripCost.say("the booking you share", "a shared booking") : window.TripCost.say("your own ticket", "his own ticket")}</span></div>
       ${crew.map(pairs).join("")}`;
     // The head over a row of cards is the FLIGHT, and the names are who is on it -
     // one chip each, never "Aaron + Jasmine" as though that were somebody. Two
     // people on one booking read as two people sharing one journey, which is what
     // they are, and both get the whole card rather than half a name.
-    return `<div class="hub-section-head lgroup-head lgroup-sub"><span class="hub-section-head-t lgroup-l">travelling with you</span>
+    return `<div class="hub-section-head lgroup-head lgroup-sub"><span class="hub-section-head-t lgroup-l">${window.TripCost.say("travelling with you", "travelling with Sam")}</span>
       <span class="hub-section-head-sum lgroup-sum">${people} ${people === 1 ? "person" : "people"} · ${
         legs} ${legs === 1 ? "leg" : "legs"} on ${crew.length === 1 ? "one booking" : `${crew.length} bookings`}</span></div>
       ${crew.map((g) => `<div class="tvl"><div class="tvl-head">${

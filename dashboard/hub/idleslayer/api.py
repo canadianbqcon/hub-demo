@@ -125,7 +125,9 @@ def _load(c) -> dict:
     nodes = _nodes(c)
     s = dict(c.execute("SELECT * FROM state WHERE id=1").fetchone())
     s["gates"] = json.loads(s.pop("gates_json") or "[]")
-    rows = [dict(r) for r in c.execute("SELECT * FROM owned")]
+    if s["ua_no"] > 0:  # derived from the Ultra count, never a toggle: a recorded Ultra Ascend opens its nodes
+        s["gates"] = sorted(set(s["gates"]) | {"ultra_ascended"})
+    rows =[dict(r) for r in c.execute("SELECT * FROM owned")]
     reset = {n["id"]: n["reset"] for n in nodes}
     owned = engine.owned_ids(rows, s["ua_no"], reset)
     st = engine.statuses(nodes, owned, s["gates"])
@@ -167,7 +169,29 @@ def _state(c) -> dict:
         })
     counts = list(st.values())
     state = {**s, "owned_count": counts.count("owned"), "open_count": counts.count("open"), "total": len(counts)}
-    return {"state": state, "headline": engine.headline(ranked), "ranked": ranked, "tree": tree, "history": _history(c)}
+    return {"state": state, "headline": engine.headline(ranked), "ranked": ranked, "tree": tree, "history": _history(c),
+            "divinities": _divinities(c)}
+
+
+def _divinities(c) -> dict:
+    """The Divinities tab block. {"empty": true} when the tables are missing (unmigrated db) or hold no rows,
+    so the tree page still loads."""
+    try:
+        dp = c.execute("SELECT dp_banked FROM state WHERE id=1").fetchone()[0]
+        rows = [dict(r) for r in c.execute("SELECT * FROM divinity")]
+        own = {r["divinity_id"]: dict(r) for r in c.execute("SELECT * FROM div_owned")}
+    except sqlite3.OperationalError as e:
+        if "no such" in str(e):
+            return {"empty": True}
+        raise
+    if not rows:
+        return {"empty": True}
+    todo = sorted((r for r in rows if r["id"] not in own),  # tiered by tier then rank; untiered last, cheapest first
+                  key=lambda r: (r["tier"] is None, r["tier"] or 0, r["tier_rank"] or 0, r["cost"], r["name"]))
+    ranked = [{**r, "affordable": r["cost"] <= dp, "short": max(0, r["cost"] - dp)} for r in todo]
+    owned = sorted(({**r, "bought_at": own[r["id"]]["bought_at"], "dp_cost": own[r["id"]]["dp_cost"]}
+                    for r in rows if r["id"] in own), key=lambda r: r["bought_at"])
+    return {"dp_banked": dp, "ranked": ranked, "owned": owned, "headline": engine.headline(ranked)}
 
 
 @bp.route("/api/state")
@@ -276,7 +300,7 @@ def ultra():
     def go(c):
         s = dict(c.execute("SELECT * FROM state WHERE id=1").fetchone())
         marks = ",".join("?" * len(_STATE_KINDS))
-        last = c.execute(f"SELECT kind FROM event WHERE kind IN ({marks}) ORDER BY id DESC LIMIT 1", _STATE_KINDS).fetchone()
+        last = c.execute(f"SELECT kind FROM event WHERE kind IN ({marks}) ORDER BY id DESC LIMIT 1", _STATE_KINDS).fetchone()  # noqa: S608  # literal column names or ? placeholders, values bound
         if last is not None and last["kind"] == "ultra":  # a double tap would snapshot SP 0 and lose the real bank
             raise Refuse("Already Ultra Ascended; undo it or buy something first")
         _log(c, "ultra", sp=s["sp_banked"], ascension_no=s["ascension_no"], ua_no=s["ua_no"], sp_as_of=s["sp_as_of"])
@@ -290,7 +314,7 @@ def ultra_undo():
 
     def go(c):
         marks = ",".join("?" * len(_STATE_KINDS))
-        last = c.execute(f"SELECT id, kind, detail_json FROM event WHERE kind IN ({marks}) ORDER BY id DESC LIMIT 1",
+        last = c.execute(f"SELECT id, kind, detail_json FROM event WHERE kind IN ({marks}) ORDER BY id DESC LIMIT 1",  # noqa: S608  # literal column names or ? placeholders, values bound
                          _STATE_KINDS).fetchone()
         if last is None or last["kind"] != "ultra":
             raise Refuse("Nothing to undo: the last buy, undo, ascend or Ultra Ascend was not an Ultra Ascend")
@@ -352,7 +376,7 @@ def edit_node():
             sets.append("grade_edited=1")
         if "requires" in new or "requires_all" in new:
             sets.append("requires_flag=0")
-        c.execute(f"UPDATE node SET {', '.join(sets)} WHERE id=?", [*args, nid])
+        c.execute(f"UPDATE node SET {', '.join(sets)} WHERE id=?", [*args, nid])  # noqa: S608  # literal column names or ? placeholders, values bound
         _log(c, "node_edit", id=nid, name=n["name"], old=old, new=new)
     return _mutate(go)
 
@@ -369,4 +393,104 @@ def set_gate():
         new = sorted(set(gates) | {gate}) if b["on"] else [g for g in gates if g != gate]
         c.execute("UPDATE state SET gates_json=? WHERE id=1", (json.dumps(new),))
         _log(c, "gate_set", gate=gate, on=b["on"])
+    return _mutate(go)
+
+
+# ---- divinities
+
+DIV_RESET_FEE = 20  # the Tier List's "spend 20 DP to reset"; whether the game takes it before or after the refund is unverified
+
+
+def _div_log(c, kind: str, **detail) -> None:
+    c.execute("INSERT INTO div_event (at, kind, detail_json) VALUES (?, ?, ?)", (db.now(), kind, json.dumps(detail)))
+
+
+def _dp(c) -> int:
+    return c.execute("SELECT dp_banked FROM state WHERE id=1").fetchone()[0]
+
+
+def _div(c, did: str) -> dict:
+    r = c.execute("SELECT * FROM divinity WHERE id=?", (did,)).fetchone()
+    if r is None:
+        raise Refuse(f"Unknown Divinity: {did}", 400)
+    return dict(r)
+
+
+@bp.post("/api/dp")
+def set_dp():
+    dp = _int(_body(), "dp")
+
+    def go(c):
+        old = _dp(c)
+        c.execute("UPDATE state SET dp_banked=? WHERE id=1", (dp,))
+        _div_log(c, "dp_set", old=old, new=dp)
+    return _mutate(go)
+
+
+@bp.post("/api/prestige")
+def prestige():
+    gained = _int(_body(), "dp")
+    if gained < 1:
+        raise Refuse("dp must be at least 1", 400)
+
+    def go(c):
+        old = _dp(c)
+        if old + gained > 10**12:
+            raise Refuse(f"{old} + {gained} DP is past the {10**12} limit")
+        c.execute("UPDATE state SET dp_banked=? WHERE id=1", (old + gained,))
+        _div_log(c, "prestige", gained=gained, dp_before=old, dp_after=old + gained)
+    return _mutate(go)
+
+
+@bp.post("/api/div/buy")
+def div_buy():
+    did = _str(_body(), "id")
+
+    def go(c):
+        d, dp = _div(c, did), _dp(c)
+        if c.execute("SELECT 1 FROM div_owned WHERE divinity_id=?", (did,)).fetchone():
+            raise Refuse(f"{d['name']} is already owned")
+        if d["cost"] > dp:
+            raise Refuse(f"{d['name']} costs {d['cost']} DP, you have {dp} ({d['cost'] - dp} short)")
+        c.execute("INSERT INTO div_owned (divinity_id, bought_at, dp_cost) VALUES (?,?,?)", (did, db.now(), d["cost"]))
+        c.execute("UPDATE state SET dp_banked=? WHERE id=1", (dp - d["cost"],))
+        _div_log(c, "div_buy", id=did, name=d["name"], cost=d["cost"], dp_before=dp, dp_after=dp - d["cost"])
+    return _mutate(go)
+
+
+@bp.post("/api/div/undo")
+def div_undo():
+    did = _str(_body(), "id")
+
+    def go(c):
+        d, dp = _div(c, did), _dp(c)
+        row = c.execute("SELECT dp_cost FROM div_owned WHERE divinity_id=?", (did,)).fetchone()
+        if row is None:
+            raise Refuse(f"{d['name']} is not owned")
+        if dp + row[0] > 10**12:
+            raise Refuse(f"Refunding {row[0]} DP would pass the {10**12} limit")
+        c.execute("DELETE FROM div_owned WHERE divinity_id=?", (did,))
+        c.execute("UPDATE state SET dp_banked=? WHERE id=1", (dp + row[0],))
+        _div_log(c, "div_undo", id=did, name=d["name"], refund=row[0], dp_before=dp, dp_after=dp + row[0])
+    return _mutate(go)
+
+
+@bp.post("/api/div/reset")
+def div_reset():
+    _body(required=False)
+
+    def go(c):
+        dp = _dp(c)
+        rows = c.execute("SELECT divinity_id, dp_cost FROM div_owned").fetchall()
+        if not rows:
+            raise Refuse("Nothing owned to reset")
+        refund = sum(r[1] for r in rows)
+        if dp + refund < DIV_RESET_FEE:
+            raise Refuse(f"Reset costs {DIV_RESET_FEE} DP; the bank {dp} plus refunds {refund} is short")
+        after = dp + refund - DIV_RESET_FEE
+        if after > 10**12:
+            raise Refuse(f"Refunding {refund} DP would pass the {10**12} limit")
+        c.execute("DELETE FROM div_owned")
+        c.execute("UPDATE state SET dp_banked=? WHERE id=1", (after,))
+        _div_log(c, "div_reset", ids=[r[0] for r in rows], refunded=refund, fee=DIV_RESET_FEE, dp_before=dp, dp_after=after)
     return _mutate(go)

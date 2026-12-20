@@ -52,10 +52,15 @@ PREVIEW_SYSTEM = (
 PREVIEW_BATCH = 20
 PREVIEW_CHARS = 1500  # of each body per call; the gist sits at the top
 
+# the email is rewritten in place, piece by piece, so its own layout stays (mark 051525 #1)
 TRANSLATE_SYSTEM = (
-    "You translate an email into English for Sam. " + _DATA_RULE + " Output the English translation "
-    "of the text only, keeping its paragraph breaks, as plain text with no markdown, notes or commentary. "
-    "Leave out leftover HTML or style code and lines repeated back to back.")
+    "You translate an email into English for Sam. " + _DATA_RULE + " The mail is a JSON list of "
+    "text pieces in reading order. Reply with JSON only: {\"texts\": [...]}, exactly as many strings in "
+    "the same order, each the plain English of its piece. Translate button and link labels too, and "
+    "quoted labels inside sentences the same way. Neighbouring pieces are often one sentence split by a "
+    "link or a bold word: translate them so they read right when joined, with no word said twice. A piece already in English, or one that is only a "
+    "name, number, code or web address, stays as it is. No markdown, notes or commentary.")
+TRANSLATE_CHARS = 5000  # of pieces per call, so a long email's reply never runs out of tokens
 
 def _now():
     return datetime.now(timezone.utc).isoformat()
@@ -156,7 +161,7 @@ def short_titles(conn, limit=400, client=None) -> int:
         now = _now()
         conn.executemany(
             "INSERT OR REPLACE INTO short_title (subject, title, model, cost_usd, created_at) VALUES (?, ?, ?, ?, ?)",
-            [(s, " ".join(str(t).split()[:4]) or s, SUMMARY_MODEL, spent / len(batch), now) for s, t in zip(batch, titles)])
+            [(s, " ".join(str(t).split()[:4]) or s, SUMMARY_MODEL, spent / len(batch), now) for s, t in zip(batch, titles, strict=True)])
         conn.commit()
         n += len(batch)
     return n
@@ -169,13 +174,18 @@ def _clean(s):
 def list_previews(conn, limit=100, client=None) -> int:
     """Write a one-line preview for the newest live message of the newest threads that lack one,
     PREVIEW_BATCH per Haiku call. Returns how many were stored; a batch that does not line up is retried
-    next sync. ponytail: limit caps one run, so the first backfill spreads over several syncs."""
+    next sync. ponytail: limit caps one run, so the first backfill spreads over several syncs.
+    The pick runs on the header index alone and bodies are read for the picked rows only: the old
+    SELECT * window pulled every body (290 MB, 8.8k messages) through an in-memory sort on every
+    30 s scheduler tick, 25 s each, and that held mail.db's read open so its WAL could not fold."""
     rows = conn.execute(
-        "SELECT id, subject, body_text, snippet FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY thread_id "
-        "ORDER BY internal_date DESC, id DESC) AS rn FROM message WHERE account_id = 1 "
-        "AND COALESCE(label_ids, '') NOT LIKE '%\"SPAM\"%' AND COALESCE(label_ids, '') NOT LIKE '%\"TRASH\"%') m "
-        "WHERE rn = 1 AND NOT EXISTS (SELECT 1 FROM list_preview p WHERE p.msg_id = m.id) "
-        "ORDER BY internal_date DESC LIMIT ?", (limit,)).fetchall()
+        "SELECT m.id, m.subject, m.body_text, m.snippet FROM (SELECT id, internal_date FROM (SELECT id, internal_date, "
+        "ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY internal_date DESC, id DESC) AS rn "
+        "FROM message INDEXED BY idx_message_header WHERE account_id = 1 "
+        "AND COALESCE(label_ids, '') NOT LIKE '%\"SPAM\"%' AND COALESCE(label_ids, '') NOT LIKE '%\"TRASH\"%') "
+        "WHERE rn = 1 AND NOT EXISTS (SELECT 1 FROM list_preview p WHERE p.msg_id = id) "
+        "ORDER BY internal_date DESC LIMIT ?) k JOIN message m ON m.account_id = 1 AND m.id = k.id "
+        "ORDER BY k.internal_date DESC", (limit,)).fetchall()
     if not rows:
         return 0
     client, n = _client(client), 0
@@ -195,22 +205,35 @@ def list_previews(conn, limit=100, client=None) -> int:
         conn.executemany(
             "INSERT OR REPLACE INTO list_preview (msg_id, text, model, cost_usd, created_at) VALUES (?, ?, ?, ?, ?)",
             [(r["id"], " ".join(str(t).split())[:160], SUMMARY_MODEL, spent / len(batch), now)
-             for r, t in zip(batch, lines) if str(t).strip()])
+             for r, t in zip(batch, lines, strict=True) if str(t).strip()])
         conn.commit()
         n += len(batch)
     return n
 
 
-def translate(conn, msg_id, client=None) -> dict:
-    """English text of one message. Nothing is stored: each click is one Haiku call."""
-    r = conn.execute("SELECT subject, body_text, snippet FROM message WHERE account_id = 1 AND id = ?",
-                     (msg_id,)).fetchone()
-    if r is None:
+def translate(conn, msg_id, texts, client=None) -> dict:
+    """English for each text piece of one message, same count and order, so the page can swap each
+    piece of the email in place. Nothing is stored: each click is one Haiku call per 5000 chars."""
+    if conn.execute("SELECT 1 FROM message WHERE account_id = 1 AND id = ?", (msg_id,)).fetchone() is None:
         raise LookupError("unknown message")
-    mail = f"Subject: {_clean(r['subject'])}\n\n{_clean(r['body_text'] or r['snippet'])[:gmail_lane.BODY_MAX]}"
-    text, spent = _call(_client(client), SUMMARY_MODEL, TRANSLATE_SYSTEM,
-                        f"{gmail_lane.BEGIN}\n{mail}\n{gmail_lane.END}", 8192)
-    return {"text": text.strip(), "cost_usd": spent}
+    batches, cur = [], []
+    for t in texts:
+        if cur and sum(map(len, cur)) + len(t) > TRANSLATE_CHARS:
+            batches.append(cur)
+            cur = []
+        cur.append(t)
+    if cur:
+        batches.append(cur)
+    out, spent, c = [], 0.0, _client(client)
+    for b in batches:
+        text, cost = _call(c, SUMMARY_MODEL, TRANSLATE_SYSTEM,
+                           f"{gmail_lane.BEGIN}\n{json.dumps(b, ensure_ascii=False)}\n{gmail_lane.END}", 8192)
+        got = json.loads(text[text.find("{"):text.rfind("}") + 1])["texts"]
+        if not isinstance(got, list) or len(got) != len(b):
+            raise ValueError("translation came back with a different number of pieces")
+        out += [str(g).strip() or o for g, o in zip(got, b, strict=True)]  # an empty piece keeps the original
+        spent += cost
+    return {"texts": out, "cost_usd": spent}
 
 
 NO_REPLY = ("noreply", "no-reply", "donotreply", "do-not-reply", "notifications@", "notification@",

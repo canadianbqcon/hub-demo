@@ -22,8 +22,10 @@ import csv
 import io
 import json
 import lzma
+import re
 import shutil
 import urllib.error
+import urllib.request
 from pathlib import Path
 
 from . import gamedata, updates
@@ -43,6 +45,74 @@ NAMES = {1000105: "Guardian Shrine"}  # the game file calls it "Guardian Buildin
 SQUAD = "Squad Barracks"
 EQUIP_ID = 90_000_000  # an equipment's id is this plus its entity index in character_items (true for 58 of 63; see build)
 ORES = {"CommonOre": "upgradeShinyOre", "RareOre": "upgradeGlowingOre", "EpicOre": "upgradeStarryOre"}
+# the game build each npm package was cut from (its report header in the datamine repo); a package missing here
+# stops the daily watch with an error naming it, since a delta against the wrong base drops or repeats changes
+BASE = {"0.19.1": "443f20eb3aa749c454b1da26259eac44f145a40b"}
+REPORTS = "https://api.github.com/repos/NotAmti/Clash-of-Clans-Datamine/contents/reports"
+_REPORT = re.compile(r"^\d{4}-\d{2}-\d{2}_[0-9a-f]{12}\.md$")
+_FP = re.compile(r"\*\*Fingerprint:\*\*\s*`([0-9a-f]{40})`")
+
+
+KEEP_SECTIONS = ("Troops", "Heroes", "Pets", "Spells", "Equipment", "Buildings", "Traps", "Equipment & Hero Abilities")
+# price and gate fields the group already shows, plus the game's internal bookkeeping; any other field is kept
+SKIP_FIELDS = frozenset((
+    "BuildCost", "BuildResource", "UpgradeCost", "UpgradeResource", "UpgradeCosts", "UpgradeResources",
+    "TownHallLevel", "LaboratoryLevel", "RequiredTownHallLevel", "RequiredHeroTavernLevel", "RequiredBlacksmithLevel",
+    "BarrackLevel", "UnlockByTH", "StrengthWeight", "StrengthMaxSquadTypes", "GlobalID", "SeedA", "SeedB",
+    "CardNumber", "HintPriority", "MaxRankedPrestige", "RankedPrestigeCap", "AllowFirstWarSizeOnly"))
+_SKIP_PREFIX = ("BuildTime", "UpgradeTime")  # BuildTimeH, UpgradeTimeD, ...
+_MARKERS = ("📊 Changed", "⬆️ New levels", "🆕 New units", "🔧 Bulk changes", "🎨 Visual only", "🗑️ Removed")
+_SECTION = re.compile(r"^## \S+ (.+?) _\(\d+ new, (\d+) changed, \d+ visual, \d+ bulk\)_$")
+_HEADER = "| Unit | Levels | Field | Old → New |"
+
+
+def _cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def parse_report(text: str) -> list[dict]:
+    """Every Changed row of a datamine report, unfiltered: {section, unit, levels, field, old, new}. A state
+    machine over the lines; a layout it does not know raises ValueError naming the line, so a format change
+    fails loudly instead of yielding an empty list. Row counts are never compared with the summary."""
+    rows, section, block, header, summary, sections = [], None, None, False, 0, 0
+    for n, line in enumerate(text.splitlines(), 1):
+        if line.startswith("## "):
+            m = _SECTION.match(line)
+            if not m:
+                raise ValueError(f"line {n}: section heading has no counts: {line[:80]}")
+            section, block, header, sections = m.group(1), None, False, sections + 1
+        elif section is None:
+            if line.startswith("| ") and line[2:3].isdigit():  # the summary row under the title
+                try:
+                    summary = int(_cells(line)[1])
+                except (IndexError, ValueError):
+                    raise ValueError(f"line {n}: summary row does not parse: {line[:80]}") from None
+        elif line.startswith("**"):
+            body = line[2:].split("**")[0]
+            if body not in _MARKERS:
+                raise ValueError(f"line {n}: unknown sub-block marker: {line[:80]}")
+            block, header = body, False
+        elif block == "📊 Changed" and line.startswith("|"):
+            if not header:
+                if line.strip() != _HEADER:
+                    raise ValueError(f"line {n}: Changed table header is not the four columns: {line[:80]}")
+                header = True
+            elif not line.startswith("|---"):
+                c = _cells(line)
+                if len(c) != 4 or " → " not in c[3]:
+                    raise ValueError(f"line {n}: Changed row is not four cells with ' → ': {line[:80]}")
+                old, new = (None if v.strip() == "(none)" else v.strip() for v in
+                            (x.rstrip("🔺🔻⬆⬇️ ") for x in c[3].split(" → ", 1)))  # 12-11 report switched to ⬆️ / ⬇️
+                rows.append({"section": section, "unit": c[0], "levels": c[1], "field": c[2], "old": old, "new": new})
+    if summary and not sections:
+        raise ValueError(f"line 1: summary counts {summary} balance changes but the report has no section headings")
+    return rows
+
+
+def keep(rows: list[dict]) -> list[dict]:
+    """Home-village stat rows worth listing: kept sections, no price or bookkeeping fields, no Builder Base."""
+    return [dict(r, unit=re.sub(r"\s*\([^()]*\)$", "", r["unit"])) for r in rows
+            if r["section"] in KEEP_SECTIONS and r["field"] not in SKIP_FIELDS and not r["field"].startswith(_SKIP_PREFIX) and "(Builder Base)" not in r["unit"]]
 
 
 def decode(raw: bytes) -> str:
@@ -64,7 +134,7 @@ def table(text: str) -> list[dict]:
         if not out:
             continue
         row = row + [""] * (len(head) - len(row))  # trimmed trailing cells carry down like blank ones
-        d = {k: (v if v != "" else prev.get(k, "")) for k, v in zip(head, row)}
+        d = {k: (v if v != "" else prev.get(k, "")) for k, v in zip(head, row, strict=False)}
         out[-1]["rows"].append(d)
         prev = d
     return out
@@ -92,9 +162,9 @@ def _time(row: dict, pre: str) -> dict:
     return {"days": s // 86400, "hours": s % 86400 // 3600, "minutes": s % 3600 // 60, "seconds": s % 60}
 
 
-def _by_id(tables: dict) -> dict:
+def _by_id(tables: dict) -> dict[int, tuple[str, dict]]:
     """id -> (table name, entity). GlobalID column where the table has one (row order does NOT match ids there)."""
-    out = {}
+    out: dict[int, tuple[str, dict]] = {}
     for t in ("buildings", "characters", "spells", "traps"):
         for e in tables[t]:
             gid = _int(e["rows"][0].get("GlobalID"))
@@ -151,6 +221,7 @@ def levels(t: str, e: dict, tables: dict) -> dict:
                   "hp": _int(r.get("Hitpoints")), "dmg": _int(r.get("Damage"))}
     if squad and out:  # level 1 is gated by the Squad Barracks level, not the Laboratory
         out[1]["th"], out[1]["lab"] = _th_of(tables, SQUAD).get(_int(rows[0].get("BarrackLevel"))), 0
+        out[1]["sb"] = _int(rows[0].get("BarrackLevel"))
     if t == "heroes":  # a hero level exists only once some Hero Hall level unlocks it
         hh = {_int(r["BuildingLevel"]) for r in next(x for x in tables["buildings"] if x["name"] == "Hero Hall")["rows"]}
         out = {k: v for k, v in out.items() if v["hh"] in hh}
@@ -171,29 +242,29 @@ def _apply(d: dict, folder: str, lv: dict, base: dict) -> int:
     his TH19 export, 2026-11-16)."""
     ck, rk, tk = _KEYS[updates.COSTED[folder]]
     old = d.get("levels") or []
-    charged = [l for l in old if l.get("supercharge")]
-    normal = {l["level"]: l for l in old if not l.get("supercharge")}
+    charged = [lvl for lvl in old if lvl.get("supercharge")]
+    normal = {lvl["level"]: lvl for lvl in old if not lvl.get("supercharge")}
     top = max(normal, default=0)
-    has_th = any("townHallRequired" in l for l in old) or folder not in ("heroes", "town-hall")
+    has_th = any("townHallRequired" in lvl for lvl in old) or folder not in ("heroes", "town-hall")
     # Hit points and damage only where the package's own levels carry that field: the CSV columns match it at
     # 1539 of 1565 shared levels (the rest are this update's balance changes, Hero Hall, guardians), 2026-11-17.
     def has(k):
-        return k if any(k in l for l in normal.values()) else None
+        return k if any(k in lvl for lvl in normal.values()) else None
     keys = {"cost": ck, "res": rk, "time": tk, "lab": _REQ.get(folder), "hh": "heroHallLevelRequired",
-            "th": "townHallRequired" if has_th else None, "hp": has("hitpoints"), "dmg": has("damage")}
+            "sb": "squadBarracksLevelRequired", "th": "townHallRequired" if has_th else None, "hp": has("hitpoints"), "dmg": has("damage")}
     added = 0
     for n, v in sorted(lv.items()):
-        l, b = normal.get(n), base.get(n) or {}
-        if l is None:
-            l, b = normal.setdefault(n, {"level": n}), {}
+        lvl, b = normal.get(n), base.get(n) or {}
+        if lvl is None:
+            lvl, b = normal.setdefault(n, {"level": n}), {}
             added += 1
         for f, k in keys.items():
             val = v.get(f)
-            if not k or (f in ("lab", "hh", "th", "hp", "dmg") and not val) or (b and b.get(f) == val):
+            if not k or (f in ("lab", "hh", "sb", "th", "hp", "dmg") and not val) or (b and b.get(f) == val):
                 continue
-            l[k] = val if f != "res" else (val or l.get(k) or "Elixir")
+            lvl[k] = val if f != "res" else (val or lvl.get(k) or "Elixir")
     keep = charged if max(normal, default=0) <= top else []
-    d["levels"] = sorted(normal.values(), key=lambda l: l["level"]) + keep
+    d["levels"] = sorted(normal.values(), key=lambda lvl: lvl["level"]) + keep
     return added
 
 
@@ -210,7 +281,7 @@ def equip_levels(e: dict) -> dict:
         p = e["rows"][k - 2] if k > 1 else {}
         cost = {v: 0 for v in ORES.values()}
         names = [x.strip() for x in (p.get("UpgradeResources") or "").split(";") if x.strip()]
-        for n, c in zip(names, (p.get("UpgradeCosts") or "").split(";")):
+        for n, c in zip(names, (p.get("UpgradeCosts") or "").split(";"), strict=False):
             if n in ORES:
                 cost[ORES[n]] = _int(c)
         out[k] = {**cost, "blacksmithLevelRequired": _int(r.get("RequiredBlacksmithLevel")) or 1}
@@ -219,17 +290,17 @@ def equip_levels(e: dict) -> dict:
 
 def _apply_equip(d: dict, lv: dict, base: dict) -> int:
     """Same delta rule as _apply: a level the package has takes only fields the game changed since `base`."""
-    by = {l["level"]: l for l in d.get("levels") or []}
+    by = {lvl["level"]: lvl for lvl in d.get("levels") or []}
     added = 0
     for n, v in sorted(lv.items()):
-        l, b = by.get(n), base.get(n) or {}
-        if l is None:
-            l, b = by.setdefault(n, {"level": n}), {}
+        lvl, b = by.get(n), base.get(n) or {}
+        if lvl is None:
+            lvl, b = by.setdefault(n, {"level": n}), {}
             added += 1
         for k, val in v.items():
             if b.get(k) != val:
-                l[k] = val
-    d["levels"] = sorted(by.values(), key=lambda l: l["level"])
+                lvl[k] = val
+    d["levels"] = sorted(by.values(), key=lambda lvl: lvl["level"])
     return added
 
 
@@ -248,11 +319,11 @@ def _hero_caps(d: dict, heroes: dict) -> None:
     heroes: camelCase id -> (levels, base levels)."""
     def cap(lv, hall):
         return max((n for n, v in lv.items() if v["hh"] and v["hh"] <= hall), default=0)
-    for l in d["levels"]:
-        new = "heroLevelCaps" not in l
+    for lvl in d["levels"]:
+        new = "heroLevelCaps" not in lvl
         for k, (lv, bl) in heroes.items():
-            if (c := cap(lv, l["level"])) and (new or c != cap(bl, l["level"])):
-                l.setdefault("heroLevelCaps", {})[k] = c
+            if (c := cap(lv, lvl["level"])) and (new or c != cap(bl, lvl["level"])):
+                lvl.setdefault("heroLevelCaps", {})[k] = c
 
 
 def _save(p: Path, d: dict) -> None:
@@ -332,7 +403,7 @@ def build(home: Path, tables: dict, base: dict) -> dict:
              "provisional": "cdn", "levels": []}
         _apply(d, folder, levels(t, e, tables), {})
         d["availablePerTownHall"] = _counts(tables, e["name"]) or \
-            [{"townHallLevel": min(l.get("townHallRequired") or 19 for l in d["levels"]), "count": 1}]
+            [{"townHallLevel": min(lvl.get("townHallRequired") or 19 for lvl in d["levels"]), "count": 1}]
         _write_new(home / folder / f"{slug}.json", d, stat)
     for gid, (t, e) in ids.items():
         if t != "characters" or e["rows"][0].get("ProductionBuilding") != SQUAD or gid in present or _unused(e["name"]):
@@ -390,3 +461,78 @@ def install(fp: str, base_fp: str, now: str, get) -> tuple[str, dict]:
         raise
     updates.activate(stage, version, now, rows)
     return version, {**stat, "changes": len(rows)}
+
+
+def http_get(url: str) -> bytes:
+    """Game table GET: no size cap (a whole table), 60 s timeout."""
+    return urllib.request.urlopen(url, timeout=60).read()
+
+
+RAW = "https://raw.githubusercontent.com/NotAmti/Clash-of-Clans-Datamine/main/reports/"
+
+
+def newest_build(get_bytes) -> tuple[str, str, str, str | None]:
+    """(fingerprint, report name, report text, fp12 of the report listed just before it) for the newest datamine
+    report (file names start with their date, so the name sorts by age). Raises ValueError when the listing or the
+    report no longer reads as expected, so a format change fails loudly."""
+    names = sorted(f["name"] for f in json.loads(get_bytes(REPORTS)) if _REPORT.match(f.get("name", "")))
+    if not names:
+        raise ValueError("datamine repo lists no reports")
+    text = get_bytes(RAW + names[-1]).decode("utf-8", "replace")
+    m = _FP.search(text)
+    if not m or not m.group(1).startswith(names[-1][11:23]):
+        raise ValueError(f"report {names[-1]} has no fingerprint matching its name")
+    return m.group(1), names[-1], text, names[-2][11:23] if len(names) > 1 else None
+
+
+def store_report(fp: str, name: str, prev: str | None, text: str, now: str) -> int:
+    """Parse the report and save its kept rows (replacing any earlier copy of the build's); returns rows kept.
+    Parse and both writes share one transaction: a failure leaves no build_report row, so the next watch retries."""
+    rows = keep(parse_report(text))
+    from . import db
+    with db.conn() as c:
+        c.execute("DELETE FROM build_report WHERE fp = ?", (fp,))  # build_change rows go with it (foreign_keys is ON)
+        c.execute("INSERT INTO build_report (fp, name, prev, read_at, kept) VALUES (?, ?, ?, ?, ?)", (fp, name, prev, now, len(rows)))
+        c.executemany("INSERT INTO build_change (fp, pos, section, unit, levels, field, old, new) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                      [(fp, n, r["section"], r["unit"], r["levels"], r["field"], r["old"], r["new"]) for n, r in enumerate(rows)])
+    return len(rows)
+
+
+def _store(res: dict, fp: str, name: str, prev, text: str, now: str) -> dict:
+    try:
+        res["report"] = store_report(fp, name, prev, text, now)
+    except Exception as e:  # the build stays live; the next watch retries while no build_report row exists
+        res["report_error"] = str(e)
+    return res
+
+
+def watch(now: str, get_bytes, get_cdn) -> dict:
+    """Daily: install the newest game build when it is not live yet, and keep its report. status current, activated,
+    rejected or error; report (rows kept) or report_error when a report was stored or failed to store.
+    get_bytes reads GitHub (small bodies), get_cdn the game tables (no size cap)."""
+    try:
+        fp, name, text, prev = newest_build(get_bytes)
+    except Exception as e:
+        return {"status": "error", "reason": f"datamine read: {e}"}
+    with updates.lock():
+        gamedata.reload()
+        live = gamedata.version().split()
+        pkg = updates._ver(updates.package_root()).split("+")[0]
+        if f"cdn-{fp}" in live:  # live already; a report that never stored (an earlier parse failure) is retried
+            res = {"status": "current", "build": fp[:8]}
+            from . import db
+            with db.conn() as c:
+                stored = c.execute("SELECT 1 FROM build_report WHERE fp = ?", (fp,)).fetchone()
+            return res if stored else _store(res, fp, name, prev, text, now)
+        if BASE.get(pkg) == fp:  # the package itself is this build
+            return {"status": "current", "build": fp[:8]}
+        if pkg not in BASE:
+            return {"status": "error", "build": fp[:8],
+                    "reason": f"no base build known for package {pkg}: add its fingerprint to cdn.BASE"}
+        try:
+            version, stat = install(fp, BASE[pkg], now, get_cdn)
+        except updates.Rejected as e:
+            return {"status": "rejected", "build": fp[:8], "reason": str(e)}
+        except Exception as e:  # a fetch or parse failure: live data is untouched
+            return {"status": "error", "build": fp[:8], "reason": str(e)}
+    return _store({"status": "activated", "version": version, **stat}, fp, name, prev, text, now)

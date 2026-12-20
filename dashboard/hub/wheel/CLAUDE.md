@@ -35,4 +35,16 @@ Limits:
 - A git pull replaces files and drops the flag: re-flag after every pull.
 - Root ignores the flag.
 
+## Offline saves (`changes.py`, `offline.py`)
+
+The machine without the wheel still saves lists, trips and tasks (spec `docs/specs/2026-12-16-mac-offline-saves-design.md` in the vault; built 2026-12-19/20). Nothing in the code names the PC or the Mac: every name comes from the record and `peers.json`, so it works with the wheel on either machine.
+
+- **Recording** (`changes.py`): triggers on the in-scope tables (`IN_SCOPE`) write `hub_changes` rows per field; the holder's Hub runs `install()` at start. `hub_after` holds after-merge work.
+- **Live copy** (`offline.py`): `data/offline/<n>/live/` holds copies of the three files made with SQLite's backup call; `activate()` routes every open of the real files to the copy (`sqlite_helpers.resolve`). Waiting changes are the copy's `hub_changes` rows above `base.json`. Other tables in the copy are fenced with RAISE ABORT triggers.
+- **Which saves wait** (`routes.WAITS`): `/checklists/`, `/api/tasks/`, `/trips/api/trips`, `/trips/api/crew-packing/`, `/trips/api/reader-ticks/`. The save guard answers `X-Hub-Waiting`, and the page shows the toast. Side effects (calendar, wiki, planner, departures) run only on the holder: gated on `offline.writing()`.
+- **Sending** (`send_once`): POST `/wheel/peer/changes` with every file's base and the rows; the holder merges per file (`changes.merge`: later change wins per field, delete groups, send numbers so a resend never double-applies), runs `hub_after` (`run_after`), and answers with a fresh copy of each file it has changed; `_swap` puts that in place.
+- **Settling** (`settle`, run by `settle_if_holding()` from a before_request hook and the after-work turn): when this machine takes the wheel with a copy still here, the copy becomes real or its rows merge into the real file, then the folder goes.
+- **Showing it**: `/wheel/api/state` carries `offline` (`state()`, `waiting()`); the Wheel tab's waiting card, the bottom bar's "n waiting" and the toast read it. Settled lines drop off 24 h after the answer.
+- Tests: `tests/test_offline_changes.py` (merge rules), `tests/test_offline_saves.py` (sender, holder, swap, settle, state). Claude's own saves on the machine without the wheel: `pc` prints the fallback at exit 255 (working-rules.md).
+
 CLI: `python3 holds.py [--name|--json|write-record ...]`, `python3 fence.py flag|lift|check-wal`.

@@ -112,7 +112,9 @@
 
     // Delete: no confirm dialog (cheaper on the happy path); instead a soft-delete-style
     // undo via the toast, since the item is really gone from the DB the instant this fires.
-    const del = () => {
+    const del = (e) => {
+      // where he clicked, taken now: the toast opens there after the request comes back
+      const anchor = window.hubAnchor ? window.hubAnchor(e?.nativeEvent ? e.nativeEvent : e) : null;
       const items = S.active.items;
       const at = items.findIndex(i => i.id === item.id);
       if (at < 0) return;
@@ -135,7 +137,7 @@
               }
             })
             .catch(e => toast(`couldn't restore item — ${errMsg(e)}`));
-        });
+        }, anchor);
       }, e => toast(`couldn't delete item — ${errMsg(e)}`));
     };
 
@@ -506,16 +508,14 @@
             {cl.description ? <div className="cl-description">{cl.description}</div> : null}
           </div>
           <div className="cl-header-actions">
-            <button type="button" className="cl-btn" id="reset-btn" onClick={reset}>↺ Reset</button>
-            <button type="button" className="cl-btn cl-btn-danger" id="delete-cl-btn" onClick={delChecklist}>Delete</button>
+            <button type="button" className="hub-btn" id="reset-btn" onClick={reset}>↺ Reset</button>
+            <button type="button" className="hub-btn hub-btn--danger" id="delete-cl-btn" onClick={delChecklist}>Delete</button>
           </div>
         </div>
 
         <div className="cl-progress-bar-wrap">
           <div className="cl-progress-text">{`${checked} of ${total} checked${complete ? " — all done ✓" : ""}`}</div>
-          <div className="cl-progress-bar">
-            <div className={`cl-progress-fill${complete ? " complete" : ""}`} style={{ width: `${pct}%` }}></div>
-          </div>
+          <window.HubCharts.BarTrack value={pct} max={100} tone={complete ? "good" : undefined} className="cl-progress-bar" />
         </div>
 
         {sectionOrder.map(sec => <Section key={sec} name={sec} items={bySection[sec] || []} cid={cid} />)}

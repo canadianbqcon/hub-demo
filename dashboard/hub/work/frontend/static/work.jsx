@@ -4,16 +4,16 @@
    Data: /work/api/summary (earnings.db + work.db). Each section opens its own
    tab, /jc/#<tab id>. */
 
-const usd = (n) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const day = (s, o) => new Date(s + "T12:00:00").toLocaleDateString("en-US", o || { weekday: "short", month: "short", day: "numeric" });
+const usd = (n) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const day = (s, o) => new Date(`${s}T12:00:00`).toLocaleDateString("en-US", o || { weekday: "short", month: "short", day: "numeric" });
 const md = (s) => day(s, { month: "short", day: "numeric" });
-const clock = (s) => { let [h, m] = s.split(":").map(Number); const p = h < 12 ? "a" : "p"; h = h % 12 || 12; return h + (m ? ":" + String(m).padStart(2, "0") : "") + p; };
-const span = (u) => clock(u.start) + " – " + clock(u.end);
-const hrs = (n) => (Number.isInteger(n) ? n : +n.toFixed(1)) + " h";
+const clock = (s) => { let [h, m] = s.split(":").map(Number); const p = h < 12 ? "a" : "p"; h = h % 12 || 12; return h + (m ? `:${String(m).padStart(2, "0")}` : "") + p; };
+const span = (u) => `${clock(u.start)} – ${clock(u.end)}`;
+const hrs = (n) => `${Number.isInteger(n) ? n : +n.toFixed(1)} h`;
 
 function Slab({ title, meta, children, className }) {
   return (
-    <section className={"wx-slab " + (className || "")}>
+    <section className={`wx-slab ${className || ""}`}>
       <div className="wx-row"><p className="wx-k">{title}</p>{meta && <p className="wx-k">{meta}</p>}</div>
       {children}
     </section>
@@ -49,10 +49,10 @@ function WorkPage({ d }) {
           <Rows rows={d.up.map((u) => [day(u.date), span(u), hrs(u.hours)])} empty="No shifts in the next two weeks." />
         </Slab>
         <Slab title="Last paid shifts" meta="from stubs">
-          <Rows rows={d.paid.map((s) => [day(s.date), s.hours.toFixed(2) + " h", usd(s.total)])} empty="No pay stubs yet." />
+          <Rows rows={d.paid.map((s) => [day(s.date), `${s.hours.toFixed(2)} h`, usd(s.total)])} empty="No pay stubs yet." />
         </Slab>
         <Slab title="Board sections" meta="Juniper & Co" className="wx-tools">
-          {d.tools.map((x) => <a className="wx-tool" key={x[0]} href={"/jc/#" + x[2]}><span className="b">{x[0]}</span><span className="dim">{x[1]}</span><b>›</b></a>)}
+          {d.tools.map((x) => <a className="wx-tool" key={x[0]} href={`/jc/#${x[2]}`}><span className="b">{x[0]}</span><span className="dim">{x[1]}</span><b>›</b></a>)}
         </Slab>
       </div>
     </div>
@@ -64,7 +64,7 @@ function WorkApp() {
   const [err, setErr] = React.useState("");
   React.useEffect(() => {
     fetch("/work/api/summary")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then(setD)
       .catch((e) => setErr(String(e.message || e)));
   }, []);

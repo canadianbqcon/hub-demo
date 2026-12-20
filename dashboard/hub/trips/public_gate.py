@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 
-from flask import jsonify, make_response, redirect, render_template, request, session
+from flask import g, jsonify, make_response, redirect, render_template, request, session
 
 from . import api as trips_api
 from . import db as trips_db
@@ -74,10 +74,31 @@ def _guest_code() -> dict | None:
     if not code_id:
         return None
     row = trips_db.guest_code_by_id(code_id)
-    if not row or row.get("status") != "approved":
+    # A cookie issued before the guest's last Sign out carries an older epoch.
+    # Cookies from before migration 028 carry none and read as 0, the column's
+    # default, so the migration itself signed nobody out.
+    if (not row or row.get("status") != "approved"
+            or session.get("guest_epoch", 0) != (row.get("session_epoch") or 0)):
         session.pop("guest_code_id", None)
+        session.pop("guest_epoch", None)
+        session.pop("preview_slug", None)
+        session.pop("preview_name", None)
         return None
     return row
+
+
+# ── Admin: his own sign-in row is admin ───────────────────────────────────
+# His call 2026-12-12: "my account as a whole should just be admin". No device
+# cookie or passphrase; his four-digit code plus the gate's strike counter guard it.
+
+
+def _admin_flag():
+    # Fails closed: any error reading the row reads as not admin.
+    try:
+        g.trips_admin = _his_row() is not None
+    except Exception:
+        g.trips_admin = False
+    return None
 
 
 def _prefs_done(guest: dict) -> bool:
@@ -92,11 +113,17 @@ def _prefs_done(guest: dict) -> bool:
     ref = (guest.get("contact_slug") or "").strip()
     if not ref:
         return False
+    if trips_db.is_viewer_key(ref):
+        return True  # a view-only account owes no forms
     have = trips_db.prefs_for_refs([ref]).get(ref, {})
     return all(k in have for k in ("travel", "food"))
 
 
 def _allowed_trips() -> set[int]:
+    if g.get("trips_admin", False):
+        if slug := trips_api._preview_slug():
+            return trips_db.trips_for_slug(slug)
+        return {t["id"] for t in trips_db.list_trips()}
     guest = _guest_code()
     return trips_db.trips_for_slug(guest["contact_slug"]) if guest else set()
 
@@ -109,17 +136,50 @@ def _viewer_key() -> str:
     put someone first who was already allowed to see the trip. Ordering only:
     it hides nothing and reveals nothing on its own.
     """
+    if g.get("trips_admin", False):
+        return trips_api._preview_slug()
     guest = _guest_code()
     return (guest or {}).get("contact_slug") or ""
 
 
+def _guest_write() -> bool:
+    return any(m == request.method and rx.match(request.path) for m, rx in _pa._GUEST_WRITES)
+
+
+def _crew_rate_limit():
+    """600 writes and 20 imports an hour per member, on the listed guest writes only.
+    Runs after _gate, so a locked or off-trip request is refused before it counts."""
+    if g.get("trips_admin", False) or not _guest_write():
+        return None
+    key = _viewer_key()
+    if _pa._IMPORT_POST.match(request.path):
+        if _too_many(_pa._CREW_IMPORTS, key, _pa._CREW_IMPORT_LIMIT, _pa._CREW_WINDOW):
+            return jsonify({"error": "too many imports this hour, try later"}), 429
+    if _too_many(_pa._CREW_WRITES, key, _pa._CREW_WRITE_LIMIT, _pa._CREW_WINDOW):
+        return jsonify({"error": "too many changes this hour, try later"}), 429
+    if _pa._IMPORT_POST.match(request.path):
+        _record(_pa._CREW_IMPORTS, key)
+    _record(_pa._CREW_WRITES, key)
+    return None
+
+
 def _read_only_gate():
+    if request.path.startswith("/marks/") and request.path not in _pa._ADMIN_MARKS:
+        return {"error": "not found"}, 404
+    if g.get("trips_admin", False):
+        return None
     # Withheld first. Method-checking first would answer a DELETE to a
     # withheld path with 405, which confirms the route exists.
     if request.path.startswith(_pa._WITHHELD_PREFIXES):
         return {"error": "not found"}, 404
+    # A view-only account writes nothing a friend may; /gate stays open so another code can be typed.
+    # Method first, so a page load costs no extra query.
+    if (request.method not in ("GET", "HEAD", "OPTIONS") and request.path != "/gate"
+            and trips_db.is_viewer_key(_viewer_key())):
+        return {"error": "read-only"}, 405
     if (request.method not in ("GET", "HEAD", "OPTIONS") and request.path not in _pa._WRITABLE_PATHS
-            and not (request.method == "POST" and _pa._INTAKE_POST.match(request.path))):
+            and not (request.method == "POST" and _pa._INTAKE_POST.match(request.path))
+            and not _guest_write()):
         return {"error": "read-only"}, 405
     return None
 
@@ -144,13 +204,16 @@ def _gate():
     # held on the form is here, and the panel saying otherwise is how a guest
     # stuck on it looks like a guest who wandered off. Throttled in SQL, so
     # the page's own API calls do not each cost a write.
-    trips_db.touch_guest_code(guest["id"], _pa._SEEN_THROTTLE_MINUTES)
+    if not _pa._locked_copy():
+        trips_db.touch_guest_code(guest["id"], _pa._SEEN_THROTTLE_MINUTES)
     # Forms before the board. The wall itself, its check, and the assets it
     # loads are exempt or there would be nowhere to satisfy it from. The
     # board's own API is held back too: leaving it reachable would mean the
     # page redirects while its data still loads, which is not a gate, it is
     # a flicker.
-    if not request.path.startswith(_pa._PREFS_EXEMPT) and not _prefs_done(guest):
+    # Admin is not a guest owing forms: the Hub never asks him for them.
+    if (not g.get("trips_admin", False) and not request.path.startswith(_pa._PREFS_EXEMPT)
+            and not _prefs_done(guest)):
         if request.path.startswith("/trips/api/"):
             return jsonify({"error": "preferences incomplete"}), 403
         return redirect("/gate/prefs")
@@ -205,11 +268,15 @@ def gate_submit():
     _pa._FAILS.pop(ip, None)
     session.permanent = True
     session["guest_code_id"] = row["id"]
+    session["guest_epoch"] = row.get("session_epoch") or 0
     # Unconditional: every unlock through this door is a real person typing a
     # real code, so last_seen means what it says. Sam's "view as" does not
     # come through here at all — it is a preview on Hub (trips/api.py), which
     # never touches this process or this row.
     trips_db.touch_guest_code(row["id"])
+    # A View as belongs to the identity that started it.
+    session.pop("preview_slug", None)
+    session.pop("preview_name", None)
     # Where the code drops you. Straight onto the board unless this person
     # owes answers — a missing form, or (the case nothing used to catch) a
     # submitted one holding values the questions no longer offer. Then the
@@ -217,11 +284,21 @@ def gate_submit():
     # is already here. It is a redirect, not a lock: _gate still lets a filled
     # form through, so somebody at the airport can leave the wall and read the
     # board. Notify, not block.
+    return jsonify({"ok": True, "next": _next_for(row)})
+
+
+def _next_for(row) -> str:
+    if row.get("contact_slug") == trips_api.ME_SLUG:
+        return "/trips/"  # admin owes no forms
+    if trips_db.is_viewer_key(row.get("contact_slug")):
+        return "/trips/"  # nor does a view-only account
     state = trips_api.prefs_state(row.get("contact_slug") or "")
-    return jsonify({
-        "ok": True,
-        "next": "/gate/prefs" if state["needs_attention"] else "/trips/",
-    })
+    return "/gate/prefs" if state["needs_attention"] else "/trips/"
+
+
+def _his_row() -> dict | None:
+    row = _guest_code()
+    return row if row and row.get("contact_slug") == trips_api.ME_SLUG else None
 
 
 def gate_prefs():
@@ -237,6 +314,8 @@ def gate_prefs():
     guest = _guest_code()
     if not guest:
         return redirect("/gate")
+    if trips_db.is_viewer_key(guest.get("contact_slug")):
+        return redirect("/trips/")  # no forms, no card, no details to edit
     return make_response(render_template(
         "account.html",
         state=trips_api.prefs_state(guest.get("contact_slug") or "", guest.get("name") or ""),
@@ -299,7 +378,17 @@ def gate_logout():
     # A GET so the topbar can be a plain link. Worst case someone is tricked
     # into being signed out of a friends-only itinerary and types four digits
     # again; that is not worth a form and a token.
+    # Bump the epoch first: popping the cookie alone leaves any copy of it alive.
+    # Only for a click from this site or a typed URL: a link on another site
+    # signs out this browser and leaves the guest's other devices alone.
+    # /gate/out (account page, intake form) is this same function.
+    guest = _guest_code()
+    if guest and request.headers.get("Sec-Fetch-Site") in (None, "same-origin", "none"):
+        trips_db.end_guest_sessions(guest["id"])
     session.pop("guest_code_id", None)
+    session.pop("guest_epoch", None)
+    session.pop("preview_slug", None)
+    session.pop("preview_name", None)
     return redirect("/gate")
 
 
@@ -336,7 +425,3 @@ def gate_request():
     # he approves, where telling him costs nothing.
     return jsonify({"ok": True})
 
-
-def gate_out():
-    session.pop("guest_code_id", None)
-    return redirect("/gate")

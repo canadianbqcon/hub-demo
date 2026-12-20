@@ -10,6 +10,7 @@ call time, same as `db._conn`/`db._row*`.
 from __future__ import annotations
 
 import re
+import sqlite3
 
 from . import db
 
@@ -101,7 +102,11 @@ def packing_ticks(trip_id: int) -> set[tuple[int, int]]:
 
 
 def set_packing_tick(trip_id: int, list_id: int, item_id: int, on: bool) -> None:
+    """A gone trip raises LookupError (the routes answer 404), like the reader ticks."""
     with db._conn() as conn:
+        _write_lock(conn)
+        if not _trip_live(conn, trip_id):
+            raise LookupError("trip not found")
         if on:
             conn.execute(
                 "INSERT OR IGNORE INTO packing_ticks (trip_id, list_id, item_id) VALUES (?,?,?)",
@@ -322,3 +327,346 @@ def get_activity(activity_id: int, trip_id: int) -> dict | None:
             "SELECT * FROM activities WHERE id=? AND trip_id=?", (activity_id, trip_id)
         ).fetchone()
     return db._row(row) if row else None
+
+
+# ── Crew packing (migration 029) ──────────────────────────────────────────────
+# A crew member's lists belong to the person (member_key = contact slug, or
+# '@host' for Sam), packed ticks belong to the trip. Every statement below
+# names `member_key = ?` itself, items through a join on their list, so an id
+# that is not the owner's matches no row and the helper answers None or 0.
+
+_ITEM_CAPS = {"text": 200, "qty": 40, "note": 500, "section": 120}
+_NAME_CAP = 120
+_KEY_CAP = 120
+_VALUE_CAP = 500
+_OWNED_ITEM = (
+    "list_id IN (SELECT id FROM crew_packing_list WHERE member_key = ?)"
+)
+
+
+def _write_lock(conn) -> None:
+    """Take the write lock before a read-then-write, so two threads cannot both
+    pass the read. A no-op when a transaction is already open."""
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+
+
+def _clip(value, cap: int) -> str:
+    return ("" if value is None else str(value)).strip()[:cap]
+
+
+def _name(name) -> str:
+    out = _clip(name, _NAME_CAP)
+    if not out:
+        raise ValueError("a list needs a name")
+    return out
+
+
+def crew_lists(member_key: str, trip_id: int) -> list[dict]:
+    with db._conn() as conn:
+        lists = [
+            {"id": r["id"], "name": r["name"], "items": []}
+            for r in conn.execute(
+                "SELECT id, name FROM crew_packing_list WHERE member_key = ?"
+                " ORDER BY position, id", (member_key,))
+        ]
+        by_id = {l["id"]: l for l in lists}
+        for r in conn.execute(
+            "SELECT i.id, i.list_id, i.text, i.qty, i.note, i.section,"
+            "       t.item_id IS NOT NULL AS checked"
+            "  FROM crew_packing_item i"
+            "  JOIN crew_packing_list l ON l.id = i.list_id"
+            "  LEFT JOIN crew_packing_tick t ON t.item_id = i.id AND t.trip_id = ?"
+            " WHERE l.member_key = ? ORDER BY i.position, i.id", (trip_id, member_key)):
+            by_id[r["list_id"]]["items"].append({
+                "id": r["id"], "text": r["text"], "qty": r["qty"], "note": r["note"],
+                "section": r["section"], "checked": bool(r["checked"]),
+            })
+    return lists
+
+
+def crew_list_create(member_key: str, name: str) -> dict:
+    name = _name(name)
+    with db._conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO crew_packing_list (member_key, name, position)"
+            " VALUES (?, ?, (SELECT COALESCE(MAX(position) + 1, 0)"
+            "                  FROM crew_packing_list WHERE member_key = ?))",
+            (member_key, name, member_key))
+    return {"id": cur.lastrowid, "name": name, "items": []}
+
+
+def crew_import(member_key: str, lists: list[tuple[str, list[dict]]]) -> list[int]:
+    """Write imported (name, items) lists in one transaction: all land or none. Returns the new list ids."""
+    out = []
+    with db._conn() as conn:
+        base = conn.execute(
+            "SELECT COALESCE(MAX(position) + 1, 0) FROM crew_packing_list WHERE member_key = ?",
+            (member_key,)).fetchone()[0]
+        for n, (name, items) in enumerate(lists):
+            name = _name(name)
+            lid = conn.execute(
+                "INSERT INTO crew_packing_list (member_key, name, position) VALUES (?, ?, ?)",
+                (member_key, name, base + n)).lastrowid
+            rows = []
+            for pos, i in enumerate(items):
+                text = _clip(i.get("text"), _ITEM_CAPS["text"])
+                if not text:
+                    raise ValueError("an item needs text")
+                rows.append((lid, text, _clip(i.get("note"), _ITEM_CAPS["note"]),
+                             _clip(i.get("section"), _ITEM_CAPS["section"]), pos))
+            conn.executemany(
+                "INSERT INTO crew_packing_item (list_id, text, note, section, position)"
+                " VALUES (?, ?, ?, ?, ?)", rows)
+            out.append(lid)
+    return out
+
+
+def crew_list_rename(member_key: str, lid: int, name: str) -> dict | None:
+    name = _name(name)
+    with db._conn() as conn:
+        cur = conn.execute(
+            "UPDATE crew_packing_list SET name = ? WHERE id = ? AND member_key = ?",
+            (name, lid, member_key))
+    return {"id": lid, "name": name} if cur.rowcount else None
+
+
+def crew_list_delete(member_key: str, lid: int) -> int:
+    with db._conn() as conn:
+        cur = conn.execute(
+            "DELETE FROM crew_packing_list WHERE id = ? AND member_key = ?",
+            (lid, member_key))
+    return cur.rowcount
+
+
+def _item_row(conn, member_key: str, iid: int) -> dict | None:
+    r = conn.execute(
+        "SELECT id, text, qty, note, section FROM crew_packing_item"
+        f" WHERE id = ? AND {_OWNED_ITEM}", (iid, member_key)).fetchone()
+    return dict(r) if r else None
+
+
+def crew_item_add(member_key: str, lid: int, text, qty=None, note=None, section=None) -> dict | None:
+    text = _clip(text, _ITEM_CAPS["text"])
+    if not text:
+        raise ValueError("an item needs text")
+    vals = (text, _clip(qty, _ITEM_CAPS["qty"]), _clip(note, _ITEM_CAPS["note"]),
+            _clip(section, _ITEM_CAPS["section"]))
+    with db._conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO crew_packing_item (list_id, text, qty, note, section, position)"
+            " SELECT l.id, ?, ?, ?, ?,"
+            "        (SELECT COALESCE(MAX(position) + 1, 0)"
+            "           FROM crew_packing_item WHERE list_id = l.id)"
+            "   FROM crew_packing_list l WHERE l.id = ? AND l.member_key = ?",
+            (*vals, lid, member_key))
+        if not cur.rowcount:
+            return None
+    return {"id": cur.lastrowid, "text": vals[0], "qty": vals[1], "note": vals[2],
+            "section": vals[3], "checked": False}
+
+
+def crew_item_update(member_key: str, iid: int, **fields) -> dict | None:
+    sets = {k: _clip(v, _ITEM_CAPS[k]) for k, v in fields.items() if k in _ITEM_CAPS}
+    if "text" in sets and not sets["text"]:
+        raise ValueError("an item needs text")
+    with db._conn() as conn:
+        if sets:
+            conn.execute(
+                f"UPDATE crew_packing_item SET {', '.join(f'{k} = ?' for k in sets)}"
+                f" WHERE id = ? AND {_OWNED_ITEM}", (*sets.values(), iid, member_key))
+        return _item_row(conn, member_key, iid)
+
+
+def crew_item_delete(member_key: str, iid: int) -> int:
+    with db._conn() as conn:
+        cur = conn.execute(
+            f"DELETE FROM crew_packing_item WHERE id = ? AND {_OWNED_ITEM}", (iid, member_key))
+    return cur.rowcount
+
+
+def crew_tick(member_key: str, trip_id: int, iid: int, on: bool) -> bool | None:
+    """Tick or untick one item for one trip. None when the item is not the
+    owner's, or the trip does not exist."""
+    with db._conn() as conn:
+        if not _item_row(conn, member_key, iid):
+            return None
+        if on:
+            try:
+                conn.execute(
+                    "INSERT OR IGNORE INTO crew_packing_tick (trip_id, item_id) VALUES (?, ?)",
+                    (trip_id, iid))
+            except sqlite3.IntegrityError:
+                return None
+        else:
+            conn.execute(
+                "DELETE FROM crew_packing_tick WHERE trip_id = ? AND item_id = ?", (trip_id, iid))
+    return bool(on)
+
+
+def crew_reset(member_key: str, trip_id: int, lid: int) -> int:
+    """Clear this trip's ticks on one of the owner's lists; the count cleared."""
+    with db._conn() as conn:
+        cur = conn.execute(
+            "DELETE FROM crew_packing_tick WHERE trip_id = ? AND item_id IN"
+            " (SELECT i.id FROM crew_packing_item i"
+            "    JOIN crew_packing_list l ON l.id = i.list_id"
+            "   WHERE l.id = ? AND l.member_key = ?)", (trip_id, lid, member_key))
+    return cur.rowcount
+
+
+def crew_seed_once(member_key: str, starter: list[dict]) -> bool:
+    """Write the starter lists the first time a person is seen, never again.
+
+    The marker insert and the lists share one transaction and the lists are
+    written only if the marker insert landed, so two first loads at once write
+    one starter between them.
+    """
+    with db._conn() as conn:
+        if not conn.execute(
+            "INSERT OR IGNORE INTO crew_packing_seeded (member_key) VALUES (?)",
+            (member_key,)).rowcount:
+            return False
+        base = conn.execute(
+            "SELECT COALESCE(MAX(position) + 1, 0) FROM crew_packing_list WHERE member_key = ?",
+            (member_key,)).fetchone()[0]
+        for n, lst in enumerate(starter):
+            lid = conn.execute(
+                "INSERT INTO crew_packing_list (member_key, name, position) VALUES (?, ?, ?)",
+                (member_key, lst["name"], base + n)).lastrowid
+            conn.executemany(
+                "INSERT INTO crew_packing_item (list_id, text, position) VALUES (?, ?, ?)",
+                [(lid, t, i) for i, t in enumerate(lst["items"])])
+    return True
+
+
+# Sam's per-trip opt-in of Beach, Snowboarding or Rave (a checklists.db id,
+# so no FK on list_id; a row for a deleted list matches nothing).
+
+def optional_on(trip_id: int) -> set[int]:
+    with db._conn() as conn:
+        return {r[0] for r in conn.execute(
+            "SELECT list_id FROM packing_optional_on WHERE trip_id = ?", (trip_id,))}
+
+
+def set_optional(trip_id: int, lid: int, on: bool) -> None:
+    with db._conn() as conn:
+        _write_lock(conn)
+        if not _trip_live(conn, trip_id):
+            raise LookupError("trip not found")
+        if on:
+            conn.execute(
+                "INSERT OR IGNORE INTO packing_optional_on (trip_id, list_id) VALUES (?, ?)",
+                (trip_id, lid))
+        else:
+            conn.execute(
+                "DELETE FROM packing_optional_on WHERE trip_id = ? AND list_id = ?",
+                (trip_id, lid))
+
+
+def optional_carry(trip_id: int, ids) -> int:
+    """Fill the trip's opt-ins from the browser's old picks, only while the
+    trip has none. Returns how many rows were written."""
+    ids = {int(i) for i in ids}
+    with db._conn() as conn:
+        _write_lock(conn)
+        if not ids or not _trip_live(conn, trip_id) or conn.execute(
+                "SELECT 1 FROM packing_optional_on WHERE trip_id = ?", (trip_id,)).fetchone():
+            return 0   # a gone trip writes nothing, so the page's carry never retries into a 500
+        conn.executemany(
+            "INSERT INTO packing_optional_on (trip_id, list_id) VALUES (?, ?)",
+            [(trip_id, i) for i in ids])
+    return len(ids)
+
+
+# Day-of and hallmark ticks per person: scope is 'dayof:<sel>' or 'hallmark'.
+
+def reader_ticks(trip_id: int, member_key: str) -> dict:
+    out: dict = {}
+    with db._conn() as conn:
+        for r in conn.execute(
+            "SELECT scope, key, value FROM reader_ticks WHERE trip_id = ? AND member_key = ?",
+            (trip_id, member_key)):
+            out.setdefault(r["scope"], {})[r["key"]] = r["value"]
+    return out
+
+
+def _tick_args(scope, key, value) -> tuple[str, str, str]:
+    if not isinstance(scope, str) or not isinstance(key, str) or not scope or not key:
+        raise ValueError("scope and key must be non-empty text")
+    if value is True:
+        value = "1"
+    if not isinstance(value, str):
+        raise ValueError("value must be text")
+    if len(scope) > _KEY_CAP or len(key) > _KEY_CAP:
+        raise ValueError(f"scope and key are capped at {_KEY_CAP} characters")
+    if len(value) > _VALUE_CAP:
+        raise ValueError(f"value is capped at {_VALUE_CAP} characters")
+    return scope, key, value
+
+
+def _trip_live(conn, trip_id: int) -> bool:
+    return conn.execute("SELECT 1 FROM trips WHERE id = ?", (trip_id,)).fetchone() is not None
+
+
+def set_reader_tick(trip_id: int, member_key: str, scope: str, key: str, value) -> None:
+    """Save one tick; a value of None deletes it. A gone trip raises LookupError
+    either way (the lock closes the gap between the check and the write)."""
+    if value is None:
+        _tick_args(scope, key, "")
+    else:
+        scope, key, value = _tick_args(scope, key, value)
+    with db._conn() as conn:
+        _write_lock(conn)
+        if not _trip_live(conn, trip_id):
+            raise LookupError("trip not found")
+        if value is None:
+            conn.execute(
+                "DELETE FROM reader_ticks WHERE trip_id = ? AND member_key = ?"
+                " AND scope = ? AND key = ?", (trip_id, member_key, scope, key))
+            return
+        conn.execute(
+            "INSERT INTO reader_ticks (trip_id, member_key, scope, key, value)"
+            " VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT (trip_id, member_key, scope, key)"
+            " DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+            (trip_id, member_key, scope, key, value))
+
+
+def reader_carry(trip_id: int, member_key: str, payload: dict) -> list[str]:
+    """Merge a browser's pre-server ticks, `{scope: {key: value}}`, into the server.
+
+    Each key the server lacks for this owner, trip and scope is added; a key it
+    already holds keeps the server's value. So a retry is harmless and no live
+    PUT can turn the carry into a no-op (2026-12-10, his pick over "first
+    device wins", which a tick landing before the carry silently voided). Cost:
+    a stale device can bring back a tick undone elsewhere. Returns the scopes
+    that gained a row. A bad entry (key or value over its cap, wrong type) is
+    skipped, not refused: a refusal would repeat on every load and never land.
+    """
+    clean = {}
+    for scope, ticks in (payload or {}).items():
+        if not isinstance(ticks, dict):
+            continue
+        clean[scope] = []
+        for k, v in ticks.items():
+            if v is None:
+                continue
+            try:
+                clean[scope].append(_tick_args(scope, k, v))
+            except (ValueError, TypeError):
+                continue
+    written = []
+    with db._conn() as conn:
+        _write_lock(conn)
+        if not _trip_live(conn, trip_id):   # the trip is gone: nothing to carry into, and no retry loop
+            return []
+        for scope, rows in clean.items():
+            before = conn.total_changes
+            conn.executemany(
+                "INSERT OR IGNORE INTO reader_ticks (trip_id, member_key, scope, key, value)"
+                " VALUES (?, ?, ?, ?, ?)",
+                [(trip_id, member_key, s, k, v) for s, k, v in rows])
+            if conn.total_changes > before:
+                written.append(scope)
+    return written

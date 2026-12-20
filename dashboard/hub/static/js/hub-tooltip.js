@@ -4,7 +4,7 @@
    moves to data-hub-tip so the grey browser box never opens, and goes back when the tip hides, so the
    title stays the element's accessible name and any code reading .title still finds it.
    Styles: components.css "hub tooltip". */
-(function () {
+(() => {
   if (window.__hubTip) return; window.__hubTip = true;
   var DELAY = 250, GAP = 8, M = 8;
   var tip = null, cur = null, timer = 0, holdTimer = 0;
@@ -27,7 +27,7 @@
     if (s) { t.setAttribute("data-hub-tip", s); t.removeAttribute("title"); }
   }
   function restore(t) {
-    if (t && t.hasAttribute("data-hub-tip")) {
+    if (t?.hasAttribute("data-hub-tip")) {
       if (!t.getAttribute("title")) t.setAttribute("title", t.getAttribute("data-hub-tip"));
       t.removeAttribute("data-hub-tip");
     }
@@ -38,7 +38,7 @@
     var y = Math.max(M, side === "above" ? above : below);
     var x = Math.max(M, Math.min(r.left + r.width / 2 - w / 2, vw - w - M));
     tip.dataset.side = side;
-    tip.style.left = Math.round(x) + "px"; tip.style.top = Math.round(y) + "px";
+    tip.style.left = `${Math.round(x)}px`; tip.style.top = `${Math.round(y)}px`;
   }
   function show(t) {
     var text = t.getAttribute("data-hub-tip");
@@ -53,39 +53,39 @@
   }
   function arm(t, wait) {
     if (t === cur) return;
-    var was = tip && tip.classList.contains("on");
+    var was = tip?.classList.contains("on");
     hide(); cur = t; stash(t);
     if (was || !wait) show(t); // moving between targets: no second wait
-    else timer = setTimeout(function () { show(t); }, wait);
+    else timer = setTimeout(() => { show(t); }, wait);
   }
 
-  document.addEventListener("pointerover", function (e) {
+  document.addEventListener("pointerover", (e) => {
     if (e.pointerType === "touch") return;
     var t = target(e.target);
     if (t) arm(t, DELAY); else if (cur) hide();
   });
-  document.addEventListener("pointerout", function (e) {
+  document.addEventListener("pointerout", (e) => {
     if (!cur || e.pointerType === "touch") return;
     var to = e.relatedTarget;
     if (!to || !cur.contains(to)) { if (!(to && target(to))) hide(); }
   });
-  document.addEventListener("focusin", function (e) {
+  document.addEventListener("focusin", (e) => {
     var t = target(e.target);
-    if (t && e.target.matches && e.target.matches(":focus-visible")) arm(t, 0);
+    if (t && e.target.matches?.(":focus-visible")) arm(t, 0);
   });
-  document.addEventListener("focusout", function () { if (cur && !cur.matches(":hover")) hide(); });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape") hide(); });
+  document.addEventListener("focusout", () => { if (cur && !cur.matches(":hover")) hide(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
   // phone: press and hold shows it; the next touch, a scroll or 3 s hides it
-  document.addEventListener("pointerdown", function (e) {
+  document.addEventListener("pointerdown", (e) => {
     if (e.pointerType !== "touch") { hide(); return; }
     hide();
     var t = target(e.target); if (!t) return;
-    holdTimer = setTimeout(function () {
+    holdTimer = setTimeout(() => {
       cur = t; stash(t); show(t);
       timer = setTimeout(hide, 3000);
     }, 450);
   });
-  document.addEventListener("pointerup", function (e) { if (e.pointerType === "touch") clearTimeout(holdTimer); });
+  document.addEventListener("pointerup", (e) => { if (e.pointerType === "touch") clearTimeout(holdTimer); });
   addEventListener("scroll", hide, true);
   addEventListener("blur", hide);
 })();

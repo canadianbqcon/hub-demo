@@ -7,6 +7,18 @@
       "enabled": true
     },
     {
+      "job": "forge-purposes",
+      "description": "Copies Sam's Workbench grades into the Forge purpose book, posts the next grading card and flags entries a patch changed",
+      "time": "*:20",
+      "enabled": true
+    },
+    {
+      "job": "chess-refresh",
+      "description": "Pulls new chess.com games, runs Stockfish on them and refreshes the weak spots on /chess/",
+      "time": "05:00",
+      "enabled": true
+    },
+    {
       "job": "music-pull",
       "description": "Copies your Spotify playlists into the music library and logs changes",
       "time": "06:00",
@@ -97,6 +109,36 @@
       "enabled": true
     },
     {
+      "job": "ups-track",
+      "description": "Reads UPS tracking pages and marks open UPS orders delivered with the real day",
+      "time": "07:00",
+      "enabled": true
+    },
+    {
+      "job": "ups-track",
+      "description": "Reads UPS tracking pages and marks open UPS orders delivered with the real day",
+      "time": "11:00",
+      "enabled": true
+    },
+    {
+      "job": "ups-track",
+      "description": "Reads UPS tracking pages and marks open UPS orders delivered with the real day",
+      "time": "15:00",
+      "enabled": true
+    },
+    {
+      "job": "ups-track",
+      "description": "Reads UPS tracking pages and marks open UPS orders delivered with the real day",
+      "time": "19:00",
+      "enabled": true
+    },
+    {
+      "job": "ups-track",
+      "description": "Reads UPS tracking pages and marks open UPS orders delivered with the real day",
+      "time": "23:00",
+      "enabled": true
+    },
+    {
       "job": "vault-map-refresh",
       "description": "Rebuilds the Vault Map so it matches the current vault and code",
       "time": "06:00",
@@ -107,6 +149,11 @@
       "description": "Reopens the Claude five-hour usage window the moment the old one expires",
       "enabled": true,
       "weekly_stand_down": 95
+    },
+    {
+      "job": "limit-wake",
+      "description": "Restarts the Claude tabs a usage limit stopped, right after the five-hour window resets",
+      "enabled": true
     },
     {
       "job": "news-poll",
@@ -219,6 +266,12 @@
       "enabled": true
     },
     {
+      "job": "code-mode-track",
+      "description": "Measures Code Mode sessions against normal ones; parks new error kinds and a weekly review",
+      "time": "06:00",
+      "enabled": true
+    },
+    {
       "job": "transit-reload",
       "description": "Downloads fresh subway, bus and rail timetables and reloads the route finder when any changed",
       "time": "04:00",
@@ -246,6 +299,23 @@
       ]
     },
     {
+      "skill": "/trip-briefing",
+      "description": "Researches and saves a region briefing for the next upcoming trip that has none, and re-checks each briefing once two weeks before departure",
+      "time": "23:45",
+      "enabled": true,
+      "timeout_seconds": 10800,
+      "allowed_tools": [
+        "WebSearch",
+        "WebFetch",
+        "Agent",
+        "Read(//app/demo-vault/.claude/skills/**)",
+        "Read(//app/demo-vault/.pending/research-runs/**)",
+        "Edit(//app/demo-vault/.pending/research-runs/**)",
+        "Bash(python3 \"{code}/dashboard/hub/trips/briefing.py\" *)",
+        "Bash(python3 \"/app/demo-vault/.claude/skills/research-max/references/reddit-arctic.py\" *)"
+      ]
+    },
+    {
       "job": "demo-views",
       "description": "Checks the public hub-demo repo for new visitors and pushes them to your phone",
       "time": "09:00",
@@ -265,11 +335,8 @@
     },
     {
       "skill": "/before-you-go",
-      "description": "Researches the coming week's events with no bring or prep lines and writes them in, for the Today card",
+      "description": "Daily: researches the coming week's events with no bring or prep lines and writes them in, for the Today card (events already checked are skipped)",
       "time": "22:00",
-      "days": [
-        "sun"
-      ],
       "enabled": true,
       "timeout_seconds": 1800,
       "allowed_tools": [

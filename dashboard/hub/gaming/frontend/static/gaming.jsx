@@ -4,17 +4,18 @@
    Data: /gaming/api/summary. */
 
 const MARKS = { league: "/gaming/static/lol.svg", tft: "/gaming/static/tft.svg", cs2: "/gaming/static/cs2o.svg",
-  clash: "/clash/static/icons/coc-logo.png", idleslayer: "/gaming/static/idleslayer-logo.png" };
+  clash: "/clash/static/icons/coc-logo.png", idleslayer: "/gaming/static/idleslayer-logo.png",
+  chess: "/gaming/static/chess-pawn.png" };
 
 function Go({ launch, band }) {
   if (!launch) return null;
-  return <a className={"gx-go" + (band ? " on-band" : "")} href={launch[1]}>{launch[0]} <b>›</b></a>;
+  return <a className={`hub-btn gx-go${band ? " on-band" : ""}`} href={launch[1]}>{launch[0]} <b>›</b></a>;
 }
 
 function Band({ g }) {
   return (
-    <section className={"gb g-" + g.id}>
-      <img className={"gm gm-" + g.id} src={MARKS[g.id]} alt={g.name} />
+    <section className={`gb g-${g.id}`}>
+      <img className={`gm gm-${g.id}`} src={MARKS[g.id]} alt={g.name} />
       <div className="gb-id"><h2>{g.name}</h2><p>{g.sub}</p></div>
       <div className="gb-n">
         {g.headline && <div className={g.headline.img ? "has-img" : ""}>
@@ -30,17 +31,18 @@ function Band({ g }) {
 
 function ModuleList({ g }) {
   return (
-    <section className={"gx-slab g-" + g.id}>
+    <section className={`gx-slab g-${g.id}`}>
       <div className="gx-hd">
-        <p className="k">{g.name}</p>
         <p className="k">{g.count} {g.count === 1 ? "module" : "modules"}</p>
       </div>
       <ul className="gx-l">
         {g.modules.map((m) => (
           <li key={m.url}>
-            <a className="b" href={m.url}>{m.title}</a>
-            {m.stat && <span className="t">{m.stat}</span>}
-            <span className="d">{m.desc}</span>
+            <a href={m.url}>
+              <span className="b">{m.title}</span>
+              {m.stat && <span className="t">{m.stat}</span>}
+              <span className="d">{m.desc}</span>
+            </a>
           </li>
         ))}
       </ul>
@@ -68,7 +70,7 @@ function GamingApp() {
   const [err, setErr] = React.useState("");
   React.useEffect(() => {
     fetch("/gaming/api/summary")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then(setD)
       .catch((e) => setErr(String(e.message || e)));
   }, []);

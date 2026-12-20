@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import threading
+from datetime import date
 from pathlib import Path
 
 from sqlite_helpers import apply_pragmas, connect as sqlite_connect, row as _row, rows as _rows
@@ -26,10 +28,15 @@ _cache_path: Path | None = None
 _MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "db" / "migrations"
 _MIGRATION_FILENAME_RE = re.compile(r"^(\d{3})_([a-z0-9_-]+)\.sql$")
 _MARKER_TABLE = {"news": "sources", "news-cache": "items", "automations": "gmail_item", "mail": "account", "notify": "notification", "conductor": "items"}
-# Gitignored, per-machine and rebuildable, so it also takes its later migrations
-# here: the Mac's copy would otherwise fail every grouping call on a missing
-# table until someone ran migrate.py there. Tracked dbs keep migrate.py's backups.
-_SELF_MIGRATING = {"news-cache", "notify", "conductor"}
+# Gitignored and per-machine, so each also takes its later migrations here: the
+# Mac's copy would otherwise fail (mail sync on a missing column, grouping on a
+# missing table) until someone ran migrate.py there by hand. Tracked dbs travel
+# with git, so they stay on migrate.py.
+_SELF_MIGRATING = {"news-cache", "notify", "conductor", "mail", "automations"}
+# ponytail: one lock per process; two processes (Hub plus a CLI run) opening the
+# same db in the first second after a pull can still race, and the loser's
+# connect raises once. Add a file lock if that ever shows up in a log.
+_schema_lock = threading.Lock()
 
 
 def _migration_files(module: str) -> list[tuple[int, str, Path]]:
@@ -55,11 +62,10 @@ def _ensure_schema(db_path: Path, module: str) -> None:
     """Self-heal: apply `module`'s migrations if its marker table is missing
     (a fresh db, or news-cache.db deleted/rebuilt -- gitignored, spec posture
     is "rebuilt on next poll"). A no-op once the marker table exists, so an
-    already-migrated live db is untouched (news-cache excepted, see
-    _SELF_MIGRATING); bringing a schema up to a LATER
-    migration once tables already exist is still `db/migrate.py up`'s job,
-    not this -- see that script for the full apply/backup/guard machinery
-    this deliberately does not reuse for a startup-time path.
+    already-migrated live db is untouched, except the gitignored per-machine
+    dbs in _SELF_MIGRATING, which also take any migration newer than their
+    last (after one pre-migration backup). Tracked dbs stay on `db/migrate.py
+    up` for that, with its full apply/backup/guard machinery.
 
     Writes the same schema_migrations bookkeeping db/migrate.py itself reads,
     so `python db/migrate.py current <module>` stays accurate afterward.
@@ -71,6 +77,13 @@ def _ensure_schema(db_path: Path, module: str) -> None:
     key = (str(db_path), module)
     if key in _schema_ok and db_path.exists():
         return
+    with _schema_lock:  # Hub threads all connect at startup; one applies, the rest wait
+        if key in _schema_ok and db_path.exists():
+            return
+        _apply_schema(db_path, module, key)
+
+
+def _apply_schema(db_path: Path, module: str, key: tuple[str, str]) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
     apply_pragmas(conn)  # warehouse PRAGMA baseline
@@ -89,9 +102,18 @@ def _ensure_schema(db_path: Path, module: str) -> None:
             _schema_ok.add(key)
             return
         floor = max(applied) if exists else 0  # existing db: only migrations newer than its last one
-        for version, label, path in _migration_files(module):
-            if version in applied or version <= floor:
-                continue
+        pending = [m for m in _migration_files(module) if m[0] not in applied and m[0] > floor]
+        if exists and pending:  # automations.db holds rules and decisions: keep the pre-upgrade copy
+            # warehouse-contract name (db/migrate.py backup_db): gitignored, one kept per db
+            stamp = f"{pending[0][0]:03d}-{date.today().isoformat()}"
+            bak_path = db_path.with_name(f"{db_path.name}.bak-pre-migration-{stamp}")
+            bak = sqlite3.connect(str(bak_path))
+            conn.backup(bak)
+            bak.close()
+            for old in db_path.parent.glob(f"{db_path.name}.bak-pre-migration-*"):
+                if old != bak_path:
+                    old.unlink()
+        for version, label, path in pending:
             up_sql = _migration_up_sql(path)
             if up_sql:
                 conn.executescript(up_sql)
@@ -133,7 +155,7 @@ def _cache():
 
 _SOURCE_FIELDS = {
     "name", "url", "kind", "section", "lane", "lean",
-    "factual", "owner", "state_affiliation", "paywall", "enabled", "rating_note",
+    "factual", "owner", "state_affiliation", "paywall", "enabled", "rating_note", "feed_note",
 }
 
 # url is seed-file-only: the PATCH endpoint can toggle/edit everything else

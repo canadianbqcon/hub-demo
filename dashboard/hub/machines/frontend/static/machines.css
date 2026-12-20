@@ -3,24 +3,50 @@
 .mc .mc-pane .cd { padding: 0; max-width: none; margin: 0; }
 
 /* Wheel tab (wheel-tab option B). The glyph, .wbx-q/.wbx-sub/.wbx-act and the warn ink come from topbar.jsx's wheel rules. */
-.mc #machines-wheel { --wbx-good-fill: color-mix(in oklab, var(--good) 62%, black); }
 .mc .wbx-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); align-items: stretch; }
 .mc .wbx-pair .hub-plate-card { display: flex; flex-direction: column; }
-.mc .wbx-mc { padding: 18px; display: grid; gap: 12px; align-content: start; flex: 1; }
-.mc .wbx-hd { display: flex; align-items: center; gap: 12px; }
+.mc .wbx-mc { padding: var(--s-5); display: grid; gap: var(--s-3); align-content: start; flex: 1; }
+.mc .wbx-hd { display: flex; align-items: center; gap: var(--s-3); }
 .mc .wbx-hd .wbx-pill { margin-left: auto; }
-.mc .wbx-tile { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--accent); color: #fff; flex: none; }
+.mc .wbx-tile { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-3, 10px); background: var(--accent); color: var(--on-accent, #fff); flex: none; }
 .mc .wbx-tile .wbx-g { width: 20px; height: 20px; stroke-width: 1.6; }
 .mc .wbx-tile.is-off { background: var(--lq-tile); color: var(--fg-dim); }
-.mc .wbx-mname { font: 600 var(--fs-title2, var(--fs-headline))/1.15 var(--font); color: var(--fg); }
-.mc .wbx-pill { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; font: 600 var(--fs-footnote)/1 var(--font); white-space: nowrap; }
-.mc .wbx-pill.is-hold { background: var(--wbx-good-fill); color: #fff; }
-.mc .wbx-pill.is-view { background: var(--lq-tile); color: var(--fg-dim); }
-.mc .wbx-pill.is-ask { background: color-mix(in oklab, var(--warn) 22%, transparent); color: var(--wbx-warn-ink); }
+.mc .wbx-mname { font: 600 var(--fs-headline)/1.15 var(--font); color: var(--fg); }
+.mc .wbx-pill { white-space: nowrap; }  /* tone comes from hub-pill is-good / is-warn */
 .mc .wbx-kv { display: grid; }
-.mc .wbx-kv > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line-soft); font-size: var(--fs-subhead); color: var(--fg-dim); }
+.mc .wbx-kv > div { display: flex; justify-content: space-between; gap: var(--s-3); padding: var(--s-2-5) 0; border-top: 1px solid var(--line-soft); font-size: var(--fs-subhead); color: var(--fg-dim); }
 .mc .wbx-kv b { color: var(--fg); font-weight: 600; text-align: right; }
-.mc .wbx-foot { padding: 14px 18px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--lq-hair); }
+.mc .wbx-foot { padding: var(--s-4) var(--s-5); display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; background: var(--lq-hair); }
 .mc .wbx-foot .wbx-sub { flex: 1 1 220px; }
 .mc .wbx-foot:has(.wbx-sub + .wbx-sub) .wbx-sub { flex-basis: 100%; }  /* two lines stack, buttons below */
-@media (max-width: 900px) { .mc .wbx-pair { grid-template-columns: 1fr; gap: var(--s-3); } }
+/* The waiting card on top (mac-offline-waiting option A): one full-width card above the pair. */
+.mc .wbx-wait { padding: var(--s-4) var(--s-5) var(--s-2); margin-bottom: var(--s-4); }
+.mc .wbx-whd { display: flex; align-items: baseline; gap: var(--s-3); padding-bottom: var(--s-3); }
+.mc .wbx-wtitle { margin: 0; font: 600 var(--fs-headline)/1.25 var(--font); color: var(--fg); }
+.mc .wbx-wcap { font-size: var(--fs-footnote); color: var(--fg-dim); }
+.mc .wbx-wcount { margin-left: auto; font: 600 var(--fs-footnote)/1.25 var(--font); color: var(--wbx-warn-ink); white-space: nowrap; }
+.mc .wbx-wrow { display: grid; grid-template-columns: 28px 1fr auto; column-gap: var(--s-3); align-items: baseline; padding: var(--s-3) 0; border-top: 1px solid var(--line-soft); }
+.mc .wbx-wicon { align-self: start; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-2, 8px); background: var(--lq-tile); color: var(--fg-dim); }
+.mc .wbx-wicon .wbx-g { width: 15px; height: 15px; }
+.mc .wbx-wtext { display: grid; gap: var(--s-0-5); min-width: 0; }
+.mc .wbx-wtext b { font: 500 var(--fs-subhead)/1.3 var(--font); color: var(--fg); }
+.mc .wbx-wtext > span { font-size: var(--fs-footnote); color: var(--fg-dim); }
+.mc .wbx-wat { font-size: var(--fs-footnote); color: var(--fg-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mc .wbx-wlines { display: grid; gap: var(--s-1); margin-top: var(--s-2); }
+/* one fixed tag width so every Kept / Replaced / Not saved value starts at the same x */
+.mc .wbx-wrow > .wbx-wtext:last-child { grid-column: 2 / -1; }  /* settled rows have no time column: their lines run to the edge */
+.mc .wbx-wl { display: grid; grid-template-columns: 72px 1fr auto; column-gap: var(--s-3); align-items: baseline; font-size: var(--fs-footnote); }
+.mc .wbx-wt { color: var(--fg-dim); }
+.mc .wbx-wt.is-good { color: var(--good-ink); font-weight: 600; }
+.mc .wbx-wt.is-warn { color: var(--wbx-warn-ink); font-weight: 600; }
+.mc .wbx-wv { color: var(--fg); min-width: 0; }
+.mc .wbx-wv s { color: var(--fg-dim); }
+.mc .wbx-ww { color: var(--fg-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 900px) {
+  .mc .wbx-pair { grid-template-columns: 1fr; gap: var(--s-3); }
+  .mc .wbx-wait { margin-bottom: var(--s-3); }
+  .mc .wbx-whd { display: grid; grid-template-columns: 1fr auto; row-gap: var(--s-1); }
+  .mc .wbx-wcap { grid-column: 1; grid-row: 2; }
+  .mc .wbx-wcount { grid-column: 2; grid-row: 1; }
+  .mc .wbx-foot .wbx-act { flex: 1 1 100%; }  /* the footer action spans the card, as wide as the rows above */
+}

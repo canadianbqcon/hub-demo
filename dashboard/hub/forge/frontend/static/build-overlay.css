@@ -20,18 +20,18 @@ dialog.buildov::backdrop { background: oklch(0.12 0.01 250 / 0.72); }
 
 .ov-head {
   position: sticky; top: 0; z-index: var(--z-sticky);
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  padding: 14px 16px;
+  display: flex; align-items: center; gap: var(--s-2-5); flex-wrap: wrap;
+  padding: var(--s-4) var(--s-4);
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
 .ov-head h2 { margin: 0; font-size: var(--t-md); font-weight: 600; letter-spacing: -0.01em; }
 .ov-head .meta { margin: 0; }
-.ov-head .x { padding: 4px 10px; color: var(--dim); background: none; border-color: transparent; }
+.ov-head .x { padding: var(--s-1) var(--s-2-5); color: var(--dim); background: none; border-color: transparent; }
 .ov-head .x:hover { color: var(--danger); border-color: var(--danger); background: none; }
 
-.ov-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; padding: 16px; }
-.ov-body > section { display: grid; gap: 12px; align-content: start; }
+.ov-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-6); padding: var(--s-4); }
+.ov-body > section { display: grid; gap: var(--s-3); align-content: start; }
 .ov-body h4 {
   margin: 0;
   font-size: var(--t-xs); font-weight: 600;
@@ -40,8 +40,8 @@ dialog.buildov::backdrop { background: oklch(0.12 0.01 250 / 0.72); }
 
 .ov-foot {
   position: sticky; bottom: 0;
-  display: flex; flex-wrap: wrap; gap: 7px;
-  padding: 12px 16px;
+  display: flex; flex-wrap: wrap; gap: var(--s-2);
+  padding: var(--s-3) var(--s-4);
   background: var(--surface);
   border-top: 1px solid var(--line);
 }
@@ -50,20 +50,20 @@ dialog.buildov::backdrop { background: oklch(0.12 0.01 250 / 0.72); }
 
 /* the rune page, read-only: the shape of the client's own screen, so what you
    read here maps onto what you are about to click there */
-.rp { display: grid; gap: 9px; }
-.rp-tree { display: flex; align-items: center; gap: 8px; }
+.rp { display: grid; gap: var(--s-2-5); }
+.rp-tree { display: flex; align-items: center; gap: var(--s-2); }
 /* 20px, not larger: Riot ships the five tree emblems at 32x32 and nothing bigger
    exists on Data Dragon or Community Dragon. Drawn over that, they go to mush. */
 .rp-tree img { width: 20px; height: 20px; }
 .rp-tree span { font-size: var(--t-sm); color: var(--ink-2); }
-.rp-row { display: flex; align-items: center; gap: 9px; }
+.rp-row { display: flex; align-items: center; gap: var(--s-2-5); }
 .rp-row img { width: 30px; height: 30px; display: block; }
 .rp-row .key img { width: 40px; height: 40px; }
 .rp-row .nm { font-size: var(--t-sm); color: var(--ink); }
-.rp-shards { display: flex; flex-wrap: wrap; gap: 7px; }
+.rp-shards { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .rp-shards span {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 3px 10px 3px 4px;
+  display: inline-flex; align-items: center; gap: var(--s-1-5);
+  padding: var(--s-1) var(--s-2-5) var(--s-1) var(--s-1);
   font-size: var(--t-xs);
   color: var(--ink-2);
   background: var(--raised);
@@ -75,21 +75,20 @@ dialog.buildov::backdrop { background: oklch(0.12 0.01 250 / 0.72); }
 /* The alternatives, under the page they are alternatives to. Sentences, not a
    second rune page: the icon is only there so you can find the row, and the note
    is the row. A build saved with none renders nothing at all. */
-.rp-alts { display: grid; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.rp-alts { display: grid; gap: var(--s-2); margin-top: var(--s-4); padding-top: var(--s-3); border-top: 1px solid var(--line); }
 .rp-alts h5 { margin: 0; font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); }
 .rp-alt {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
-  gap: 2px 10px;
+  gap: var(--s-0-5) var(--s-2-5);
   align-items: center;
-  padding: 7px 9px;
+  padding: var(--s-2) var(--s-2-5);
   background: var(--raised);
-  border-left: 2px solid var(--accent-lo);
   border-radius: var(--r-sm);
 }
 /* Placed explicitly, same reason as the builder's: a row-spanning cell is placed
    before the auto ones and would otherwise take the text's column. */
-.rp-alt img { grid-area: 1 / 1 / span 2 / 2; width: 26px; height: 26px; display: block; border-radius: 4px; }
+.rp-alt img { grid-area: 1 / 1 / span 2 / 2; width: 26px; height: 26px; display: block; border-radius: var(--r-1, 4px); }
 /* Prefixed, because this stylesheet loads on three pages and `.who` is already
    champion.html's champion header — a 72px grid, which put the rune name in a
    72px box and wrapped it mid-phrase. An unprefixed class in a shared sheet is
@@ -112,7 +111,7 @@ dialog.buildov::backdrop { background: oklch(0.12 0.01 250 / 0.72); }
   position: fixed;
   z-index: 200;
   width: 330px;
-  padding: 11px 13px;
+  padding: var(--s-3) var(--s-3);
   background: var(--surface);
   border: 1px solid var(--line-lit);
   border-radius: var(--r-md);
@@ -121,7 +120,7 @@ dialog.buildov::backdrop { background: oklch(0.12 0.01 250 / 0.72); }
 }
 .buildov .hovercard[hidden] { display: none; }
 .buildov .hovercard h4 {
-  margin: 0 0 5px;
+  margin: 0 0 var(--s-1-5);
   font-size: var(--t-sm); font-weight: 600;
   letter-spacing: normal; text-transform: none;
   color: var(--ink);
@@ -134,9 +133,9 @@ dialog.buildov::backdrop { background: oklch(0.12 0.01 250 / 0.72); }
   text-wrap: pretty;
 }
 
-.ov-block { display: grid; gap: 6px; }
+.ov-block { display: grid; gap: var(--s-1-5); }
 .ov-block h5 { margin: 0; font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); }
-.ov-items { display: flex; flex-wrap: wrap; gap: 6px; }
+.ov-items { display: flex; flex-wrap: wrap; gap: var(--s-1-5); }
 .ov-items .it { position: relative; width: 40px; height: 40px; }
 .ov-items img { width: 40px; height: 40px; display: block; border: 1px solid var(--line); border-radius: var(--r-sm); }
 .ov-items .count {
@@ -157,9 +156,7 @@ dialog.buildov::backdrop { background: oklch(0.12 0.01 250 / 0.72); }
   color: var(--gold);
 }
 .buildov .hovercard .hc-note {
-  margin: 0 0 7px;
-  padding-left: 8px;
-  border-left: 2px solid var(--accent);
+  margin: 0 0 var(--s-2);
   color: var(--ink);
 }
 

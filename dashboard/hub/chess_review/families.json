@@ -1,0 +1,49 @@
+{
+  "_note": "Opening family by regex over the normalised chess.com opening name (lowercase, apostrophes and colons dropped, hyphens as spaces). First match wins; no match is 'other'.",
+  "rules": [
+    [
+      "^kings gambit",
+      "King's Gambit"
+    ],
+    [
+      "^queens gambit",
+      "Queen's Gambit"
+    ],
+    [
+      "^kings pawn",
+      "King's Pawn"
+    ],
+    [
+      "^queens pawn",
+      "Queen's Pawn"
+    ],
+    [
+      "^(italian game|giuoco piano|two knights)",
+      "Italian"
+    ],
+    [
+      "^london system",
+      "London"
+    ],
+    [
+      "sicilian",
+      "Sicilian"
+    ],
+    [
+      "^french defense",
+      "French"
+    ],
+    [
+      "^caro kann",
+      "Caro-Kann"
+    ],
+    [
+      "^(semi )?slav defense",
+      "Slav"
+    ],
+    [
+      "^scandinavian",
+      "Scandinavian"
+    ]
+  ]
+}

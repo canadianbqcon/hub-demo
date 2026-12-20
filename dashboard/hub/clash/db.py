@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from bisect import insort
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,6 +44,8 @@ def init(db_path: Path) -> None:
 
 @contextmanager
 def conn():
+    if _db_path is None:  # str(None) would create a database file named "None"
+        raise RuntimeError("clash.db.init() must be called before any query")
     c = sqlite3.connect(str(_db_path))
     c.row_factory = sqlite3.Row
     apply_pragmas(c)
@@ -116,6 +119,7 @@ def start_upgrade(c: sqlite3.Connection, tag: str, data_id: int, from_level: int
         (tag, data_id, from_level, facility, finishes_at, source, extra, None if extra else free_slot(c, tag, facility)),
     ).lastrowid
     notify_glue.scheduled({"tag": tag, "data_id": data_id, "from_level": from_level, "finishes_at": finishes_at})
+    assert uid is not None  # an INSERT always sets lastrowid
     return uid
 
 
@@ -158,7 +162,7 @@ def _work(wins: list, t0: float, t1: float) -> float:
 def _finish(wins: list, t0: float, work: float) -> float:
     """Time at which `work` seconds of work, started at t0, are done under the windows."""
     marks = sorted({t0, *(p for a, b, _ in wins for p in (a, b) if p > t0)})
-    for a, b in zip(marks, marks[1:] + [float("inf")]):
+    for a, b in zip(marks, marks[1:] + [float("inf")], strict=False):
         rate = 1 + sum(x for s, e, x in wins if s <= a and e >= b)
         if work <= rate * (b - a):
             return a + work / rate
@@ -240,16 +244,17 @@ COOLDOWN = 23 * 3600
 def helper_plan(wins: list, now: float, fin: float, ready: float, extra: int) -> dict:
     """A recurring helper (mark 2026-11-11-043645 #1), simulated: one hour at extra+1 x each time it is ready
     (ready, then every 23 hours) until the timer is done. Returns each use's start, the projected finish, the seconds
-    the last use wastes (the timer ends inside its hour) and when the second-last use starts."""
+    the last use wastes (the timer ends inside its hour) and when the second-last use starts.
+    Waste is boost value: the helper's extra rate times the part of its hour after the timer is done. The old
+    "extra hour minus wall seconds saved" overstated it under a potion (2026-11-24: 11h 41m for a ~4h 41m loss)."""
     wins, uses, t = list(wins), [], max(now, ready)
-    saved = 0.0
     while t < fin:
         work = _work(wins, t, fin)
         wins.append((t, t + 3600, extra))
-        new = _finish(wins, t, work)
+        fin = _finish(wins, t, work)
         uses.append(t)
-        saved, fin, t = fin - new, new, t + COOLDOWN
-    return {"uses": uses, "finish": fin, "waste": round(extra * 3600 - saved) if uses else 0,
+        t += COOLDOWN
+    return {"uses": uses, "finish": fin, "waste": round(extra * max(0.0, uses[-1] + 3600 - fin)) if uses else 0,
             "second_last": uses[-2] if len(uses) > 1 else None}
 
 
@@ -327,22 +332,25 @@ def schedule(queue: list[dict], running: list[dict], builders: int, now: str,
                 made_on[(key(u, 1), t)] = ulane[u["id"]]
     out = []
     iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime(FMT)  # noqa: E731
-    # an item flagged needs_th levels past the current Town Hall: it starts no earlier than the hall upgrade's finish
-    hall = max([parse(u["finishes_at"]).timestamp() for u in running if u.get("data_id") == TOWN_HALL], default=None)
-    # `gate` (building, level): the item waits until that level exists; reach maps each level the timeline makes to when
-    reach = {key(u, 1): max(t0, parse(u["finishes_at"]).timestamp()) for u in running if "data_id" in u}
+    # an item's `gates` [(data_id, level, count)] wait for the count-th time the timeline makes that level (a Town Hall
+    # level, a merge's second copy); reach maps each level to the sorted times a copy of it exists: stored ones at t0
+    # a gate counts copies at its level or higher (five Cannons at 12 meet "Cannon 1 x6" five times), so each gate
+    # key is seeded with every stored copy at or above it; timeline rows add the one level they make
+    reach: dict = {(d, lv): [t0] * sum(n for (i, lvl), n in (have or {}).items() if i == d and lvl >= lv and n > 0)
+                   for d, lv in {(d, lv) for q in queue for d, lv, _ in q.get("gates", ())}}
+    for u in running:
+        if "data_id" in u:
+            insort(reach.setdefault(key(u, 1), []), max(t0, parse(u["finishes_at"]).timestamp()))
     pending = list(enumerate(queue))
     while pending:
         # queue order, except a level waits for the queued item that produces its copy
         # ponytail: O(n^2) over the queue; a village queues tens of items at most
         # an item pinned after another queued item also waits for that one to be placed
         wait = {p.get("id") for _, p in pending}
-        halls = any(p.get("data_id") == TOWN_HALL for _, p in pending)
         ok = lambda q: ((ready.get(key(q))  # noqa: E731
                          or not any(key(p, 1) == key(q) for _, p in pending))
-                        and not (q.get("needs_th") and halls)
-                        and not (q.get("gate") and tuple(q["gate"]) not in reach
-                                 and any(key(p, 1) == tuple(q["gate"]) for _, p in pending)))
+                        and all(len(reach.get((d, lv), [])) >= n or not any(key(p, 1) == (d, lv) for _, p in pending)
+                                for d, lv, n in q.get("gates", ())))
         j = next((j for j, (_, q) in enumerate(pending) if ok(q) and q.get("after_q") not in wait), None)
         if j is None:
             # a stored pin that puts level L after its own higher level can never be met: level order wins, pin dropped
@@ -358,10 +366,9 @@ def schedule(queue: list[dict], running: list[dict], builders: int, now: str,
         r = pool.pop(pool.index(min(pool))) if pool else t0
         same = made_on.get((key(q), r)) if pool is not None else None
         r = max(r, busy.get(q.get("group"), t0))
-        if q.get("needs_th") and hall:
-            r = max(r, hall)
-        if q.get("gate") and tuple(q["gate"]) in reach:
-            r = max(r, reach[tuple(q["gate"])])
+        for d, lv, cnt in q.get("gates", ()):  # cnt, not n: n is the item's queue index for the output order
+            if len(reach.get((d, lv), [])) >= cnt:
+                r = max(r, reach[(d, lv)][cnt - 1])
         if q.get("not_before"):  # a Town Hall not released yet: the bar sits at its release, gapped after now
             r = max(r, parse(q["not_before"]).timestamp())
         # a goblin row on a facility with no goblin lane (pet_house, refused by the routes) is placed as a plain item
@@ -385,9 +392,7 @@ def schedule(queue: list[dict], running: list[dict], builders: int, now: str,
         if not goblin:
             placed[q.get("id")] = i
             made_on[(key(q, 1), lanes[i])] = i
-        reach.setdefault(key(q, 1), lanes[i])
-        if q.get("data_id") == TOWN_HALL:
-            hall = max(hall or 0, lanes[i])
+        insort(reach.setdefault(key(q, 1), []), lanes[i])
         out.append((n, {**q, "lane": "g" if goblin else i, "seq": len(out), "start": iso(s), "end": iso(lanes[i])}))
     return [x for _, x in sorted(out, key=lambda t: t[0])]
 

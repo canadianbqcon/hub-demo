@@ -91,6 +91,18 @@ The rail station is 2.1 km from the terminals with nothing published closing tha
 gap, which is why NJ Transit's *bus* feed is loaded too — its airport stop is about
 690 m from Terminal C, inside the footpath limits.
 
+**AirTrain JFK has no current open GTFS either, so the router cannot reach a JFK
+terminal** (checked 2026-12-12). The Mobility Database entry (mdb-522, producer URL
+`s3.amazonaws.com/datatools-511ny/public/Airtrain_JFK.zip`) serves a feed whose
+calendar ends 2021-12-31; transit.land's copy (`f-dr5x2-jfkairtrain`) answers 403.
+Brooklyn to Howard Beach routes fine (B63 + A); 0 itineraries to any terminal point at
+any hour. The proxy works around it (`api_transit._via_airtrain`, 2026-12-12, his pick on
+mark 2026-12-12-193504 #2): when a point within about 2.5 km of JFK comes back empty, it
+asks the router for Howard Beach-JFK and Jamaica, then appends a fixed AirTrain leg
+(10 min ride, 5 min wait by day, 10 overnight, flagged `fixed: true`; the card reads
+"AirTrain time estimated"). A working AirTrain feed in the import makes the router
+answer the terminal directly and the fallback never runs.
+
 **NJ Transit rail's timetable runs much further out than the MTA's buses** — as
 imported 2026-08-31, service dates run 2026-08-18 to 2027-02-13, against the MTA
 bus feeds' 2026-09-05. The horizon warning above is still governed by the earliest

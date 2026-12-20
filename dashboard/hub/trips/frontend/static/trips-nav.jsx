@@ -10,11 +10,11 @@ const API = U.api;
 const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayLabel, dayShort, flightLegs,
   listFlights, airportPt, airportLead, clockOf, dur, absOf, baseOf, readerMember, legKey, crewFlights,
   groupIsViewer, meMember, dayLong, listHousing, daysAway, listCrew, loadFood, unmountFood, listFood,
-  listGrocery, listWeather, listPacking, renderContext, tripDays } = U.fwd(
+  listGrocery, listWeather, listPacking, listBriefing, unmountBriefing, wxUnmount, renderContext, tripDays } = U.fwd(
   "listDayOf", "listCost", "listActivities", "listItinerary", "itineraryModel", "dayLabel", "dayShort",
   "flightLegs", "listFlights", "airportPt", "airportLead", "clockOf", "dur", "absOf", "baseOf", "readerMember",
   "legKey", "crewFlights", "groupIsViewer", "meMember", "dayLong", "listHousing", "daysAway", "listCrew",
-  "loadFood", "unmountFood", "listFood", "listGrocery", "listWeather", "listPacking", "renderContext",
+  "loadFood", "unmountFood", "listFood", "listGrocery", "listWeather", "listPacking", "listBriefing", "unmountBriefing", "wxUnmount", "renderContext",
   "tripDays");
 
   // ── Chrome: section nav, surface toggle ─────────────────────────────────────
@@ -97,9 +97,10 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
       const lab = hb.querySelector("[data-hlabel]");
       if (lab) lab.textContent = h ? (h.label || "hallmark") : "";
     }
-    // Packing is the other conditional tab: Sam's own lists, never a guest's.
+    // Packing shows for everyone now: /crew-packing answers per reader. A
+    // view-only reader has no lists, so the tab would be empty.
     const pb = document.querySelector('.fnav[data-mode="packing"]');
-    if (pb) pb.hidden = isGuest();
+    if (pb) pb.hidden = !!window.TRIP_WATCHING;
     document.querySelectorAll(".fnav").forEach((b) => {
       b.classList.toggle("active", b.dataset.mode === state.mode);
     });
@@ -159,6 +160,7 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
   }
 
   // ── FOCUS: per-section list (was the funnel tab body) ────────────────────────
+  const OWN_MODES = new Set(["packing", "hallmark", "dayof"]);   // guest opt-out of the GUEST MODE hide, see trips.css
   function renderFocus() {
     const head = $("focusHead"), list = $("focusList");
     // which column ratio this tab gets. The day view is its own split — the map
@@ -185,8 +187,18 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     // Leaving food takes the renderer down with it: it holds a leaflet map and a rail
     // in the funnel's sub-nav, and both would outlive the tab that owns them.
     if (state.mode !== "food") unmountFood();
+    if (state.mode !== "weather" || !state.trip) wxUnmount();
+    // the briefing owns two React roots on head and list; any other tab clears them before it writes there
+    // guarded: a briefing script that failed to load must not take every other tab down with it
+    if ((state.mode !== "briefing" || !state.trip) && U.unmountBriefing) unmountBriefing();
+    // a guest's own packing lists are theirs to edit: lift the public link's
+    // hide-every-button rule (trips.css GUEST MODE) on this tab only. paintPacking
+    // draws edit controls only when writable, and the server gates each write.
+    // food stamps and clears the same class itself (food-view.jsx), so leave it be there
+    // packing, hallmark and day-of controls are the reader's own (ticks, stars, filters); every write is a _GUEST_WRITES route
+    if (state.mode !== "food") [head, list].forEach((el) => el.classList.toggle("fview-own", OWN_MODES.has(state.mode) && !!state.trip));
     if (!state.trip) { setHTML(head, ""); setHTML(list, `<div class="hub-empty-state focus-empty">no trip selected</div>`); return; }
-    ({ activities: listActivities, itinerary: listItinerary, flights: listFlights, housing: listHousing, crew: listCrew, cost: listCost, food: listFood, grocery: listGrocery, dayof: listDayOf, hallmark: listHallmark, packing: listPacking, weather: listWeather }[state.mode] || listFlights)(head, list);
+    ({ activities: listActivities, itinerary: listItinerary, flights: listFlights, housing: listHousing, crew: listCrew, cost: listCost, food: listFood, grocery: listGrocery, dayof: listDayOf, hallmark: listHallmark, packing: listPacking, weather: listWeather, briefing: U.listBriefing ? listBriefing : listFlights }[state.mode] || listFlights)(head, list);
     // the stay panel nests the same head-and-body pattern one level down, so it
     // gets the same pass — its six sections are six reads, not one long panel.
     [list].concat([...list.querySelectorAll(".stay")]).forEach(groupIntoCards);
@@ -287,7 +299,62 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
   // draws. Same shape and same reasoning as DAYOF_KEY: scoped tight enough that
   // ticking one list never silently ticks another.
   const HM_KEY = (t) => `trips.hallmark.${t.id}`;
-  function hmTicks(t) {
+  /* Server tick cache (Design 7): one object for the open trip + viewer, filled
+     from GET /reader-ticks before a hallmark or day-of list draws. Offline (the
+     GET failed) the localStorage branches below stay the store. writable false
+     is Hub "view as": read the server's ticks, never PUT, carry or write local. */
+  const RT = { key: null, data: null, writable: false, failed: null, inflight: null, carried: {}, pend: {} };
+  const rtKey = (t) => t.id + ":" + (viewerKey() || "me");
+  const rtLoaded = (t) => !!(t && RT.data && RT.key === rtKey(t));
+  // kind ("hm" / "dof"): the cache is shared, so a load done by one tab still owes the other tab its carry
+  const rtNeed = (t, kind) => !!t && RT.failed !== rtKey(t)
+    && (!rtLoaded(t) || (!!kind && RT.writable && !RT.carried[rtKey(t) + "|" + kind]));
+  // carry: optional () => promise|null, a localStorage upload (POST .../carry) the server merges, so a
+  // failed one is simply sent again next load; hmCarry keeps HM_KEY (the open link reads it)
+  function rtLoad(t, kind, carry, then) {
+    const key = rtKey(t), tid = t.id;
+    if (RT.inflight === key) return;   // the load in flight re-renders whatever is open when it lands
+    const same = () => state.trip?.id === tid && rtKey(t) === key;
+    const get = () => API.get(`/reader-ticks/${tid}`).then((r) => {
+      if (!same()) return false;
+      RT.key = key; RT.data = r.ticks || {}; RT.host = r.host || {}; RT.writable = !!r.writable; return true;
+    });
+    RT.inflight = key;
+    (rtLoaded(t) ? Promise.resolve(true) : get()).then((ok) => {
+      const ck = key + "|" + kind;
+      if (!ok || !RT.writable || RT.carried[ck] || !carry) return;
+      RT.carried[ck] = 1;
+      const c = carry();
+      return c && c.then(get, () => {});   // a failed carry leaves the keys for next load
+    }).catch(() => { if (same() && !rtLoaded(t)) RT.failed = key; })
+      .then(() => { if (RT.inflight === key) RT.inflight = null; if (same()) then(); });
+  }
+  const rtScope = (t, scope) => (rtLoaded(t) ? (RT.data[scope] || {}) : null);
+  // where a tick lands, as the short label under the list (view as reads, never writes)
+  const rtWhere = (t) => (!rtLoaded(t) ? "this browser only" : RT.writable ? "saved to you" : "view only");
+  // value null deletes; free text is debounced 600 ms per key (it types per keystroke), a tick ("1") goes at once; cache is instant
+  function rtPut(t, scope, k, value) {
+    if (!rtLoaded(t) || !RT.writable) return;
+    const data = RT.data, tid = t.id, id = scope + "\n" + k, sc = (data[scope] = data[scope] || {});
+    const p = RT.pend[id] || (RT.pend[id] = { prev: sc[k] });
+    if (value == null) delete sc[k]; else sc[k] = value;
+    clearTimeout(p.timer);
+    p.timer = setTimeout(() => {
+      delete RT.pend[id];
+      const sent = sc[k];
+      U.req("PUT", `/reader-ticks/${tid}`, { scope, key: k, value: sent === undefined ? null : sent }).catch((e) => {
+        if (sc[k] !== sent) return;   // a newer write owns the key now
+        if (p.prev === undefined) delete sc[k]; else sc[k] = p.prev;
+        const m = errMsg(e);
+        let why = m; try { why = JSON.parse(m).error || m; } catch { /* plain text */ }
+        U.toast(`tick didn't save: ${why}`);
+        // only the tabs that draw these ticks repaint; packing would lose its import text
+        // a free-text note keeps what was typed in its field (the toast says it didn't save)
+        if (state.trip?.id === tid && (sent === undefined || sent === "1") && (state.mode === "hallmark" || state.mode === "dayof")) renderFocus();
+      });
+    }, value == null || value === "1" ? 0 : 600);
+  }
+  function hmLocal(t) {
     try {
       const v = JSON.parse(localStorage.getItem(HM_KEY(t)) || "{}") || {};
       // one-time carry-over (2026-09-25): lostlands kept its meeting point under its own key
@@ -299,8 +366,45 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
       return v;
     } catch { return {}; }
   }
+  const hmVal = (v) => (v ? (v === true ? "1" : String(v)) : null);
+  const HM_SYNC = (t) => `${HM_KEY(t)}.synced`;   // the server scope as last copied down
+  const HM_DONE = (t) => `${HM_KEY(t)}.carried`;   // set once a carry got a 2xx; until then each load retries
+  /* Carry (2026-12-10, his pick: merge): this browser's stars go up until one POST lands. The
+     server adds only keys it lacks, so a retry or a tap that landed first is harmless and the
+     page never has to guess whether the carry worked. HM_KEY stays, the open link reads it. */
+  function hmCarry(t) {
+    let srv;
+    try {
+      if (localStorage.getItem(HM_DONE(t)) !== null) return null;
+      srv = JSON.parse(localStorage.getItem(HM_SYNC(t)) || "{}") || {};
+    } catch { return null; }
+    // only this phone's own keys: one copied down after a failed carry may be gone from the server
+    // since, and sending it would bring it back (review 7)
+    const v = hmLocal(t), body = {};
+    for (const k of Object.keys(v)) if (v[k] && !(k in srv)) body[k] = hmVal(v[k]);
+    const done = () => { try { localStorage.setItem(HM_DONE(t), "1"); } catch { /* private mode */ } };
+    return Object.keys(body).length ? API.post(`/reader-ticks/${t.id}/carry`, { hallmark: body }).then(done) : (done(), null);
+  }
+  /* One-way copy (2026-12-10, his pick): the open /lostlands/<key>/ link (offline, no person:
+     Design 7) reads HM_KEY, so the server scope is copied down into it. Nothing goes up here.
+     Server wins on every key it had at the last copy; a key added on the open link since
+     (absent from HM_SYNC) stays on this phone. HM_SYNC holds the server scope only, never
+     the merge, so a local-only key is never mistaken for a server one. View as never writes. */
+  function hmSync(t) {
+    if (!rtLoaded(t) || !RT.writable) return;
+    try {
+      const raw = localStorage.getItem(HM_SYNC(t)), now = hmLocal(t);
+      // first copy: nothing was copied down before, so every key here is this phone's own and stays
+      const was = raw === null ? {} : (JSON.parse(raw) || {});
+      const srv = rtScope(t, "hallmark"), out = { ...srv };
+      for (const k of Object.keys(now)) if (!(k in was) && !(k in out) && now[k]) out[k] = now[k];
+      localStorage.setItem(HM_KEY(t), JSON.stringify(out)); localStorage.setItem(HM_SYNC(t), JSON.stringify(srv));
+    } catch { /* private mode */ }
+  }
+  function hmTicks(t) { return rtScope(t, "hallmark") || hmLocal(t); }
   function hmTick(t, k, on) {
-    const v = hmTicks(t); if (on) v[k] = on === true ? 1 : on; else delete v[k];  // a string value rides along (free-text notes)
+    if (rtLoaded(t)) { rtPut(t, "hallmark", k, hmVal(on)); hmSync(t); return; }
+    const v = hmLocal(t); if (on) v[k] = on === true ? 1 : on; else delete v[k];  // a string value rides along (free-text notes)
     try { localStorage.setItem(HM_KEY(t), JSON.stringify(v)); } catch { /* private mode */ }
   }
 
@@ -313,6 +417,7 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
       viewer: viewerKey(),
       isGuest: isGuest(),
       ticks: hmTicks(t),
+      tickWhere: rtWhere(t),
       ticked: (k) => !!hmTicks(t)[k],
       tick: (k, on) => hmTick(t, k, on),
       api: API,
@@ -345,6 +450,13 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
       setHTML(list, `<div class="hub-empty-state focus-empty">this trip has no hallmark page</div>`);
       return;
     }
+    const t = state.trip;
+    if (rtNeed(t, "hm")) {
+      setHTML(head, "");
+      setHTML(list, `<div class="hub-empty-state focus-empty">reading your ticks…</div>`);
+      return rtLoad(t, "hm", () => hmCarry(t), renderFocus);
+    }
+    hmSync(t);
     const ctx = hallmarkCtx();
     setHTML(head, `<div class="hub-figure">
       <div class="hub-figure-fig">
@@ -449,7 +561,37 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
   // accessor rather than a value threaded through, because renderContext() runs
   // BEFORE renderFocus() on the tab-switch path (trips.js, switchMode) so
   // anything the body stashed would be read stale.
-  function dayOfSel() { return dayOfLeg(state.trip); }
+  function dayOfSel() {
+    const s = dayOfLeg(state.trip), L = s && liveOf(state.trip, s.row);
+    // a copy, never the row itself: legKey and the edit form read the booked departure_time
+    if (L) s.row = Object.assign({}, s.row, { _live: L });
+    return s;
+  }
+
+  /* ── LIVE FLIGHT AND SECURITY (Sam 2026-12-15, marks 060245 #1 and #2) ──
+     /api/trips/<id>/live (trips/api_live.py): the flight's real times off
+     Flightradar24 and the terminal's security lines off the airport's own site.
+     Read once per two minutes while the day-of tab is open. A failed read (the
+     public mirror offline, an upstream down) leaves the booked times and
+     national line figures in place. */
+  const LIVE = { tid: null, data: null, at: 0, busy: false, sig: "" };
+  const liveOf = (t, f) => (t && LIVE.tid === t.id && LIVE.data?.flights?.[String(f.id)]) || null;
+  const laneMin = (n) => (n == null ? "closed" : n === 0 ? "no wait" : `${n} min`);
+  function liveSec(port, term) {
+    const s = LIVE.data?.security?.[String(port || "").toUpperCase()];
+    return (s && s[bareTerm(term)]) || null;
+  }
+  function liveLoad(t, onFlights, onAny) {
+    if (!t || LIVE.busy || (LIVE.tid === t.id && Date.now() - LIVE.at < 120000)) return;
+    LIVE.busy = true;
+    const done = () => { LIVE.busy = false; LIVE.at = Date.now(); LIVE.tid = t.id; };
+    API.get(`/trips/${t.id}/live`).then((d) => {
+      done(); LIVE.data = d;
+      const fl = d?.flights || {};
+      const sig = JSON.stringify(Object.keys(fl).sort().map((k) => [k, fl[k].dep, fl[k].arr, fl[k].departed, fl[k].landed]));
+      if (sig !== LIVE.sig) { LIVE.sig = sig; onFlights(); } else onAny();
+    }, done);
+  }
 
   // Which way the trip is pointing for a reader with no leg of their own: out,
   // until the last outbound landing is behind us, home after it. The crew card
@@ -462,6 +604,17 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
       .map((f) => daysAway(f.arrival_time)).filter((d) => d != null);
     return out.length && Math.max.apply(null, out) < 0 ? "return" : "outbound";
   }
+
+  // Whose security line the timeline is timed on. A pinned reader (a mirror guest,
+  // or Hub "view as" a member) gets PreCheck only when their account says "yes";
+  // blank or "no" is the standard line. Sam (unpinned, or pinned to himself) is PreCheck.
+  const secLane = (pinned, pre) => (!pinned || pre === "yes" ? "pre" : "std");
+  // The point-of-use prompt: a blank answer, on a live leg that prints a line time.
+  const precheckNote = (pinned, pre, lineNote, flown, href) => (pinned && !pre && lineNote && !flown
+    ? `Timed on the standard security line. Have PreCheck? <a class="hub-infocard-note-a" href="${href}">Add it in your account</a>`
+    : "");
+  const pinnedReader = () => { const v = window.TRIP_VIEWER || ""; return !!v && v !== U.TC.ME_SLUG; };
+  const precheckOf = () => String(window.TRIP_VIEWER_PRECHECK || "");
 
   // The checkpoint read, in the same card the arrival and departure reads use —
   // one timeline component, so a step means the same thing wherever you meet it.
@@ -514,32 +667,221 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     const early = ((door % 1440) + 1440) % 1440 < 5 * 60;
     // Only a US departure has a TSA line; San Salvador's queue is not TSA's figure.
     const fromPt = airportPt(port);
-    const lineNote = fromPt && U.inUS(fromPt)
-      ? `line under ${LINE_PRE} min PreCheck, ${LINE_STD} min standard` : "";
+    // The terminal's own live line when the airport publishes one (JFK does), else TSA's national ceilings.
+    const sec = liveSec(port, f.terminal_from);
+    const lineNote = sec ? `line now ${laneMin(sec.pre)} PreCheck, ${laneMin(sec.std)} standard`
+      : fromPt && U.inUS(fromPt) ? `line under ${LINE_PRE} min PreCheck, ${LINE_STD} min standard` : "";
+    // The airline's clock follows the live read (mark 060245 #1); the steps on your
+    // side of the door stay on the booked time, because a delay can shrink back.
+    const L = f._live, fly = (L && absOf(L.dep)) ?? dep;
+    const was = (L && L.delay_min) ? `booked ${clockOf(dep - base)}` : "";
+    // id names the step for the live card's ticks; fixed = the airline's clock,
+    // which no amount of running late moves.
     const steps = [
-      { c: cl(door), w: `At ${port || "the airport"}${tf} · bag drop`, hit: 1 },
-      { c: cl(dep - SECURITY_BY), w: lineNote ? `Through security · ${lineNote}` : "Through security" },
-      { c: cl(dep - BOARDING_BY), w: "At the gate — boarding starts" },
-      { c: cl(dep - DOORS_BY), w: "Doors close" },
-      { c: cl(dep), w: `Take off${to ? ` · ${port || "?"} → ${to}` : ""}` },
+      { id: "airport", c: cl(door), w: `At ${port || "the airport"}${tf} · bag drop`, hit: 1 },
+      { id: "security", c: cl(dep - SECURITY_BY), w: lineNote ? `Through security · ${lineNote}` : "Through security",
+        was: sec ? `${port} T${bareTerm(f.terminal_from)} live · ${sec.updated}` : "" },
+      { id: "gate", c: cl(fly - BOARDING_BY), w: "At the gate — boarding starts" },
+      { id: "doors", c: cl(fly - DOORS_BY), w: "Doors close", fixed: 1 },
+      { id: "takeoff", c: cl(fly), w: `Take off${to ? ` · ${port || "?"} → ${to}` : ""}`, fixed: 1, was: was },
     ];
-    const land = absOf(f.arrival_time);
-    if (land != null) steps.push({ c: cl(land), w: `Wheels down${to ? ` · ${to}${tt}` : ""}` });
-    if (early) steps.unshift({ c: cl(door - 90), w: "Alarm, at the latest" });
+    const land = absOf((L && L.arr) || f.arrival_time);
+    if (land != null) steps.push({ id: "land", c: cl(land), w: `Wheels down${to ? ` · ${to}${tt}` : ""}`, fixed: 1,
+      was: L && L.arr && !L.arr_est && L.delay_min ? "moved by the take-off delay" : "" });
+    if (early) steps.unshift({ id: "alarm", c: cl(door - 90), w: "Alarm, at the latest" });
+    // the lead is a parameter so the live card can restate it off a settled car time
+    const noteFor = (lead) => `<b>${esc(dur(lead))}</b> before take-off, bag drop included`
+      + (lineNote ? `<br><b>${esc(dur(lead - SECURITY_BY))}</b> to clear security, either lane` : "");
+    // Security's least time is bag drop plus the line: PreCheck on his own board (Global
+    // Entry, approved 2026-08-29), standard for anyone else, whose status is unknown.
+    // The terminal's live reading wins over TSA's national figure when there is one.
+    const laneId = secLane(pinnedReader(), precheckOf());
+    const lane = laneId === "std" ? (sec ? sec.std : LINE_STD) : (sec ? sec.pre : LINE_PRE);
     return {
+      laneName: laneId === "std" ? "standard" : "PreCheck", lineNote: lineNote,
+      base: base, dep: fly, live: L || null, secGap: lane == null ? null : 15 + lane,
       // `who` and the countdown pill both went. The page headline prints the
       // countdown in 48px and the boarding pass directly above prints the date, the
       // carrier and the clock; three copies of one number is not emphasis. What
       // takes the freed space is the one flight-day answer nothing on this page can
       // compute for itself.
-      title: "Your checkpoints", who: "", link: statusLink(f), pill: "",
+      title: window.TripCost.say("Your checkpoints", "Sam's checkpoints"), who: "", pill: "",
+      // the live tracker when the number resolves on fr24, else the Google status card
+      link: U.flightTrackLink(f) ? { l: "watch live ↗", u: U.flightTrackLink(f) } : statusLink(f),
       steps: steps, tone: early ? "warn" : "good",
-      note: `Be at ${port || "the airport"}${tf} by ${clockOf(cl(door))} — ${dur(airportLead(f))} before `
-        + `take-off, bag drop included.${lineNote ? ` Bag drop to through security leaves `
-        + `${dur(airportLead(f) - SECURITY_BY)}; the line itself runs under ${LINE_PRE} min in PreCheck and `
-        + `under ${LINE_STD} in standard on TSA's national figures, so that window holds either lane.` : ""} `
-        + `The rides below measure the leg from wherever you are starting.`,
+      // Figures first, one line each; the steps above already say where and when
+      // (Sam 2026-12-15, mark 040414 #3: "word vomit").
+      noteHTML: noteFor(airportLead(f)), noteFor: noteFor,
+      note: `${dur(airportLead(f))} before take-off, bag drop included`
+        + (lineNote ? `. ${dur(airportLead(f) - SECURITY_BY)} to clear security, either lane` : ""),
     };
+  }
+
+  /* ── THE LIVE TIMELINE (Sam 2026-12-15, mark 043707 #1) ─────────────────
+     The checkpoints above, followed in real time on the morning: tick a step as
+     you clear it and the clock you ticked at is kept, so a late Uber pushes
+     security and the gate back by what it actually cost, not by a guess. A step
+     not yet done lands at max(previous step + the least time between them, now),
+     floored at its plan only before the kerb (see cpModel). The airline's clock
+     (doors, take-off, wheels down) never moves; what running late eats is the
+     spare before doors close.
+     ponytail: minimum gaps are flat knobs; bag drop 15 + LINE_STD 30 = 45. */
+  const CP_GAP = { leave: 30, security: 15 + LINE_STD, gate: 15 };
+  const cpLocalKey = (t, sel) => `trips.cp.${t.id}.${viewerKey() || "me"}.${legKey(sel.row)}`;
+  const cpScope = (sel) => "dayof:" + legKey(sel.row);   // the day-of checklist's scope; keys are cp:<id>
+  // The car time settled for this leg ("HH:MM", key "car" in the same scope), as an
+  // epoch minute on the departure day, or null. When set, the car leaves then and the
+  // airport step follows it, instead of leave = airport rule minus the ride
+  // (Sam 2026-12-15, mark 060112 #2: "we call car at 2:30").
+  function cpCar(t, sel) {
+    // a guest who set no time of their own rides on his (RT.host, from the same GET)
+    const own = (t && rtScope(t, cpScope(sel)) || {}).car;
+    const m = /^(\d{1,2}):(\d{2})$/.exec(own || (t && rtLoaded(t) && RT.host?.[cpScope(sel)]?.car) || "");
+    const base = m && baseOf(sel.row.departure_time);
+    return m && base != null ? base + +m[1] * 60 + +m[2] : null;
+  }
+  function cpTicks(t, sel) {
+    const sc = rtScope(t, cpScope(sel)), out = {};
+    if (sc) { Object.keys(sc).forEach((k) => { if (k.startsWith("cp:") && /^-?\d+$/.test(sc[k])) out[k.slice(3)] = +sc[k]; }); return out; }
+    try { const v = JSON.parse(localStorage.getItem(cpLocalKey(t, sel)) || "{}"); return v && typeof v === "object" ? v : {}; }
+    catch { return {}; }
+  }
+  function cpSave(t, sel, id, min) {
+    if (rtScope(t, cpScope(sel))) { rtPut(t, cpScope(sel), "cp:" + id, min == null ? null : String(min)); return; }
+    const v = cpTicks(t, sel);
+    if (min == null) delete v[id]; else v[id] = min;
+    try { localStorage.setItem(cpLocalKey(t, sel), JSON.stringify(v)); } catch { /* private mode: this morning only */ }
+  }
+  // The wall clock as the same UTC-epoch frame absOf() uses for stamps.
+  // ponytail: assumes the browser sits in the departure airport's zone that morning.
+  const cpNow = () => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()) / 60000; };
+
+  // Pure: the read plus ticks plus now -> rows with projected times and figures.
+  // `leave` is the ride card's leave-by ({mins} door to kerb) or null.
+  function cpModel(r, ticks, now, leave) {
+    const steps = r.steps.map((s) => Object.assign({}, s, { plan: r.base + s.c }));
+    const ai = steps.findIndex((s) => s.id === "airport");
+    if (leave && ai >= 0) {
+      // a settled car time moves the airport step (and the alarm before it) to car + ride
+      if (leave.car) { const d = leave.at + leave.mins - steps[ai].plan; steps.slice(0, ai + 1).forEach((s) => { s.plan += d; }); }
+      steps.splice(ai, 0, { id: "leave", plan: steps[ai].plan - leave.mins, w: `Leave · call the car (${leave.mins} min ride)` });
+    }
+    const gap = (id) => (id === "airport" ? (leave ? leave.mins : 0)
+      : id === "security" && r.secGap != null ? r.secGap : CP_GAP[id] || 0);
+    const live = now < r.dep;
+    let last = -1;
+    steps.forEach((s, i) => { if (!s.fixed && ticks[s.id] != null) last = i; });
+    /* Every unticked row follows your progress (Sam 2026-12-15: "it's just following
+       your own progress"): never before now, never sooner than the step before it plus
+       the least time between them. Alarm, leave and the kerb also keep their planned
+       floor, since a car does not come early. Security and gate are "by" deadlines, so
+       their clock is when you will actually get there and the plan is the latest
+       (`dl`, printed under the row). Car called at 4:00 with a 30 min ride: JFK 4:30,
+       security 5:15 on the slow line. */
+    let prev = null, next = null;
+    steps.forEach((s, i) => {
+      if (s.fixed) { s.proj = s.plan; return; }
+      s.at = ticks[s.id];
+      s.done = s.at != null || i < last;
+      s.dl = s.id === "security" || s.id === "gate";
+      if (s.at != null) s.proj = s.at;
+      else if (s.done || !live) s.proj = s.plan;
+      else s.proj = Math.max(s.dl && prev != null ? -Infinity : s.plan, prev == null ? s.plan : prev + gap(s.id), now);
+      if (!s.done && live && !next) next = s;
+      prev = s.proj;
+    });
+    // the real buffer: doors close minus when you will reach the gate (was doors minus boarding, a flat 20)
+    const gate = steps.find((s) => s.id === "gate"), doors = steps.find((s) => s.id === "doors");
+    const spare = gate && doors ? doors.plan - gate.proj : null;
+    // how far behind plan the morning is running: the next step's slip, or the latest tick's
+    const ref = next || steps[last] || null;
+    const behind = ref ? ref.proj - ref.plan : 0;
+    return { steps, next, spare, behind, live, now };
+  }
+
+  function checkpointLiveHTML(t, sel, leave) {
+    const r = checkpointRead(t, sel), m = cpModel(r, cpTicks(t, sel), cpNow(), leave);
+    const cl = (a) => clockOf(a - r.base), air = m.steps.find((s) => s.id === "airport");
+    let nowAt = m.live ? m.steps.findIndex((s) => !s.done && s.proj >= m.now) : -1;
+    if (m.live && nowAt < 0) nowAt = m.steps.length;
+    const row = (s) => {
+      const d = s.proj - s.plan, isNext = s === m.next;
+      let tag = "";
+      if (s.at != null) tag = d > 0 ? `<span class="hub-pill cptag is-warn">${esc(dur(d))} late</span>`
+        : `<span class="hub-pill cptag is-good">${d < 0 ? `${esc(dur(-d))} early` : "on time"}</span>`;
+      else if (isNext) tag = m.now > s.plan
+        ? `<span class="hub-pill cptag is-alert">${esc(dur(m.now - s.plan))} overdue</span>`
+        : `<span class="hub-pill cptag">in ${esc(dur(s.proj - m.now))}</span>`;
+      else if (!s.done && !s.fixed && d > 0) tag = s.dl
+        ? `<span class="hub-pill cptag is-alert">${esc(dur(d))} past latest</span>`
+        : `<span class="hub-pill cptag hub-pill--dashed">+${esc(dur(d))}</span>`;
+      // a deadline row names the latest and what is left of it; a slipped row shows only where it is now
+      const dl = !s.done && s.dl ? `latest ${cl(s.plan)}${s.plan > s.proj ? `, ${dur(s.plan - s.proj)} buffer` : ""}` : "";
+      const sub = s.at != null ? `done ${cl(s.at)}` : s.done ? "done" : [dl, s.was].filter(Boolean).join(" · ");
+      return `<li class="cprow${s.done ? " is-done" : ""}${isNext ? " is-next" : ""}${s.fixed ? " is-fixed" : ""}">
+        <span class="cpbox">${s.fixed ? "" : `<input type="checkbox" class="hub-checkbox" data-cp="${esc(s.id)}"${
+          s.done ? " checked" : ""} aria-label="${esc(s.w)} done">`}</span>
+        <span class="hub-steplist-clock cpclock">${esc(cl(s.proj))}</span><span class="hub-steplist-bar"></span>
+        <span class="cpwhat"><span class="hub-steplist-what">${esc(s.w)}</span></span>
+        <span class="cptagcol">${sub ? `<span class="hub-pill cptag cpsubtag">${esc(sub)}</span>` : ""}${tag}</span></li>`;
+    };
+    const nowRow = `<li class="cpnow"><span class="cpclock">${esc(cl(m.now))}</span><span class="cpnow-line"></span><span class="cpnow-l">now</span></li>`;
+    const rows = m.steps.map((s, i) => (i === nowAt ? nowRow : "") + row(s)).join("")
+      + (nowAt === m.steps.length ? nowRow : "");
+    const fig = (n, l, tone) => `<div class="cpfig${tone ? ` is-${tone}` : ""}"><span class="cpfig-n">${esc(n)}</span><span class="cpfig-l">${esc(l)}</span></div>`;
+    // The flight's own state off the live read, first: it is the one figure the airline sets.
+    const L = r.live, lt = L ? (L.landed ? "landed" : L.departed ? "in the air" : "take-off") : "";
+    const flightFig = !L ? "" : L.delay_min > 0
+      ? fig(`+${dur(L.delay_min)}`, `delayed · ${lt} ${clockOf(r.dep - r.base)}`, L.delay_min >= 30 ? "bad" : "warn")
+      : fig(L.landed || L.departed ? lt : "on time", L.delay_min < 0 ? `${dur(-L.delay_min)} early · ${clockOf(r.dep - r.base)}`
+        : `flight ${L.landed || L.departed ? "tracked live" : `take-off ${clockOf(r.dep - r.base)}`}`, "good");
+    // no "now" figure: the now line in the list already says it, at its place in the morning
+    const figs = flightFig + (m.live
+      ? (m.spare != null ? fig(m.spare < 0 ? `−${dur(-m.spare)}` : dur(m.spare), `to spare before doors close, ${r.laneName} line`,
+          m.spare <= 0 ? "bad" : m.spare < 20 ? "warn" : "good") : "")
+        + fig(m.behind > 0 ? `+${dur(m.behind)}` : "on plan", m.behind > 0 ? "behind plan" : "nothing lost yet", m.behind > 0 ? "warn" : "good")
+      : fig("flown", "this leg is behind you"));
+    return `<div class="hub-infocard cpcard" data-cpcard>
+      <div class="hub-infocard-head tlcard-head"><span class="hub-infocard-t">${esc(r.title)}</span>
+        <span class="hub-infocard-r">${r.link ? `<a class="hub-infocard-a" href="${esc(r.link.u)}" target="_blank" rel="noopener">${esc(r.link.l)}</a>` : ""}</span></div>
+      <div class="cpbody"><ul class="cplist">${rows}</ul>
+        <div class="cpfigs">${figs}<div class="hub-note">${air && leave && leave.car ? r.noteFor(r.dep - air.plan) : r.noteHTML}</div>${
+          (pn => pn ? `<div class="hub-note">${pn}</div>` : "")(precheckNote(pinnedReader(), precheckOf(), r.lineNote, !m.live, isGuest() ? "/gate/prefs" : "/trips/preferences"))}</div></div>
+      <div class="hub-infocard-fine">tick each step as you clear it · ${rtWhere(t)}</div>
+    </div>`;
+  }
+  // One clock for the whole tab: a re-render of the day-of view replaces the card,
+  // so the timer is module-level and dies with the card it was drawing.
+  // `cpLeave` is the ride pill's leave-by: first paint passes the estimate, then
+  // the ride card hands over the router's measured one (cpSetLeave), so the
+  // Leave step and the pill never disagree (mark 043707 #1, 1:59a pill vs 2:10a step).
+  let cpTimer = null, cpLeave = null, cpRepaint = null;
+  function cpSetLeave(l) { cpLeave = l; if (cpRepaint) cpRepaint(); }
+  function bindCheckpointLive(root, t, sel, leave) {
+    if (leave !== undefined) cpLeave = leave;
+    cpRepaint = null;
+    const card = root.querySelector("[data-cpcard]");
+    if (!card) return;
+    card.querySelectorAll("[data-cp]").forEach((b) => {
+      b.onchange = () => {
+        cpSave(t, sel, b.dataset.cp, b.checked ? cpNow() : null);
+        repaint();
+      };
+    });
+    function repaint() {
+      const cur = root.querySelector("[data-cpcard]");
+      if (!cur || !document.body.contains(cur)) { clearInterval(cpTimer); return; }
+      const box = document.createElement("div");
+      box.innerHTML = checkpointLiveHTML(t, sel, cpLeave);
+      cur.replaceWith(box.firstElementChild);
+      bindCheckpointLive(root, t, sel);
+    }
+    cpRepaint = repaint;
+    clearInterval(cpTimer);
+    // a moved flight redraws the whole tab (headline, pass, timeline); a new security reading only this card
+    const live = () => liveLoad(t, () => renderFocus(), repaint);
+    cpTimer = setInterval(() => { repaint(); live(); }, 30000);
+    live();
   }
 
   /* ── GETTING THERE ──────────────────────────────────────────────────────────
@@ -708,7 +1050,7 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
      branch in the renderer. Trusted constant markup: it goes in raw, unescaped,
      which is why nothing from the trip is ever interpolated into it. */
   const RIDE_MODES = [
-    { k: "ride", l: "Uber / Lyft",
+    { k: "ride", l: "Rideshare",
       g: `<path d="M3.6 16.4h16.8v-3l-1.7-4.1a2 2 0 0 0-1.85-1.25H7.15A2 2 0 0 0 5.3 9.3l-1.7 4.1z"/>`
        + `<path d="M5 16.4v2.1M19 16.4v2.1"/><circle cx="7.6" cy="13.6" r=".9"/>`
        + `<circle cx="16.4" cy="13.6" r=".9"/>` },
@@ -776,6 +1118,9 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     const key = legKey(sel.row), out = [];
     const add = (m) => { if (m && out.indexOf(m) < 0) out.push(m); };
     add(readerMember(t) || meMember(t));
+    // His own seat on this plane counts for a guest too, or Aria's card never
+    // offers to share his car (Sam 2026-12-15: "only shows on my board").
+    if ((t.flights || []).some((f) => !isDead(f) && !(f.passenger || "").trim() && legKey(f) === key)) add(meMember(t));
     crewFlights(t).forEach((g) => {
       if (!g.legs.some((l) => l.rows.some((r) => legKey(r) === key))) return;
       (g.people || []).forEach(add);
@@ -783,12 +1128,14 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     return out;
   }
 
-  /* Four is the whole list: a start, up to two stops along the way, and the
-     terminal. Not a limit invented for the editor — Uber's own multi-stop ride
-     takes a pickup and three drops, and a car that stops five times on the way to
-     a 6am flight has stopped being a shortcut. Anyone the cap leaves out is NAMED
+  /* Six is the whole list: a start, up to four stops along the way, and the
+     terminal, so five doors (Sam 2026-12-15, mark 040414 #2: "it should work
+     with like four people"). It used to be four, from Uber's old cap of a pickup
+     and three drops; Uber's help page now says "add up to 5 additional stops"
+     (checked 2026-12-15), and four stops plus the terminal fits that whether or not
+     Uber counts the terminal among the five. Anyone the cap leaves out is NAMED
      rather than quietly dropped. */
-  const RIDE_MAX_STOPS = 4;
+  const RIDE_MAX_STOPS = 6;
   const RIDE_MAX_MID = RIDE_MAX_STOPS - 2;
   // A row with nowhere in it. It is a real stop on the list — the placeholder asks
   // the question and the locate button answers it — and it stays out of `placed`,
@@ -954,7 +1301,7 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
   const shortAddr = (p) => String((p?.addr) || "").split(",")[0].trim();
 
 
-  // The rail's twelve buttons and the sub-rail host, from trips.html. Every prop is a constant: renderFunnelNav
+  // The rail's thirteen buttons and the sub-rail host, from trips.html. Every prop is a constant: renderFunnelNav
   // flips hidden/active imperatively like the plain page, and a constant prop is never rewritten on re-render.
   function FunnelNav() {
     return (
@@ -962,6 +1309,7 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
       <button type="button" className="fnav hub-t3p-tab hub-nav-item" data-mode="dayof"><span className="fnav-l hub-t3p-tab-label hub-nav-label"><svg className="fnav-g hub-t3p-tab-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4"/><path d="M12 7.2 V12 L15.6 14.4"/></svg>liftoff</span></button>
       <button type="button" className="fnav hub-t3p-tab hub-nav-item" data-mode="packing"><span className="fnav-l hub-t3p-tab-label hub-nav-label"><svg className="fnav-g hub-t3p-tab-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7.8" width="18" height="12.6" rx="1.5"/><path d="M8.4 7.8 V4.8 A1.2 1.2 0 0 1 9.6 3.6 H14.4 A1.2 1.2 0 0 1 15.6 4.8 V7.8"/><path d="M8.4 7.8 V20.4 M15.6 7.8 V20.4"/></svg>packing</span></button>
       <button type="button" className="fnav hub-t3p-tab hub-nav-item" data-mode="weather"><span className="fnav-l hub-t3p-tab-label hub-nav-label"><svg className="fnav-g hub-t3p-tab-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.4" r="3.6"/><path d="M9 1.8 V3.3 M9 13.5 V15 M3.3 8.4 H1.8 M16.2 8.4 H14.7 M4.95 4.35 L3.9 3.3 M14.05 13.45 L13 12.4 M13.05 4.35 L14.1 3.3 M4.95 12.45 L3.9 13.5"/><path d="M8.4 20.4 A3.6 3.6 0 0 1 8.4 13.2 A5.4 5.4 0 0 1 18.6 14.7 A3 3 0 0 1 18.6 20.4 Z"/></svg>weather</span></button>
+      <button type="button" className="fnav hub-t3p-tab hub-nav-item" data-mode="briefing"><span className="fnav-l hub-t3p-tab-label hub-nav-label"><svg className="fnav-g hub-t3p-tab-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5 H14.5 L18.5 7.5 V20.5 H6 Z M14.5 3.5 V7.5 H18.5 M9 11.5 H15.5 M9 14.5 H15.5 M9 17.5 H13"/></svg>briefing</span></button>
       <button type="button" className="fnav hub-t3p-tab hub-nav-item" data-mode="crew"><span className="fnav-l hub-t3p-tab-label hub-nav-label"><svg className="fnav-g hub-t3p-tab-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9.6" cy="8.4" r="3"/><path d="M4.2 19.8 C4.2 16.2 6.6 14.4 9.6 14.4 C12.6 14.4 15 16.2 15 19.8"/><path d="M16.2 6.6 A3 3 0 0 1 16.2 12.6"/><path d="M17.4 14.7 C19.8 15.3 21 17.1 21 19.8"/></svg>crew</span></button>
       <button type="button" className="fnav hub-t3p-tab hub-nav-item active" data-mode="flights"><span className="fnav-l hub-t3p-tab-label hub-nav-label"><svg className="fnav-g hub-t3p-tab-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.6 3 C13.5 3 13.8 4.2 13.8 5.4 V10.2 L22.2 15 V16.2 L13.8 13.8 V18.6 L16.2 19.8 V21 L12.6 19.8 L9 21 V19.8 L11.4 18.6 V13.8 L3 16.2 V15 L11.4 10.2 V5.4 C11.4 4.2 11.7 3 12.6 3 Z"/></svg>transport</span></button>
       <button type="button" className="fnav hub-t3p-tab hub-nav-item" data-mode="housing"><span className="fnav-l hub-t3p-tab-label hub-nav-label"><svg className="fnav-g hub-t3p-tab-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.2 10.2 L12.6 3 L21 10.2 V21 H4.2 Z"/><path d="M10.2 21 V13.8 H15 V21"/></svg>housing</span></button>
@@ -977,8 +1325,9 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
   }
 
 Object.assign(U, {
+  readerTicks: { need: rtNeed, load: rtLoad, scope: rtScope, put: rtPut, where: rtWhere },
   FunnelNav, wireChrome, loadPrefs, renderFunnelNav, renderFunnelSub, renderFocus, hallmarkDef, HM_KEY, absDate,
-  readerLegGroups, dayOfSel, defaultDir, checkpointRead, TERMINALS, terminalOf, RIDE_MODES, rideMode, soloRide,
+  readerLegGroups, dayOfSel, defaultDir, checkpointRead, checkpointLiveHTML, bindCheckpointLive, cpSetLeave, cpModel, cpCar, TERMINALS, terminalOf, RIDE_MODES, rideMode, soloRide,
   ridePref, saveRidePref, RIDE_MAX_MID, blankStop, chainable, ridePlan, savePlan, shortAddr, groupIntoCards,
   stampColumnLabels,
 });

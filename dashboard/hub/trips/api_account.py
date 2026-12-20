@@ -20,6 +20,7 @@ import datetime
 from flask import current_app, jsonify, request
 
 from . import api as _api
+from . import crew_read
 from . import db
 from . import forms_intake
 from . import preferences as prefs
@@ -52,6 +53,8 @@ def api_pref_card():
         ref, _ = _submit_ref(body)
         if not ref:
             return jsonify({"error": "nobody is signed in"}), 403
+        if db.is_viewer_key(ref):
+            return jsonify({"error": "view only"}), 403
         unlocked = _card_unlocked(ref)
         picks = {}
         for slot, allowed in _api.CARD_VARIANTS.items():
@@ -208,6 +211,7 @@ def api_account():
         _api._live_prefs(contact.get("travel_prefs") or {}, got.get("travel", {}), "travel"), "travel"
     )
     food = _api._denoise(got.get("food", {}).get("prefs") or {}, "food")
+    contact = crew_read.overlay(contact, ref)
 
     trip_ids = sorted(db.trips_for_slug(ref))
     trips = []
@@ -250,6 +254,7 @@ def api_account():
         "me": {
             "name": contact.get("name") or _api._preview_name() or ref,
             "summary": contact.get("summary") or "",
+            "card_read": contact.get("card_read") or {},
             "aliases": contact.get("aliases") or [],
             "path": contact.get("path") or "",
             "travel_prefs": travel,
@@ -288,6 +293,8 @@ def api_submit_prefs():
     ref, locked = _submit_ref(body)
     if not ref:
         return jsonify({"error": "nobody is signed in"}), 403
+    if db.is_viewer_key(ref):  # Hub "view as" reaches here with no gate in front
+        return jsonify({"error": "view only"}), 403
     answers = forms_intake.clean_submission(kind, body.get("answers") or {})
     if not answers:
         return jsonify({"error": "nothing to save"}), 400

@@ -56,9 +56,9 @@
    0.7px of optical centre; nothing is outlined, every control is a solid fill. */
 :root { --ctl-h: 28px; }
 .hub-btn { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
-  height: var(--ctl-h); padding: 0 10px; gap: 6px; line-height: 1; white-space: nowrap;
+  height: var(--ctl-h); padding: 0 var(--s-2-5); gap: var(--s-1-5); line-height: 1; white-space: nowrap;
   border: 0; border-radius: var(--r-card); font-size: var(--fs-footnote); font-weight: 500; letter-spacing: 0.02em;
-  background: var(--bg-elev-2, var(--bg-elev)); color: var(--fg); transition: background 120ms ease-out; }
+  background: var(--bg-elev-2, var(--bg-elev)); color: var(--fg); transition: background var(--dur-fast, 120ms) ease-out; }
 .hub-btn:hover { background: var(--bg-hover); }
 .hub-btn:disabled { opacity: 0.4; pointer-events: none; }
 /* a glyph led into a button keeps the accent so the label stays the loud part. */
@@ -72,18 +72,18 @@
 /* several buttons on one line, wrapping on a phone. */
 .hub-btn-row { display: flex; gap: var(--s-2); flex-wrap: wrap; }
 /* the larger label on the same 28px body. */
-.hub-btn--lg { font-size: var(--fs-subhead); padding: 0 14px; text-transform: lowercase; }
+.hub-btn--lg { font-size: var(--fs-subhead); padding: 0 var(--s-4); text-transform: lowercase; }
 /* a one-line text box or dropdown on the button's body. text and chevron sit inset from
    the ends; a theme with capsule corners (liquid) widens the inset to clear the curve.
    no calc on --r-card: cobalt sets it to a bare 0, which voids any calc it lands in. */
 .hub-input { box-sizing: border-box; height: var(--ctl-h); min-width: 0; margin: 0; line-height: normal;
-  padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-card);
+  padding: 0 var(--s-2-5); border: 1px solid var(--line); border-radius: var(--r-card);
   background: var(--bg); color: var(--fg); font-size: var(--fs-footnote); }
 .hub-input::placeholder { color: var(--fg-faint); }
 /* the open dropdown list paints its own rows: give them a solid ground, never the field's tint. */
 .hub-input option { background-color: var(--bg-elev); color: var(--fg); }
 select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis;
-  padding-right: 28px; background: var(--bg) var(--select-chevron) no-repeat right 10px center; }
+  padding-right: var(--s-7); background: var(--bg) var(--select-chevron) no-repeat right 10px center; }
 
 /* ---------------- tabs ----------------
    six modules had each drawn their own tab strip and every one arrived at the
@@ -101,11 +101,11 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    bordered track, for a choice of MODE rather than a choice of section. */
 .hub-tabs { display: flex; border-bottom: 1px solid var(--line); }
 .hub-tab {
-  display: inline-flex; align-items: center; gap: 6px; margin-bottom: -1px;
-  padding: 6px var(--s-2); background: none; border: 0;
+  display: inline-flex; align-items: center; gap: var(--s-1-5); margin-bottom: -1px;
+  padding: var(--s-1-5) var(--s-2); background: none; border: 0;
   border-bottom: 2px solid transparent; color: var(--fg-mute);
   font-family: inherit; cursor: pointer;
-  transition: color 120ms ease-out, border-color 120ms ease-out, background 120ms ease-out;
+  transition: color var(--dur-fast, 120ms) ease-out, border-color var(--dur-fast, 120ms) ease-out, background var(--dur-fast, 120ms) ease-out;
 }
 .hub-tab:hover { color: var(--fg); }
 .hub-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -120,11 +120,11 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    strip: the control looks like chrome and its selected state has nowhere near
    enough weight to survive that much whitespace. */
 .hub-tabs--segmented {
-  gap: 2px; padding: 2px; flex: 0 0 auto;
+  gap: var(--s-0-5); padding: var(--s-0-5); flex: 0 0 auto;
   border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg-elev);
 }
 .hub-tabs--segmented .hub-tab {
-  padding: 5px 12px; margin-bottom: 0; border-bottom: 0;
+  padding: var(--s-1-5) var(--s-3); margin-bottom: 0; border-bottom: 0;
   border-radius: calc(var(--r-card) - 2px); white-space: nowrap;
   font-size: var(--fs-footnote); font-weight: 600; line-height: 1.3;
 }
@@ -173,7 +173,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    label rules are deliberately absent. trips' own label overrides are single
    classes in a sheet that loads before this one, and a shared label size would
    quietly beat its phone sizes. promoted 2026-09-16. */
-.hub-stat { display: flex; flex-direction: column; gap: 2px; }
+.hub-stat { display: flex; flex-direction: column; gap: var(--s-0-5); }
 .hub-stat--tile { border: 1px solid var(--line); border-radius: var(--r-card); }
 .hub-stat-v { color: var(--fg); font-variant-numeric: tabular-nums; }
 /* a row of stats that wraps on a phone. */
@@ -197,6 +197,66 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    width, a scaleX, a transition) stays with the module too. promoted 2026-09-16. */
 .hub-track { display: flex; height: 8px; border-radius: var(--r-pill); background: var(--bg-elev); overflow: hidden; }
 .hub-bar { display: block; height: 100%; background: var(--accent); }
+/* the still-open piece (BarTrack open): the accent hatched, a 2px surface gap before it, never vanishing */
+.hub-bar-open { min-width: 2px; margin-left: var(--s-0-5); border-radius: 0 var(--r-pill) var(--r-pill) 0; background: repeating-linear-gradient(135deg, var(--accent) 0 3px, transparent 3px 6px); }
+.hub-bar-open:first-child { margin-left: 0; border-radius: var(--r-pill); }
+.hub-track.is-end { justify-content: flex-end; }
+
+/* ---------------- share strip ----------------
+   one strip split into a piece per part (hub/static/js/charts.jsx ShareStrip): the Decide pick's
+   match breakdown. a part with no tone steps down from the accent by its --o. */
+.hub-parts { display: flex; gap: var(--s-0-5); height: 14px; padding: var(--s-0-5); border-radius: var(--r-pill); background: color-mix(in oklab, var(--fg) 8%, transparent); }
+.hub-parts-seg { flex: none; display: block; height: 100%; background: var(--accent); opacity: var(--o, 1); }
+.hub-parts-seg:first-child { border-radius: var(--r-pill) 0 0 var(--r-pill); }
+.hub-parts-seg.is-open { background: repeating-linear-gradient(135deg, var(--accent) 0 3px, transparent 3px 6px); opacity: 1; }
+
+/* ---------------- interval track ----------------
+   one estimate with its 95% range on a shared scale (hub/static/js/charts.jsx IntervalTrack): a thin
+   rail, the range as a soft accent band, the estimate as a dot, and a full-height tick for the overall
+   rate every row is read against. first drawn for the /chess/ where-you-lose list, 2026-12-02. */
+.hub-iv { position: relative; display: block; height: 16px; }
+.hub-iv::before { content: ""; position: absolute; left: 0; right: 0; top: 7px; height: 2px; border-radius: 1px; background: var(--bg-elev); }
+.hub-iv-band { position: absolute; top: 5px; height: 6px; border-radius: var(--r-pill); background: color-mix(in oklab, var(--accent) 38%, transparent); }
+.hub-iv-dot { position: absolute; top: 3px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg-elev); }
+.hub-iv-mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--fg-dim); border-radius: 1px; }
+
+/* ---------------- order track ----------------
+   one open order on a date rail (hub/static/js/charts.jsx OrderTrack): rail, due window, fill to today
+   (or to the due end when late), a striped late stretch, the Ordered, Due and Today pills and the parcel
+   puck. .is-motion plays the first-paint slide and the idle bob; reduced motion turns it all off. */
+@keyframes hub-ot-grow { from { transform: scaleX(0); } }
+@keyframes hub-ot-slide { from { left: var(--from); } }
+@keyframes hub-ot-bob { 50% { transform: translateY(-2px); } }
+@keyframes hub-ot-march { to { background-position: 24px 0; } }
+@keyframes hub-ot-glow { 50% { box-shadow: 0 0 0 1px var(--tone) inset, 0 0 18px color-mix(in oklab, var(--tone) 55%, transparent); } }
+.hub-ot-tl { position: relative; display: block; height: 52px; }
+.hub-ot-tl > * { position: absolute; top: 50%; }
+.hub-ot-rail { left: 0; right: 0; height: 6px; margin-top: -3px; border-radius: var(--r-pill); background: color-mix(in oklab, var(--fg) 9%, transparent); }
+.hub-ot-rail.is-empty { height: 0; margin-top: 0; background: none; border-top: 2px dashed var(--fg-faint); }
+.hub-ot-due { --tone: var(--accent); box-sizing: border-box; height: 16px; min-width: 10px; margin-top: -8px; border-radius: var(--r-pill); background: color-mix(in oklab, var(--tone) 22%, transparent); box-shadow: 0 0 0 1px var(--tone) inset; }
+.hub-ot-due.is-late { --tone: var(--alert); }
+.hub-ot-fill { height: 6px; margin-top: -3px; border-radius: var(--r-pill); background: linear-gradient(90deg, color-mix(in oklab, var(--accent) 30%, transparent), var(--accent)); transform-origin: left center; }
+.hub-ot-over { height: 6px; margin-top: -3px; border-radius: var(--r-pill); background: repeating-linear-gradient(-45deg, var(--alert) 0 6px, color-mix(in oklab, var(--alert) 30%, transparent) 6px 12px); background-size: 24px 6px; }
+.hub-ot-start { width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--bg-elev); box-shadow: inset 0 0 0 2px var(--accent); }
+.hub-ot-puck { --tone: var(--accent); display: grid; place-items: center; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; background: var(--tone); color: #fff; box-shadow: 0 0 0 4px color-mix(in oklab, var(--tone) 22%, transparent), 0 4px 14px color-mix(in oklab, var(--tone) 45%, transparent); z-index: 1; }
+.hub-ot-puck.is-late { --tone: var(--alert); }
+.hub-ot-puck svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.hub-ot-pill { top: 0; padding: 1px var(--s-1-5); border-radius: var(--r-pill); background: var(--bg-elev-2, var(--bg-elev)); font-size: var(--fs-caption); line-height: 1.4; color: var(--fg-mute); white-space: nowrap; transform: translateX(-50%); }
+.hub-ot-pill.is-below { top: auto; bottom: 0; transform: translateX(-6px); }
+.hub-ot-pill.is-now { top: auto; bottom: 0; transform: translateX(calc(-100% - 20px)); padding: 0; background: none; font-weight: 600; color: var(--accent); }
+.hub-ot-pill.is-now.is-top { top: 0; bottom: auto; }
+.hub-ot-pill.is-late { color: var(--alert); }
+.hub-ot-pill:not(.is-now).is-late { background: color-mix(in oklab, var(--alert) 14%, var(--bg-elev)); }
+.hub-ot-pill.is-mid { left: 0; top: 50%; transform: translateY(-50%); }
+.hub-ot-tl.is-motion .hub-ot-fill { animation: hub-ot-grow 1.4s cubic-bezier(.4, 0, .2, 1) both; animation-delay: 150ms; }
+.hub-ot-tl.is-motion .hub-ot-puck { animation: hub-ot-slide .8s cubic-bezier(.2, .7, .2, 1) both; animation-delay: 150ms; }
+.hub-ot-tl.is-played .hub-ot-fill, .hub-ot-tl.is-played .hub-ot-puck { animation: none; }
+.hub-ot-tl.is-motion .hub-ot-puck svg { animation: hub-ot-bob 2.2s ease-in-out 1s infinite; }
+.hub-ot-tl.is-motion .hub-ot-due { animation: hub-ot-glow 6s ease-in-out infinite; }
+.hub-ot-tl.is-motion .hub-ot-over { animation: hub-ot-march 4s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .hub-ot-tl *, .hub-ot-tl *::after { animation: none !important; }
+}
 
 /* ---------------- page shell ----------------
    nine pages frame themselves the same way: a grid exactly one viewport tall, so
@@ -218,10 +278,10 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 
    the hint is the line under a control saying what an empty one means. its size
    is the module's; the voice (italic, faint) is the part. promoted 2026-09-16. */
-.hub-field { display: flex; flex-direction: column; gap: 4px; }
+.hub-field { display: flex; flex-direction: column; gap: var(--s-1); }
 .hub-field-hint { font-style: italic; color: var(--fg-faint); }
 /* controls sharing one line, splitting it evenly. */
-.hub-field-row { display: flex; gap: 8px; }
+.hub-field-row { display: flex; gap: var(--s-2); }
 .hub-field-row .hub-field { flex: 1; }
 
 /* a long form in labelled sections. a section the form can do without folds
@@ -246,14 +306,14 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    2026-09-16. */
 .hub-picker-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 2px; border: 1px solid var(--line); border-radius: var(--r-card);
+  gap: var(--s-0-5); border: 1px solid var(--line); border-radius: var(--r-card);
   background: var(--bg-elev); padding: var(--s-1);
 }
 /* the empty grid's one line. */
 .hub-picker-grid > i { grid-column: 1 / -1; padding: var(--s-2); color: var(--fg-faint); font-size: var(--fs-footnote); }
 .hub-picker-item {
-  display: flex; align-items: center; gap: 9px;
-  padding: 7px 9px; border-radius: var(--r-card);
+  display: flex; align-items: center; gap: var(--s-2-5);
+  padding: var(--s-2) var(--s-2-5); border-radius: var(--r-card);
   font-size: var(--fs-footnote); color: var(--fg-dim); cursor: pointer;
   transition: background 140ms ease-out, color 140ms ease-out;
 }
@@ -270,8 +330,8 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 .hub-picker-actions { display: flex; gap: var(--s-1); }
 .hub-picker-actions button {
   background: none; font-family: inherit; font-size: var(--fs-caption); letter-spacing: 0.06em; text-transform: uppercase;
-  color: var(--fg-faint); padding: 2px 6px; border-radius: var(--r-pill);
-  border: 1px solid transparent; transition: all 120ms ease-out;
+  color: var(--fg-faint); padding: var(--s-0-5) var(--s-1-5); border-radius: var(--r-pill);
+  border: 1px solid transparent; transition: all var(--dur-fast, 120ms) ease-out;
 }
 .hub-picker-actions button:hover, .hub-picker-actions button:focus-visible { color: var(--accent); border-color: var(--accent-dim); }
 
@@ -288,15 +348,15 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 .hub-row {
   display: grid; grid-template-columns: 1fr auto; gap: var(--s-2); align-items: center;
   border-left: 2px solid transparent; cursor: pointer;
-  transition: background 120ms ease-out, border-color 120ms ease-out;
+  transition: background var(--dur-fast, 120ms) ease-out, border-color var(--dur-fast, 120ms) ease-out;
 }
 .hub-row:hover { background: var(--bg-elev); }
 .hub-row.selected { background: var(--bg-elev); border-left-color: var(--accent); }
-.hub-row-meat { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.hub-row-meat { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
 /* one line each, cut with an ellipsis; a phone may release them to wrap. */
 .hub-row-title { color: var(--fg); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hub-row-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hub-row-right { display: flex; align-items: center; gap: 6px; }
+.hub-row-right { display: flex; align-items: center; gap: var(--s-1-5); }
 
 /* ---------------- section nav rail ----------------
    the page's primary control, set as a column of full-height entries rather
@@ -307,24 +367,24 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    accent, food leaves it elevated. padding the label/glyph line and the count
    are the module's too. the sub-rail is a quieter child list hung off one
    entry by a hairline. promoted 2026-09-16. */
-.hub-nav-rail { display: flex; flex-direction: column; padding: var(--s-3) var(--s-2); gap: 4px; }
+.hub-nav-rail { display: flex; flex-direction: column; padding: var(--s-3) var(--s-2); gap: var(--s-1); }
 .hub-nav-item {
   display: flex; gap: var(--s-2);
-  width: 100%; text-align: left; padding: 15px var(--s-3) 15px calc(var(--s-3) + 4px);
+  width: 100%; text-align: left; padding: var(--s-4) var(--s-3) var(--s-4) calc(var(--s-3) + 4px);
   border: 1px solid transparent; border-left: 4px solid transparent;
   /* square left edge so the spine reads as a flush bar, not a thick border
      fighting a rounded corner */
   border-radius: 0 var(--r-card) var(--r-card) 0;
-  color: var(--fg-mute); transition: all 120ms ease-out;
+  color: var(--fg-mute); transition: all var(--dur-fast, 120ms) ease-out;
 }
 .hub-nav-item:hover { color: var(--fg); background: var(--bg-elev); border-left-color: var(--line-strong); }
 .hub-nav-item.active { border-color: var(--accent-dim); border-left: 4px solid var(--accent); }
 .hub-nav-label { font-size: var(--fs-subhead); letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; }
 .hub-nav-item.active .hub-nav-label { letter-spacing: 0.12em; }
-.hub-nav-subrail { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 2px calc(var(--s-3) + 4px); border-left: 1px solid var(--line); }
+.hub-nav-subrail { display: flex; flex-direction: column; gap: 1px; margin: var(--s-0-5) 0 var(--s-0-5) calc(var(--s-3) + 4px); border-left: 1px solid var(--line); }
 .hub-nav-subitem {
   width: 100%; text-align: left; border-left: 3px solid transparent; margin-left: -1px;
-  color: var(--fg-mute); transition: all 120ms ease-out;
+  color: var(--fg-mute); transition: all var(--dur-fast, 120ms) ease-out;
 }
 .hub-nav-subitem:hover { color: var(--fg); background: var(--bg-elev); border-left-color: var(--line-strong); }
 .hub-nav-subitem.active { color: var(--accent); background: var(--bg-elev); border-left-color: var(--accent); }
@@ -354,7 +414,33 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 .hub-toast { position: fixed; border: 1px solid var(--line-strong); border-radius: var(--r-card); font-size: var(--fs-footnote); box-shadow: var(--modal-shadow); }
 .hub-toast[hidden] { display: none; }
 /* the wheel notice early-fetch.js raises on any page: pinned bottom centre, same ground as the module toasts */
-.hub-toast[data-wheel] { left: 50%; bottom: 54px; transform: translateX(-50%); background: var(--bg-elev-2); padding: 8px 16px; z-index: 9999; }
+/* Undo chips (topbar.jsx hubPlace / hubStack): placed at the click, or in the bottom island when there is
+   no click to anchor to or he has just switched pages. */
+.hub-placed { z-index: 1100; }
+.hub-island { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 1100; display: flex; flex-direction: column; align-items: center; gap: var(--s-2); pointer-events: none; }
+.hub-island:empty { display: none; }
+.hub-island > .hub-toast { position: static; pointer-events: auto; }
+/* waiting answers (topbar.jsx hubHolds): his pick 2026-12-10, A Draining bar, enlarged. Stacked upward
+   bottom right; holdStack() sets `bottom` 16px above the Hub's bottom bar. --p: share of the 5 s left */
+.hub-holds { position: fixed; right: var(--s-4); bottom: var(--s-4); z-index: 1100; display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-2); }
+.hub-holds:empty { display: none; }
+.hub-hold { position: relative; box-sizing: border-box; width: 380px; display: flex; align-items: center; gap: var(--s-4); padding: var(--s-4) var(--s-4) var(--s-5);
+  background: color-mix(in oklab, var(--bg-elev) 80%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6);
+  border: 1px solid var(--line-strong); border-radius: var(--r-3, 12px); box-shadow: var(--modal-shadow); color: var(--fg); }
+.hub-hold:not([data-state="waiting"]) { padding-bottom: var(--s-4); }
+.hub-hold-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s-0-5); }
+.hub-hold-label { font-size: var(--fs-headline); font-weight: 600; overflow-wrap: anywhere; }
+.hub-hold-sub { color: var(--fg-mute); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.hub-hold[data-state="sent"] .hub-hold-label { color: var(--good-ink); }
+.hub-hold[data-state="refused"] .hub-hold-sub { color: var(--alert); }
+/* three classes: the liquid theme's [data-theme="liquid"] .hub-btn (height 36px) loads later and ties two */
+.hub-hold .hub-btn.hub-hold-act { flex: none; height: 40px; padding: 0 var(--s-5); }
+.hub-hold-act[hidden] { display: none; }
+.hub-hold-bar { position: absolute; left: var(--s-4); right: var(--s-4); bottom: var(--s-2-5); height: 4px; border-radius: var(--r-1, 4px); background: var(--line); overflow: hidden; }
+.hub-hold-bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--p, 0) * 100%); background: var(--accent); border-radius: inherit; transition: width 100ms linear; }
+.hub-hold:not([data-state="waiting"]) .hub-hold-bar { display: none; }
+@media (max-width: 639px) { .hub-holds { left: var(--s-4); align-items: stretch; } .hub-hold { width: auto; } }
+.hub-toast[data-wheel] { left: 50%; bottom: 54px; transform: translateX(-50%); background: var(--bg-elev-2); padding: var(--s-2) var(--s-4); z-index: 9999; }
 
 /* ---------------- empty state ----------------
    the line a pane shows when it has nothing to list: centred, italic, faint,
@@ -398,7 +484,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 .hub-detail { display: flex; flex-direction: column; }
 .hub-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--line); }
 .hub-detail-title { font-family: var(--font-display); font-size: var(--fs-large-title); color: var(--fg); line-height: 1.1; }
-.hub-detail-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.hub-detail-actions { display: flex; gap: var(--s-1-5); flex-shrink: 0; }
 /* the record's facts under the head: a wrapping line of short label-and-value
    spans, the label in bold at a lighter weight. */
 .hub-meta-strip { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-5); padding: var(--s-3) var(--s-5); border-bottom: 1px dashed var(--line); font-size: var(--fs-footnote); color: var(--fg-dim); }
@@ -411,12 +497,12 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 .hub-detail-body-side { padding: var(--s-4) var(--s-5); display: flex; flex-direction: column; gap: var(--s-5); }
 /* one block in the body: a small caps label over its content. prose content is
    hub-block-text, which keeps the record's own line breaks. */
-.hub-block-label { font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-faint); margin-bottom: 6px; }
+.hub-block-label { font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-faint); margin-bottom: var(--s-1-5); }
 .hub-block-text { font-size: var(--fs-body); color: var(--fg-mute); line-height: 1.6; white-space: pre-wrap; }
 /* a stated fact: label on the left, value in bold on the right. a module's own
    row states (trips' you-row, marked row) compound on the module class, since
    this sheet loads after some module sheets. */
-.hub-kv-row { display: flex; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-footnote); padding: 4px 0; color: var(--fg-mute); }
+.hub-kv-row { display: flex; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-footnote); padding: var(--s-1) 0; color: var(--fg-mute); }
 .hub-kv-row b { color: var(--fg); font-weight: 600; }
 /* a pressable row: the whole row is the target, on the kv row's label-left,
    value-right skeleton so a link and a fact line up inside one card. the label
@@ -426,16 +512,16 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    .rideout variant and cobalt's 2px border. */
 .hub-link-row {
   display: flex; align-items: center; gap: var(--s-2); width: 100%;
-  margin-top: 4px; padding: 7px 10px;
+  margin-top: var(--s-1); padding: var(--s-2) var(--s-2-5);
   border: 1px solid var(--line); border-radius: var(--r-card);
   font-size: var(--fs-footnote); line-height: 1.4; color: var(--fg-mute); text-align: left;
-  transition: border-color 120ms ease-out, background 120ms ease-out, color 120ms ease-out;
+  transition: border-color var(--dur-fast, 120ms) ease-out, background var(--dur-fast, 120ms) ease-out, color var(--dur-fast, 120ms) ease-out;
 }
 .hub-link-row:hover { border-color: var(--accent-dim); background: var(--bg-elev); color: var(--fg); }
 .hub-link-row:focus-visible { border-color: var(--accent); }
 .hub-link-row-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .hub-link-row-v { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hub-link-row-x { flex-shrink: 0; font-size: var(--fs-caption); color: var(--fg-faint); transition: color 120ms ease-out; }
+.hub-link-row-x { flex-shrink: 0; font-size: var(--fs-caption); color: var(--fg-faint); transition: color var(--dur-fast, 120ms) ease-out; }
 .hub-link-row:hover .hub-link-row-x { color: var(--accent); }
 .hub-link-row--flat { border-style: dashed; }
 .hub-link-row--flat:hover { border-color: var(--line); background: none; color: var(--fg-mute); }
@@ -444,8 +530,8 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    closer together. */
 .hub-callout-warn {
   margin-top: var(--s-3); padding: var(--s-2) var(--s-3);
-  border-left: 2px solid var(--warn); border-radius: 0 var(--r-card) var(--r-card) 0;
-  background: var(--bg-elev);
+  border-radius: var(--r-card);
+  background: color-mix(in oklab, var(--warn) 10%, var(--bg-elev));
   font-size: var(--fs-caption); line-height: 1.5; color: var(--fg-mute);
 }
 .hub-callout-warn b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -476,18 +562,18 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 .hub-sortable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* 9px on purpose: a glyph you glance at, not a caption you read. a margin, not a
    flex gap, so a two-word header still wraps at its own space. */
-.hub-sort-indicator { margin-left: 5px; font-size: var(--fs-caption); color: var(--fg-faint); transition: color 120ms ease-out, transform 120ms ease-out; }
+.hub-sort-indicator { margin-left: var(--s-1-5); font-size: var(--fs-caption); color: var(--fg-faint); transition: color var(--dur-fast, 120ms) ease-out, transform var(--dur-fast, 120ms) ease-out; }
 .hub-sortable:hover .hub-sort-indicator { color: var(--fg-dim); }
 .hub-sortable.hub-sorted .hub-sort-indicator { color: var(--accent); font-size: var(--fs-caption); }
-.hub-sortbar { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; font-size: var(--fs-caption); }
+.hub-sortbar { display: inline-flex; align-items: baseline; gap: var(--s-1-5); white-space: nowrap; font-size: var(--fs-caption); }
 .hub-sortbar-k { letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-faint); }
 .hub-sortbar-v { color: var(--fg-dim); font-variant-numeric: tabular-nums lining-nums; }
 .hub-sortbar-h { color: var(--fg-faint); font-style: italic; }
-.hub-sortbar-h::before { content: "\00b7"; margin-right: 6px; font-style: normal; }
+.hub-sortbar-h::before { content: "\00b7"; margin-right: var(--s-1-5); font-style: normal; }
 .hub-sortbar-x {
-  background: none; font-family: inherit; padding: 1px 7px; border: 1px solid var(--line); border-radius: var(--r-pill);
+  background: none; font-family: inherit; padding: 1px var(--s-2); border: 1px solid var(--line); border-radius: var(--r-pill);
   font-size: var(--fs-caption); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-mute);
-  transition: all 120ms ease-out;
+  transition: all var(--dur-fast, 120ms) ease-out;
 }
 .hub-sortbar-x:hover { border-color: var(--accent-dim); color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .hub-sort-indicator { transition: none; } }
@@ -513,13 +599,13 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    it is a rule about who is reading) and never a quiet grey line somebody
    reads past. */
 .hub-notice-warn {
-  display: flex; flex-direction: column; gap: 4px;
+  display: flex; flex-direction: column; gap: var(--s-1);
   padding: var(--s-3) var(--s-4);
-  border: 1px solid var(--warn); border-left: 4px solid var(--warn);
+  border: 1px solid var(--warn);
   background: color-mix(in oklab, var(--warn) 12%, var(--bg-elev));
-  border-radius: 0 var(--r-card) var(--r-card) 0;
+  border-radius: var(--r-card);
 }
-.hub-notice-warn-t { font-size: var(--fs-footnote); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--warn); }
+.hub-notice-warn-t { font-size: var(--fs-footnote); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--warn-ink); }
 .hub-notice-warn-s { font-size: var(--fs-footnote); line-height: 1.5; color: var(--fg-mute); }
 
 /* a titled band. the title is the same uppercase spine as the nav rail, so a
@@ -551,18 +637,18 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 
 /* short labelled facts that wrap, a caption beside each value. a value too long
    for its line ellipsises, so give it the full text as a title. */
-.hub-card-facts { display: flex; flex-wrap: wrap; gap: 4px var(--s-3); }
+.hub-card-facts { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); }
 .hub-card-fact { font-size: var(--fs-footnote); color: var(--fg-mute); white-space: nowrap; }
-.hub-card-fact-k { font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-faint); margin-right: 5px; }
+.hub-card-fact-k { font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-faint); margin-right: var(--s-1-5); }
 .hub-card-fact-v { overflow: hidden; text-overflow: ellipsis; }
 
 /* labelled flags under a dashed rule, one to a line. an unset flag is a faint
    italic value; a set one takes the warn or alert ink. */
-.hub-card-notes { display: flex; flex-direction: column; gap: 2px; border-top: 1px dashed var(--line); padding-top: var(--s-3); }
+.hub-card-notes { display: flex; flex-direction: column; gap: var(--s-0-5); border-top: 1px dashed var(--line); padding-top: var(--s-3); }
 .hub-card-note { display: flex; gap: var(--s-2); font-size: var(--fs-footnote); line-height: 1.45; }
-.hub-card-note-k { flex: 0 0 66px; font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-faint); padding-top: 2px; }
+.hub-card-note-k { flex: 0 0 66px; font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-faint); padding-top: var(--s-0-5); }
 .hub-card-note-v { color: var(--fg-faint); font-style: italic; min-width: 0; }
-.hub-card-note.is-warn .hub-card-note-v { color: var(--warn); font-style: normal; }
+.hub-card-note.is-warn .hub-card-note-v { color: var(--warn-ink); font-style: normal; }
 .hub-card-note.is-alert .hub-card-note-v { color: var(--alert); font-style: normal; }
 
 /* a holographic card face. three siblings of the content, never wrappers,
@@ -584,9 +670,9 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
   opacity: 0; transition: opacity 320ms ease-out;
 }
 .hub-card-glare { z-index: 2; }
-.hub-card.is-live > .hub-card-foil  { opacity: var(--foil-max);  transition-duration: 120ms; }
-.hub-card.is-live > .hub-card-shine { opacity: var(--shine-max); transition-duration: 120ms; }
-.hub-card.is-live > .hub-card-glare { opacity: var(--glare-max); transition-duration: 120ms; }
+.hub-card.is-live > .hub-card-foil  { opacity: var(--foil-max);  transition-duration: var(--dur-fast, 120ms); }
+.hub-card.is-live > .hub-card-shine { opacity: var(--shine-max); transition-duration: var(--dur-fast, 120ms); }
+.hub-card.is-live > .hub-card-glare { opacity: var(--glare-max); transition-duration: var(--dur-fast, 120ms); }
 [data-shimmer="none"] > .hub-card-foil, [data-shimmer="none"] > .hub-card-shine { display: none; }
 
 /* blend physics belong to the surface, not the theme: color-dodge is foil on a
@@ -690,7 +776,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 .hub-card--selectable {
   cursor: pointer;
   transition: transform 160ms var(--e-out-quint), box-shadow 160ms var(--e-out-quint),
-              border-color 120ms ease-out, background 120ms ease-out;
+              border-color var(--dur-fast, 120ms) ease-out, background var(--dur-fast, 120ms) ease-out;
 }
 .hub-card--selectable:hover {
   background: var(--bg-hover); border-color: var(--accent); transform: translateY(-3px);
@@ -732,7 +818,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    restates them. */
 .hub-card[data-header="plate"] .hub-card-head {
   margin: calc(var(--s-3) * -1) calc(var(--s-4) * -1) 0;
-  padding: 10px var(--s-4) 8px; background: var(--accent);
+  padding: var(--s-2-5) var(--s-4) var(--s-2); background: var(--accent);
 }
 .hub-card[data-header="plate"] .hub-card-title,
 .hub-card[data-header="plate"]:hover .hub-card-title,
@@ -751,7 +837,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 
 /* ruled: the name over a heavy rule. the quiet one, and the only variant that
    adds no colour. */
-.hub-card[data-header="rule"] .hub-card-head { padding-bottom: 7px; }
+.hub-card[data-header="rule"] .hub-card-head { padding-bottom: var(--s-2); }
 .hub-card[data-header="rule"] .hub-card-head::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: 0;
   height: 2px; background: var(--fg); opacity: .5;
@@ -773,7 +859,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 }
 .hub-card[data-header="knockout"]:hover .hub-card-title { -webkit-text-stroke-color: var(--accent); }
 .hub-card[data-header="knockout"] .hub-card-subtitle {
-  letter-spacing: .14em; text-transform: uppercase; font-style: normal; font-size: var(--fs-caption); margin-top: 4px;
+  letter-spacing: .14em; text-transform: uppercase; font-style: normal; font-size: var(--fs-caption); margin-top: var(--s-1);
 }
 
 /* badge: a filled hexagon carrying the initial, set beside the name. a mark
@@ -782,7 +868,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    the badge. */
 .hub-card[data-header="badge"] .hub-card-head {
   display: grid; grid-template-columns: 42px minmax(0, 1fr);
-  column-gap: 11px; align-items: center; align-content: center;
+  column-gap: var(--s-3); align-items: center; align-content: center;
 }
 .hub-card[data-header="badge"] .hub-card-initial {
   display: grid; place-items: center; grid-row: 1 / span 2; align-self: center;
@@ -792,7 +878,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
   clip-path: polygon(50% 0, 100% 26%, 100% 74%, 50% 100%, 0 74%, 0 26%);
 }
 .hub-card[data-header="badge"] .hub-card-title { grid-column: 2; align-self: end; font-size: var(--fs-body); }
-.hub-card[data-header="badge"] .hub-card-subtitle { grid-column: 2; align-self: start; margin-top: 2px; }
+.hub-card[data-header="badge"] .hub-card-subtitle { grid-column: 2; align-self: start; margin-top: var(--s-0-5); }
 /* a lone title would centre against a two-row track and sit high; one row
    keeps it optically centred on the hexagon */
 .hub-card[data-header="badge"] .hub-card-head:not(:has(.hub-card-subtitle)) { grid-template-rows: auto; }
@@ -802,11 +888,11 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    would otherwise repaint the title in the accent and lose it on the tape. */
 .hub-card[data-header="tape"] .hub-card-head { align-items: flex-start; }
 .hub-card[data-header="tape"] .hub-card-title {
-  background: var(--fg); padding: 2px 6px;
+  background: var(--fg); padding: var(--s-0-5) var(--s-1-5);
   font-family: monospace; font-weight: bold; font-size: var(--fs-body);
   transform: rotate(-2deg); display: inline-block;
 }
-.hub-card[data-header="tape"] .hub-card-subtitle { font-family: monospace; font-size: var(--fs-caption); margin-top: 4px; }
+.hub-card[data-header="tape"] .hub-card-subtitle { font-family: monospace; font-size: var(--fs-caption); margin-top: var(--s-1); }
 
 /* neon: a glowing outline */
 .hub-card[data-header="neon"] .hub-card-title {
@@ -818,10 +904,10 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 /* pill: the title on a rounded ground */
 .hub-card[data-header="pill"] .hub-card-head { align-items: center; }
 .hub-card[data-header="pill"] .hub-card-title {
-  background: var(--fg-dim); padding: 4px 12px;
+  background: var(--fg-dim); padding: var(--s-1) var(--s-3);
   border-radius: 99px; font-weight: 700; font-size: var(--fs-subhead); display: inline-block;
 }
-.hub-card[data-header="pill"] .hub-card-subtitle { font-size: var(--fs-caption); margin-top: 4px; }
+.hub-card[data-header="pill"] .hub-card-subtitle { font-size: var(--fs-caption); margin-top: var(--s-1); }
 .hub-card:is([data-header="tape"], [data-header="neon"], [data-header="pill"]) .hub-card-title,
 .hub-card:is([data-header="tape"], [data-header="neon"], [data-header="pill"]):is(:hover, .selected) .hub-card-title { color: var(--bg); }
 
@@ -840,50 +926,52 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 
 /* a boxed tick with a line and a note beside it. it is a .hub-checklist-item,
    so the done state is the checklist's; the row adds the box. */
-.hub-check-rows { gap: 4px; }
+.hub-check-rows { gap: var(--s-1); }
 .hub-check-row {
   display: flex; align-items: flex-start; gap: var(--s-3);
-  padding: 10px var(--s-3); background: var(--bg-elev);
+  padding: var(--s-2-5) var(--s-3); background: var(--bg-elev);
   border: 1px solid var(--line-soft); border-radius: var(--r-card);
-  cursor: pointer; transition: border-color 120ms ease-out;
+  cursor: pointer; transition: border-color var(--dur-fast, 120ms) ease-out;
 }
 .hub-check-row:hover { border-color: var(--line-strong); }
-.hub-check-row input { margin-top: 2px; flex: 0 0 auto; accent-color: var(--accent); width: 16px; height: 16px; }
-.hub-check-row-b { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hub-check-row input { margin-top: var(--s-0-5); flex: 0 0 auto; accent-color: var(--accent); width: 16px; height: 16px; }
+.hub-check-row-b { display: flex; flex-direction: column; gap: var(--s-0-5); min-width: 0; }
 .hub-check-row-t { font-size: var(--fs-footnote); color: var(--fg); }
 .hub-check-row-s { font-size: var(--fs-footnote); color: var(--fg-dim); line-height: 1.5; }
 
 /* a time on the left, the thing on the right: a set-time schedule, a run of
    ceremony events, a day plan. a key row takes the accent, a clash the alert. */
-.hub-timeline-rows { display: flex; flex-direction: column; gap: 2px; }
+.hub-timeline-rows { display: flex; flex-direction: column; gap: var(--s-0-5); }
 .hub-timeline-row {
   display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: var(--s-3);
-  padding: 9px var(--s-3); border-left: 2px solid var(--line);
-  background: var(--bg-elev); border-radius: 0 var(--r-card) var(--r-card) 0;
+  padding: var(--s-2) var(--s-3);
+  background: var(--bg-elev); border-radius: var(--r-card);
 }
-.hub-timeline-row.is-key { border-left-color: var(--accent); background: color-mix(in oklab, var(--accent) 10%, var(--bg-elev)); }
-.hub-timeline-row.is-clash { border-left-color: var(--alert); }
+.hub-timeline-row.is-key { background: color-mix(in oklab, var(--accent) 10%, var(--bg-elev)); }
 .hub-timeline-row-t { font-size: var(--fs-footnote); font-weight: 700; color: var(--fg-mute); font-variant-numeric: tabular-nums; font-feature-settings: var(--feat-tnum); }
-.hub-timeline-row-b { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hub-timeline-row-b { display: flex; flex-direction: column; gap: var(--s-0-5); min-width: 0; }
 
 /* an hour grid: a day is a column, an hour is 1/24 of the column's height, and
    a block's height is its duration. --tl-h is the whole 24h axis, so density is
    one variable; --tl-days (set inline) lays the columns out so a few days fill
    the pane and many scroll instead of squeezing. Row two is the untimed tray. */
 .hub-timeline {
-  --tl-h: 1440px; --tl-gutter: 46px; --tl-day-min: 168px;
+  --tl-h: 1440px; --tl-gutter: 46px; --tl-day-min: 168px; --tl-block-min: 58px;
   display: grid; grid-template-columns: var(--tl-gutter) 1fr; grid-template-rows: auto auto 1fr;
   height: 100%; min-height: 0;
 }
 .hub-timeline-corner { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .hub-timeline-heads, .hub-timeline-cols { display: grid; grid-template-columns: repeat(var(--tl-days), minmax(var(--tl-day-min), 1fr)); }
 .hub-timeline-heads { border-bottom: 1px solid var(--line); background: var(--bg); }
-.hub-timeline-head { padding: 8px var(--s-3); border-left: 1px solid var(--line); display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.hub-timeline-head { padding: var(--s-2) var(--s-3); border-left: 1px solid var(--line); display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; }
 .hub-timeline-head-d { font-family: var(--font-display); font-size: var(--fs-subhead); color: var(--fg); }
 .hub-timeline-head-n { font-size: var(--fs-caption); letter-spacing: .06em; text-transform: uppercase; color: var(--fg-mute); }
-.hub-timeline-head.is-today .hub-timeline-head-d, .hub-timeline-head.is-today .hub-timeline-head-n { color: var(--good); }
+.hub-timeline-head.is-today .hub-timeline-head-d, .hub-timeline-head.is-today .hub-timeline-head-n { color: var(--good-ink); }
 /* one scroller for both axes; the hour gutter pins to its left edge */
-.hub-timeline-body { grid-column: 1 / -1; display: grid; grid-template-columns: var(--tl-gutter) 1fr; overflow: auto; min-height: 0; }
+.hub-timeline-body { grid-column: 1 / -1; display: grid; grid-template-columns: var(--tl-gutter) 1fr; overflow: auto; min-height: 0;
+  /* a block's floor can run it past midnight; --tl-late (set inline: the latest block's share of the day
+     left) pads the body by that overhang, so a 11pm block is not cut by the card below it */
+  padding-bottom: max(0px, calc(var(--tl-block-min) - var(--tl-h) * var(--tl-late, 1))); }
 .hub-timeline-gutter { height: var(--tl-h); border-right: 1px solid var(--line); position: sticky; left: 0; z-index: 2; background: var(--bg); }
 .hub-timeline-hr { height: calc(var(--tl-h) / 24); position: relative; }
 .hub-timeline-hr span { position: absolute; top: -6px; right: 6px; font-size: var(--fs-caption); color: var(--fg-faint); font-variant-numeric: tabular-nums; }
@@ -911,11 +999,11 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    block clips whole lines instead of the descenders. The states are wrapped in
    :where() so a module's two-class kind rule wins in either load order. */
 .hub-timeline-block {
-  position: absolute; overflow: hidden; cursor: pointer; min-height: 58px;
-  padding: 3px 6px; border-radius: var(--r); border: 1px solid var(--line-strong);
-  background: var(--bg-elev-2); box-shadow: inset 3px 0 0 var(--accent);
+  position: absolute; overflow: hidden; cursor: pointer; min-height: var(--tl-block-min, 58px);
+  padding: var(--s-1) var(--s-1-5); border-radius: var(--r); border: 1px solid var(--line-strong);
+  background: var(--bg-elev-2);
   display: flex; flex-direction: column; gap: 1px;
-  transition: border-color 120ms ease-out, background 120ms ease-out;
+  transition: border-color var(--dur-fast, 120ms) ease-out, background var(--dur-fast, 120ms) ease-out;
 }
 .hub-timeline-block:where(:hover) { background: var(--bg-hover); border-color: var(--accent-dim); z-index: 4; }
 .hub-timeline-block:where(.selected) { border-color: var(--accent); background: var(--bg-hover); z-index: 4; }
@@ -935,7 +1023,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    states are :where()-wrapped for the same reason as the block's. */
 .hub-timeline-tray-l {
   font-size: var(--fs-caption); letter-spacing: .1em; text-transform: uppercase; color: var(--fg-faint);
-  padding: 6px 4px 0; text-align: right; border-right: 1px solid var(--line);
+  padding: var(--s-1-5) var(--s-1) 0; text-align: right; border-right: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
 .hub-timeline-trays {
@@ -943,13 +1031,13 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
   border-bottom: 1px solid var(--line); background: var(--bg-elev);
 }
 .hub-timeline-tray {
-  border-left: 1px solid var(--line); padding: 5px var(--s-2);
-  display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; min-width: 0;
+  border-left: 1px solid var(--line); padding: var(--s-1) var(--s-2);
+  display: flex; flex-wrap: wrap; gap: var(--s-1); align-content: flex-start; min-width: 0;
 }
 .hub-timeline-tray-none { color: var(--fg-ghost); font-size: var(--fs-caption); }
 .hub-timeline-chip {
   display: inline-flex; flex-direction: column; max-width: 100%; cursor: pointer;
-  font-size: var(--fs-caption); line-height: 1.25; padding: 3px 7px;
+  font-size: var(--fs-caption); line-height: 1.25; padding: var(--s-1) var(--s-2);
   border: 1px solid var(--line-strong); border-radius: var(--r-pill);
   color: var(--fg-dim); background: var(--bg);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -977,8 +1065,8 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    rules of its own run */
 .hub-timeline-inst-l {
   position: absolute; left: 0; right: 0; height: 18px; z-index: 4;
-  display: flex; align-items: center; gap: 7px;
-  padding: 0 6px 0 8px; border-left: 3px solid var(--i);
+  display: flex; align-items: center; gap: var(--s-2);
+  padding: 0 var(--s-1-5) 0 var(--s-2);
   background: var(--bg); cursor: pointer;
   font-size: var(--fs-caption); line-height: 1; white-space: nowrap; overflow: hidden;
 }
@@ -994,9 +1082,9 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 .hub-timeline-inst-l:where(.selected) { background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--accent); }
 
 /* a short fact that is not a sentence. */
-.hub-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.hub-tags { display: flex; flex-wrap: wrap; gap: var(--s-1-5); }
 .hub-tag { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
-  height: var(--ctl-h); padding: 0 10px; gap: 6px; line-height: 1; white-space: nowrap;
+  height: var(--ctl-h); padding: 0 var(--s-2-5); gap: var(--s-1-5); line-height: 1; white-space: nowrap;
   border: 0; font-size: var(--fs-footnote); font-weight: 500; letter-spacing: 0.02em;
   border-radius: var(--r-pill); background: color-mix(in oklab, var(--fg-dim) 22%, transparent); color: var(--fg-dim); }
 .hub-tag.is-on { background: color-mix(in oklab, var(--accent) 26%, transparent); color: var(--fg); }
@@ -1005,7 +1093,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    28px body as a button. the tone is the whole message, so there are three and
    no fourth: good, warn, alert. an optional <em> is the value cell. */
 .hub-pill { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
-  height: var(--ctl-h); padding: 0 10px; gap: 6px; line-height: 1; white-space: nowrap;
+  height: var(--ctl-h); padding: 0 var(--s-2-5); gap: var(--s-1-5); line-height: 1; white-space: nowrap;
   border: 0; border-radius: var(--r-card); font-size: var(--fs-footnote); font-weight: 500; letter-spacing: 0.02em;
   --tone: var(--fg-dim);
   background: color-mix(in oklab, var(--tone) 30%, transparent); color: var(--fg); }
@@ -1020,7 +1108,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    the pair the theme defines for a fill (4.9:1 dark, 6.7:1 light). */
 .hub-pill--filled { color: var(--on-accent); background: var(--accent); font-weight: 600; }
 /* the x that clears the filter a pill names: bare, in the pill's own colour, focus-ringed. promoted 2026-10-21 from mail's search chips. */
-.hub-pill-x { flex: none; border: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-subhead); line-height: 1; padding: 0 2px; cursor: pointer; }
+.hub-pill-x { flex: none; border: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-subhead); line-height: 1; padding: 0 var(--s-0-5); cursor: pointer; }
 .hub-pill-x:hover { color: var(--accent); }
 .hub-pill-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--r-pill); }
 
@@ -1088,7 +1176,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 .hub-carousel-track.at-end ~ .hub-carousel-nav.is-next { opacity: 0; pointer-events: none; }
 .hub-carousel-count {
   position: absolute; right: var(--s-3); bottom: var(--s-3);
-  padding: 3px 9px; font-size: var(--fs-caption); letter-spacing: 0.02em;
+  padding: var(--s-1) var(--s-2-5); font-size: var(--fs-caption); letter-spacing: 0.02em;
   color: rgba(255,255,255,0.92);
   background: rgba(0,0,0,0.36); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
   border: 1px solid rgba(255,255,255,0.18); border-radius: var(--r-pill);
@@ -1099,7 +1187,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    visible, legible credit gets it here, linked to the source. */
 .hub-carousel-credit {
   position: absolute; left: var(--s-3); bottom: var(--s-3);
-  padding: 3px 9px; font-size: var(--fs-caption); letter-spacing: 0.02em; text-decoration: none;
+  padding: var(--s-1) var(--s-2-5); font-size: var(--fs-caption); letter-spacing: 0.02em; text-decoration: none;
   color: rgba(255,255,255,0.92);
   background: rgba(0,0,0,0.36); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
   border: 1px solid rgba(255,255,255,0.18); border-radius: var(--r-pill);
@@ -1111,7 +1199,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    is the payload and takes the size and weight; the label holds its ground at 10px
    and 500 rather than being dimmed, because a dimmed 10px cap runs under 4.5:1. */
 .hub-fact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--s-4) var(--s-5); }
-.hub-fact { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.hub-fact { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
 /* a value that is a sentence (an address, a policy) takes the whole row, ruled off
    so the scan zone above it stays apart from the read zone below. */
 .hub-fact--wide { grid-column: 1 / -1; padding-top: var(--s-3); border-top: 1px solid var(--line-soft); }
@@ -1131,9 +1219,9 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    sized to sit in the value slot; when a waiting line follows it they share the row. */
 .hub-pending { font-size: var(--fs-footnote); font-style: italic; color: var(--fg-faint); }
 .hub-pending-add {
-  background: none; font-family: inherit; padding: 4px 9px; border: 1px dashed var(--line); border-radius: var(--r-card);
+  background: none; font-family: inherit; padding: var(--s-1) var(--s-2-5); border: 1px dashed var(--line); border-radius: var(--r-card);
   color: var(--accent); font-size: var(--fs-footnote); letter-spacing: 0.03em; white-space: nowrap;
-  transition: all 120ms ease-out;
+  transition: all var(--dur-fast, 120ms) ease-out;
 }
 .hub-pending-add:hover { border-style: solid; border-color: var(--accent-dim); background: var(--bg-elev); }
 .hub-pending-add + .hub-pending { margin-left: var(--s-3); }
@@ -1151,7 +1239,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    column gutter. a keyed line reads as key and fact (hub-col-list-k, -v); the key
    column is ragged on purpose, since a ragged edge beats a truncated one. a line's
    own detail (hub-col-list-sub) sits under it rather than behind a hover. */
-.hub-col-list { display: flex; flex-direction: column; gap: 5px; list-style: none; }
+.hub-col-list { display: flex; flex-direction: column; gap: var(--s-1-5); list-style: none; }
 .hub-col-list li { font-size: var(--fs-footnote); font-weight: 500; color: var(--fg-mute); line-height: 1.5; }
 /* a key is a word or two: the card guard's overflow-wrap:anywhere broke "Contact" one letter per line at 360 */
 .hub-col-list-k { color: var(--fg-dim); overflow-wrap: normal; }
@@ -1168,15 +1256,15 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 .hub-col-group { break-inside: avoid; margin-bottom: var(--s-4); }
 .hub-col-group-k {
   font-size: var(--fs-caption); letter-spacing: 0.14em; text-transform: uppercase; color: var(--fg-mute);
-  padding-bottom: 4px; margin-bottom: 6px; border-bottom: 1px solid var(--line-soft);
+  padding-bottom: var(--s-1); margin-bottom: var(--s-1-5); border-bottom: 1px solid var(--line-soft);
 }
 .hub-col-group[hidden] { display: none; }
 /* --two: a bulleted list in two columns, so nine short rules do not push what
    follows below the fold. --steps: a numbered list, for a sequence worked through
    in order. both draw their own markers. */
 .hub-col-list--two { columns: 2 260px; column-gap: var(--s-5); display: block; }
-.hub-col-list--two li { break-inside: avoid; margin-bottom: 5px; }
-.hub-col-list--two li, .hub-col-list--steps li { padding-left: 14px; position: relative; color: var(--fg); }
+.hub-col-list--two li { break-inside: avoid; margin-bottom: var(--s-1-5); }
+.hub-col-list--two li, .hub-col-list--steps li { padding-left: var(--s-4); position: relative; color: var(--fg); }
 .hub-col-list--two li::before, .hub-col-list--steps li::before {
   content: ""; position: absolute; left: 2px; top: 8px;
   width: 4px; height: 4px; border-radius: 50%; background: var(--fg-faint);
@@ -1200,21 +1288,21 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    is a short neutral line; the module colours and reshapes it per series with a
    class of its own beside it. */
 .hub-legend { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); }
-.hub-legend-item { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-caption); color: var(--fg-mute); }
-.hub-legend-swatch { width: 14px; height: 3px; border-radius: 2px; background: var(--fg-faint); }
+.hub-legend-item { display: inline-flex; align-items: center; gap: var(--s-1-5); font-size: var(--fs-caption); color: var(--fg-mute); }
+.hub-legend-swatch { width: 14px; height: 3px; border-radius: var(--r-1, 2px); background: var(--fg-faint); }
 
 /* ---------------- check dot ----------------
    a small square that says done (solid) or still open (hatched), always beside
    words that say the same thing. the round status dot is .hub-dot in base.css. */
-.hub-check-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.hub-check-dot { display: inline-block; width: 9px; height: 9px; border-radius: var(--r-1, 2px); flex: none; }
 .hub-check-dot.is-done { background: var(--accent); }
 .hub-check-dot.is-open { background: repeating-linear-gradient(135deg, var(--accent) 0 2px, transparent 2px 4px); }
 
 /* ---------------- text tone ----------------
    colour alone, on a word inside a line: good, warn, muted, and faint for a
    placeholder with nothing to state. always said in words too. */
-.hub-text-good { color: var(--good); }
-.hub-text-warn { color: var(--warn); }
+.hub-text-good { color: var(--good-ink); }
+.hub-text-warn { color: var(--warn-ink); }
 .hub-text-muted { color: var(--fg-dim); }
 .hub-text-faint { color: var(--fg-faint); }
 
@@ -1222,10 +1310,10 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    the same quiet x at the end of every deletable row: half there until the row is
    hovered (the module names its rows), red on its own hover or keyboard focus. */
 .hub-row-delete {
-  background: none; font-family: inherit; flex-shrink: 0; margin-left: 6px; width: 22px; height: 22px; line-height: 1;
+  background: none; font-family: inherit; flex-shrink: 0; margin-left: var(--s-1-5); width: 22px; height: 22px; line-height: 1;
   border: 1px solid transparent; border-radius: var(--r-card);
   font-size: var(--fs-subhead); color: var(--fg-faint); opacity: 0.5;
-  transition: all 120ms ease-out;
+  transition: all var(--dur-fast, 120ms) ease-out;
 }
 .hub-row-delete:hover, .hub-row-delete:focus-visible { opacity: 1; color: var(--alert); border-color: var(--alert); background: var(--bg-elev); }
 
@@ -1234,12 +1322,12 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    sentence at 12px, the figure in bold. is-warn outlines it and colours the figure
    (nothing is broken, something just has not arrived yet). */
 .hub-note {
-  margin: var(--s-3) 0; padding: 9px 12px; border-radius: var(--r-card);
+  margin: var(--s-3) 0; padding: var(--s-2-5) var(--s-3); border-radius: var(--r-card);
   border: 1px solid var(--line); background: var(--bg-elev);
   font-size: var(--fs-footnote); font-weight: 500; line-height: 1.5; color: var(--fg-mute);
 }
 .hub-note.is-warn { border-color: var(--warn); }
-.hub-note.is-warn b { color: var(--warn); }
+.hub-note.is-warn b { color: var(--warn-ink); }
 
 /* ---------------- chip toggle ----------------
    a setting you press, drawn as a pill around its own native checkbox, which stays
@@ -1250,7 +1338,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
   box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
   height: var(--ctl-h); line-height: 1; white-space: nowrap;
   border: 0; font-size: var(--fs-footnote); font-weight: 500; letter-spacing: 0.02em;
-  gap: 8px; align-self: flex-start; padding: 0 12px 0 9px; border-radius: var(--r-pill);
+  gap: var(--s-2); align-self: flex-start; padding: 0 var(--s-3) 0 var(--s-2-5); border-radius: var(--r-pill);
   background: color-mix(in oklab, var(--fg-dim) 18%, transparent); color: var(--fg-mute); cursor: pointer;
   transition: color 150ms var(--e-out-quint), background 150ms var(--e-out-quint);
 }
@@ -1266,7 +1354,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 /* ---------------- checkbox label ----------------
    a native checkbox and its words as one clickable line, dim until hovered. a
    module that wraps long items sets align-items: flex-start on it. */
-.hub-checkbox-label { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-footnote); color: var(--fg-dim); cursor: pointer; }
+.hub-checkbox-label { display: inline-flex; align-items: center; gap: var(--s-1-5); font-size: var(--fs-footnote); color: var(--fg-dim); cursor: pointer; }
 .hub-checkbox-label input { accent-color: var(--accent); cursor: pointer; }
 .hub-checkbox-label:hover { color: var(--fg); }
 
@@ -1274,7 +1362,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    a row's own controls in a tight flex run at its end, out of the way of reading
    until the row is hovered (the module names its rows) or a control has keyboard
    focus. no hover on a phone, so there they show outright. */
-.hub-row-actions { display: flex; align-items: center; gap: 4px; flex: none; opacity: 0; transition: opacity 120ms ease-out; }
+.hub-row-actions { display: flex; align-items: center; gap: var(--s-1); flex: none; opacity: 0; transition: opacity var(--dur-fast, 120ms) ease-out; }
 .hub-row-actions:focus-within { opacity: 1; }
 @media (max-width: 900px) { .hub-row-actions { opacity: 1; } }
 
@@ -1283,7 +1371,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    never wrapping. is-done turns it good, and the module sets that only when the
    list is actually clear: a colour that means done has to be false until it is. */
 .hub-count-badge { font-size: var(--fs-caption); font-weight: 500; color: var(--fg-mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hub-count-badge.is-done { color: var(--good); }
+.hub-count-badge.is-done { color: var(--good-ink); }
 
 /* ---------------- list eyebrow ----------------
    a label that separates a run of items inside one list (an aisle, a section):
@@ -1297,7 +1385,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    (a code you scroll to is a code nobody scans); the facts stack centred under
    it, one per line, for the camera that will not scan. */
 .hub-qr-sheet { display: flex; justify-content: center; margin: var(--s-4) 0; }
-.hub-qr-sheet svg { width: min(70vw, 320px); height: auto; border-radius: 6px; }
+.hub-qr-sheet svg { width: min(70vw, 320px); height: auto; border-radius: var(--r-2, 6px); }
 .hub-qr-facts { display: grid; gap: var(--s-2); justify-items: center; text-align: center; }
 
 /* ---------------- link chip ----------------
@@ -1308,9 +1396,9 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    listing, a map, a booking), so it reads as a control and not as decorated text. */
 .hub-link-chip {
   box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap;
-  height: var(--ctl-h); padding: 0 10px; border: 0; border-radius: var(--r-card);
+  height: var(--ctl-h); padding: 0 var(--s-2-5); border: 0; border-radius: var(--r-card);
   background: var(--bg-elev-2, var(--bg-elev)); font-size: var(--fs-footnote); letter-spacing: 0.02em; line-height: 1;
-  color: var(--accent); text-decoration: none; transition: background 120ms ease-out;
+  color: var(--accent); text-decoration: none; transition: background var(--dur-fast, 120ms) ease-out;
 }
 .hub-link-chip:hover { background: var(--bg-hover); }
 
@@ -1323,7 +1411,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    drops under it, flush with the text's left edge, 8px down. Nothing is
    squeezed, clipped or wrapped inside a capsule. Text beside a control reads at
    the control's own size or larger, never a 10px caps label. */
-.hub-text-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.hub-text-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
 .hub-text-act > * { flex: 0 1 auto; min-width: 0; }
 .hub-text-act > :is(a, button) { flex: none; }
 
@@ -1338,14 +1426,16 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    hub-section-empty is the run's copy when it has no rows: small, italic, faint. */
 .hub-section-head {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-3);
-  padding: var(--s-4) var(--s-3) 6px; border-bottom: 1px solid var(--line);
+  padding: var(--s-4) var(--s-3) var(--s-1-5); border-bottom: 1px solid var(--line);
 }
 .hub-section-head-t { font-size: var(--fs-caption); letter-spacing: 0.18em; text-transform: uppercase; color: var(--fg); font-weight: 600; }
-.hub-section-head-sum { flex: 1; font-size: var(--fs-caption); color: var(--fg-dim); font-variant-numeric: tabular-nums lining-nums; }
+/* basis auto, not 0: a summary too long to sit beside the title takes its own line and
+   wraps there, instead of squeezing to a sliver beside the act buttons. */
+.hub-section-head-sum { flex: 1 1 auto; font-size: var(--fs-caption); color: var(--fg-dim); font-variant-numeric: tabular-nums lining-nums; }
 .hub-section-head-act {
-  background: none; font-family: inherit; padding: 5px 10px; border: 1px solid var(--line); border-radius: var(--r-card);
+  background: none; font-family: inherit; padding: var(--s-1-5) var(--s-2-5); border: 1px solid var(--line); border-radius: var(--r-card);
   color: var(--accent); font-size: var(--fs-caption); letter-spacing: 0.04em; white-space: nowrap;
-  transition: all 120ms ease-out;
+  transition: all var(--dur-fast, 120ms) ease-out;
 }
 .hub-section-head-act:hover { border-color: var(--accent-dim); background: var(--bg-elev); }
 .hub-section-head-act-i {
@@ -1409,16 +1499,16 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 .hub-infocard { flex: 1 1 260px; max-width: 290px;
   border: 1px solid var(--line); border-radius: var(--r-card); padding: var(--s-3); background: var(--bg-elev); }
 .hub-infocard--wide { flex: 1 1 100%; max-width: none; }
-.hub-infocard-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2); margin-bottom: 8px; }
+.hub-infocard-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2); margin-bottom: var(--s-2); }
 .hub-infocard-t { font-size: var(--fs-caption); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg); font-weight: 600; }
 .hub-infocard-t i { font-style: normal; letter-spacing: 0; text-transform: none; font-weight: 400; color: var(--fg-mute); }
-.hub-infocard-r { display: flex; align-items: center; gap: 8px; }
+.hub-infocard-r { display: flex; align-items: center; gap: var(--s-2); }
 .hub-infocard-r:empty { display: none; }
 .hub-infocard-a { font-size: var(--fs-caption); font-weight: 600; color: var(--accent); text-decoration: none; white-space: nowrap; }
 .hub-infocard-a:hover { text-decoration: underline; }
-.hub-infocard-note { margin-top: 10px; font-size: var(--fs-footnote); font-weight: 500; line-height: 1.5; color: var(--fg-mute); }
+.hub-infocard-note { margin-top: var(--s-2-5); font-size: var(--fs-footnote); font-weight: 500; line-height: 1.5; color: var(--fg-mute); }
 .hub-infocard-note.is-warn { color: var(--alert); }
-.hub-infocard-fine { margin-top: 12px; font-size: var(--fs-caption); font-weight: 400; line-height: 1.5; color: var(--fg-faint); }
+.hub-infocard-fine { margin-top: var(--s-3); font-size: var(--fs-caption); font-weight: 400; line-height: 1.5; color: var(--fg-faint); }
 .hub-infocard-note-a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .hub-infocard-note-a:hover { color: var(--fg); }
 
@@ -1434,7 +1524,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    display face ships one face and asking for 600 gets a synthetic bold that reads
    as the clock sitting off the ones above it. */
 .hub-steplist { display: flex; flex-direction: column; gap: 0; }
-.hub-steplist li { display: grid; grid-template-columns: 6ch 12px 1fr; align-items: baseline; gap: 6px; padding: 3px 0; font-size: var(--fs-footnote); font-weight: 500; color: var(--fg-mute); }
+.hub-steplist li { display: grid; grid-template-columns: 6ch 12px 1fr; align-items: baseline; gap: var(--s-1-5); padding: var(--s-1) 0; font-size: var(--fs-footnote); font-weight: 500; color: var(--fg-mute); }
 .hub-steplist li.is-hit { color: var(--fg); }
 .hub-steplist li.is-hit .hub-steplist-what { font-weight: 600; }
 .hub-steplist-clock { font-family: var(--font-display); font-weight: 500; font-variant-numeric: tabular-nums lining-nums; color: var(--fg-mute); }
@@ -1450,13 +1540,13 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    out in words, 11px and dim. under 900 the pair stacks, the number drops to 26px
    and wraps, and the label reads at 11px, because a long total beside its label
    left the label a three-line column and dragged the page sideways. */
-.hub-figure { display: flex; flex-direction: column; gap: 3px; padding-bottom: var(--s-3); }
+.hub-figure { display: flex; flex-direction: column; gap: var(--s-1); padding-bottom: var(--s-3); }
 .hub-figure-fig { display: flex; align-items: baseline; gap: var(--s-3); }
 .hub-figure-n { font-family: var(--font-display); font-size: var(--fs-large-title); line-height: 1; color: var(--fg); font-variant-numeric: tabular-nums lining-nums; }
 .hub-figure-l { font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-mute); }
 .hub-figure-delta { font-size: var(--fs-footnote); font-variant-numeric: tabular-nums lining-nums; }
-.hub-figure-delta.is-floor { color: var(--good); }
-.hub-figure-delta.is-over { color: var(--warn); }
+.hub-figure-delta.is-floor { color: var(--good-ink); }
+.hub-figure-delta.is-over { color: var(--warn-ink); }
 .hub-figure-split { font-size: var(--fs-caption); color: var(--fg-dim); }
 
 /* ---------------- stagger-in ----------------
@@ -1473,7 +1563,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 .hub-stagger-in .hub-stagger-item:nth-child(2) { animation-delay: 30ms; }
 .hub-stagger-in .hub-stagger-item:nth-child(3) { animation-delay: 60ms; }
 .hub-stagger-in .hub-stagger-item:nth-child(4) { animation-delay: 90ms; }
-.hub-stagger-in .hub-stagger-item:nth-child(5) { animation-delay: 120ms; }
+.hub-stagger-in .hub-stagger-item:nth-child(5) { animation-delay: var(--dur-fast, 120ms); }
 .hub-stagger-in .hub-stagger-item:nth-child(6) { animation-delay: 150ms; }
 @media (prefers-reduced-motion: reduce) {
   /* matched at the rows' own (0,3,0), or the nth-child rule above outranks a plain descendant */
@@ -1529,7 +1619,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
   .hub-section-head-act-i { width: 44px; height: 44px; font-size: var(--fs-subhead); }
   /* the infocard's 290px cap is a desktop column band; here it was dead gutter */
   .hub-infocard { max-width: none; }
-  .hub-figure-fig { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .hub-figure-fig { flex-direction: column; align-items: flex-start; gap: var(--s-0-5); }
   .hub-figure-n { font-size: var(--fs-title); overflow-wrap: anywhere; }
   .hub-figure-l { font-size: var(--fs-caption); }
   /* the detail rail as a phone sheet. open (is-open, set by the module when a row
@@ -1540,8 +1630,8 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
      context must hide itself while it is open (Leaflet panes run to z 800). */
   .hub-slide-over.is-open { display: flex; flex-direction: column; position: fixed; inset: 0; z-index: 90; background: var(--bg); }
   .hub-slide-over.is-open .hub-slide-over-close {
-    display: flex; align-items: center; gap: 6px; flex-shrink: 0;
-    min-height: 44px; padding: 0 var(--s-4); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: var(--s-1-5); flex-shrink: 0;
+    min-height: 44px; padding: 0 var(--s-4); border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; cursor: pointer;
     font-size: var(--fs-footnote); letter-spacing: 0.06em; text-transform: lowercase; color: var(--fg-dim);
   }
   .hub-slide-over.is-open .hub-detail-rail-inner { flex: 1; overflow-y: auto; }
@@ -1555,7 +1645,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
      (--tl-headh) so the tray can stack under them; pinned chrome sits above
      everything that scrolls under it (3 and 4 are the columns' own furniture). */
   .hub-timeline { height: 76vh; --tl-day-min: 128px; --tl-h: 1150px; overflow: auto; --tl-headh: 52px; }
-  .hub-timeline-head { padding: 6px var(--s-2); flex-direction: column; gap: 0; }
+  .hub-timeline-head { padding: var(--s-1-5) var(--s-2); flex-direction: column; gap: 0; }
   .hub-timeline-body { overflow: visible; }
   .hub-timeline-corner, .hub-timeline-heads { height: var(--tl-headh); position: sticky; top: 0; z-index: 6; }
   .hub-timeline-gutter { z-index: 5; }
@@ -1563,12 +1653,12 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
   /* the tray row pins under the heads and its label pins left like the corner.
      A gutter-wide label at .1em tracking overflows the 46px gutter, so it tightens. */
   .hub-timeline-tray-l, .hub-timeline-trays { position: sticky; top: var(--tl-headh); z-index: 6; }
-  .hub-timeline-tray-l { left: 0; z-index: 7; background: var(--bg); letter-spacing: 0.02em; padding-left: 2px; padding-right: 2px; }
+  .hub-timeline-tray-l { left: 0; z-index: 7; background: var(--bg); letter-spacing: 0.02em; padding-left: var(--s-0-5); padding-right: var(--s-0-5); }
   /* the time and sub lines are read at arm's length, and a 128px day wraps the
      name, so the name clamps at two lines and the floor holds all of it:
      17 + 34 + 18 + 3 of gap + 6 of padding */
   .hub-timeline-block-t, .hub-timeline-block-s { font-size: var(--fs-caption); }
-  .hub-timeline-block { min-height: 80px; }
+  .hub-timeline { --tl-block-min: 80px; }
   .hub-timeline-block-n { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .hub-carousel-slide img { height: clamp(170px, 26vh, 260px); }
   /* read at arm's length */
@@ -1579,18 +1669,18 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    counts row under it, and a plain-words gap line when a bucket is empty.
    Lifted verbatim from the news-cluster-coverage option B design pick. */
 .coverage-bar {
-  display: flex; gap: 2px; height: 8px; border-radius: 2px; overflow: hidden;
+  display: flex; gap: var(--s-0-5); height: 8px; border-radius: var(--r-1, 2px); overflow: hidden;
   background: var(--line-soft);
 }
 .coverage-seg.k-L { background: var(--lean-l); }
 .coverage-seg.k-C { background: var(--lean-c); }
 .coverage-seg.k-R { background: var(--lean-r); }
-.coverage-counts { display: flex; flex-wrap: wrap; gap: 4px 14px; white-space: nowrap; font-size: var(--fs-footnote); color: var(--fg-dim); font-variant-numeric: tabular-nums; }
+.coverage-counts { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); white-space: nowrap; font-size: var(--fs-footnote); color: var(--fg-dim); font-variant-numeric: tabular-nums; }
 .coverage-ct b { color: var(--fg); font-weight: 600; }
-.coverage-ct.zero { color: var(--fg-ghost); }
-.coverage-ct.zero b { color: var(--fg-ghost); }
+.coverage-ct.zero { color: var(--fg-faint); }
+.coverage-ct.zero b { color: var(--fg-faint); }
 .coverage-prim { margin-left: auto; color: var(--lean-p); }
-.coverage-gap { margin: 0; font-size: var(--fs-footnote); font-weight: 600; color: var(--warn); }
+.coverage-gap { margin: 0; font-size: var(--fs-footnote); font-weight: 600; color: var(--warn-ink); }
 .coverage-names { margin: 0; font-size: var(--fs-footnote); color: var(--fg-faint); }
 
 /* ---------------- list filter rail (HubListFilter) ----------------
@@ -1600,15 +1690,15 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    ("the select-all box shows a partial state"): a search bar with a fold
    toggle at its right end, a full-width raised sort field under it, and a
    bordered two-column stage grid headed by a tri-state select-all row. */
-.hub-lf { display: flex; flex-direction: column; gap: 8px; font-family: var(--font-body); }
+.hub-lf { display: flex; flex-direction: column; gap: var(--s-2); font-family: var(--font-body); }
 
 /* search bar + fold toggle share one bordered strip, the toggle riding the
    accent tint while open so its open/closed state reads without the arrow. */
 .hub-lf-bar { display: flex; height: 30px; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--bg-elev); }
-.hub-lf-search { flex: 1 1 auto; min-width: 0; border: 0; border-radius: 0; height: 28px; padding: 0 10px; background: transparent; color: var(--fg); font: var(--fs-footnote) var(--font-body); }
+.hub-lf-search { flex: 1 1 auto; min-width: 0; border: 0; border-radius: 0; height: 28px; padding: 0 var(--s-2-5); background: transparent; color: var(--fg); font: var(--fs-footnote) var(--font-body); }
 .hub-lf-search::placeholder { color: var(--fg-faint); }
 .hub-lf-search:focus { outline: none; }
-.hub-lf-fold { flex: none; display: flex; align-items: center; gap: 5px; padding: 0 10px; border: 0; border-left: 1px solid var(--line); background: var(--accent-faint); color: var(--fg); font-size: var(--fs-footnote); white-space: nowrap; cursor: pointer; }
+.hub-lf-fold { flex: none; display: flex; align-items: center; gap: var(--s-1-5); padding: 0 var(--s-2-5); border: 0; border-left: 1px solid var(--line); background: var(--accent-faint); color: var(--fg); font-size: var(--fs-footnote); white-space: nowrap; cursor: pointer; }
 .hub-lf-fold[aria-expanded="false"] { background: var(--bg-elev); color: var(--fg-dim); }
 .hub-lf-fold:hover { color: var(--fg); }
 
@@ -1617,7 +1707,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    is a separate button on the right, divided by its own left border like
    the stage grid's select-all row divides itself from the options below it. */
 .hub-lf-sort { position: relative; display: flex; height: 30px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg-elev); }
-.hub-lf-sort-body { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 0; background: transparent; color: var(--fg); font: var(--fs-footnote) var(--font-body); text-align: left; cursor: pointer; }
+.hub-lf-sort-body { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2-5); border: 0; background: transparent; color: var(--fg); font: var(--fs-footnote) var(--font-body); text-align: left; cursor: pointer; }
 .hub-lf-sort-ico { font-size: var(--fs-footnote); color: var(--fg-faint); }
 .hub-lf-sort-label { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hub-lf-sort-chev { font-style: normal; font-size: var(--fs-caption); color: var(--fg-faint); }
@@ -1626,9 +1716,9 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 
 /* the listbox: absolutely positioned under the field, left edge aligned with
    the body button and right edge clear of the direction segment. */
-.hub-lf-sort-menu { position: absolute; top: calc(100% + 4px); left: 0; right: 30px; z-index: 20; display: flex; flex-direction: column; padding: 4px; gap: 2px; background: var(--bg-elev); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--modal-shadow); }
+.hub-lf-sort-menu { position: absolute; top: calc(100% + 4px); left: 0; right: 30px; z-index: 20; display: flex; flex-direction: column; padding: var(--s-1); gap: var(--s-0-5); background: var(--bg-elev); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--modal-shadow); }
 .hub-lf-sort-menu[hidden] { display: none; }
-.hub-lf-sort-opt { display: flex; align-items: center; padding: 6px 8px; border: 0; border-radius: var(--r); background: transparent; color: var(--fg-dim); font: var(--fs-footnote) var(--font-body); text-align: left; cursor: pointer; }
+.hub-lf-sort-opt { display: flex; align-items: center; padding: var(--s-1-5) var(--s-2); border: 0; border-radius: var(--r); background: transparent; color: var(--fg-dim); font: var(--fs-footnote) var(--font-body); text-align: left; cursor: pointer; }
 .hub-lf-sort-opt:hover, .hub-lf-sort-opt:focus-visible { background: var(--bg); color: var(--fg); outline: none; }
 .hub-lf-sort-opt[aria-selected="true"] { color: var(--fg); font-weight: 600; }
 
@@ -1637,14 +1727,14 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    control is keyboard reachable without extra ARIA scaffolding: role=checkbox +
    aria-checked carries the state a native checkbox would, "mixed" on the
    select-all row when the selection is partial. */
-.hub-lf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 0 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); }
+.hub-lf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 0 var(--s-4); padding: var(--s-2) var(--s-2-5); border: 1px solid var(--line); border-radius: var(--r); }
 .hub-lf-grid[hidden] { display: none; }
-.hub-lf-all, .hub-lf-opt { display: grid; grid-template-columns: 13px 1fr auto; align-items: center; gap: 7px; padding: 3px 0; border: 0; background: transparent; font: var(--fs-footnote) var(--font-body); color: var(--fg-dim); text-align: left; cursor: pointer; }
+.hub-lf-all, .hub-lf-opt { display: grid; grid-template-columns: 13px 1fr auto; align-items: center; gap: var(--s-2); padding: var(--s-1) 0; border: 0; background: transparent; font: var(--fs-footnote) var(--font-body); color: var(--fg-dim); text-align: left; cursor: pointer; }
 /* the select-all row spans both columns and reads as the grid's header:
    bold, with a rule under it separating it from the options it governs. */
-.hub-lf-all { grid-column: 1 / -1; font-weight: 600; color: var(--fg); padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line-soft); }
+.hub-lf-all { grid-column: 1 / -1; font-weight: 600; color: var(--fg); padding-bottom: var(--s-1-5); margin-bottom: var(--s-1); border-bottom: 1px solid var(--line-soft); }
 .hub-lf-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hub-lf-box { width: 12px; height: 12px; border: 1px solid var(--line-strong); border-radius: 3px; }
+.hub-lf-box { width: 12px; height: 12px; border: 1px solid var(--line-strong); border-radius: var(--r-1, 3px); }
 .hub-lf-opt.is-on .hub-lf-box, .hub-lf-all.is-all .hub-lf-box { background: var(--accent); border-color: var(--accent); }
 /* the dash: a partial selection fills neither, so the box gets its own mark
    rather than reusing the filled state (workbench round six, card B). */
@@ -1681,7 +1771,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    reads on a dark card in the light surface too */
 :where(:root[data-theme="liquid"] select:not([multiple]):not([size])) {
   appearance: none; -webkit-appearance: none; cursor: pointer; color: inherit; font: inherit;
-  min-height: 32px; padding: 0 28px 0 11px; border: 0; border-radius: 8px; outline: 0;
+  min-height: 32px; padding: 0 var(--s-7) 0 var(--s-3); border: 0; border-radius: var(--r-2, 8px); outline: 0;
   background: color-mix(in srgb, currentColor 16%, transparent) var(--sel-updown) no-repeat right 11px center;
   box-shadow: inset 0 1px 0 color-mix(in srgb, currentColor 14%, transparent), 0 1px 2px rgba(0,0,0,.3);
   text-overflow: ellipsis; white-space: nowrap; overflow: hidden; transition: box-shadow .15s, transform .1s;
@@ -1689,21 +1779,21 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 :where(:root[data-theme="liquid"] select:not([multiple]):not([size])):active { transform: scale(.97); }
 :where(:root[data-theme="liquid"] select:not([multiple]):not([size])):focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--sel-tint) 55%, transparent); }
 /* the menu */
-.hub-select-menu { position: fixed; z-index: 2147483000; box-sizing: border-box; display: flex; flex-direction: column; padding: 5px; border-radius: 11px;
+.hub-select-menu { position: fixed; z-index: 2147483000; box-sizing: border-box; display: flex; flex-direction: column; padding: var(--s-1-5); border-radius: var(--r-3, 11px);
   color: var(--sel-fg); font: 400 var(--fs-subhead)/1.25 var(--font-body, -apple-system, system-ui, sans-serif);
   background: var(--sel-spec), var(--sel-glass); -webkit-backdrop-filter: blur(28px) saturate(190%); backdrop-filter: blur(28px) saturate(190%);
   box-shadow: var(--sel-rim), var(--sel-shadow);
   transition: opacity .2s cubic-bezier(.45,0,.2,1), transform .2s cubic-bezier(.45,0,.2,1); }
 .hub-select-menu.is-pre { opacity: 0; transform: scale(.94); pointer-events: none; }
 .hub-select-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; max-height: 340px; }
-.hub-select-row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 14px 4px 8px; border-radius: 6px; cursor: default; user-select: none; white-space: nowrap; }
+.hub-select-row { display: flex; align-items: center; gap: var(--s-2); min-height: 30px; padding: var(--s-1) var(--s-4) var(--s-1) var(--s-2); border-radius: var(--r-2, 6px); cursor: default; user-select: none; white-space: nowrap; }
 .hub-select-row.is-off { opacity: .4; }
 .hub-select-row.is-active { background: var(--sel-tint); color: #fff; }
 .hub-select-check { width: 14px; flex: none; display: grid; place-items: center; visibility: hidden; color: var(--sel-tint); }
 .hub-select-row.is-active .hub-select-check { color: #fff; }
 .hub-select-row[aria-selected="true"] .hub-select-check { visibility: visible; }
 .hub-select-row[aria-selected="true"] .hub-select-label { font-weight: 600; }
-.hub-select-group { padding: 8px 12px 4px 30px; font-size: var(--fs-caption); font-weight: 600; color: var(--sel-dim); }
+.hub-select-group { padding: var(--s-2) var(--s-3) var(--s-1) var(--s-7); font-size: var(--fs-caption); font-weight: 600; color: var(--sel-dim); }
 @media (prefers-reduced-motion: reduce) { .hub-select-menu { transition: opacity .15s; } .hub-select-menu.is-pre { transform: none; } }
 @media (prefers-contrast: more) { .hub-select-menu { background: var(--sel-glass-solid); box-shadow: inset 0 0 0 1px var(--sel-fg), var(--sel-shadow); } }
 @media (prefers-reduced-transparency: reduce) { .hub-select-menu { background: var(--sel-glass-solid); } }
@@ -1714,7 +1804,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    themes and the reduced-transparency / more-contrast blocks in liquid.css fall back to the solid elevated fill. ===== */
 .hub-tip {
   position: fixed; z-index: 2147483000; left: -9999px; top: 0; pointer-events: none; opacity: 0;
-  max-width: min(320px, calc(100vw - 16px)); padding: 6px 11px; border-radius: 10px;
+  max-width: min(320px, calc(100vw - 16px)); padding: var(--s-1-5) var(--s-3); border-radius: var(--r-3, 10px);
   font: var(--fs-footnote)/1.35 var(--font-body, system-ui); color: var(--fg); overflow-wrap: anywhere;
   background: var(--lg-thick-fill, var(--bg-elev));
   backdrop-filter: blur(var(--lg-thick-blur, 0px)) saturate(var(--lg-thick-sat, 100%));
@@ -1730,19 +1820,167 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 @media (forced-colors: active) { .hub-tip { border: 1px solid CanvasText; background: Canvas; color: CanvasText; } }
 
 /* The module hover cards wear the same glass outside; content, size and placement stay each module's
-   (Workbench check hub-tooltip-modules): forge .hovercard (builder + build overlay), finances .chart-tip,
+   (Workbench check hub-tooltip-modules): forge .hovercard (builder + build overlay), finances .chart-tip and .fin-h-tip,
    idle slayer .tt, Leaflet's .leaflet-tooltip. :is() counts as its most specific entry (.buildov .hovercard),
    so this outranks each module's own rule whatever the load order. The appear uses `scale`, not `transform`,
    because Leaflet places its tooltip with transform. No color here: each card keeps its own ink. */
-:root :is(.hovercard, .buildov .hovercard, .chart-tip, .tt, .leaflet-tooltip) {
+:root :is(.hovercard, .buildov .hovercard, .chart-tip, .fin-h-tip, .tt, .leaflet-tooltip) {
   background: var(--lg-thick-fill, var(--bg-elev));
   backdrop-filter: blur(var(--lg-thick-blur, 0px)) saturate(var(--lg-thick-sat, 100%));
   -webkit-backdrop-filter: blur(var(--lg-thick-blur, 0px)) saturate(var(--lg-thick-sat, 100%));
-  border: 1px solid var(--lg-edge, var(--line)); border-radius: 10px;
+  border: 1px solid var(--lg-edge, var(--line)); border-radius: var(--r-3, 10px);
   box-shadow: var(--lg-thick-rim, 0 0 0 transparent), 0 8px 24px rgba(0,0,0,.35);
   transition: opacity .12s ease, scale .12s ease;
 }
-:root .chart-tip { transition: left 120ms ease-out, opacity .12s ease, scale .12s ease; }
+:root .chart-tip { transition: left var(--dur-fast, 120ms) ease-out, opacity .12s ease, scale .12s ease; }
 @media (prefers-reduced-motion: no-preference) {
-  @starting-style { :root :is(.hovercard, .buildov .hovercard, .chart-tip, .tt, .leaflet-tooltip) { opacity: 0; scale: var(--lg-materialize, .96); } }
+  @starting-style { :root :is(.hovercard, .buildov .hovercard, .chart-tip, .fin-h-tip, .tt, .leaflet-tooltip) { opacity: 0; scale: var(--lg-materialize, .96); } }
 }
+
+/* liquid filled buttons: white on --accent read 4.0:1 (light #007aff) and 3.6:1 (dark #0a84ff), under the
+   4.5:1 AA bar PRODUCT.md sets for 15px text; --accent-dim (#0060c0) reads 6.1:1. liquid.css is frozen, so the
+   fill is set here; the doubled class outranks its rule and its :hover whatever the load order. */
+[data-theme="liquid"] .hub-btn.hub-btn--accent.hub-btn--accent,
+[data-theme="liquid"] .hub-btn.hub-btn--accent.hub-btn--accent:hover { background:var(--accent-dim); }
+
+/* Finances look parts */
+/* Stepper: pill with round step buttons, a value and an "all" toggle. Static; the page adds motion. */
+.hub-stepper { display:inline-flex; align-items:center; gap:var(--s-0-5); padding:var(--s-1); border-radius:var(--r-pill); background:var(--lq-tile, var(--bg-elev-2)); }
+.hub-stepper-btn,
+.hub-stepper-all { border:0; background:transparent; color:var(--fg); font:inherit; cursor:pointer; }
+.hub-stepper-btn { display:grid; place-items:center; width:28px; height:28px; border-radius:50%; font-size:var(--fs-headline); line-height:1; }
+.hub-stepper-btn:hover:not(:disabled),
+.hub-stepper-all:hover { background:var(--lq-fill, var(--bg-hover)); }
+.hub-stepper-btn:disabled { color:var(--fg-ghost); cursor:default; }
+.hub-stepper-val { min-width:64px; text-align:center; font-size:var(--fs-subhead); font-weight:600; }
+.hub-stepper-all { height:28px; padding:0 var(--s-3); border-radius:var(--r-pill); font-size:var(--fs-footnote); color:var(--fg-dim); }
+.hub-stepper-all.is-on { background:var(--lq-seg-on, var(--accent-faint)); color:var(--fg); font-weight:600; }
+
+/* Band: a period or a group that opens. Row grid columns belong to the page.
+   A row that holds action buttons puts its caret and title in .hub-band-toggle,
+   with the actions as siblings, so no button sits inside another. */
+.hub-band { border-radius:var(--r-4, 16px); clip-path:var(--lg-corner-16, none); background:color-mix(in oklab, var(--fg) 3%, transparent); }
+.hub-band.is-open { background:var(--lq-tile, var(--bg-elev-2)); }
+.hub-band-row { min-height:46px; padding:0 var(--s-2-5); border-radius:var(--r-4, 16px); }
+.hub-band-row:hover { background:color-mix(in oklab, var(--fg) 5%, transparent); }
+.hub-band-body { padding:0 0 var(--s-2); }
+.hub-band-caret { display:inline-flex; align-items:center; justify-content:center; width:16px; color:var(--fg-mute); font-size:var(--fs-subhead); text-align:center; }
+.hub-band-caret.is-open { transform:rotate(90deg); color:var(--fg); }
+.hub-band-caret { transition:transform 200ms var(--ease); }
+.hub-band-toggle { display:flex; align-items:center; gap:var(--s-2); flex:1 1 auto; min-width:0; min-height:32px; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.hub-band-toggle:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:var(--r-3, 12px); }
+@media (prefers-reduced-motion: reduce) { .hub-band-caret { transition:none; } }
+/* an open band is filled with --bg-elev-2, the resting .hub-btn fill, so a plain button inside one vanished (cobalt Transactions, 2026-11-25): step it up one.
+   :where keeps this at the .hub-btn weight, so a theme's own button rule (liquid's --lq-fill) still wins by load order */
+:where(.hub-band.is-open) .hub-btn:not(.hub-btn--accent, .hub-btn--danger) { background:var(--bg-hover); }
+:where(.hub-band.is-open) .hub-btn:not(.hub-btn--accent, .hub-btn--danger):hover { background:color-mix(in oklab, var(--fg) 10%, var(--bg-hover)); }
+
+/* Touch press area (fix plan A11, 2026-12-07). On a finger, every shared control answers a
+   44x44 press centred on it while its drawn size stays put, so dense rows (Clash queue,
+   steppers, news topics) keep their layout and module min-height:0 overrides can stay.
+   ::after because liquid draws hub-pill glyphs on ::before. :where keeps it at zero weight,
+   so a module that positions one of these itself still wins.
+   ponytail: neighbours closer than 44px share the overlap (the later one in the page wins the
+   tap) and an overflow:hidden ancestor clips the area; give that row more gap if it misfires. */
+@media (pointer: coarse) {
+  :where(.hub-btn, .hub-stepper-btn, .hub-stepper-all, .hub-band-toggle, .hub-row-actions button,
+         .hub-checkbox-label, .hub-chip-toggle, .hub-select-row, .hub-section-head-act-i) { position: relative; }
+  :where(.hub-btn, .hub-stepper-btn, .hub-stepper-all, .hub-band-toggle, .hub-row-actions button,
+         .hub-checkbox-label, .hub-chip-toggle, .hub-select-row, .hub-section-head-act-i)::after {
+    content: ""; position: absolute;
+    inset-block: min(0px, calc((100% - 44px) / 2));
+    inset-inline: min(0px, calc((100% - 44px) / 2));
+  }
+}
+
+/* Ranked rows: a head row and sorted rows. Column template belongs to the page. */
+.hub-rank { display:grid; gap:var(--s-1); }
+.hub-rank-head,
+.hub-rank-row { display:grid; align-items:center; gap:var(--s-3); padding:0 var(--s-3); }
+.hub-rank-head { min-height:24px; font-size:var(--fs-caption); color:var(--fg-mute); }
+.hub-rank-row { min-height:50px; padding-block:var(--s-1-5); border-radius:var(--r-4, 16px); clip-path:var(--lg-corner-16, none); background:color-mix(in oklab, var(--fg) 3%, transparent); }
+.hub-rank-row:hover { background:color-mix(in oklab, var(--fg) 6%, transparent); }
+.hub-rank-n { font-size:var(--fs-caption); color:var(--fg-mute); text-align:center; }
+.hub-rank-label { display:flex; flex-direction:column; gap:var(--s-0-5); min-width:0; }
+.hub-rank-label b { font-size:var(--fs-subhead); font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hub-rank-label small { display:block; min-width:0; font-size:var(--fs-caption); color:var(--fg-mute); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* Heat strip: --n cells, --a on each cell sets its strength. */
+.hub-heat { display:grid; grid-template-columns:repeat(var(--n), minmax(0, 1fr)); gap:var(--s-1); height:60px; }
+.hub-heat-cell { appearance:none; border:0; padding:0; border-radius:var(--r-2, 6px); cursor:pointer; background:color-mix(in oklab, var(--accent) calc(var(--a) * 100%), color-mix(in oklab, var(--fg) 6%, transparent)); }
+.hub-heat-cell:hover { transform:translateY(-2px); }
+.hub-heat-cell.is-sel { box-shadow:0 0 0 2px var(--bg), 0 0 0 4px var(--fg); }
+.hub-heat-key { display:flex; align-items:center; justify-content:flex-end; gap:var(--s-2); font-size:var(--fs-caption); color:var(--fg-mute); }
+.hub-heat-key > i { display:block; width:120px; height:8px; border-radius:var(--r-1, 4px); background:linear-gradient(90deg, color-mix(in oklab, var(--accent) 8%, color-mix(in oklab, var(--fg) 6%, transparent)), var(--accent)); }
+
+/* Month ribbon (HubCharts.MonthRibbon): one row per month, a hub-heat-cell per day, --a from the step. */
+.hub-mr { display:flex; flex-direction:column; gap:var(--s-2); container-type:inline-size; }
+.hub-mr [role="group"] { display:flex; flex-direction:column; gap:var(--s-1); }
+.hub-mr-row { display:grid; grid-template-columns:56px minmax(0, 1fr) 236px; gap:var(--s-2); align-items:center; }
+.hub-mr-days { display:grid; grid-template-columns:repeat(31, minmax(0, 1fr)); gap:var(--s-0-5); }
+.hub-mr-cell { height:18px; border-radius:var(--r-1, 4px); position:relative; }
+.hub-mr-cell:hover { transform:none; }
+.hub-mr-cell:hover:not(:disabled):not(.is-ns):not(:focus-visible) { outline:1px solid var(--fg-mute); }
+.hub-mr-cell.is-nf { background:transparent; box-shadow:inset 0 0 0 1px color-mix(in oklab, var(--fg) 40%, transparent); }
+.hub-mr-cell.is-ns { background:transparent; outline:1px dashed var(--warn); outline-offset:-1px; }
+.hub-mr-cell.is-yet, .hub-mr-sw.is-yet { background:repeating-linear-gradient(135deg, var(--line) 0 2px, transparent 2px 5px); cursor:default; }
+.hub-mr-cell.is-mon { box-shadow:0 0 0 2px var(--fg); z-index:1; }
+.hub-mr-cell.is-sel { box-shadow:0 0 0 2px var(--bg), 0 0 0 4px var(--fg); z-index:2; }
+/* a selected month-best or no-fare day keeps its own mark inside the selection ring */
+.hub-mr-cell.is-sel.is-mon { box-shadow:0 0 0 2px var(--fg), 0 0 0 4px var(--bg), 0 0 0 6px var(--fg); }
+.hub-mr-cell.is-sel.is-nf { box-shadow:inset 0 0 0 1px color-mix(in oklab, var(--fg) 40%, transparent), 0 0 0 2px var(--bg), 0 0 0 4px var(--fg); }
+.hub-mr-cell.is-wk::after, .hub-mr-sw.is-wk::after { content:""; position:absolute; left:50%; top:50%; width:4px; height:4px; margin:-2px; border-radius:50%; background:var(--fg); }
+.hub-mr-cell:focus-visible { outline:2px solid var(--accent); outline-offset:2px; z-index:3; }
+.hub-mr-row.is-head i { font-style:normal; overflow-wrap:normal;font-size:var(--fs-caption); color:var(--fg-mute); }
+.hub-mr-row.is-head .hub-mr-end { font-size:var(--fs-caption); color:var(--fg-mute); }
+.hub-mr-n { font-size:var(--fs-footnote); font-weight:600; overflow-wrap:normal; }
+.hub-mr-n small { margin-left:var(--s-1); font-weight:400; color:var(--fg-mute); }
+.hub-mr-end { font-size:var(--fs-caption); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hub-mr-key { display:flex; flex-wrap:wrap; gap:var(--s-1-5) var(--s-4); font-size:var(--fs-caption); color:var(--fg-mute); }
+.hub-mr-ramp { display:flex; flex-wrap:wrap; gap:var(--s-1-5) var(--s-3); }
+.hub-mr-k { display:inline-flex; align-items:center; gap:var(--s-1-5); }
+.hub-mr-sw { display:block; position:relative; width:12px; height:12px; border-radius:var(--r-1, 4px); background:color-mix(in oklab, var(--accent) calc(var(--a, 0) * 100%), color-mix(in oklab, var(--fg) 6%, transparent)); }
+.hub-mr-sw.is-nf { background:transparent; box-shadow:inset 0 0 0 1px color-mix(in oklab, var(--fg) 40%, transparent); }
+.hub-mr-sw.is-ns { background:transparent; outline:1px dashed var(--warn); outline-offset:-1px; }
+.hub-mr-sw.is-mon { box-shadow:0 0 0 2px var(--fg); }
+/* light: the warn dash reads under 3:1 on the plate; darkened toward fg (as trips-research.css) */
+[data-surface="light"] :is(.hub-mr-cell, .hub-mr-sw).is-ns:not(:focus-visible) { outline-color:color-mix(in oklab, var(--warn) 60%, var(--fg)); }
+@container (max-width:600px) {  /* the ribbon's own width: a narrow middle column on a wide window stacks too */
+  .hub-mr-row { grid-template-columns:36px minmax(0, 1fr); row-gap:var(--s-0-5); }
+  .hub-mr-row .hub-mr-end { grid-column:2; }
+  .hub-mr-n small { display:block; margin-left:0; }
+  .hub-mr-row.is-head .hub-mr-end { display:none; }
+  .hub-mr-cell { height:14px; }
+  .hub-mr-days { gap:1px; }
+}
+
+/* Series colours, set per segment as --c. Two palettes, one per surface, each
+   validated on its own background with the dataviz palette validator (lightness
+   band, chroma floor, adjacent-pair CVD separation, contrast). 1-3 are blue /
+   emerald / coral; 4 is a neutral, never a fourth hue (every 4-hue set failed
+   all-pairs CVD), drawn hatched. Re-run the validator before changing any.
+   Moved here from finances.css so any page's share bar has them. */
+:root {
+  --series-1: #4a7dff;
+  --series-2: #1aa58a;
+  --series-3: #dc6c38;
+  --series-4: color-mix(in oklab, var(--fg) 58%, transparent);
+  --series-5: #679725;
+}
+:root[data-surface="light"] {
+  --series-1: #2f62e6;
+  --series-2: #0d8a6f;
+  --series-3: #cf5a22;
+  --series-4: color-mix(in oklab, var(--fg) 50%, transparent);
+  --series-5: #598c00;
+}
+
+/* Share bar: segments take their colour from --c. */
+.hub-share { display:flex; gap:var(--s-0-5); height:30px; border-radius:var(--r-3, 10px); overflow:hidden; }
+.hub-share > i { display:flex; align-items:center; min-width:0; padding:0 var(--s-2); background:var(--c); }
+.hub-share > i span { font-size:var(--fs-caption); font-style:normal; font-weight:600; color:var(--bg); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* Delta pill: a change against a baseline. Neutral by default, tone with is-good or is-alert. */
+.hub-delta { justify-self:end; display:inline-flex; align-items:center; height:22px; padding:0 var(--s-2-5); border-radius:var(--r-pill); font-size:var(--fs-caption); color:var(--fg-dim); background:var(--lq-tile, var(--bg-elev-2)); white-space:nowrap; }
+.hub-delta.is-good { color:var(--good-ink); background:color-mix(in oklab, var(--good) 15%, transparent); }
+.hub-delta.is-alert { color:var(--alert); background:color-mix(in oklab, var(--alert) 15%, transparent); }

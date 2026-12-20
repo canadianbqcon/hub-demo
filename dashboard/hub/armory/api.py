@@ -171,7 +171,7 @@ def _shell() -> dict:
 def book():
     with db._conn() as conn:
         data = value.book(conn)
-        delta = value.change(conn)
+        delta = value.change(conn, data)
     return render_template("book.html", b=data, change=delta,
                            usd=_usd, usd0=_usd0,
                            windows=value.WINDOW_ORDER, **_shell())

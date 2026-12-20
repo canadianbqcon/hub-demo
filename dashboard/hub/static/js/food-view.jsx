@@ -25,6 +25,10 @@ window.HubUI = window.HubUI || {};
   const UNIT_SEP = "\x1f";          // group_concat(char(31)) separator from db.get_areas
   const STALE_MS = 90 * 864e5;      // practical facts go stale by policy at 90 days
 
+  // cuisine keys are stored raw ("puerto_rican", "cdmx-seafood"); show words, keep the key for filters and title
+  const cuisineLabel = (k) => (k ? String(k).replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase()) : "—");
+  const SEARCH_SVG = <svg className="ico-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg>;
+
   const parseJSON = (s, fallback) => {
     if (Array.isArray(s) || (s && typeof s === "object")) return s;
     try { return JSON.parse(s); } catch { return fallback; }
@@ -225,7 +229,8 @@ window.HubUI = window.HubUI || {};
         <span className="row-name">{p.name}</span>
         <DepthBlock p={p} />
         <span className="row-sub">
-          <span className="chip chip-cuisine" title={p.cuisine_specific || p.cuisine_broad || ""}>{p.cuisine_specific || p.cuisine_broad || "—"}</span>
+          {/* the row is a quick read: the broad kind ("Cafe", "Steakhouse"); the specific one is the tooltip and the detail card (mark 2026-12-15-044720 #2) */}
+          <span className="chip chip-cuisine" title={p.cuisine_specific || p.cuisine_broad || ""}>{cuisineLabel(p.cuisine_broad || p.cuisine_specific).replace(/ \w/g, (c) => c.toUpperCase())}</span>
           {p.price_band ? <span className="chip chip-price">{p.price_band}</span> : null}
           {hood ? <React.Fragment><span>{hood}</span><span className="dot">·</span></React.Fragment> : null}
           <span className={`mark mark-${p.discovery ?? ""}`}>{p.discovery}</span>
@@ -261,17 +266,31 @@ window.HubUI = window.HubUI || {};
      The mark is the Hub's shared one (map.css): a dot that never leaves its
      coordinate, with the label hung above it on a leader, led here by the depth score. */
 
+  /* The dot's colour is the depth score on a fixed scale, the same in every city:
+     4 and under red, 6.25 amber, 8.5 and over green. How the place was found
+     (consensus or dig) rides in the hover label instead. */
+  function heat(s) {
+    const t = Math.max(0, Math.min(1, (Number(s) - 4) / 4.5));
+    return t < 0.5
+      ? `color-mix(in oklab, var(--warn) ${Math.round(t * 200)}%, var(--alert))`
+      : `color-mix(in oklab, var(--good) ${Math.round((t - 0.5) * 200)}%, var(--warn))`;
+  }
+
   function markIcon(p, selected) {
+    const has = scored(p);
     const cls = [
       "mstop", `mstop-${p.discovery}`,
-      scored(p) ? "" : "is-anytime",           // nothing qualified has scored it: hollow dot
+      has ? "" : "is-anytime",                 // nothing qualified has scored it: hollow dot
       selected === p.slug ? "is-selected" : "",
     ].filter(Boolean).join(" ");
+    // inline so it beats the old discovery colours in food-view.css
+    const dot = has ? `background:${heat(p.depth_score)}` : "background:var(--bg);border-color:var(--fg-mute)";
     return L.divIcon({
       className: "",
       html: `<span class="${cls}">`
-        + `<span class="mchip">${scored(p) ? `<b>${Number(p.depth_score).toFixed(1)}</b>` : ""}`
-        + `<em>${esc(p.name)}</em></span><span class="mlead"></span><span class="mdot"></span></span>`,
+        + `<span class="mchip">${has ? `<b style="color:var(--fg)">${Number(p.depth_score).toFixed(1)}</b>` : ""}`
+        + `<em>${esc(p.name)}</em>${p.discovery ? `<em>· ${esc(p.discovery)}</em>` : ""}</span>`
+        + `<span class="mlead"></span><span class="mdot" style="${dot}"></span></span>`,
       iconSize: [10, 10], iconAnchor: [5, 5],
     });
   }
@@ -367,7 +386,7 @@ window.HubUI = window.HubUI || {};
             <div className="score-cell">
               <span className="axis">depth</span>
               <DepthBlock p={p} />
-              <span className="axis-note">how real it is within {p.cuisine_specific || "its tradition"}</span>
+              <span className="axis-note">how real it is within {p.cuisine_specific ? cuisineLabel(p.cuisine_specific) : "its tradition"}</span>
             </div>
             <div className="score-cell">
               <span className="axis">execution</span>
@@ -380,8 +399,8 @@ window.HubUI = window.HubUI || {};
 
           <div className="sec"><h3>identity</h3>
             <div className="idrow">
-              <span className="chip chip-cuisine" title={p.cuisine_specific || p.cuisine_broad || ""}>{p.cuisine_specific || "—"}</span>
-              {parseJSON(p.cuisines_extra, []).map((c, i) => <span className="chip chip-cuisine" title={c} key={i}>{c}</span>)}
+              <span className="chip chip-cuisine" title={p.cuisine_specific || p.cuisine_broad || ""}>{cuisineLabel(p.cuisine_specific)}</span>
+              {parseJSON(p.cuisines_extra, []).map((c, i) => <span className="chip chip-cuisine" title={c} key={i}>{cuisineLabel(c)}</span>)}
               {p.price_band ? <span className="chip chip-price">{p.price_band}</span> : null}
               <span className={`mark mark-${p.discovery ?? ""}`}>{p.discovery}</span>
               <StatusFlag p={p} />
@@ -455,7 +474,30 @@ window.HubUI = window.HubUI || {};
         {opts}
       </select></span>
     );
-    const optList = (list) => list.map((h) => <option value={h} key={h}>{h}</option>);
+    const optList = (list, label = (h) => h) => list.map((h) => <option value={h} key={h}>{label(h)}</option>);
+    const withinRow = (c) => {
+      const Tag = navigate ? "button" : "a";
+      const open = navigate
+        ? { type: "button", "data-child": c.slug || c.name, onClick: () => navigate(c.slug || c.name) }
+        : { href: areaHref(c.slug) };
+      return (
+        <Tag className={`within-row${f.hood && f.hood === c.name ? " active" : ""}`} {...open}
+             data-member={JSON.stringify(c.member) ?? ""} key={c.slug || c.name}>
+          <span className="within-name">{c.name}</span>
+          <span className="within-n">{c.place_count}</span>
+        </Tag>
+      );
+    };
+    // boroughs first, then neighborhoods, then any other level in the order it appears; each under its own subhead
+    const levels = [...new Set(["borough", "neighborhood", ...children.map((c) => c.level)])]
+      .filter((l) => children.some((c) => c.level === l));
+    const withinGroups = levels.map((l) => (
+      <React.Fragment key={l || "other"}>
+        {levels.length > 1 ? <span className="within-sub">{l ? cuisineLabel(l) + (l.endsWith("s") ? "" : "s") : "Other"}</span> : null}
+        {children.filter((c) => c.level === l).map(withinRow)}
+      </React.Fragment>
+    ));
+    const phone = window.innerWidth <= 680;
     return (
       <React.Fragment>
         <nav className="hub-nav-rail fview-nav">
@@ -464,29 +506,15 @@ window.HubUI = window.HubUI || {};
           {/* The count is the areas you can actually open, which is what the label promises. */}
           {cards.length ? nav("within", "areas within", within) : null}
         </nav>
-        {children.length && !compact ? <div className="within">
-          <span className="filters-head">areas within</span>
-          {children.map((c) => {
-            const Tag = navigate ? "button" : "a";
-            const open = navigate
-              ? { type: "button", "data-child": c.slug || c.name, onClick: () => navigate(c.slug || c.name) }
-              : { href: areaHref(c.slug) };
-            return (
-              <Tag className={`within-row${f.hood && f.hood === c.name ? " active" : ""}`} {...open}
-                   data-member={JSON.stringify(c.member) ?? ""} key={c.slug || c.name}>
-                <span className="within-name">{c.name}</span>
-                <span className="chip">{c.level}</span>
-                <span className="within-n">{c.place_count}</span>
-              </Tag>
-            );
-          })}
-        </div> : null}
+        {children.length && !compact ? (phone
+          ? <details className="within"><summary className="filters-head">areas within · {children.length}</summary>{withinGroups}</details>
+          : <div className="within"><span className="filters-head">areas within</span>{withinGroups}</div>) : null}
         {view === "places" && places.length ? <details className="filters" open={!compact && window.innerWidth > 680}>
           <summary className="filters-head">filter</summary>
           <div className="filter-row">
             {hoods.length > 1 ? sel("fvHood", "neighborhood", f.hood, set.hood, ["", "every neighborhood"], optList(hoods)) : null}
-            {sel("fvBroad", "cuisine", f.broad, set.broad, ["", "every cuisine"], optList(broads))}
-            {sel("fvSpecific", "tradition", f.specific, set.specific, ["", "every tradition"], optList(specifics), !specifics.length)}
+            {sel("fvBroad", "cuisine", f.broad, set.broad, ["", "every cuisine"], optList(broads, cuisineLabel))}
+            {sel("fvSpecific", "tradition", f.specific, set.specific, ["", "every tradition"], optList(specifics, cuisineLabel), !specifics.length)}
             {sel("fvDepth", "minimum depth", String(f.minDepth), (v) => set.depth(Number(v)), ["0", "any depth"],
                  [6, 7, 8, 9].map((v) => <option value={String(v)} key={v}>depth {v}+</option>))}
           </div>
@@ -620,7 +648,7 @@ window.HubUI = window.HubUI || {};
       b.className = "map-recenter";
       b.title = "back to the whole area";
       b.setAttribute("aria-label", "recenter the map");
-      b.textContent = "⌖";
+      b.innerHTML = '<svg class="ico-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"/></svg>';
       b.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); live.current.refit(); };
       // disableClickPropagation is not optional: leaflet listens for drag on the
       // container, so without it the press starts a pan under the pointer.
@@ -763,7 +791,7 @@ window.HubUI = window.HubUI || {};
     } else {
       headEl = (
         <div className="fview-head">
-          <span className="fview-search"><span aria-hidden="true">🔍</span><input id="fvSearch" type="search"
+          <span className="fview-search">{SEARCH_SVG}<input id="fvSearch" type="search"
             aria-label={`search ${area.name}`} placeholder="cuisine, neighborhood, name"
             value={text}
             onChange={(e) => { setText(e.target.value); upd({ q: e.target.value.trim().toLowerCase() }, true); }} /></span>

@@ -7,6 +7,7 @@ import time
 import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import google_auth
 from config import CONFIG_DIR
@@ -278,10 +279,10 @@ def push_activity(activity: dict, trip: dict) -> str:
     return result["id"]
 
 
-def delete_event(event_id: str) -> bool:
-    """Delete an event from the primary calendar. Returns True on success."""
+def delete_event(event_id: str, calendar_id: str = "primary") -> bool:
+    """Delete an event (primary calendar by default). Returns True on success."""
     try:
-        _get_service().events().delete(calendarId="primary", eventId=event_id).execute()
+        _get_service().events().delete(calendarId=calendar_id, eventId=event_id).execute()
         return True
     except Exception:
         logger.exception("delete_event failed for event %s", event_id)
@@ -731,6 +732,8 @@ def set_event_label(event_id: str, label: str, calendar_id: str = "primary") -> 
     created from a confirmation — reject this with a 400 and always will; that
     is a permanent exception, not something to retry.
     """
+    import urllib.parse
+
     import requests
     from google.auth.transport.requests import Request
 
@@ -742,7 +745,8 @@ def set_event_label(event_id: str, label: str, calendar_id: str = "primary") -> 
     creds = _load_creds()
     creds.refresh(Request())
     r = requests.patch(
-        _EVENTS_URL.format(cal=calendar_id, eid=event_id),
+        _EVENTS_URL.format(cal=urllib.parse.quote(calendar_id, safe=""),
+                           eid=urllib.parse.quote(event_id, safe="")),
         params={"eventLabelVersion": 1},
         json={"eventLabelId": label_id},
         headers={"Authorization": "Bearer " + creds.token},
@@ -989,6 +993,156 @@ def _batch_fetch_events(service, cal_list: list[dict], time_min: str, time_max: 
     return events
 
 
+_NY = ZoneInfo("America/New_York")
+HOME_TZ = "America/New_York"
+
+
+def current_tz_name(now: datetime | None = None, db_path: Path | None = None) -> str:
+    """The zone he is in now: the arrival airport's zone of the latest booked flight that has
+    landed, else home. Flight times are local wall clocks without a year, so the year comes
+    from the trip's start date. Any read problem falls back to home, never breaks a page."""
+    import sqlite3
+
+    from config import DB_PATH
+    now = now or datetime.now(ZoneInfo("UTC"))
+    try:
+        con = sqlite3.connect(f"file:{db_path or DB_PATH}?mode=ro", uri=True)
+        rows = con.execute(
+            "select t.start_date, f.arrival_time, a.tz from flights f join trips t on t.id = f.trip_id "
+            "join airports a on a.iata = f.to_airport where f.status = 'booked' and a.tz != ''").fetchall()
+        con.close()
+    except Exception:  # noqa: BLE001
+        logger.exception("current_tz_name: trips.db unreadable, using home zone")
+        return HOME_TZ
+    best, best_at = HOME_TZ, None
+    for start, arrival, tz in rows:
+        try:
+            try:  # newer rows are "2026-09-17 11:26", older ones "Dec 16, 9:55 AM" with no year
+                at = datetime.strptime(arrival, "%Y-%m-%d %H:%M")
+            except ValueError:
+                y = int(start[:4])
+                at = datetime.strptime(f"{y} {arrival}", "%Y %b %d, %I:%M %p")
+                if at.month < int(start[5:7]):
+                    at = at.replace(year=y + 1)
+            at = at.replace(tzinfo=ZoneInfo(tz))
+        except (ValueError, TypeError, KeyError):
+            continue
+        if at <= now and (best_at is None or at > best_at):
+            best, best_at = tz, at
+    return best
+
+
+def ny_range_bounds(start_date: str, end_date: str, tz: str | None = None) -> tuple[str, str]:
+    """RFC 3339 bounds of [midnight of start_date, midnight after end_date) in tz (default New York)."""
+    z = ZoneInfo(tz) if tz else _NY
+    lo = datetime.fromisoformat(start_date).replace(tzinfo=z)
+    hi = (datetime.fromisoformat(end_date) + timedelta(days=1)).replace(tzinfo=z)
+    return lo.isoformat(), hi.isoformat()
+
+
+class RangeReadError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status, self.message = status, message
+
+
+def _err(e) -> RangeReadError:
+    return RangeReadError(getattr(getattr(e, "resp", None), "status", None) or 502, str(e))
+
+
+def _ny_wall(d: dict, tz: str | None = None) -> str:
+    """The event boundary as a wall clock in tz (default New York); the row keys keep their ny_ names."""
+    if d.get("date"):
+        return d["date"]
+    z = ZoneInfo(tz) if tz else _NY
+    return datetime.fromisoformat(d.get("dateTime", "").replace("Z", "+00:00")).astimezone(z).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _range_row(ev: dict, cal: dict, tz: str | None = None) -> dict:
+    row = _week_event_row(ev)
+    role = cal.get("accessRole", "")
+    etype = ev.get("eventType", "") or ""
+    live = role in ("owner", "writer") and ev.get("status") != "cancelled"
+    special = etype in ("birthday", "fromGmail")
+    ny_start, ny_end = _ny_wall(ev.get("start", {}), tz), _ny_wall(ev.get("end", {}), tz)
+    row.update(
+        raw_summary=ev.get("summary", ""), recurring_event_id=ev.get("recurringEventId", ""),
+        ny_start=ny_start, ny_end=ny_end,
+        # ponytail: Task 4's live probe may flip can_edit for birthday/fromGmail text edits.
+        can_edit=live and not special, can_time=live and not special,
+        can_color=live and not special, can_calendar=live and not special,
+    )
+    return row
+
+
+def range_events(start_date: str, end_date: str, tz: str | None = None) -> list[dict]:
+    """Every event on every calendar in [start_date, end_date] (days in tz, default New York). Any failed
+    calendar or page raises RangeReadError; never returns a partial list."""
+    span = (datetime.fromisoformat(end_date) - datetime.fromisoformat(start_date)).days + 1
+    if span < 1 or span > 62:
+        raise ValueError("range must be 1 to 62 days")
+    time_min, time_max = ny_range_bounds(start_date, end_date, tz)
+    service = _get_service()
+    cal_list = _calendars()
+    got: dict[str, tuple] = {}
+
+    def _collect(request_id, response, exception):
+        got[request_id] = (response, exception)
+
+    def _req(cal_id, page_token=None):
+        kw = dict(calendarId=cal_id, timeMin=time_min, timeMax=time_max, maxResults=2500,
+                  singleEvents=True, orderBy="startTime")
+        if page_token:
+            kw["pageToken"] = page_token
+        return _with_labels(service.events().list(**kw))
+
+    batch = service.new_batch_http_request(callback=_collect)
+    for idx, cal in enumerate(cal_list):
+        batch.add(_req(cal["id"]), request_id=str(idx))
+    try:
+        batch.execute()
+    except Exception as e:  # noqa: BLE001
+        raise _err(e) from e
+
+    rows = []
+    for idx, cal in enumerate(cal_list):
+        response, exc = got.get(str(idx), (None, None))
+        if exc is not None:
+            raise _err(exc)
+        if response is None:
+            raise RangeReadError(502, "no response for calendar " + cal["id"])
+        items = list(response.get("items", []))
+        token = response.get("nextPageToken")
+        while token:
+            try:
+                page = _req(cal["id"], token).execute()
+            except Exception as e:  # noqa: BLE001
+                raise _err(e) from e
+            items.extend(page.get("items", []))
+            token = page.get("nextPageToken")
+        labels = _label_colors(service, cal["id"])
+        for ev in items:
+            ev["_cal_id"] = cal["id"]
+            cal_bg = cal.get("backgroundColor", "")
+            ev["_color"] = labels.get(ev.get("eventLabelId", ""), _MODERN.get(cal_bg.lower(), cal_bg))
+            rows.append(_range_row(ev, cal, tz))
+    return rows
+
+
+def _with_labels(req):
+    # eventLabelVersion is not in the static discovery doc, so it rides on the request URI.
+    req.uri += ("&" if "?" in req.uri else "?") + "eventLabelVersion=1"
+    return req
+
+
+def get_event(event_id: str, calendar_id: str) -> dict:
+    return _with_labels(_get_service().events().get(calendarId=calendar_id, eventId=event_id)).execute()
+
+
+def move_event(event_id: str, src: str, dest: str) -> dict:
+    return _get_service().events().move(calendarId=src, eventId=event_id, destination=dest).execute()
+
+
 # calendarList still reports a calendar's color in the classic pastel palette;
 # Google's UI draws the modern equivalent (the same 24 hexes the labels use).
 # A custom color has no entry and passes through as-is.
@@ -1001,25 +1155,24 @@ _MODERN = {
     "#cca6ac": "#ad1457", "#f691b2": "#d81b60", "#cd74e6": "#8e24aa", "#a47ae2": "#9e69af",
 }
 
-_label_cache: tuple[float, dict] | None = None
+_label_cache: dict[str, tuple[float, dict]] = {}
 
 
-def _label_colors(service) -> dict:
-    """label id -> hex, from the primary calendar's labelProperties. Same TTL
-    as the calendar list; an empty map on failure so events fall back to their
-    calendar color."""
-    global _label_cache
-    if _label_cache and time.monotonic() - _label_cache[0] < _CAL_TTL:
-        return _label_cache[1]
+def _label_colors(service, cal_id: str = "primary") -> dict:
+    """label id -> hex, from one calendar's labelProperties (label sets differ per
+    calendar). Same TTL as the calendar list; an empty map on failure so events
+    fall back to their calendar color."""
+    hit = _label_cache.get(cal_id)
+    if hit and time.monotonic() - hit[0] < _CAL_TTL:
+        return hit[1]
     try:
-        req = service.calendars().get(calendarId="primary")
-        req.uri += ("&" if "?" in req.uri else "?") + "eventLabelVersion=1"
+        req = _with_labels(service.calendars().get(calendarId=cal_id))
         labels = {lb["id"]: lb.get("backgroundColor", "")
                   for lb in (req.execute().get("labelProperties") or {}).get("eventLabels", [])}
     except Exception:
-        logger.exception("_label_colors: calendars.get failed")
+        logger.exception("_label_colors: calendars.get failed for %s", cal_id)
         return {}
-    _label_cache = (time.monotonic(), labels)
+    _label_cache[cal_id] = (time.monotonic(), labels)
     return labels
 
 

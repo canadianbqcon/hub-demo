@@ -13,14 +13,14 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
   function confirmDialog(title, body, opts = {}) {
     return new Promise((resolve) => {
       const scrim = $("confirmScrim"), m = $("confirmModal");
-      const done = (v) => { scrim.hidden = true; U.mut.closeConfirmActive = null; resolve(v); };
+      const done = (v) => { hideScrim(scrim); U.mut.closeConfirmActive = null; resolve(v); };
       setHTML(m, `<div class="hub-modal-title">${esc(title)}</div>
         <div class="hub-modal-body">${esc(body)}</div>
         <div class="hub-modal-actions">
           <button class="hub-modal-btn" id="cfCancel">cancel</button>
           <button class="hub-modal-btn${opts.danger ? " hub-modal-btn--danger" : ""}" id="cfOk">${esc(opts.confirmLabel || "confirm")}</button>
         </div>`);
-      scrim.hidden = false;
+      showScrim(scrim);
       U.mut.closeConfirmActive = () => done(false);
       $("cfCancel").onclick = () => done(false);
       $("cfOk").onclick = () => done(true);
@@ -52,7 +52,7 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
     m.classList.toggle("hub-modal--wide", fields.length > 6);
     setHTML(m, `<div class="hub-modal-title">${esc(title)}</div>${opts.note ? `<div class="hub-modal-note">${esc(opts.note)}</div>` : ""}${body}
       <div class="hub-modal-actions"><button class="hub-btn" id="mCancel">cancel</button><button class="hub-btn hub-btn--accent" id="mSave">save</button></div>`);
-    $("modalScrim").hidden = false;
+    showScrim($("modalScrim"));
     $("mCancel").onclick = closeModal;
     $("modalScrim").onclick = (e) => { if (e.target === $("modalScrim")) closeModal(); };
     // everyone / nobody. Seven ticks by hand to say "the whole crew" is the
@@ -129,7 +129,11 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
     return `<div class="hub-field field"><label>${lab}</label><input id="mf_${f.k}" type="${f.type || "text"}" value="${esc(v)}">${
       f.hint ? `<div class="hub-field-hint field-hint">${esc(f.hint)}</div>` : ""}</div>`;
   }
-  function closeModal() { $("modalScrim").hidden = true; }
+  function closeModal() { hideScrim($("modalScrim")); }
+  // open and close mirror: a close plays the scrim-in / card-in entry backwards, then hides
+  // (hubCloseMirror, hub-boot.js); an open during that close turns it back around.
+  function showScrim(s) { hubCloseMirror.abort(s); s.hidden = false; }
+  function hideScrim(s) { hubCloseMirror(s).then((ok) => { if (ok) s.hidden = true; }); }
 
   // ── add/edit specs ──────────────────────────────────────────────────────────
   const ACT_FIELDS = (a = {}) => [
@@ -333,7 +337,7 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
       // Both come off a listing rather than a keyboard, so neither is on either
       // form: the sentence stands on its own and there is no button, because the
       // box it would open has no fields in it.
-      amenities: { l: "amenities", ask: "the listing's amenity list has not been read into this row yet", noButton: true },
+      // amenities is not listed here: the amenities card already says "amenities not read yet" itself
       photos: { l: "photos", ask: "no photos read in from the listing yet", noButton: true },
     },
     flights: {
@@ -356,7 +360,8 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
     if (!f) return "";
     const v = row[k];
     if (v != null && String(v).trim() !== "") return "";
-    const line = `<span class="hub-pending">${esc(f.ask)}</span>`;
+    // the field's name is the label; the longer ask stays as the hover title
+    const line = `<span class="hub-pending" title="${esc(f.ask)}">${esc(f.noButton ? `${f.l} not read yet` : f.l)}</span>`;
     if (f.noButton) return line;
     // A button whose keys are on no form for this row would open an empty modal,
     // so the row says nothing at all rather than offering a dead control. Same
@@ -449,7 +454,7 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
         ${pass ? `<div><span class="hub-fact-k stay-fk">password</span> <span class="hub-fact-v">${esc(pass)}</span></div>` : ""}
       </div>
       <div class="hub-modal-actions"><button class="hub-btn" id="mCancel">done</button></div>`);
-    $("modalScrim").hidden = false;
+    showScrim($("modalScrim"));
     $("mCancel").onclick = closeModal;
     $("modalScrim").onclick = (e) => { if (e.target === $("modalScrim")) closeModal(); };
   }

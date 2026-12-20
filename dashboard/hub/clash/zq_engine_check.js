@@ -1,5 +1,5 @@
 // Self-check of zq-engine.js on live ZapQuake data: node zq_engine_check.js <zd.json>. Exit 0 = pass.
-const fs = require("fs"), a = require("assert"), path = require("path");
+const fs = require("node:fs"), a = require("node:assert"), path = require("node:path");
 const ZD = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const Z = require(path.join(__dirname, "frontend/static/zq-engine.js"));
 a.strictEqual(Z.quake(1000, 29, 2), 386); // hA: EQ 29% x2 on 1000 HP = 290 + floor(290/3)

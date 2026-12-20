@@ -19,6 +19,7 @@ from pathlib import Path
 if str(Path(__file__).resolve().parent.parent.parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))  # dashboard/
 
+import cards
 from finances import book
 from sqlite_helpers import apply_pragmas
 from vault_path import vault_root
@@ -129,6 +130,14 @@ def snapshot(monthly_budget: float | None = None, asof: date | None = None) -> d
     accts = accounts(asof)
     result = debt.project(accts, monthly_budget, start=asof)
     result["payments"] = _payments(_bucket())
+    # next_due: the next due date whose minimum is still unpaid (hub/cards.py).
+    terms = {r["name"].lower(): r for r in _terms()}
+    pays = result["payments"] + book.fetch_unsynced_card_credits()
+    for c in result["cards"]:
+        row = terms.get(c["name"].lower())
+        if c["kind"] == "card" and row and row.get("due_day"):
+            nxt, _ = cards.next_due(row, c["balance"], pays, asof or date.today())
+            c["next_due"] = nxt.isoformat()
     result["configured"] = book.is_configured()
     return result
 

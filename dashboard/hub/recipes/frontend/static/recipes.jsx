@@ -30,14 +30,48 @@ function store(key, val) {
   return null;
 }
 
+/* Times arrive as Paprika typed them ("10", "6 mins", "about 45 minutes", "1 hour"):
+   one unit, "45 min" / "1 h 30 min". A bare number has no unit, so it is dropped. */
+function fmtTime(t) {
+  if (!t) return "";
+  const s = String(t).toLowerCase();
+  const h = /(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b/.exec(s);
+  const m = /(\d+)\s*(?:m|min|mins|minute|minutes)\b/.exec(s);
+  const out = [];
+  if (h) out.push(`${h[1]} h`);
+  if (m) out.push(`${m[1]} min`);
+  return out.join(" ");
+}
+
+/* The note's Notes block is markdown with Paprika's import footer on the end. The footer
+   becomes one meta line, a rule is dropped, and **bold** / *italic* render as themselves. */
+function splitNotes(raw) {
+  let meta = "";
+  const body = String(raw || "").split("\n").filter((ln) => {
+    const t = ln.trim();
+    if (/^-{3,}$/.test(t)) return false;
+    if (/^\*?\s*Imported from Paprika/i.test(t)) {
+      const d = /Created in Paprika (\d{4}-\d{2}-\d{2})/i.exec(t);
+      meta = d ? `Paprika \u00b7 ${d[1]}` : "Paprika";
+      return false;
+    }
+    return true;
+  }).join("\n").trim();
+  return { body, meta };
+}
+function inline(text) {
+  return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/).map((p, i) =>
+    p.startsWith("**") && p.endsWith("**") && p.length > 4 ? <strong key={i}>{p.slice(2, -2)}</strong>
+    : p.startsWith("*") && p.endsWith("*") && p.length > 2 ? <em key={i}>{p.slice(1, -1)}</em> : p);
+}
+
 /* Card head: the photo tile, or an empty tile when there is no photo. The title
    belongs in the body on BOTH branches; putting it in the thumb slot made
    photoless cards a second, louder card design. */
 function CardHead({ r }) {
   return (
     <React.Fragment>
-      {r.photo ? <img className="rx-thumb" src={r.photo} alt="" loading="lazy" />
-               : <div className="rx-thumb-none"></div>}
+      {r.photo ? <img className="rx-thumb" src={r.photo} alt="" loading="lazy" /> : null}
     </React.Fragment>
   );
 }
@@ -49,10 +83,11 @@ function Card({ r, picked, onPick }) {
   /* At-a-glance rule: show the scale behind the value, never a bare label. */
   if (r.servings) meta.push(<span key="s">{r.servings + (r.servings === 1 ? " serving" : " servings")}</span>);
   else if (r.servings_raw) meta.push(<span key="s">{r.servings_raw}</span>);
-  if (r.total_time || r.cook_time) meta.push(<span key="t">{r.total_time || r.cook_time}</span>);
+  const tm = fmtTime(r.total_time || r.cook_time);
+  if (tm) meta.push(<span key="t">{tm}</span>);
   if (r.difficulty) meta.push(<span key="d">{r.difficulty}</span>);
   return (
-    <a className="rx-card" href={`/recipes/${r.slug}`} {...(picked ? { "data-selected": "true" } : {})}>
+    <a className="rx-card" href={`/recipes/${r.slug}`} {...(r.photo ? {} : { "data-bare": "true" })} {...(picked ? { "data-selected": "true" } : {})}>
       <CardHead r={r} />
       <div className="rx-card-body">
         <div className="rx-card-title">{r.dish || r.title}</div>
@@ -84,7 +119,7 @@ function Pantry({ hidden }) {
   return (
     <div className="rx-pantry" hidden={hidden}>
       <textarea ref={ta} placeholder={"what's in the fridge \u2014 one per line, or comma separated"}></textarea>
-      <div className="rx-bar"><button type="button" className="rx-btn" data-primary="1" onClick={match}>match</button></div>
+      <div className="rx-bar"><button type="button" className="hub-btn hub-btn--accent rx-btn" onClick={match}>match</button></div>
       <div className="rx-grid">
         {empty ? <div className="rx-empty">No recipe uses any of those.</div> : null}
         {hits.map((m) => (
@@ -124,8 +159,8 @@ function Tray({ slugs, onClear, onAdded }) {
       {slugs.length ? (
         <React.Fragment>
           <span><strong>{String(slugs.length)}</strong>{slugs.length === 1 ? " recipe selected" : " recipes selected"}</span>
-          <button type="button" className="rx-btn" data-primary="1" disabled={busy} onClick={add}>add to grocery list</button>
-          <button type="button" className="rx-btn" onClick={onClear}>clear</button>
+          <button type="button" className="hub-btn hub-btn--accent rx-btn" disabled={busy} onClick={add}>add to grocery list</button>
+          <button type="button" className="hub-btn rx-btn" onClick={onClear}>clear</button>
           <span className="rx-count">{msg}</span>
         </React.Fragment>
       ) : null}
@@ -166,16 +201,18 @@ function Index() {
   return (
     <React.Fragment>
       <section className="gb g-rx rx-band">
-        <div className="gb-id"><h2>Recipes</h2><p>five-star Paprika recipes, read straight from the vault notes</p></div>
-        <div className="gb-n">
-          <div><p>Recipes</p><b>{loaded ? String(all.length) : "\u2026"}</b><span>{loaded && (q || cat) ? `${list.length} showing` : "all showing"}</span></div>
-          <div><p>Categories</p><b>{loaded ? String(cats.length) : "\u2026"}</b><span>{cat ? cat : "none picked"}</span></div>
-          <div><p>With a photo</p><b>{loaded ? String(photos) : "\u2026"}</b><span>{loaded ? `${all.length - photos} without` : ""}</span></div>
-        </div>
+        <div className="gb-id"><h2>Recipes</h2><p>Paprika · 5★</p></div>
+        {/* counts as a quiet readout (Workbench set recipes-counts-band); the only
+            sub line left is "N showing" while a search or category is on */}
+        <dl className="rx-rd">
+          <div><dt>Recipes</dt><dd>{loaded ? String(all.length) : "\u2026"}</dd>{loaded && (q || cat) ? <dd className="rx-rd-sub">{list.length} showing</dd> : null}</div>
+          <div><dt>Categories</dt><dd>{loaded ? String(cats.length) : "\u2026"}</dd></div>
+          <div><dt>With a photo</dt><dd>{loaded ? String(photos) : "\u2026"}</dd></div>
+        </dl>
       </section>
       <section className="gx-slab g-rx rx-tools">
       <div className="rx-bar">
-        <input className="rx-search" type="search" placeholder="search titles, ingredients, notes, source…"
+        <input className="rx-search" type="search" placeholder="search recipes"
                aria-label="search recipes"
                onInput={(e) => {
                  const v = e.target.value;
@@ -183,7 +220,7 @@ function Index() {
                  timer.current = setTimeout(() => setQ(v), 90);
                }} />
         <span className="rx-count" hidden={pantryOpen}>{loaded ? `${list.length} of ${all.length}` : ""}</span>
-        <button type="button" className="rx-btn" onClick={() => setPantryOpen(!pantryOpen)}>
+        <button type="button" className="hub-btn rx-btn" onClick={() => setPantryOpen(!pantryOpen)}>
           {pantryOpen ? "back to browsing" : "what can I make?"}
         </button>
       </div>
@@ -191,7 +228,7 @@ function Index() {
         {/* the 8 most-used as chips, the rest in one dropdown: 21 chips was a flood
             (CLAUDE-blueprints.md "No chip floods, ever"); the API sends them by count */}
         {cats.slice(0, 8).map((c) => (
-          <button type="button" className="rx-chip" key={c.name} aria-pressed={cat === c.name ? "true" : "false"}
+          <button type="button" className={`hub-btn rx-chip${cat === c.name ? " hub-btn--accent" : ""}`} key={c.name} aria-pressed={cat === c.name ? "true" : "false"}
                   onClick={() => setCat(cat === c.name ? "" : c.name)}>
             {c.name}<span className="n">{c.count}</span>
           </button>
@@ -199,7 +236,7 @@ function Index() {
         {cats.length > 8 ? (() => {
           const rest = cats.slice(8), on = rest.some((c) => c.name === cat);
           return (
-            <select className={"rx-chip rx-more" + (on ? " is-on" : "")} aria-label="more categories"
+            <select className={`hub-btn rx-more${on ? " hub-btn--accent" : ""}`} aria-label="more categories"
                     value={on ? cat : ""} onChange={(e) => setCat(e.target.value)}>
               <option value="">{`${rest.length} more\u2026`}</option>
               {rest.map((c) => <option key={c.name} value={c.name}>{`${c.name} (${c.count})`}</option>)}
@@ -253,12 +290,13 @@ function ServingsInput({ value, onCommit }) {
 function Body({ r, load }) {
   const sub = [];
   if (r.servings_raw) sub.push(["Serves", r.servings_raw]);
-  if (r.prep_time) sub.push(["Prep", r.prep_time]);
-  if (r.cook_time) sub.push(["Cook", r.cook_time]);
-  if (r.total_time) sub.push(["Total", r.total_time]);
+  const tf = (t) => fmtTime(t) || t;
+  if (r.prep_time) sub.push(["Prep", tf(r.prep_time)]);
+  if (r.cook_time) sub.push(["Cook", tf(r.cook_time)]);
+  if (r.total_time) sub.push(["Total", tf(r.total_time)]);
   if (r.difficulty) sub.push(["Difficulty", r.difficulty]);
-  if (r.rating) sub.push(["Rating", `★ ${r.rating}`]);
 
+  const notes = splitNotes(r.notes);
   const lines = r.scaled_ingredients || [];
   const flagged = lines.filter((l) => l.flagged).length;
   const steps = (r.directions || "").split(/\n{2,}/).map((para, i) => [i, para.replace(/^\s*\d+[.)]\s*/, "").trim()])
@@ -266,14 +304,13 @@ function Body({ r, load }) {
 
   return (
     <React.Fragment>
-      <a className="rx-back" href="/recipes/">← all recipes</a>
       <section className={`gb g-rx rx-band rx-dband${r.photo ? "" : " no-photo"}`}>
         {r.photo ? <img className="rx-hero" src={r.photo} alt="" /> : null}
         <div className="gb-id">
           <h1 className="rx-title">{r.dish || r.title}</h1>
           {/* The note's own title, kept alive under the dish name: it carries the source,
               the original-language name and whatever else the capture came with. */}
-          {r.title && r.title !== (r.dish || r.title) ? <div className="rx-origtitle">{r.title}</div> : null}
+          {r.title && r.title.trim().toLowerCase() !== (r.dish || r.title).trim().toLowerCase() ? <div className="rx-origtitle">{r.title}</div> : null}
           {sub.length ? (
             <div className="gb-n rx-sub">{sub.map(([k, v]) => <div key={k}><p>{k}</p><b>{v}</b></div>)}</div>
           ) : null}
@@ -285,23 +322,20 @@ function Body({ r, load }) {
       <div className="gx-slab g-rx rx-scaler">
         {r.servings ? (
           <React.Fragment>
-            <label htmlFor="rx-servings">Scale to</label>
+            <label htmlFor="rx-servings">Servings</label>
             <ServingsInput value={String(Math.round(r.servings * parseFloat(r.factor || 1)))}
                            onCommit={(v) => load(`?servings=${encodeURIComponent(v)}`)} />
-            <label htmlFor="rx-servings">{`servings (recipe makes ${r.servings})`}</label>
+            <label htmlFor="rx-servings">{`of ${r.servings}`}</label>
           </React.Fragment>
         ) : (
           <React.Fragment>
             {/* biome-ignore lint/a11y/noLabelWithoutControl: heading for a group of buttons, there is no single control to bind */}
-            <label>Scale by</label>
+            <label>Scale ×</label>
             {[0.5, 1, 1.5, 2, 3].map((f) => (
-              <button className="rx-btn" key={f} onClick={() => load(`?factor=${f}`)}
-                      {...(parseFloat(r.factor) === f ? { "data-primary": "1" } : {})}>{`×${f}`}</button>
+              <button type="button" className={`hub-btn rx-btn${parseFloat(r.factor) === f ? " hub-btn--accent" : ""}`} key={f} onClick={() => load(`?factor=${f}`)}>{`×${f}`}</button>
             ))}
             <div className="rx-note">
-              {r.servings_raw
-                ? `This note says "${r.servings_raw}", which is a yield rather than a serving count, so scaling works by multiplier.`
-                : "This note has no serving count, so scaling works by multiplier."}
+              {r.servings_raw ? `Yield: ${r.servings_raw}` : "No serving count"}
             </div>
           </React.Fragment>
         )}
@@ -316,14 +350,13 @@ function Body({ r, load }) {
                 <Check key={i} k={`recipes.check.${r.slug}.i${i}`}>
                   <span>{line.text}</span>
                   {line.flagged ? <sup className="rx-flag"
-                    title={"This line carries a second quantity the scaler did not touch \u2014 check it before measuring."}>unscaled</sup> : null}
+                    title="A second quantity on this line was not scaled">unscaled</sup> : null}
                 </Check>
               ))}
             </ul>
-          ) : <div className="rx-empty">This note keeps its method in the directions and lists no separate ingredients.</div>}
+          ) : <div className="rx-empty">No ingredient list</div>}
           {flagged ? (
-            <div className="rx-note">{flagged + (flagged === 1 ? " line carries" : " lines carry") +
-              " a second quantity that was not scaled. They are marked."}</div>
+            <div className="rx-note">{`${flagged} unscaled`}</div>
           ) : null}
         </section>
         <section className="gx-slab g-rx">
@@ -336,14 +369,15 @@ function Body({ r, load }) {
         </section>
       </div>
 
-      {r.notes || r.source ? (
+      {notes.body || notes.meta || r.source ? (
       <section className="gx-slab g-rx rx-tail">
-      {r.notes ? (
+      {notes.body ? (
         <div className="rx-notes">
           <h2 className="rx-h">Notes</h2>
-          <div>{r.notes}</div>
+          {notes.body.split(/\n{2,}/).map((para, i) => <p key={i}>{inline(para)}</p>)}
         </div>
       ) : null}
+      {notes.meta ? <div className="rx-src">{notes.meta}</div> : null}
       {r.source ? (
         <div className="rx-src">
           Source: {r.source_url

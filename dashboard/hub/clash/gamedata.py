@@ -44,15 +44,16 @@ def _supercharge(d: dict) -> None:
     """Supercharge tiers come after the max as levels 1, 2 flagged supercharge: renumber them max+1, max+2 so
     timers, queue, caps and plan run on one level line. `sc_base` (the last normal level) is the label's split."""
     lv = d.get("levels") or []
-    base = max((l["level"] for l in lv if not l.get("supercharge")), default=0)
-    if base and any(l.get("supercharge") for l in lv):
+    base = max((lvl["level"] for lvl in lv if not lvl.get("supercharge")), default=0)
+    if base and any(lvl.get("supercharge") for lvl in lv):
         d["sc_base"] = base
-        d["levels"] = [l if not l.get("supercharge") else {**l, "level": base + l["level"]} for l in lv]
+        d["levels"] = [lvl if not lvl.get("supercharge") else {**lvl, "level": base + lvl["level"]} for lvl in lv]
 
 
 def _modules(d: dict) -> list:
     """A crafted defense's three modules as entities of their own: the export levels each module by its dataId."""
     return [{"dataId": m["dataId"], "id": d["id"], "name": f"{d['name']} {m['name']}", "category": "crafted-module",
+             "current": d.get("isCurrent") is not False,  # this season's station loadout; past seasons' modules are not buildable
              "levels": [{**u, "townHallRequired": CRAFTED_TH} for u in m.get("upgrades", [])]}
             for m in d.get("modules") or [] if isinstance(m.get("dataId"), int)]
 
@@ -129,8 +130,8 @@ def _overlay(out: dict, m: float) -> None:
         d = out.get(int(k))
         if not d or d.get("sc_base"):
             continue
-        have = max((l["level"] for l in d.get("levels", [])), default=0)
-        d["levels"] = d.get("levels", []) + [l for l in v.get("levels", []) if l["level"] > have]
+        have = max((lvl["level"] for lvl in d.get("levels", [])), default=0)
+        d["levels"] = d.get("levels", []) + [lvl for lvl in v.get("levels", []) if lvl["level"] > have]
 
 
 @lru_cache(maxsize=4)
@@ -171,6 +172,68 @@ def helper_rate(data_id, level):
     return next((x.get("workRate") for x in (d or {}).get("levels", []) if x["level"] == level), None)
 
 
+# Level 1 unlock of a unit: (field, type field, type value) -> building slug. A field is read from the unit
+# itself, then from its level 1 (heroes and squads carry it there).
+_UNLOCK_FIELD = {("barrackLevelRequired", "troopType", "regular"): "barracks",
+                 ("barrackLevelRequired", "troopType", "dark"): "dark-barracks",
+                 ("spellFactoryLevelRequired", "spellType", "regular"): "spell-factory",
+                 ("spellFactoryLevelRequired", "spellType", "dark"): "dark-spell-factory",
+                 ("workshopLevelRequired", None, None): "workshop",
+                 ("petHouseLevelRequired", None, None): "pet-house",
+                 ("heroHallLevelRequired", None, None): "hero-hall",
+                 ("squadBarracksLevelRequired", None, None): "squad-barracks"}
+
+# merged building -> (base building, base level, copies consumed); buildings.csv MergeRequirement, build 0f8af5eb
+MERGES = {"multi-archer-tower": [("archer-tower", 21, 2)],
+          "ricochet-cannon": [("cannon", 21, 2)],
+          "multi-gear-tower": [("archer-tower", 21, 1), ("cannon", 21, 1)],
+          "super-wizard-tower": [("wizard-tower", 17, 2)],
+          "firecracker-tower": [("archer-tower", 21, 1), ("scattershot", 7, 1)]}
+
+# What upgrading out of Town Hall t needs. "at" is set when the rule holds for that one hall, else None
+# (from_th is the first hall it holds for). kind: placed = every building t allows, max = slug at max level,
+# level = slug at `level`. tracked False: no data to check it (Inferno Artillery).
+HALL_RULES = [{"n": 1, "from_th": 1, "at": None, "kind": "placed", "slug": None, "level": None, "tracked": True},
+              {"n": 2, "from_th": 8, "at": None, "kind": "max", "slug": "hero-hall", "level": None, "tracked": True},
+              {"n": 3, "from_th": 16, "at": 16, "kind": "level", "slug": "eagle-artillery", "level": 7, "tracked": True},
+              {"n": 4, "from_th": 17, "at": 17, "kind": "max", "slug": "inferno-artillery", "level": None, "tracked": False}]
+
+
+def event_piece(data_id: int) -> bool:
+    """Hero equipment bought in an event or from the Trader (its unlockRequirement text), not made by the Blacksmith."""
+    return any(s.startswith(("Buy in", "Purchasable from the Trader"))
+               for s in (_index().get(int(data_id)) or {}).get("unlockRequirement") or [])
+
+
+def unlocked_by(data_id: int) -> tuple[int, int] | None:
+    """(building dataId, building level) that unlocks this unit's level 1, or None."""
+    d = _index().get(int(data_id)) or {}
+    lv1 = next((lvl for lvl in d.get("levels", []) if lvl["level"] == 1), {})
+    for (field, tf, tv), slug in _UNLOCK_FIELD.items():
+        n = d.get(field) or lv1.get(field)
+        if n and (tf is None or d.get(tf) == tv):
+            return _slug(slug)["dataId"], n
+    return None
+
+
+def patch_squads(root: Path) -> int:
+    """One-off: write squadBarracksLevelRequired on level 1 of each squad file that lacks it (the live generation
+    cannot be rebuilt). SB level is the one whose townHallRequired equals the squad's level 1 hall. Returns files written."""
+    sb = json.loads((Path(root) / "home/army-buildings/squad-barracks.json").read_text(encoding="utf-8"))
+    by_th = {lvl["townHallRequired"]: lvl["level"] for lvl in sb["levels"] if lvl.get("townHallRequired")}
+    n = 0
+    for f in sorted((Path(root) / "home/troops").glob("*-squad.json")):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        l1 = next(lvl for lvl in d["levels"] if lvl["level"] == 1)
+        if "squadBarracksLevelRequired" in l1:
+            continue
+        l1["squadBarracksLevelRequired"] = by_th[l1["townHallRequired"]]
+        f.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
+        n += 1
+    _load.cache_clear()
+    return n
+
+
 def _geared(out: dict) -> None:
     """2026-11-16: a geared-up Cannon, Archer Tower or Mortar looks different and is its own item. Same levels,
     costs and times from the gear-up level on; art i-<id>-geared-<level>.png (package geared-up-normal, unaltered).
@@ -179,14 +242,14 @@ def _geared(out: dict) -> None:
         lo = d["gearUp"].get("requiresLevel") or 1
         g = {k: v for k, v in d.items() if k not in ("gearUp", "availablePerTownHall")}
         g.update(dataId=GEARED + d["dataId"], id=d["id"] + "-geared", name=d["name"] + " (Geared Up)",
-                 levels=[l for l in d.get("levels", []) if l["level"] >= lo], geared_of=d["dataId"])
+                 levels=[lvl for lvl in d.get("levels", []) if lvl["level"] >= lo], geared_of=d["dataId"])
         out[g["dataId"]] = g
 
 
 def peeked(data_id: int, level: int) -> bool:
     """True when this level comes from the wiki overlay, not the game data (shown unconfirmed)."""
     d = _index().get(int(data_id))
-    return bool(d and any(l["level"] == level and l.get("peek") for l in d.get("levels", [])))
+    return bool(d and any(lvl["level"] == level and lvl.get("peek") for lvl in d.get("levels", [])))
 
 
 def sc_base(data_id: int) -> int | None:
@@ -214,7 +277,7 @@ def reload() -> None:
 def entity(data_id: int) -> dict:
     d = _index()[int(data_id)]
     return {"data_id": d["dataId"], "id": d["id"], "name": d["name"], "category": d["category"],
-            "levels": [_level(l) for l in d.get("levels", [])]}
+            "levels": [_level(lvl) for lvl in d.get("levels", [])]}
 
 
 def count_for_th(data_id: int, th: int) -> int:
@@ -277,8 +340,8 @@ def max_level(data_id: int, th: int) -> int:
         hero = _slug(d.get("hero"))["dataId"]
         if not bs or not max_level(hero, th):
             return 0
-        return max((l["level"] for l in lv if l.get("blacksmithLevelRequired", 1) <= bs), default=0)
-    ok =[l["level"] for l in lv if (l.get("townHallRequired") or 0) <= th]
+        return max((lvl["level"] for lvl in lv if lvl.get("blacksmithLevelRequired", 1) <= bs), default=0)
+    ok =[lvl["level"] for lvl in lv if (lvl.get("townHallRequired") or 0) <= th]
     return max(ok, default=0)
 
 
@@ -333,7 +396,7 @@ _GATES = {"laboratoryRequired": "laboratory", "heroHallLevelRequired": "hero-hal
 def requires(data_id: int, level: int) -> tuple[int, int] | None:
     """(building dataId, level) that `level` of this item waits on, or None."""
     d = _index().get(int(data_id)) or {}
-    lv = next((l for l in d.get("levels", []) if l["level"] == level), {})
+    lv = next((lvl for lvl in d.get("levels", []) if lvl["level"] == level), {})
     for k, b in _GATES.items():
         if lv.get(k):
             return _slug(b)["dataId"], lv[k]
@@ -348,5 +411,54 @@ def unlock_th(data_id: int, level: int) -> int | None:
 @lru_cache(maxsize=16384)  # ~4k (id, level) pairs per key; old keys age out as the overlay stamp moves daily
 def _unlock_th(data_id: int, level: int, key: str) -> int | None:
     if _index()[int(data_id)]["category"] == "town-hall":  # hall levels carry no TH: hall N is built at hall N - 1
-        return level - 1 if any(l["level"] == level for l in _index()[int(data_id)].get("levels", [])) else None
+        return level - 1 if any(lvl["level"] == level for lvl in _index()[int(data_id)].get("levels", [])) else None
     return next((t for t in range(1, 31) if max_level(data_id, t) >= level), None)
+
+
+_BUILDING_CATS = {"defense", "army", "trap", "resource", "other", "guardian", "research"}
+_UNIT_CATS = {"troop", "spell", "siege-machine", "pet", "hero"}
+_SKIPPED = {"builders-hut", "bobs-hut", "helper-hut", "crafting-station"}
+
+
+def expected(copies: dict, th: int, cap: int) -> list[dict]:
+    """Virtual copies a village at Town Hall `th` should have but does not store (nothing is written).
+    `copies`: data_id -> {level: cnt}. Building copies come at level 0, each with the lowest hall that allows it,
+    only when that hall is <= cap; units and Crafting Station modules at level 1. Merges and geared copies come
+    out of their base building's count. ponytail: walls and the crafted-defense shells keep today's handling."""
+    ix = _index()
+    def own(i):
+        return sum((copies.get(i) or {}).values())
+    def gear(i):
+        return sum(sum(v.values()) for k, v in copies.items() if k == GEARED + i) if GEARED + i in copies else 0
+    used: dict[int, int] = {}
+    for slug, parts in MERGES.items():
+        try:
+            m = _slug(slug)["dataId"]
+        except StopIteration:
+            continue
+        for base, _lvl, n in parts:
+            used[_slug(base)["dataId"]] = used.get(_slug(base)["dataId"], 0) + n * own(m)
+    out = []
+    for d in ix.values():
+        i, cat = d.get("dataId"), d.get("category")
+        if i is None or i >= GEARED:
+            continue
+        if cat in _BUILDING_CATS and d["id"] not in _SKIPPED and d.get("availablePerTownHall"):
+            have = own(i) + gear(i) + used.get(i, 0)
+            want = count_for_th(i, cap)
+            for k in range(have + 1, want + 1):
+                hall = next(t for t in range(1, cap + 1) if count_for_th(i, t) >= k)
+                rec = next((r for r in out if r["data_id"] == i and r["hall"] == hall), None)
+                if rec:
+                    rec["cnt"] += 1
+                else:
+                    out.append({"data_id": i, "level": 0, "cnt": 1, "hall": hall, "kind": "building"})
+        elif cat in _UNIT_CATS and not own(i) and max_level(i, cap) >= 1:
+            out.append({"data_id": i, "level": 1, "cnt": 1, "hall": unlock_th(i, 1), "kind": "unit"})
+        elif cat == "hero-equipment" and not own(i) and own(_slug(d["hero"])["dataId"]) and max_level(i, cap) >= 1:
+            out.append({"data_id": i, "level": 1, "cnt": 1, "hall": unlock_th(i, 1), "kind": "unit"})
+        elif cat == "crafted-module" and d.get("current", True) and not own(i) and count_for_th(cs := _slug("crafting-station")["dataId"], cap) >= 1:
+            # the station's own first hall (19 in build 0f8af5eb, not CRAFTED_TH): hall rule 1 asks for it from there
+            hall = next(t for t in range(1, cap + 1) if count_for_th(cs, t) >= 1)
+            out.append({"data_id": i, "level": 1, "cnt": 1, "hall": hall, "kind": "module"})
+    return out

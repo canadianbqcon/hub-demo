@@ -91,7 +91,7 @@ def build(index: dict, pages: dict[str, str], th_top: int) -> dict:
     nxt = th_top + 1
     out = {}
     for name, e in by_name.items():
-        have = max((l["level"] for l in e.get("levels", [])), default=0)
+        have = max((lvl["level"] for lvl in e.get("levels", [])), default=0)
         base = e.get("sc_base") or have  # a supercharged line: new normal levels follow the last normal one
         new = []
         for r in rows.get(name, []):
@@ -165,7 +165,7 @@ def refresh(get=_get_json) -> dict:
     if out is None:
         return {"error": "no store"}
     idx = gamedata._load(str(gamedata.root()), 0)
-    th_top = max(l["level"] for e in idx.values() if e["id"] == "town-hall" for l in e.get("levels", []))
+    th_top = max(lvl["level"] for e in idx.values() if e["id"] == "town-hall" for lvl in e.get("levels", []))
     res = fetch(idx, th_top, out, get)
     gamedata.reload()
     return {"town_hall": th_top + 1, **res}

@@ -1,22 +1,149 @@
-/* purchases.jsx — root of the purchases React 3-pane redesign. Owns all data
+/* purchases.jsx: root of the purchases React 3-pane redesign. Owns all data
    state, the fetch/refresh layer, the modal dispatcher, and the shared
    Hub chrome (Topbar and StatusStrip from topbar.jsx). Data
    model matches the vanilla page: fetch projects -> project -> full decision; every
    mutation PATCH/POST/DELETE then re-fetch. /purchases/api/* endpoints unchanged. */
 
+(() => {
+const U = window.PurchasesUI;
+const { keyLabel, PIPELINE_STAGES, STAGES, CANDIDATE_STATUSES, PRIORITIES, papi, fmtMoney, Editable, StatusSelect, PromptModal, ConfirmModal, PErrorBoundary, leadPrice, HalfSwitch, ProjectRail, LandscapeTab, PrioritiesTab, MarketTab, DefineTab, CandidatesSection, VerdictTab, SpecContract, ORDER_STATUSES, OrdersRail, OrdersTab } = U;
 const { useState: pUseState, useEffect: pUseEffect, useCallback: pUseCallback, useRef: pUseRef } = React;
+
+/* Which segment a decision opens on: the segment of its first awaiting-you
+   section (price-first order), else the segment of its stage. Never the segment
+   the last decision was left on. */
+const SEG_OF = { need: "brief", landscape: "research", market: "research", priorities: "research",
+  candidates: "decide", compare: "decide", verdict: "decide", decided: "decide", cancelled: "decide" };
+const SEGS = [["brief", "Brief"], ["research", "Research"], ["decide", "Decide"]];
+const SEG_SECTIONS = { brief: ["need"], research: ["landscape", "market", "priorities"], decide: ["candidates", "compare", "verdict"] };
+function landingSeg(d) {
+  const ss = d.section_state || {};
+  const first = PIPELINE_STAGES.find(k => ss[k] === "awaiting-you");
+  return SEG_OF[first || d.stage] || "decide";
+}
+
+/* The reader: header (name, budget delta, stage select, seven stage dots), the
+   Brief | Research | Decide switch, and the open segment. */
+function DecisionReader({ decision, loading, seg, onSeg, onPatchDecision, refresh, onDeleted, setModal }) {
+  if (loading) {
+    return <main className="pe-arena"><div className="pe-skel" role="status" aria-busy="true" aria-label="Loading decision">
+      <div className="pe-skel-line is-title" /><div className="pe-skel-line" /><div className="pe-skel-line" />
+    </div></main>;
+  }
+  if (!decision) {
+    return <main className="pe-arena"><div className="empty-state-main"><div>
+      <div className="empty-state-glyph" aria-hidden="true">◆</div>
+      <div>No decision open</div>
+    </div></div></main>;
+  }
+  const d = decision;
+  const ss = d.section_state || {};
+  const lead = leadPrice(d);
+  const gap = lead && d.budget_max != null ? d.budget_max - lead.price : null;
+  const deleteDecision = () => setModal({
+    type: "confirm", title: "Delete this decision?",
+    body: "This removes the decision and everything under it: candidates, scores, evidence, constraints. This cannot be undone.",
+    confirmLabel: "Delete decision",
+    onConfirm: async () => {
+      await papi("DELETE", `/api/decisions/${d.id}`);
+      // the project goes only with its last decision; a sibling keeps it
+      if (d.project_id) {
+        const left = await papi("GET", `/api/projects/${d.project_id}`).catch(() => null);
+        if (left && !(left.decisions || []).length) await papi("DELETE", `/api/projects/${d.project_id}`).catch(() => {});
+      }
+      await onDeleted(); // refresh() would reload the deleted project and 404
+    },
+  });
+  const dotClass = (k) => ss[k] === "done" ? "is-done" : ss[k] === "stale" ? "is-stale" : ss[k] === "awaiting-you" ? "is-wait" : "";
+  // scroll only the pane that holds the section; scrollIntoView also scrolled the window
+  const jump = (id) => {
+    const el = document.getElementById(id);
+    let box = el?.parentElement;
+    while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+    if (!box) return;
+    const bar = box.querySelector(".pe-jump");
+    const top = box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - (bar ? bar.offsetHeight : 0);
+    box.scrollTo({ top, behavior: "smooth" });
+  };
+  const decidedFirst = d.stage === "decided";
+  const split = seg === "brief" ? "brief" : "compare";
+
+  return (
+    <main className="pe-arena">
+      <div className="pe-focus-head hub-t3p-head">
+        <div className="pe-focus-top">
+          <h2 className="pe-focus-title"><Editable value={d.name} onSave={(nv) => onPatchDecision("name", nv)} /></h2>
+          {gap != null ? (
+            <span className={`hub-delta ${gap < 0 ? "is-alert" : "is-good"}`}
+              title={`${lead.label === "paid" ? "Paid" : "Top candidate"} ${fmtMoney(lead.price, lead.ccy)} against a ${fmtMoney(d.budget_max, d.currency)} budget`}>
+              {gap < 0 ? `Over by ${fmtMoney(-gap, d.currency)}` : `Under by ${fmtMoney(gap, d.currency)}`}
+            </span>
+          ) : null}
+          {/* biome-ignore lint/a11y/noLabelWithoutControl: StatusSelect renders a native <select>, an implicit label. */}
+          <label className="pe-stage-control">
+            <span className="pe-stage-label">Stage</span>
+            <StatusSelect value={d.stage} options={STAGES} onChange={(nv) => onPatchDecision("stage", nv)} />
+          </label>
+          <button type="button" className="hub-btn hub-btn--danger" onClick={deleteDecision}>Delete</button>
+        </div>
+        <ol className="pe-dots" aria-label="Stages">
+          {PIPELINE_STAGES.map(k => (
+            <li key={k} className={`pe-dot ${dotClass(k)}`} title={`${keyLabel(k)}: ${ss[k] || "pending"}`}>
+              <span className="pe-dot-i" aria-hidden="true" /><span className="pe-dot-l">{keyLabel(k)}</span>
+            </li>
+          ))}
+        </ol>
+        <div className="hub-tabs surface-tabs" role="tablist">
+          {SEGS.map(([k, label]) => (
+            <button type="button" key={k} role="tab" aria-selected={seg === k}
+              className={`hub-tab surface-tab${seg === k ? " active" : ""}`} onClick={() => onSeg(k)}>
+              {label}
+              {SEG_SECTIONS[k].some(s => ss[s] === "awaiting-you") ? <span className="pe-seg-dot" title="Waiting on you" /> : null}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="pe-split hub-t3p-split" data-split={split}>
+        <div className="pe-focus-body hub-t3p-list-col hub-t3p-list">
+          {seg === "brief" && <DefineTab d={d} onPatchDecision={onPatchDecision} />}
+          {seg === "research" && (
+            <>
+              <div className="pe-jump">
+                {[["pr-landscape", "Landscape"], ["pr-market", "Price steps"], ["pr-priorities", "Priorities"]].map(([id, l]) => (
+                  <button type="button" key={id} className="hub-btn pe-jump-btn" onClick={() => jump(id)}>{l}</button>
+                ))}
+              </div>
+              <section id="pr-landscape"><LandscapeTab d={d} refresh={refresh} setModal={setModal} /></section>
+              <section id="pr-market"><MarketTab d={d} refresh={refresh} setModal={setModal} /></section>
+              <section id="pr-priorities"><PrioritiesTab d={d} refresh={refresh} setModal={setModal} /></section>
+            </>
+          )}
+          {seg === "decide" && (
+            <>
+              {decidedFirst && <VerdictTab d={d} onPatchDecision={onPatchDecision} refresh={refresh} setModal={setModal} />}
+              <CandidatesSection d={d} refresh={refresh} setModal={setModal} />
+              {!decidedFirst && <VerdictTab d={d} onPatchDecision={onPatchDecision} refresh={refresh} setModal={setModal} />}
+            </>
+          )}
+        </div>
+        {seg === "brief" ? <aside className="pe-context hub-t3p-side hub-t3p-context"><SpecContract decision={d} refresh={refresh} setModal={setModal} /></aside> : null}
+      </div>
+    </main>
+  );
+}
 
 function PurchasesApp() {
   // Two halves, not two pages: "decisions" is the research pipeline, "orders" is
-  // what came of it. They share the chrome and the modal dispatcher, so the mode
-  // is one piece of state rather than a second route.
-  const [mode, setMode] = pUseState("decisions");
+  // what came of it. They share the chrome and the modal dispatcher.
+  // ?half=orders opens the Orders half (the bell's "did it arrive?" rows link there)
+  const [mode, setMode] = pUseState(() => (new URLSearchParams(location.search).get("half") === "orders" ? "orders" : "decisions"));
   const [ordersKey, setOrdersKey] = pUseState(0);
   const [projects, setProjects] = pUseState([]);
   const [selectedProjectId, setSelectedProjectId] = pUseState(null);
   const [decision, setDecision] = pUseState(null);
-  const [selectedCandidateId, setSelectedCandidateId] = pUseState(null);
-  const [railCollapsed, setRailCollapsed] = pUseState(false);
+  const [seg, setSeg] = pUseState("brief");
+  const [drawer, setDrawer] = pUseState(false); // phone: the rail as a drawer
   const [modal, setModal] = pUseState(null); // {type, ...} | null
   const [loadErr, setLoadErr] = pUseState(null);
   const [loading, setLoading] = pUseState(false); // a decision switch is in flight
@@ -25,7 +152,6 @@ function PurchasesApp() {
 
   // papi() (editing.jsx) drives this via window.__pToast so every mutation gets
   // pending/success/error feedback without threading state through every caller.
-  // pending holds until replaced; ok/err auto-clear (err lingers longer to read).
   pUseEffect(() => {
     window.__pToast = (kind, msg) => {
       if (toastTimer.current) { clearTimeout(toastTimer.current); toastTimer.current = null; }
@@ -36,11 +162,35 @@ function PurchasesApp() {
     return () => { window.__pToast = null; };
   }, []);
 
+  // The drawer: the shell's rail, scrim and top-bar toggle, driven from here.
+  pUseEffect(() => {
+    const rail = document.getElementById("pRail"), scrim = document.getElementById("pScrim");
+    rail.classList.toggle("is-open", drawer);
+    if (scrim) scrim.hidden = !drawer;
+    document.querySelector(".hub-t3p-nav-toggle")?.setAttribute("aria-expanded", String(drawer));
+    const onClick = (e) => {
+      if (e.target.closest(".hub-t3p-nav-toggle")) setDrawer(o => !o);
+      else if (drawer && e.target === scrim) setDrawer(false);
+    };
+    const onKey = (e) => { if (drawer && e.key === "Escape") setDrawer(false); };
+    document.addEventListener("click", onClick);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("click", onClick); document.removeEventListener("keydown", onKey); };
+  }, [drawer]);
+
+  // the latest click wins: a slow answer for an earlier click is dropped
+  const wantPid = pUseRef(null);
   const loadDecisionFor = pUseCallback(async (pid) => {
     const proj = await papi("GET", `/api/projects/${pid}`);
+    if (wantPid.current !== pid) return null;
     if (proj.decisions && proj.decisions.length > 0) {
-      setDecision(await papi("GET", `/api/decisions/${proj.decisions[0].id}`));
-    } else { setDecision(null); }
+      const d = await papi("GET", `/api/decisions/${proj.decisions[0].id}`);
+      if (wantPid.current !== pid) return null;
+      setDecision(d);
+      return d;
+    }
+    setDecision(null);
+    return null;
   }, []);
 
   const refreshProjects = pUseCallback(async () => {
@@ -49,15 +199,20 @@ function PurchasesApp() {
     return list;
   }, []);
 
+  // Opening a decision lands on its own segment; the last one's is never kept.
   const selectProject = pUseCallback(async (pid) => {
+    wantPid.current = pid;
     setSelectedProjectId(pid);
-    setSelectedCandidateId(null);
+    setDrawer(false);
     setLoading(true);
-    try { await loadDecisionFor(pid); } catch (e) { console.error("[purchases] load failed", e); setLoadErr(String(e)); }
+    try {
+      const d = await loadDecisionFor(pid);
+      if (d) setSeg(landingSeg(d));
+    } catch (e) { console.error("[purchases] load failed", e); setLoadErr(String(e)); }
     finally { setLoading(false); }
   }, [loadDecisionFor]);
 
-  // re-fetch current decision after a mutation (keeps selectedCandidateId)
+  // re-fetch current decision after a mutation (keeps the segment)
   const refresh = pUseCallback(async () => {
     await refreshProjects();
     if (selectedProjectId) { try { await loadDecisionFor(selectedProjectId); } catch (e) { console.error("[purchases] load failed", e); setLoadErr(String(e)); } }
@@ -68,13 +223,15 @@ function PurchasesApp() {
     (async () => {
       try {
         const list = await refreshProjects();
-        if (list.length > 0) await selectProject(list[0].id);
+        // phone: decisions lands on its list (the drawer), nothing opened; orders shows its own page.
+        // desktop opens the first decision
+        if (window.matchMedia("(max-width: 900px)").matches) setDrawer(mode === "decisions");
+        else if (list.length > 0) await selectProject(list[0].id);
       } catch (e) { console.error("[purchases] load failed", e); setLoadErr(String(e)); }
     })();
   }, []); // eslint-disable-line
 
-  // retry affordance for the .hub-error banner — re-runs whichever load path
-  // was in flight (a selected project's decision, or the initial project list).
+  // retry affordance for the .hub-error banner
   const retryLoad = pUseCallback(async () => {
     setLoadErr(null);
     try {
@@ -83,7 +240,7 @@ function PurchasesApp() {
     } catch (e) { console.error("[purchases] retry failed", e); setLoadErr(String(e)); }
   }, [selectedProjectId, refresh, refreshProjects, selectProject]);
 
-  // single-field decision PATCH — the only path inline-edits use, so exactly one
+  // single-field decision PATCH: the only path inline-edits use, so exactly one
   // hydrated field is ever sent (GET-hydration invariant).
   const patchDecision = pUseCallback(async (field, nv) => {
     if (!decision) return;
@@ -93,62 +250,43 @@ function PurchasesApp() {
 
   return (
     <PErrorBoundary>
-      <div className="hub-shell pe-shell" data-screen-label="purchases">
-        <Topbar crumb="purchases" />
-        {/* Two columns, not three. The spec contract used to be a permanent
-            third pane; it is a per-tab share of the arena now, so the arena
-            owns it (see DecisionArena's .pe-split). */}
-        <div className="hub-tabs surface-tabs pe-modes">
-          {[["decisions", "the pipeline"], ["orders", "what you bought"]].map(([k, stub]) => (
-            <button type="button" key={k} className={`hub-tab surface-tab${mode === k ? " active" : ""}`}
-              onClick={() => setMode(k)}>
-              {k}
-              {mode === k ? <span className="stub">{stub}</span> : null}
-            </button>
-          ))}
-        </div>
-        {mode === "orders" ? (
-          /* Same two-track body the decisions half uses: orders renders its own
-             rail into the first track and its own arena into the second, so the
-             two halves of this page are one layout rather than two. */
-          <div className="pe-body">
-            <OrdersTab setModal={setModal} reloadKey={ordersKey} />
-          </div>
+      {ReactDOM.createPortal(
+        <aside className="pe-rail">
+          <HalfSwitch mode={mode} onMode={(m) => { setMode(m); if (m === "orders") setDrawer(false); }} />
+          {mode === "decisions" ? (
+            <ProjectRail projects={projects} selectedProjectId={selectedProjectId}
+              onSelect={selectProject} onNewProject={() => setModal({ type: "new-project" })} />
+          ) : <OrdersRail setModal={setModal} />}
+        </aside>, document.getElementById("pRail"))}
+      {ReactDOM.createPortal(
+        mode === "orders" ? (
+          <OrdersTab setModal={setModal} reloadKey={ordersKey} />
         ) : (
-        <div className="pe-body">
-          <ProjectRail
-            projects={projects} selectedProjectId={selectedProjectId} decision={decision}
-            collapsed={railCollapsed} onToggleCollapse={() => setRailCollapsed(c => !c)}
-            onSelect={selectProject}
-            onNewProject={() => setModal({ type: "new-project" })}
-          />
-          <DecisionArena
-            decision={decision} loading={loading} selectedCandidateId={selectedCandidateId}
-            onPatchDecision={patchDecision} onSelectCandidate={setSelectedCandidateId}
+          <DecisionReader
+            decision={decision} loading={loading} seg={seg} onSeg={setSeg}
+            onPatchDecision={patchDecision}
             refresh={refresh} setModal={setModal}
+            onDeleted={async () => { wantPid.current = null; setSelectedProjectId(null); setDecision(null); await refreshProjects(); }}
           />
+        ), document.getElementById("pPane"))}
+      {modal && <PurchaseModals modal={modal} decision={decision} selectedProjectId={selectedProjectId}
+        onClose={() => setModal(null)} refresh={refresh} selectProject={selectProject}
+        refreshProjects={refreshProjects} bumpOrders={() => setOrdersKey(k => k + 1)} />}
+      {loadErr && (
+        <div className="hub-error pe-loaderr" role="alert">
+          Couldn't load your purchase data.
+          <button type="button" className="hub-btn hub-error-retry" onClick={retryLoad}>Retry</button>
+          <button type="button" className="hub-btn hub-error-retry" onClick={() => setLoadErr(null)}>Dismiss</button>
         </div>
-        )}
-        <StatusStrip />
-        {modal && <PurchaseModals modal={modal} decision={decision} selectedProjectId={selectedProjectId}
-          onClose={() => setModal(null)} refresh={refresh} selectProject={selectProject}
-          refreshProjects={refreshProjects} bumpOrders={() => setOrdersKey(k => k + 1)} />}
-        {loadErr && (
-          <div className="hub-error pe-loaderr" role="alert">
-            Couldn't load your purchase data.
-            <button type="button" className="hub-btn hub-error-retry" onClick={retryLoad}>Retry</button>
-            <button type="button" className="hub-btn hub-error-retry" onClick={() => setLoadErr(null)}>Dismiss</button>
-          </div>
-        )}
-        {toast && <div id="toast" className={`show ${toast.kind}`}>{toast.msg}</div>}
-      </div>
+      )}
+      {toast && <div id="toast" className={`show ${toast.kind}`}>{toast.msg}</div>}
     </PErrorBoundary>
   );
 }
 
 
 /* The fields an order carries. Shared by the add and edit modals so the two can
-   never drift — an order you typed and one you corrected answer the same
+   never drift, an order you typed and one you corrected answer the same
    questions. */
 const ORDER_MODAL_FIELDS = (o = {}) => ([
   { name: "item", label: "What did you buy?", value: o.item, placeholder: "Monos Hybrid Carry-On" },
@@ -161,7 +299,7 @@ const ORDER_MODAL_FIELDS = (o = {}) => ([
   { name: "tracking_number", label: "Tracking number", value: o.tracking_number, placeholder: "1Z999AA10123456784" },
   { name: "eta", label: "ETA", value: o.eta, placeholder: "2026-09-12" },
   { name: "delivered_on", label: "Delivered on", value: o.delivered_on, placeholder: "left blank until it lands" },
-  { name: "delivery_address", label: "Delivering to", value: o.delivery_address, placeholder: "street, city, state zip — this is what the map pins" },
+  { name: "delivery_address", label: "Delivering to", value: o.delivery_address, placeholder: "Street, city, state zip: this is what the map pins" },
   { name: "return_days", label: "Return window (days)", type: "number", value: o.return_days ?? "", placeholder: "30" },
   { name: "return_by", label: "Return by (overrides the window)", value: o.return_by },
   { name: "return_policy", label: "Return policy", type: "textarea", value: o.return_policy },
@@ -175,7 +313,7 @@ const orderPayload = (v) => ({
   return_days: v.return_days === "" ? null : parseInt(v.return_days, 10),
 });
 
-/* PurchaseModals — modal dispatcher. Each branch renders a PromptModal with the
+/* PurchaseModals: modal dispatcher. Each branch renders a PromptModal with the
    EXACT payload shapes from payload-baselines.md Surface 3. */
 function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refreshProjects, bumpOrders }) {
   const did = decision?.id;
@@ -259,6 +397,7 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
       fields={[
         { name: "name", label: "Name", value: c.name },
         { name: "vendor", label: "Vendor", value: c.vendor },
+        { name: "status", label: "Status", type: "select", options: CANDIDATE_STATUSES, value: c.status || "considering" },
         { name: "base_price", label: "Base price", type: "number", value: c.base_price ?? "" },
         { name: "url", label: "URL", value: c.url },
         { name: "image_url", label: "Product image URL", value: c.image_url, placeholder: "https://... (shown on the verdict tab)" },
@@ -333,7 +472,7 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
 
   if (t === "spec") {
     const cands = decision.candidates;
-    // Add-spec button is disabled with zero candidates (CompareTab), so this is
+    // Add-spec button is disabled with zero candidates (ScoreEditor), so this is
     // just a defensive no-op, never a user-visible dead end.
     if (!cands.length) { onClose(); return null; }
     return <PromptModal title="Add spec value" onClose={onClose}
@@ -358,7 +497,7 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
         await papi("POST", `/api/decisions/${did}/constraints`, v); await refresh(); }} />;
   }
 
-  // Themed replacement for window.confirm() — every destructive action routes
+  // Themed replacement for window.confirm(), every destructive action routes
   // here with its own title/body/onConfirm instead of a native dialog.
   if (t === "confirm") {
     return <ConfirmModal title={modal.title} body={modal.body} danger={modal.danger !== false}
@@ -366,7 +505,7 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
       onConfirm={async () => { await modal.onConfirm(); onClose(); }} />;
   }
 
-  // Themed replacement for window.prompt() — both "pick a winner" entry points
+  // Themed replacement for window.prompt(), both "pick a winner" entry points
   // (candidate deep-dive ★ pick, verdict-tab pick) route here.
   if (t === "verdict-reason") {
     return <PromptModal title="Pick this as the winner" saveLabel="Confirm pick" onClose={onClose}
@@ -395,3 +534,4 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
 }
 
 ReactDOM.createRoot(document.getElementById("root")).render(<PurchasesApp />);
+})();

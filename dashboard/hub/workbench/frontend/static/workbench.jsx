@@ -22,10 +22,20 @@
 
   function isAt(at) { return !!S.cur && S.cur.slug === at.slug && S.cur.key === at.key; }
 
-  // reopen the same stage from disk; nothing else re-renders
+  // reopen the same stage from disk, after the lists reload: a refusal can mean the server's
+  // answer on them moved (which spec rides on a plan, api.riding_spec), and a stale copy would loop
   function reopen(at, msg) {
-    if (isAt(at) && !S.hist) renderStage(UI.buildOf(at.slug), at.key);
     setStatus(msg);
+    loadAll(true).then(() => {
+      // the reload may no longer list the build (its set archived): say so instead of throwing (run 9, finding 79)
+      let note = msg;
+      if (isAt(at) && !S.hist) {
+        if (UI.buildOf(at.slug)) renderStage(UI.buildOf(at.slug), at.key);
+        else { selectBuild(at.slug, null, false); note += ` · not found: ${at.slug}`; }
+      }
+      // keep loadAll's "failed to load" beside the refusal: the lock he sees may be stale (run 7, finding 68)
+      setStatus(S.failed.length ? `${note} · failed to load ${S.failed.join(", ")}` : note);
+    });
   }
 
   // after a recorded decision: reload docs and ledger (a plan may have been written since
@@ -45,7 +55,7 @@
 
   function stageSig(cur, lock, step) {
     const row = UI.latestRow(step.kind, step.path);
-    return JSON.stringify([cur && cur.sub, lock.locked, row && row.verdict, row && row.choice]);
+    return JSON.stringify([cur?.sub, lock.locked, row?.verdict, row?.choice]);
   }
 
   /* Redraw the open stage from what is in memory, no fetch: a provisional ledger row just went
@@ -54,7 +64,7 @@
   function redraw() {
     renderRail();
     const c = S.cards;
-    if (!c || c.kind !== "stage" || S.hist) return;
+    if (c?.kind !== "stage" || S.hist) return;
     const b = UI.buildOf(c.build.slug) || c.build;
     const cur = paintTrack(b, c.at.key).filter((x) => x.key === c.at.key)[0] || c.cur;
     UI.lockFor(b, c.step).then((lock) => {
@@ -73,7 +83,7 @@
   function stepsSig(b) { return b ? b.steps.map((s) => s.path).join("|") : ""; }
   /* Also the list's live refresh (mark 053022 #2): every 15 s while the tab is visible, on window
      focus and on a hub:notify event, the same cadence as the bell. */
-  const ivOf = (slug) => { const b = UI.buildOf(slug); return b && b.steps.find((s) => s.kind === "interview"); };
+  const ivOf = (slug) => { const b = UI.buildOf(slug); return b?.steps.find((s) => s.kind === "interview"); };
   /* Refetch the open interview and patch its cards in place (same gen, so each card keeps its own
      unsent words). A failed or malformed read patches d to null; the card then names the error. */
   function reloadInterview(at) {
@@ -83,9 +93,10 @@
     });
   }
   function onVisible() {
-    if (document.hidden || S.busy) return;
+    if (document.hidden) return;
+    if (S.busy) { S.missed = true; return; }   // the last own write's end runs it (workbench-docs.jsx idle)
     const before = S.cur && stepsSig(UI.buildOf(S.cur.slug));
-    const iv0 = S.cur && ivOf(S.cur.slug), iv = iv0 && { path: iv0.path, sha256: iv0.sha256, open: iv0.open };
+    const iv0 = S.cur && ivOf(S.cur.slug), iv = iv0 && { path: iv0.path, sha256: iv0.sha256, open: iv0.open, points_open: iv0.points_open };
     loadAll(true).then(() => {
       refreshWalk();
       if (!S.cur || S.hist) return;
@@ -93,7 +104,10 @@
       else {
         // the track's subs ("N left") come from the list just reloaded, not from the open cards
         if (S.track && S.track.slug === S.cur.slug) paintTrack(UI.buildOf(S.cur.slug), S.track.key);
-        renderRail();
+        // redraw, not just the rail: the open stage's order lock is read once when it opens, so a set left
+        // open while an earlier set waited stayed grey after that pick landed (2026-12-09, home-modules after
+        // the hero pick: "why can't I press any of the buttons"). redraw remounts only when the lock or verdict moved.
+        redraw();
         if (S.cur.key === "interview" && UI.interviewChanged(iv, ivOf(S.cur.slug))) reloadInterview(S.cur);
       }
     });
@@ -144,18 +158,19 @@
   function renderStage(b, key) {
     const gen = ++S.gen, at = { slug: b.slug, key: key };
     const live = () => gen === S.gen;
-    S.memo = {};
+    // the ledger loadAll keeps fresh (every 15 s and after each decision) stands in for a 730 KB refetch per open
+    S.memo = S.ledgerOk ? { "#ledger": Promise.resolve() } : {};
     S.cards = null;
     const st = paintTrack(b, key).filter((x) => x.key === key)[0];
     rerender();
     if (!st) return;
-    const idx = b.steps.indexOf(st.step);
-    Promise.all(b.steps.map((s) => UI.fetchStep(s).catch(() => null))).then((res) => {
+    // only the open step: fetching every step made a spec wait on its build's option set (up to 1.2 s, 2026-11-23)
+    UI.fetchStep(st.step).catch(() => null).then((d) => {
       if (!live()) return;
       const cur = paintTrack(b, key).filter((x) => x.key === key)[0];
       return UI.lockFor(b, st.step).then((lock) => {
         if (!live()) return;
-        S.cards = { kind: "stage", gen: gen, build: b, step: st.step, cur: cur, at: at, d: res[idx], lock: lock, sig: stageSig(cur, lock, st.step) };
+        S.cards = { kind: "stage", gen: gen, build: b, step: st.step, cur: cur, at: at, d: d, lock: lock, sig: stageSig(cur, lock, st.step) };
         rerender();
       });
     });
@@ -169,7 +184,7 @@
   function loadAll(quiet) {
     if (!quiet) setStatus("loading builds…");
     const src = [["specs", `${API}/docs?kind=spec`], ["plans", `${API}/docs?kind=plan`],
-      ["interviews", `${API}/interviews`], ["options", `${API}/options`], ["history", `${API}/history`], ["marks", "/marks/api/walk/sessions"]];
+      ["interviews", `${API}/interviews`], ["options", `${API}/options`], ["history", `${API}/history`], ["marks", "/marks/api/walk/sessions"], ["checklists", `${API}/checklists`]];
     return Promise.all(src.map((s) => fetch(s[1]).then((r) => {
       if (!r.ok) throw new Error(s[0]);
       return r.json();
@@ -178,13 +193,20 @@
       src.forEach((s, i) => {
         if (res[i]) S[s[0]] = res[i]; else missing.push(s[0]);
       });
+      // a failed history fetch leaves S.history stale: the next stage open fetches it itself (run 6, finding 56)
+      S.ledgerOk = !!res[4];
       if (res[4]) S.history = S.history.concat(S.pend);
       S.failed = missing;
+      S.loaded = true; // the floater's count pill shows no number before this
       UI.groupBuilds();
       rerender();
       loadNames();
-      if (missing.length) setStatus(`failed to load ${missing.join(", ")}`);
-      else if (!quiet) setStatus("");
+      if (missing.length) {
+        // a quiet refresh keeps what the bar already says (a refusal shown by reopen) beside its own failure (leg 51)
+        const was = quiet ? document.getElementById("statusMsg").textContent.split(" · failed to load")[0] : "";
+        const f = `failed to load ${missing.join(", ")}`;
+        setStatus(was && !was.startsWith("failed to load") ? `${was} · ${f}` : f);
+      } else if (!quiet) setStatus("");
     });
   }
 
@@ -335,7 +357,7 @@
      their order; only a card whose state changed remounts (its key carries walkSig), so a typed answer elsewhere stays. */
   function refreshWalk() {
     const c = S.cards;
-    if (!c || c.kind !== "walk") return;
+    if (c?.kind !== "walk") return;
     fetch(`/marks/api/walk?session=${encodeURIComponent(c.session)}`).then((r) => r.json()).then((d) => {
       if (S.cards !== c || d.error) return;
       const by = {};
@@ -348,7 +370,7 @@
     }).catch(() => {});
   }
   function walkStatus(session, marks) {
-    const n = marks.filter((m) => (m.status === "fixed" || (m.status === "fixing" && m.fix_note && !m.reply && !m.options)) && !S.markHeld[`${session}:${m.n}`]).length;
+    const n = marks.filter((m) => m.waits && !S.markHeld[`${session}:${m.n}`]).length;   // server rule: store.waiting_on_him
     setStatus(n ? `${n} marks waiting on you` : "not fixed yet, nothing to check");
   }
   const walkSig = (m) => [m.n, m.status, m.fix_note, m.reply, m.options].join("\u0001");
@@ -414,7 +436,11 @@
     if (!c) return null;
     if (c.kind === "history") return <UI.HistoryView rows={c.rows} />;
     if (c.kind === "idle") return <UI.IdleCards />;
-    if (c.kind === "walk") return c.marks.filter(UI.walkShown).map((m) => <UI.WalkCard key={`${c.gen}-${walkSig(m)}`} session={c.session} m={m} />);
+    if (c.kind === "walk") {
+      const shown = c.marks.filter(UI.walkShown);
+      return shown.length ? shown.map((m) => <UI.WalkCard key={`${c.gen}-${walkSig(m)}`} session={c.session} m={m} />)
+        : <p className="wb-walk-none">{`none ${S.walkF === "fixing" ? "fixing" : S.walkF === "closed" ? "closed" : "to check"}`}</p>;
+    }
     return <UI.StageCards key={c.gen} stage={c} />;
   }
 
@@ -430,6 +456,27 @@
       document.addEventListener("visibilitychange", onVisible);
       window.addEventListener("focus", onVisible);
       document.addEventListener("hub:notify", onVisible);
+      // his theme, saved for headless stills; a failed post is silent (convenience only)
+      const ls = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+      // posts only a change: any storage write (topbar's hub.wb.last on every page load) used to rewrite the file (run 7, finding 64)
+      let lastTheme = null;
+      const postTheme = () => {
+        const theme = ls("hub.theme"), surface = ls("hub.surface");
+        if (!theme || !surface) return;
+        const body = JSON.stringify({ theme, surface, glass: ls("hub.glass") || "frost" });
+        if (body === lastTheme) return;
+        lastTheme = body;
+        // a refusal (409 without the wheel, a 5xx) is sent again on the next event, like a network error (run 20)
+        fetch("/workbench/api/viewer-theme", { method: "POST", headers: { "Content-Type": "application/json" }, body })
+          .then((r) => { if (!r.ok) lastTheme = null; }, () => { lastTheme = null; });
+      };
+      const onThemeVis = () => { if (document.visibilityState === "visible") postTheme(); };
+      postTheme();
+      window.addEventListener("storage", postTheme);
+      document.addEventListener("hub:themechange", postTheme);
+      document.addEventListener("hub:surfacechange", postTheme);
+      document.addEventListener("hub:glasschange", postTheme);
+      document.addEventListener("visibilitychange", onThemeVis);
       const iv = setInterval(onVisible, 15000);
       window.addEventListener("popstate", fromUrl);
       loadAll().then(() => {
@@ -449,6 +496,11 @@
         document.removeEventListener("visibilitychange", onVisible);
         window.removeEventListener("focus", onVisible);
         document.removeEventListener("hub:notify", onVisible);
+        window.removeEventListener("storage", postTheme);
+        document.removeEventListener("hub:themechange", postTheme);
+        document.removeEventListener("hub:surfacechange", postTheme);
+        document.removeEventListener("hub:glasschange", postTheme);
+        document.removeEventListener("visibilitychange", onThemeVis);
         clearInterval(iv);
         window.removeEventListener("popstate", fromUrl);
       };

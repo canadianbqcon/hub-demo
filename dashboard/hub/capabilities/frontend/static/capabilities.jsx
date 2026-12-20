@@ -14,9 +14,9 @@ window.CapabilitiesUI = window.CapabilitiesUI || {};
   function Row({ row }) {
     return (
       <div className="row">
-        <span className="nm">{row.name}{row.source === "plugin" && row.plugin ? <span className="chip">{row.plugin}</span> : null}</span>
+        <span className="nm">{row.name}{row.source === "plugin" && row.plugin ? <span className="hub-pill chip">{row.plugin}</span> : null}</span>
         {row.description ? <span className="ds">{row.description}</span> : null}
-        <span className="pth">{row.path}</span>
+        <span className="pth" title={row.path}>{row.path.replace(/^.*?\/skills\//, "")}</span>
       </div>
     );
   }
@@ -169,11 +169,11 @@ window.CapabilitiesUI = window.CapabilitiesUI || {};
     return (
       <React.Fragment>
         <div className="searchbar">
-          <input id="search" type="text" placeholder="filter by name or description… ( / to focus, Esc to clear )" autoComplete="off"
+          <input id="search" type="text" className="hub-input" placeholder="filter skills" autoComplete="off"
             aria-label="filter capabilities by name or description" ref={input} onInput={onInput} onKeyDown={onKeyDown} />
           <span className="count" id="matchcount" aria-live="polite">{count}</span>
-          <button type="button" className="toolbtn" id="expandAll" onClick={() => setAll(true)}>expand all</button>
-          <button type="button" className="toolbtn" id="collapseAll" onClick={() => setAll(false)}>collapse all</button>
+          <button type="button" className="hub-btn" id="expandAll" onClick={() => setAll(true)}>expand all</button>
+          <button type="button" className="hub-btn" id="collapseAll" onClick={() => setAll(false)}>collapse all</button>
         </div>
         <div className="content" id="content">{body}</div>
       </React.Fragment>

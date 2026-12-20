@@ -103,7 +103,7 @@ window.ForgeUI = window.ForgeUI || {};
   /* "Nov 3, 2026 · 7 days ago" from the baked ISO date */
   function released(iso) {
     const d = new Date(`${iso}T12:00:00`);
-    if (isNaN(d)) return iso;
+    if (Number.isNaN(d.getTime())) return iso;
     const ago = Math.max(0, Math.round((Date.now() - d) / 864e5));
     return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · ${
       ago === 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`}`;
@@ -134,7 +134,6 @@ window.ForgeUI = window.ForgeUI || {};
         <header className="phead">
           <div className="phead-top">
             <div className="phead-main">
-              <p className="phead-kicker">Ranked Summoner&rsquo;s Rift</p>
               <h2 id="title">{baked ? `Patch ${notes.patch}` : 'Patch notes'}</h2>
               {baked && notes.date ? <p className="phead-date">Released {released(notes.date)}</p> : null}
               {/* no explainer blurb (forge/CLAUDE-chrome.md): only loading and the empty state */}
@@ -149,7 +148,7 @@ window.ForgeUI = window.ForgeUI || {};
               <section className="phead-pool">
                 <p className="phead-label">Your pool &middot; {mine.length} of {pool.length} changed</p>
                 {mine.length ? mine.map(e => {
-                  const roles = (pool.find(p => p.name === e.name) || {}).roles || [];
+                  const roles = pool.find(p => p.name === e.name)?.roles || [];
                   return (
                     <div className="phead-mine" data-triage={triageOf(e)} key={e.name}>
                       <Ico e={e} />

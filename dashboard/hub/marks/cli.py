@@ -1,12 +1,22 @@
 """Mark mode CLI: the /marks skill's only door into data/marks/.
 
-  list [--open]                 sessions and marks as JSON (--open drops fixed marks)
+  list [--open]                 sessions and marks as JSON (--open drops fixed marks, so it never says what waits on him)
+  waiting [<session>]           the report's Required line per session with marks waiting on his click
+                                (`- **Waiting on you on Workbench: N.** #a, #b <walk link>`); prints nothing when none
+  new <url> (--sel CSS | --rect X,Y,W,H) --comment TEXT [--session S] [--viewport WxH] [--click SEL]
+                                Claude marks a Hub change he asked for in chat, before touching code: renders the page
+                                headlessly in his current look (data/workbench/viewer-theme.json), saves NN-crop.png and
+                                NN-full.png with the element highlighted, owned by this lane. --session adds to one walk.
+                                Prints {"session", "n", "crop"}; the rest is the normal aftershot / set fixed flow
   show <session> <n>            one mark as JSON, with absolute PNG paths
-  aftershot <session> <n> [--click SEL]
+  aftershot <session> <n> [--click SEL] [--changed SEL]
                                 re-render the mark's url/viewport/scroll into NN-after.png, cut to the before crop's frame;
-                                --click opens a view the page keeps in memory first (a mark over a Hub PDF picks its own)
+                                --click opens a view the page keeps in memory first (a mark over a Hub PDF picks its own);
+                                --changed boxes what the fix changed, in the mark's red, on every Claude-drawn mark
   set <session> <n> <status> [--note TEXT]
-                                open | fixing | fixed; --note says what changed (Workbench walk-through)
+                                open | fixing | fixed; --note says what changed (Workbench walk-through).
+                                A fixing note is a question for him and must carry 2+ numbered answers
+                                ("1. Yes", "2. No"), which the card draws as buttons; exit 2 otherwise
   doc <session> <n>             for a mark over a PDF in the Hub (jobs resume or cover letter viewer): the
                                 file, its editable .html source, the page, and the text under the mark
   close <session> <n>           record his close in the ledger, delete the mark's PNGs and entry; exit 1 naming any file that stuck
@@ -110,9 +120,9 @@ def watch(me, own_only=False, poll=10, root=None):
 
         def live(o):
             k = (o.get("pid"), o.get("start"))
-            if k not in alive:
-                alive[k] = store.lane_alive(o)
-            return alive[k]
+            if k not in alive:  # noqa: B023  # called within the same iteration
+                alive[k] = store.lane_alive(o)  # noqa: B023  # called within the same iteration
+            return alive[k]  # noqa: B023  # called within the same iteration
         sessions = store.list_sessions(open_only=True, root=root)
         watching = store.watching_lanes()
         held = store.handoff_held(me)   # free marks a handoff still lists wait for its resumer
@@ -122,7 +132,7 @@ def watch(me, own_only=False, poll=10, root=None):
                 o = m.get("owner")
                 if store.same_lane(o, me):
                     mine.add(_page(m))
-                elif o and live(o) and o.get("pid") in watching and not (o.get("label") or "").startswith("options "):
+                elif o and live(o) and (o.get("pid") in watching or store.live_pid(o) in watching) and not (o.get("label") or "").startswith("options "):
                     # an option-set tab works one mark; same-page marks never route to it.
                     # Only a lane with a watch running gets handed marks; a parked one would sit on them.
                     theirs.setdefault(_page(m), o)
@@ -150,6 +160,38 @@ def watch(me, own_only=False, poll=10, root=None):
         if due:
             return due
         time.sleep(poll)
+
+
+def _his_look(root=None):
+    """The theme he is on now, as the Hub last saved it ({} when unknown: the shot renders light)."""
+    vault = Path(root) if root else store.vault_root()
+    try:
+        saved = json.loads((vault / "data" / "workbench" / "viewer-theme.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return {k: saved.get(key) for k, (key, _ok) in render.LOOKS.items() if saved.get(key)}
+
+
+def new(a, me, shoot=None, vault=None, root=None):
+    """A mark Claude draws itself for a change he asked for in chat (his 2026-12-09 ask: "you mark the
+    changes, fix them, then ask me if good"). Same mark as his, so aftershot, set fixed, the walk-through
+    and his Close / Send back all work unchanged; `by` says who drew it, `sel` lets the after shot
+    scroll to the same element. None when the page could not be shot."""
+    w, _, h = a.viewport.partition("x")
+    viewport = {"w": int(w), "h": int(h)}
+    rect = dict(zip("xywh", map(int, a.rect.split(",")), strict=False)) if a.rect else {}
+    scroll = {"x": 0, "y": 0}
+    look = _his_look(vault)
+    shot = (shoot or render.shoot)(a.url, viewport, scroll, rect, look=look, click=a.click, locate=a.sel)
+    if shot is None or not rect:
+        return None
+    full, crop = shot
+    session = a.session or store.new_session(root=root)
+    meta = {"url": a.url, "viewport": viewport, "scroll": scroll, "rect": rect, "look": look, "kind": "box",
+            "comment": a.comment, "by": "claude", "owner": me, "capture": "rerender"}
+    meta.update({k: v for k, v in (("sel", a.sel), ("click", a.click)) if v})
+    n = store.add_mark(session, meta, crop, full, root=root)
+    return {"session": session, "n": n, "crop": str(store.marks_root(root) / session / f"{n:02d}-crop.png")}
 
 
 def _pairs(items):
@@ -232,6 +274,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="marks")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list").add_argument("--open", action="store_true")
+    sub.add_parser("waiting").add_argument("session", nargs="?")
     for name in ("show", "aftershot", "close", "doc"):
         p = sub.add_parser(name)
         p.add_argument("session")
@@ -241,11 +284,21 @@ def main(argv=None) -> int:
             p.add_argument("--theme")
             p.add_argument("--surface")
             p.add_argument("--click")
+            p.add_argument("--changed", help="CSS selector of what the fix changed; boxed in red on the after shot")
     p = sub.add_parser("set")
     p.add_argument("session")
     p.add_argument("n", type=int)
     p.add_argument("status", choices=STATUSES)
     p.add_argument("--note")
+    p = sub.add_parser("new")
+    p.add_argument("url")
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--sel")
+    g.add_argument("--rect")
+    p.add_argument("--comment", required=True)
+    p.add_argument("--session")
+    p.add_argument("--viewport", default="1440x900")
+    p.add_argument("--click")
     p = sub.add_parser("to-options")
     p.add_argument("session")
     p.add_argument("n", type=int)
@@ -262,7 +315,7 @@ def main(argv=None) -> int:
     p.add_argument("--label")
     a = ap.parse_args(argv)
     me = store.my_lane(getattr(a, "label", None))
-    if a.cmd in ("claim", "watch") and me is None:
+    if a.cmd in ("claim", "watch", "new") and me is None:
         print(f"{a.cmd} needs a lane: run it from inside a Claude session", file=sys.stderr)
         return 6
     try:
@@ -280,6 +333,27 @@ def _run(a, me) -> int:
                for s in store.list_sessions(open_only=a.open)]
         print(json.dumps(out, indent=2))
         return 0
+    if a.cmd == "waiting":
+        # the report's Required line, printed from the store so its count is never assembled by hand
+        # (2026-12-07: `list --open` hides fixed marks, and a hand-built line said 1 while 3 waited)
+        for s in store.list_sessions():
+            ns = [m["n"] for m in s["marks"] if store.waiting_on_him(m)]
+            if ns and a.session in (None, s["session"]):
+                print(f"- **Waiting on you on Workbench: {len(ns)}.** {', '.join(f'#{n}' for n in ns)} "
+                      f"http://localhost:5002/workbench?walk={s['session']}&panel=1")
+        return 0
+    if a.cmd == "new":
+        try:
+            out = new(a, me)
+        except store.DbBusy as e:   # the ledger locked past busy_timeout, as api.save_mark's 503 (run 30 finding 209)
+            print(f"new failed: workbench db busy ({e}), try again", file=sys.stderr)
+            return 1
+        if out is None:
+            print("new failed: render returned nothing (Hub down, bad selector, Chrome missing or a /login landing)",
+                  file=sys.stderr)
+            return 1
+        print(json.dumps(out))
+        return 0
     if a.cmd == "show":
         print(json.dumps(_with_paths(a.session, _mark(a.session, a.n)), indent=2))
         return 0
@@ -294,7 +368,8 @@ def _run(a, me) -> int:
         m = _mark(a.session, a.n)
         look = dict(m.get("look") or {}, **{k: v for k, v in (("theme", a.theme), ("surface", a.surface)) if v})
         shot = render.shoot(m["url"], m["viewport"], m.get("scroll") or {"x": 0, "y": 0}, m["rect"], look=look, store=m.get("store"),
-                            highlight=False, click=a.click or render.view_click(m), phone=m.get("phone"))
+                            highlight=False, click=a.click or m.get("click") or render.view_click(m), phone=m.get("phone"),
+                            locate=m.get("sel"), changed=a.changed)
         if shot is None:
             print("aftershot failed: render returned nothing (Hub down, Chrome missing or a /login landing)",
                   file=sys.stderr)
@@ -306,11 +381,18 @@ def _run(a, me) -> int:
         # a fresh fix clears the last send-back's reply so the walk-through asks again; the reply moves to
         # `answered`, the words this fix answers, which the walk-through shows as what he said
         extra = {}
+        # a held mark's question is answered by clicks, never a typed box (his 223241 #2: "there should never be
+        # a full short answer item in marks, always some form of mcq or yes no"); the walk API sends them parsed (numbered_choices)
         if a.note:
             m = _mark(a.session, a.n)
             extra = {"fix_note": a.note, "reply": None, "options": None,
                      "answered": m.get("reply") if m.get("reply") and not m.get("options") else m.get("answered")}
-        store.set_status(a.session, a.n, a.status, me=me, **extra)
+        try:
+            store.set_status(a.session, a.n, a.status, me=me, **extra)
+        except store.NoQuestion:   # the rule lives in the store; this is its message
+            print("a fixing note is a question: give it 2+ numbered answers, one per line "
+                  "(\"1. Yes (my pick)\", \"2. No\")", file=sys.stderr)
+            return 2
         return 0
     if a.cmd == "wait":
         print(json.dumps(wait(a.session, a.n)))
@@ -352,6 +434,10 @@ def _run(a, me) -> int:
             print(f"could not delete {p}; mark {a.n} kept", file=sys.stderr)
         return 1 if stuck else 0
     try:
+        m = _mark(a.session, a.n)
+        if m.get("by") == "claude" and m.get("status") == "open" and store.same_lane(m.get("owner"), me):
+            # a self-mark on the wrong element: its drawer may drop it before fixing; his marks still need fixed
+            store.set_status(a.session, a.n, "fixed", me=me)
         stuck = store.decide(a.session, a.n, "close", reply=None, me=me,
                              record=lambda s, n, v, _w, snap: wb_store.record_mark(s, n, v, "closed from terminal", snap))
     except store.NotWaiting:

@@ -7,8 +7,8 @@ function ItemGrid({ rows }) {
   return (
     <div className="wp-grid">
       {rows.map((it) => (
-        <div key={it.name} className={"wp-item" + (it.level >= it.max ? " maxed" : "")}>
-          {it.icon ? <img src={"/clash/static/icons/" + it.icon} alt="" /> : <span className="ph" />}
+        <div key={it.name} className={`wp-item${it.level >= it.max ? " maxed" : ""}`}>
+          {it.icon ? <img src={`/clash/static/icons/${it.icon}`} alt="" /> : <span className="ph" />}
           <span className="n" title={it.name}>{it.name}</span>
           <span className="l">{it.level} / {it.max}</span>
         </div>
@@ -19,7 +19,7 @@ function ItemGrid({ rows }) {
 
 function ProfileBody({ d }) {
   if (!d.account) return <p className="wp-note">No account yet. Paste an export on the village page first.</p>;
-  if (!d.player) return <p className="wp-note">{d.error ? "No data yet (" + d.error + ")." : "No data yet."} Press Refresh.</p>;
+  if (!d.player) return <p className="wp-note">{d.error ? `No data yet (${d.error}).` : "No data yet."} Press Refresh.</p>;
   const p = d.player;
   return (
     <>
@@ -40,7 +40,7 @@ function ProfileHero(d) {
   const facts = [["Trophies", p.trophies], ["Best", p.bestTrophies], ["War stars", p.warStars], ["Donations", p.donations], ["Attack wins", p.attackWins]];
   return (
     <header className="wp-hero">
-      <img className="th" src={wpTh(p.townHallLevel)} alt={"Town Hall " + p.townHallLevel} />
+      <img className="th" src={wpTh(p.townHallLevel)} alt={`Town Hall ${p.townHallLevel}`} />
       <div className="who">
         <h1>{p.name}</h1>
         <p className="meta"><span>{p.tag}</span><span>Town Hall {p.townHallLevel}</span>{p.expLevel != null && <span>Level {p.expLevel}</span>}</p>
@@ -55,7 +55,7 @@ function ProfileHero(d) {
 
 function ProfileApp() {
   const w = useWp("/clash/api/profile");
-  return <WpPage crumb="clash profile" title="Profile" sub="Heroes, troops, spells and equipment against your Town Hall max" w={w} hero={ProfileHero}>
+  return <WpPage crumb="clash profile" title="Profile" sub="levels against Town Hall max" w={w} hero={ProfileHero}>
     <ProfileBody d={w.d} />
   </WpPage>;
 }

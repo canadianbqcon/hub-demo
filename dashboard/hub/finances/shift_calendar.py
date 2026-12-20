@@ -137,7 +137,12 @@ def list_events(months_ahead: int = 6, today: date | None = None,
     """
     today = today or date.today()
     horizon = today + timedelta(days=31 * months_ahead)
-    lo, hi = (start or today), (end or horizon)
+    # From this week's Monday, not today: replace_scheduled drops every row from
+    # Monday on that this fetch does not list, so starting at today deleted the
+    # shifts already worked earlier in the week (a Saturday sync erased that
+    # Wednesday and Friday, and the week priced as one shift; found 2026-11-24).
+    monday = today - timedelta(days=today.weekday())
+    lo, hi = (start or monday), (end or horizon)
     cal = _calendar()
     events, page = [], None
     while True:

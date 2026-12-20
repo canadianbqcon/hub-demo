@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from flask import current_app, jsonify, request
 
+from wheel import offline
+
 from . import api as _api
 from . import db
 
@@ -58,19 +60,51 @@ def api_trips_summary():
     return jsonify(_scoped(db.list_trips_summary()))
 
 
+def push_trip_effects(trip_id: int, deleted_event_id: str | None = None, create: bool = True) -> dict | None:
+    """Google Calendar work for one trip as it stands now; a failure is logged, never raised.
+
+    deleted_event_id: the trip is gone, remove its event. Otherwise the trip's event is updated, or
+    made when it has none and `create` is set. Used right after a save on the machine with the
+    wheel, and by the offline worker on the holder for a change that arrived from the other machine
+    (gcal._existing_event_id keeps a repeat from adding a second event). Returns the trip row.
+    """
+    if not _api._cal_ready():
+        return None
+    if deleted_event_id:
+        try:
+            _api.gcal.delete_event(deleted_event_id)
+        except Exception:
+            _api.logger.exception("delete_event failed")
+        return None
+    trip = db.get_trip(trip_id)
+    if not trip or (not trip.get("cal_event_id") and not create):
+        return trip
+    try:
+        cal_event_id = _api.gcal.push_trip(trip)
+        if not trip.get("cal_event_id"):
+            db.set_trip_cal_event_id(trip_id, cal_event_id)
+            trip["cal_event_id"] = cal_event_id
+    except Exception:
+        _api.logger.exception("push_trip failed")
+    return trip
+
+
+def _create_trip(data) -> dict:
+    """Create the trip row and push it to Google Calendar (a push failure is logged, the trip still returns)."""
+    trip = db.create_trip(data)
+    if not data.get("cal_event_id") and not offline.writing():
+        pushed = push_trip_effects(trip["id"])
+        if pushed and pushed.get("cal_event_id"):
+            trip["cal_event_id"] = pushed["cal_event_id"]
+    return trip
+
+
 @_api.bp.route("/api/trips", methods=["POST"])
 def api_create_trip():
     data = request.get_json(force=True, silent=True) or {}
     if not data.get("name"):
         return jsonify({"error": "name required"}), 400
-    trip = db.create_trip(data)
-    if _api._cal_ready() and not data.get("cal_event_id"):
-        try:
-            cal_event_id = _api.gcal.push_trip(trip)
-            db.set_trip_cal_event_id(trip["id"], cal_event_id)
-            trip["cal_event_id"] = cal_event_id
-        except Exception:
-            _api.logger.exception("push_trip failed")
+    trip = _create_trip(data)
     return jsonify(trip), 201
 
 
@@ -166,20 +200,14 @@ def api_update_trip(trip_id: int):
     trip = db.update_trip(trip_id, data)
     if not trip:
         return jsonify({"error": "not found"}), 404
-    if _api._cal_ready() and trip.get("cal_event_id"):
-        try:
-            _api.gcal.push_trip(trip)
-        except Exception:
-            _api.logger.exception("push_trip update failed")
+    if trip.get("cal_event_id") and not offline.writing():
+        push_trip_effects(trip_id, create=False)
     return jsonify(trip)
 
 
 @_api.bp.route("/api/trips/<int:trip_id>", methods=["DELETE"])
 def api_delete_trip(trip_id: int):
     trip = db.get_trip(trip_id)
-    if trip and trip.get("cal_event_id") and _api._cal_ready():
-        try:
-            _api.gcal.delete_event(trip["cal_event_id"])
-        except Exception:
-            _api.logger.exception("delete_event failed")
+    if trip and trip.get("cal_event_id") and not offline.writing():
+        push_trip_effects(trip_id, deleted_event_id=trip["cal_event_id"])
     return jsonify({"ok": db.delete_trip(trip_id)})

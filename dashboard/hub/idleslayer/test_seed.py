@@ -62,7 +62,7 @@ def test_portals_sp_and_events(db):
     with idb.conn() as c:
         s = c.execute("SELECT * FROM state").fetchone()
         assert (s["sp_banked"], s["sp_as_of"]) == (26780, "2026-11-12")
-        dated = [l for l in NOTE.read_text().split("## Where Sam is")[1].split("\n## ")[0].splitlines() if l.startswith("- 20")]
+        dated = [ln for ln in NOTE.read_text().split("## Where Sam is")[1].split("\n## ")[0].splitlines() if ln.startswith("- 20")]
         ev = c.execute("SELECT detail_json FROM event WHERE kind='note_import'").fetchall()
         assert len(ev) == len(dated) > 15
         assert json.loads(ev[0]["detail_json"])["line"] == dated[0][2:]
@@ -77,8 +77,8 @@ def test_capture_open_nodes_read_open(db):
     assert len(opn) == 21
     assert [i for i in opn if st[i] != "open"] == []
     assert "base:mystic-valley" in opn
-    assert st["ua:pink-ore"] == "gated"  # gate ultra_ascended wins; with the gate ticked it is locked by missing:yellow-ore
-    assert eng.statuses(nodes, owned, {"ultra_ascended"})["ua:pink-ore"] == "locked"
+    assert st["ua:pink-ore"] == "gated"  # gate ultra_ascended wins; with it ticked the game's Yellow Ore opens (Blue + Pink Ore owned)
+    assert eng.statuses(nodes, owned, {"ultra_ascended"})["ua:pink-ore"] == "open"
 
 
 def test_galas_bone_reads_locked(db):
@@ -113,3 +113,20 @@ def test_huge_costs_kept_exact(db):
     with idb.conn() as c:
         assert c.execute("SELECT wiki_cost FROM node WHERE id='ua:master-of-realms'").fetchone()[0] == 1e23
         assert type(eng.cost({"wiki_cost": 150.0})) is int
+
+
+def test_seed_divinities_keeps_ownership(db, tmp_path):
+    rows = json.load(open(seed.DIVS))
+    assert seed.seed_divinities(db) == {"upserted": len(rows)} and len(rows) == 28
+    with idb.conn(write=True) as c:
+        c.execute("INSERT INTO div_owned (divinity_id, bought_at, dp_cost) VALUES (?, 'x', 200)", (rows[0]["id"],))
+        c.execute("INSERT INTO div_event (at, kind) VALUES ('x', 'div_buy')")
+    rows[0]["cost"] = 777
+    alt = tmp_path / "d.json"
+    alt.write_text(json.dumps(rows))
+    seed.seed_divinities(db, alt)
+    with idb.conn() as c:
+        assert c.execute("SELECT cost FROM divinity WHERE id=?", (rows[0]["id"],)).fetchone()[0] == 777
+        assert c.execute("SELECT count(*) FROM divinity").fetchone()[0] == 28
+        assert c.execute("SELECT count(*) FROM div_owned").fetchone()[0] == 1
+        assert c.execute("SELECT count(*) FROM div_event").fetchone()[0] == 1

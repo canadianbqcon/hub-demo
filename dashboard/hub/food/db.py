@@ -150,6 +150,9 @@ def upsert_place(**fields) -> int:
     for key in ("cuisines_extra", "pros", "cons", "order_this", "practical"):
         if isinstance(fields.get(key), (list, dict)):
             fields[key] = json.dumps(fields[key], ensure_ascii=False)
+    # one spelling per broad cuisine, or the filter splits "latin-american" from "Latin American"
+    if fields.get("cuisine_broad"):
+        fields["cuisine_broad"] = " ".join(str(fields["cuisine_broad"]).replace("_", " ").replace("-", " ").lower().split())
     cols = [c for c in _PLACE_COLS if c in fields]
     placeholders = ", ".join("?" for _ in cols)
     updates = ", ".join(f"{c}=excluded.{c}" for c in cols if c != "slug")
@@ -252,10 +255,11 @@ def get_areas() -> list[dict]:
                       (SELECT COUNT(*) FROM places p
                         WHERE """ + _AREA_PLACES_SQL + """) AS place_count,
                       (SELECT group_concat(c, char(31)) FROM (
-                          SELECT DISTINCT p.cuisine_specific AS c FROM places p
+                          SELECT p.cuisine_specific AS c FROM places p
                            WHERE """ + _AREA_PLACES_SQL + """
                              AND p.cuisine_specific <> ''
-                           ORDER BY p.cuisine_specific)) AS cuisines
+                           GROUP BY p.cuisine_specific
+                           ORDER BY COUNT(*) DESC, p.cuisine_specific)) AS cuisines
                FROM areas a ORDER BY a.scene_researched DESC NULLS LAST, a.name"""
         ))
 

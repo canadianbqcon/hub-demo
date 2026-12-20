@@ -418,7 +418,7 @@ def _loose(entry: os.DirEntry, st: os.stat_result, seen: float) -> dict:
     name, sig = entry.name, _sig(st)
     # the id and the ?v= on its URLs change with the file, so a replaced photo is
     # a new card and the browser fetches the new picture instead of its cached one
-    iid = "loose-" + hashlib.sha1(f"{name}{sig}".encode()).hexdigest()[:10]
+    iid = "loose-" + hashlib.sha1(f"{name}{sig}".encode(), usedforsecurity=False).hexdigest()[:10]
     prev = ROOT / ".previews"
     res = {"preview": None, "thumb": None, "status": "none"}
     if os.path.splitext(name)[1].lower() in IMAGE_EXT | RAW_EXT:

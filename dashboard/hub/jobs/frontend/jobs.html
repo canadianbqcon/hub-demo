@@ -4,27 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" type="image/png" href="/static/assets/favicon.png">
-<script>
-  (function () {
-    var r = document.documentElement;
-    try {
-      var t = localStorage.getItem("hub.theme");
-      if (t === "glass") t = "liquid";
-      r.setAttribute("data-theme", (["cobalt","liquid"].indexOf(t) >= 0) ? t : "liquid");
-      if (t === "liquid") r.setAttribute("data-glass", localStorage.getItem("hub.glass") === "solid" ? "solid" : "frost");
-      var SK = "hub.surface"; /* unified key across every hub page */
-      var s = localStorage.getItem(SK);
-      if (s !== "light" && s !== "dark") {
-        var old = localStorage.getItem("hub:surface"); /* migrate legacy colon key once */
-        if (old === "light" || old === "dark") { s = old; try { localStorage.setItem(SK, s); } catch (e) {} }
-      }
-      if (s !== "light" && s !== "dark") {
-        s = (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
-      }
-      r.setAttribute("data-surface", s);
-    } catch (e) { r.setAttribute("data-theme", "liquid"); r.setAttribute("data-surface", "dark"); }
-  })();
-</script>
+<script src="/static/js/hub-boot.js?v=1"></script>
 <title>HUB · jobs</title>
 <!--
   jobs dashboard · shell, theme-switchable (liquid / cobalt, liquid is default).
@@ -100,8 +80,8 @@
 <link rel="stylesheet" href="/static/css/components.css?v=5">
 <link rel="stylesheet" href="/static/css/origins/entry-3-pane.css">
 <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
-<link rel="stylesheet" href="/static/css/themes/liquid.css?v=10">
-<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=42"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
+<link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
+<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 </head>
 <body class="jobs">
 
@@ -112,7 +92,7 @@
     <!-- the bar itself (back, brand, toggle, theme, sign-out, modules) is drawn by
          topbar.jsx; only this page's extras live here, placed by data-slot -->
     <span data-slot="crumb" class="crumb">jobs</span>
-    <button data-slot="right" class="hub-btn" id="newAppBtn"><span class="g">+</span><span>new</span></button>
+    <button data-slot="right" class="launcher" id="newAppBtn"><span class="g">+</span><span>new</span></button>
   </header>
 
   <!-- ============== BODY ============== -->
@@ -134,15 +114,13 @@
       <button type="button" class="funnel-ready-row" id="readyRow">
         <span class="frr-n" id="readyRowCount">0</span>
         <span class="frr-t">ready to send <span aria-hidden="true">›</span></span>
-        <span class="frr-s" id="readyRowSub"></span>
       </button>
-      <!-- view switch and needs-you count sit at the bottom of the rail (mark 2026-11-03-180641:3) -->
+      <!-- view switch sits at the bottom of the rail (mark 2026-11-03-180641:3); the needs-you count is the topbar pill and the Ready to send page heading -->
       <div class="funnel-col-header funnel-col-foot">
         <nav class="jobs-modes" id="jobsModes" aria-label="view">
           <button type="button" class="jobs-mode active" data-mode="pipeline">Pipeline</button>
           <button type="button" class="jobs-mode" data-mode="ready">Ready to send <span class="jobs-mode-n" id="readyModeCount">0</span></button>
         </nav>
-        <span class="hub-pill is-alert crumb-pill" id="needsYouPill" hidden></span>
       </div>
     </section>
 
@@ -185,7 +163,6 @@
           <div class="focus-empty-state hub-e3p-empty" id="focusEmptyState">
             <div class="focus-empty-icon">✦</div>
             <div class="focus-empty-title">select an application</div>
-            <div class="focus-empty-text">pick a row from the funnel rail on the left, or click <em>+ new</em> in the top bar to start a new application.</div>
           </div>
 
           <!-- ============== INTAKE SURFACE ============== -->
@@ -298,9 +275,9 @@
                 <span class="section-title hub-section-head-t">decision</span>
               </div>
               <div class="hub-btn-row">
-                <button class="hub-btn hub-btn--lg btn-primary" id="btnKeepResearch">→ keep · move to research</button>
+                <button class="hub-btn hub-btn--lg hub-btn--accent" id="btnKeepResearch">→ keep · move to research</button>
                 <button class="hub-btn hub-btn--lg" id="btnFlagReview">flag for review</button>
-                <button class="hub-btn hub-btn--lg btn-alert" id="btnCutIgnore">cut · ignore</button>
+                <button class="hub-btn hub-btn--lg hub-btn--danger" id="btnCutIgnore">cut · ignore</button>
               </div>
             </div>
           </div>
@@ -319,7 +296,7 @@
 
             <div class="section" style="padding-top:var(--s-3);">
               <div class="hub-btn-row">
-                <button class="hub-btn hub-btn--lg btn-primary" id="btnMoveToApplication">→ move to application</button>
+                <button class="hub-btn hub-btn--lg hub-btn--accent" id="btnMoveToApplication">→ move to application</button>
               </div>
             </div>
           </div>
@@ -358,7 +335,7 @@
 
             <div class="section">
               <div class="hub-btn-row">
-                <button class="hub-btn hub-btn--lg btn-primary" id="btnMarkSubmitted">→ mark as submitted</button>
+                <button class="hub-btn hub-btn--lg hub-btn--accent" id="btnMarkSubmitted">→ mark as submitted</button>
               </div>
             </div>
           </div>
@@ -460,7 +437,7 @@
 
             <div class="section">
               <div class="hub-btn-row">
-                <button class="hub-btn hub-btn--lg btn-primary" id="btnMarkStepComplete">→ mark step complete</button>
+                <button class="hub-btn hub-btn--lg hub-btn--accent" id="btnMarkStepComplete">→ mark step complete</button>
                 <button class="hub-btn hub-btn--lg" id="btnSkipStep">skip this step</button>
               </div>
             </div>
@@ -524,7 +501,7 @@
             <div class="section">
               <div class="hub-btn-row">
                 <button class="hub-btn hub-btn--lg" id="btnReopenApp">re-open application</button>
-                <button class="hub-btn hub-btn--lg btn-alert" id="btnDeleteRecord">delete record</button>
+                <button class="hub-btn hub-btn--lg hub-btn--danger" id="btnDeleteRecord">delete record</button>
               </div>
             </div>
           </div>
@@ -559,7 +536,7 @@
 
       <div class="panel">
         <div class="panel-head">
-          <h2 class="panel-title">01 — score</h2>
+          <h2 class="panel-title">Score</h2>
         </div>
         <div class="rail-card" id="railScore">
           <div style="display:flex; align-items:baseline; gap:11px;">
@@ -567,10 +544,10 @@
             <span class="score-meta" id="railScoreMeta">/ 10 · no app selected</span>
           </div>
           <div class="score-rows" id="railScoreRows">
-            <div class="score-row"><span class="score-l">role<span class="score-w">45%</span></span><div class="hub-track score-track"><div class="hub-bar score-fill empty" style="width:0%;"></div></div><span class="score-n empty">—</span></div>
-            <div class="score-row"><span class="score-l">comp<span class="score-w">25%</span></span><div class="hub-track score-track"><div class="hub-bar score-fill empty" style="width:0%;"></div></div><span class="score-n empty">—</span></div>
-            <div class="score-row"><span class="score-l">culture<span class="score-w">15%</span></span><div class="hub-track score-track"><div class="hub-bar score-fill empty" style="width:0%;"></div></div><span class="score-n empty">—</span></div>
-            <div class="score-row"><span class="score-l">arrange<span class="score-w">15%</span></span><div class="hub-track score-track"><div class="hub-bar score-fill empty" style="width:0%;"></div></div><span class="score-n empty">—</span></div>
+            <div class="score-row"><span class="score-l">role<span class="score-w">45%</span></span><div class="score-track"></div><span class="score-n empty">—</span></div>
+            <div class="score-row"><span class="score-l">comp<span class="score-w">25%</span></span><div class="score-track"></div><span class="score-n empty">—</span></div>
+            <div class="score-row"><span class="score-l">culture<span class="score-w">15%</span></span><div class="score-track"></div><span class="score-n empty">—</span></div>
+            <div class="score-row"><span class="score-l">arrange<span class="score-w">15%</span></span><div class="score-track"></div><span class="score-n empty">—</span></div>
           </div>
           <span class="score-key">tick = 8, strong</span>
         </div>
@@ -578,7 +555,7 @@
 
       <div class="panel">
         <div class="panel-head">
-          <h2 class="panel-title">02 — requirements</h2>
+          <h2 class="panel-title">Requirements</h2>
         </div>
         <div class="rail-card tight" id="railRequirements">
           <div class="rail-empty">select an application</div>
@@ -587,7 +564,7 @@
 
       <div class="panel">
         <div class="panel-head">
-          <h2 class="panel-title">03 — nice to have</h2>
+          <h2 class="panel-title">Nice to have</h2>
         </div>
         <div class="rail-card tight" id="railNiceToHave">
           <div class="rail-empty">select an application</div>
@@ -596,7 +573,7 @@
 
       <div class="panel">
         <div class="panel-head">
-          <h2 class="panel-title">04 — pipeline</h2>
+          <h2 class="panel-title">Pipeline</h2>
           <span class="panel-meta" id="railPipelineMeta">no steps</span>
         </div>
         <div class="rail-card tight" id="railPipeline">
@@ -604,12 +581,12 @@
         </div>
       </div>
 
-      <div class="glossary-footer">
-        <div class="glossary-head">
-          <span class="glossary-l">05 — glossary</span>
-          <span class="glossary-meta" id="railGlossaryMeta">no terms detected</span>
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Glossary</h2>
+          <span class="panel-meta" id="railGlossaryMeta">no terms detected</span>
         </div>
-        <div id="railGlossary" class="glossary-empty">select an application</div>
+        <div class="rail-card tight"><div id="railGlossary" class="glossary-empty">select an application</div></div>
       </div>
 
     </section>
@@ -633,7 +610,8 @@
 <script defer src="/jsx/jobs/frontend/static/jobs-surfaces-a.jsx?v=5"></script>
 <script defer src="/jsx/jobs/frontend/static/jobs-surfaces-b.jsx?v=7"></script>
 <script defer src="/jsx/jobs/frontend/static/jobs-prep.jsx?v=2"></script>
-<script defer src="/jsx/jobs/frontend/static/jobs.jsx?v=3"></script>
+<script defer src="/jsx/static/js/charts.jsx"></script>
+<script defer src="/jsx/jobs/frontend/static/jobs.jsx?v=4"></script>
 <script>
 /* load fallback: if the React body never mounted, say so instead of leaving the static skeleton up */
 window.addEventListener("load", function () {

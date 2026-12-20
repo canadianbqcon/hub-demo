@@ -6,6 +6,7 @@ import json
 import re
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from html import unescape
 from pathlib import Path
 
 import google_auth
@@ -183,39 +184,45 @@ def _fetch_from_label(label_ids: list[str], max_results: int) -> list[dict]:
     return out
 
 
-def _extract_text(payload: dict) -> str:
-    """Recursively extract readable text from a Gmail message payload. Prefers plain text; falls back to stripped HTML."""
-    mime_type = payload.get("mimeType", "")
-    body_data = payload.get("body", {}).get("data", "")
-
-    if mime_type == "text/plain" and body_data:
-        return base64.urlsafe_b64decode(body_data + "==").decode(
-            "utf-8", errors="replace"
-        )
-
-    # Recurse into parts first (plain-text parts anywhere in the tree win)
+def _first_part(payload: dict, mime: str) -> str:
+    """Decoded body of the first part of this mime type, depth first; '' when none."""
+    data = payload.get("body", {}).get("data", "")
+    if payload.get("mimeType", "") == mime and data:
+        return base64.urlsafe_b64decode(data + "==").decode("utf-8", errors="replace")
     for part in payload.get("parts", []):
-        text = _extract_text(part)
-        if text:
-            return text
-
-    # HTML fallback: strip tags when no plain-text part was found
-    if "html" in mime_type and body_data:
-        html = base64.urlsafe_b64decode(body_data + "==").decode(
-            "utf-8", errors="replace"
-        )
-        html = re.sub(
-            r"<style[^>]*>.*?</style>", "", html, flags=re.DOTALL | re.IGNORECASE
-        )
-        html = re.sub(
-            r"<script[^>]*>.*?</script>", "", html, flags=re.DOTALL | re.IGNORECASE
-        )
-        html = re.sub(r"<(?:br|p|div|tr|h[1-6])[^>]*>", "\n", html, flags=re.IGNORECASE)
-        html = re.sub(r"<[^>]+>", "", html)
-        html = re.sub(r"\n{3,}", "\n\n", re.sub(r" +", " ", html))
-        return html.strip()
-
+        found = _first_part(part, mime)
+        if found:
+            return found
     return ""
+
+
+def _extract_text(payload: dict) -> str:
+    """Readable text from a Gmail message payload. Prefers plain text, but takes the stripped HTML
+    when the plain part is only a "view in browser" stub: Banana Republic's order mail carries
+    ~300 characters of links as text/plain and the order itself only in the HTML (2026-11-27), so
+    the order scan read nothing."""
+    plain = _first_part(payload, "text/plain")
+    html = _first_part(payload, "text/html")
+    if not html:
+        return plain
+    text = _strip_html(html)
+    words = lambda s: len(re.sub(r"https?://\S+|\s+", "", s))  # noqa: E731
+    # ponytail: HTML over 3x the plain part's non-link text means the plain part is a stub
+    # (Banana Republic: 354 vs 3,500); tune the factor if a real plain mail flips to HTML
+    if not plain or words(text) > 3 * words(plain):
+        return text
+    return plain
+
+
+def _strip_html(html: str) -> str:
+    html = re.sub(r"<style[^>]*>.*?</style>", "", html, flags=re.DOTALL | re.IGNORECASE)
+    html = re.sub(r"<script[^>]*>.*?</script>", "", html, flags=re.DOTALL | re.IGNORECASE)
+    html = re.sub(r"<(?:br|p|div|tr|h[1-6])[^>]*>", "\n", html, flags=re.IGNORECASE)
+    html = re.sub(r"<[^>]+>", "", html)
+    # entities decoded, then the invisible preheader padding (figure space, CGJ, soft hyphen) dropped
+    html = re.sub(r"[ ͏­​‌‍﻿]", "", unescape(html)).replace("\xa0", " ")
+    html = re.sub(r"[ \t]+", " ", html)
+    return re.sub(r"\n\s*\n+", "\n\n", html).strip()
 
 
 def fetch_message_body(message_id: str) -> dict:

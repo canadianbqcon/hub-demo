@@ -41,7 +41,7 @@ def _title(session_id: str) -> str:
 
 
 def terminals() -> list[dict]:
-    """Newest first: {pane, label, title, status} for each Claude session in a herdr tab."""
+    """Newest first: {pane, label, title, status, session_id, pid, tab_id, cwd} for each Claude session in a herdr tab."""
     sessions = json.loads(_run("claude", "agents", "--json"))
     tabs = {t["tab_id"]: t["label"] for t in json.loads(_run("herdr", "tab", "list"))["result"]["tabs"]}
     out = []
@@ -53,7 +53,9 @@ def terminals() -> list[dict]:
         if not pane or tab not in tabs:
             continue
         out.append({"pane": pane, "label": tabs[tab], "title": _title(s.get("sessionId", "")),
-                    "status": s.get("status") or ""})
+                    "status": s.get("status") or "", "session_id": s.get("sessionId") or "",
+                    "pid": s["pid"], "tab_id": tab, "cwd": s.get("cwd") or "",
+                    **({"name": s["name"]} if s.get("name") else {})})
     return out
 
 

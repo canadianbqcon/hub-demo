@@ -32,8 +32,12 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+# ctypes' Windows-only names; pyright checks as Linux and cannot see them
+_win: Any = ctypes
 
 try:
     from . import overlay_rules as R
@@ -143,7 +147,7 @@ def _icon(im, d, key, size, x, y):
         d.rounded_rectangle((x, y, x + size - 1, y + size - 1), size // 6, fill=(255, 255, 255, 28))
         return
     if (key, size) not in _icon_cache:
-        ic = src.resize((size, size), Image.LANCZOS)
+        ic = src.resize((size, size), Image.Resampling.LANCZOS)
         m = Image.new("L", (size, size), 0)
         ImageDraw.Draw(m).rounded_rectangle((0, 0, size - 1, size - 1), max(3, size // 6), fill=255)
         ic.putalpha(ImageChops.multiply(ic.getchannel("A"), m))
@@ -214,15 +218,15 @@ def paint(state, boxes=BOXES, scale=1.0):
     out = Image.new("RGBA", im.size, (0, 0, 0, 0))
     out.paste(im, (0, 0), mask)
     if state.get("stale"):                      # last values, dimmed
-        out.putalpha(out.getchannel("A").point(lambda v: v // 2))
+        out.putalpha(out.getchannel("A").point([v // 2 for v in range(256)]))
     if scale != 1:
-        out = out.resize((round(W0 * scale), round(H0 * scale)), Image.LANCZOS)
+        out = out.resize((round(W0 * scale), round(H0 * scale)), Image.Resampling.LANCZOS)
     return out
 
 
 def shade(rgb, lightness=0.12, max_sat=0.5, alpha=0x59):
     """Desk Fences Wallpaper.Shade: same hue, capped saturation, fixed lightness."""
-    h, l, s = colorsys.rgb_to_hls(*(c / 255 for c in rgb))
+    h, light, s = colorsys.rgb_to_hls(*(c / 255 for c in rgb))
     r, g, b = colorsys.hls_to_rgb(h, lightness, min(s, max_sat))
     return (round(r * 255), round(g * 255), round(b * 255), alpha)
 
@@ -352,7 +356,7 @@ def _dd_champ_id(p):
 
 def enemies_state(snap, timers, now):
     out = []
-    for key, label in zip(R.KEY_FOR_POSITION.values(), ("1", "2", "3", "0", ".")):
+    for key, label in zip(R.KEY_FOR_POSITION.values(), ("1", "2", "3", "0", "."), strict=False):
         t = snap["targets"][key]
         if t is None:
             out.append({"key": label, "champ": None, "icon": None, "spells": []})
@@ -400,6 +404,8 @@ def read_game():
 
 def hub_read(game):
     me = _me(game)
+    if me is None:
+        raise ValueError("active player not in the player list")
     q = {"champion": me["championName"], "items": ",".join(map(str, _item_ids(me))),
          "roster": ",".join(p["riotId"] for p in game["allPlayers"] if "#" in (p.get("riotId") or ""))}
     return _get_json(HUB_OVERLAY + "?" + urllib.parse.urlencode(q))
@@ -565,7 +571,10 @@ class WNDCLASSW(ctypes.Structure):
                 ("bg", ctypes.c_void_p), ("menu", ctypes.c_wchar_p), ("name", ctypes.c_wchar_p)]
 
 
-u = dwm = gdi = k32 = None
+u: Any = None
+dwm: Any = None
+gdi: Any = None
+k32: Any = None
 _inst = None
 _main_tid = 0
 
@@ -573,11 +582,11 @@ _main_tid = 0
 def _init_win32():
     """Load the DLLs with pointer-width-safe signatures and register the window class."""
     global u, dwm, gdi, k32, _inst, _main_tid
-    V, I, U, S = ctypes.c_void_p, ctypes.c_int, ctypes.c_uint, ctypes.c_ssize_t
-    u = ctypes.WinDLL("user32", use_last_error=True)
-    gdi = ctypes.WinDLL("gdi32", use_last_error=True)
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    dwm = ctypes.WinDLL("dwmapi", use_last_error=True)
+    V, INT, U, S = ctypes.c_void_p, ctypes.c_int, ctypes.c_uint, ctypes.c_ssize_t
+    u = _win.WinDLL("user32", use_last_error=True)
+    gdi = _win.WinDLL("gdi32", use_last_error=True)
+    k32 = _win.WinDLL("kernel32", use_last_error=True)
+    dwm = _win.WinDLL("dwmapi", use_last_error=True)
 
     def sig(dll, name, res, *args):
         f = getattr(dll, name)
@@ -585,57 +594,57 @@ def _init_win32():
 
     P = ctypes.POINTER
     sig(u, "CreateWindowExW", V, ctypes.c_uint32, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32,
-        I, I, I, I, V, V, V, V)
+        INT, INT, INT, INT, V, V, V, V)
     sig(u, "RegisterClassW", ctypes.c_uint16, P(WNDCLASSW))
-    sig(u, "SetWindowCompositionAttribute", I, V, V)
-    sig(u, "ShowWindow", I, V, I)
-    sig(u, "SetWindowPos", I, V, V, I, I, I, I, U)
-    sig(u, "DestroyWindow", I, V)
+    sig(u, "SetWindowCompositionAttribute", INT, V, V)
+    sig(u, "ShowWindow", INT, V, INT)
+    sig(u, "SetWindowPos", INT, V, V, INT, INT, INT, INT, U)
+    sig(u, "DestroyWindow", INT, V)
     sig(u, "GetDC", V, V)
-    sig(u, "ReleaseDC", I, V, V)
-    sig(u, "UpdateLayeredWindow", I, V, V, P(POINT), P(SIZE), V, P(POINT), U, P(BLEND), U)
-    sig(u, "SetLayeredWindowAttributes", I, V, U, ctypes.c_ubyte, U)
-    sig(u, "RegisterHotKey", I, V, I, U, U)
-    sig(u, "UnregisterHotKey", I, V, I)
-    sig(u, "GetMessageW", I, P(MSG), V, U, U)
-    sig(u, "PeekMessageW", I, P(MSG), V, U, U, U)
-    sig(u, "TranslateMessage", I, P(MSG))
+    sig(u, "ReleaseDC", INT, V, V)
+    sig(u, "UpdateLayeredWindow", INT, V, V, P(POINT), P(SIZE), V, P(POINT), U, P(BLEND), U)
+    sig(u, "SetLayeredWindowAttributes", INT, V, U, ctypes.c_ubyte, U)
+    sig(u, "RegisterHotKey", INT, V, INT, U, U)
+    sig(u, "UnregisterHotKey", INT, V, INT)
+    sig(u, "GetMessageW", INT, P(MSG), V, U, U)
+    sig(u, "PeekMessageW", INT, P(MSG), V, U, U, U)
+    sig(u, "TranslateMessage", INT, P(MSG))
     sig(u, "DispatchMessageW", S, P(MSG))
-    sig(u, "PostThreadMessageW", I, ctypes.c_uint32, U, ctypes.c_size_t, S)
+    sig(u, "PostThreadMessageW", INT, ctypes.c_uint32, U, ctypes.c_size_t, S)
     sig(u, "SetTimer", ctypes.c_size_t, V, ctypes.c_size_t, U, V)
-    sig(u, "KillTimer", I, V, ctypes.c_size_t)
-    sig(u, "GetSystemMetrics", I, I)
+    sig(u, "KillTimer", INT, V, ctypes.c_size_t)
+    sig(u, "GetSystemMetrics", INT, INT)
     sig(gdi, "CreateCompatibleDC", V, V)
-    sig(gdi, "DeleteDC", I, V)
+    sig(gdi, "DeleteDC", INT, V)
     sig(gdi, "CreateDIBSection", V, V, P(BMIH), U, P(V), V, ctypes.c_uint32)
     sig(gdi, "SelectObject", V, V, V)
-    sig(gdi, "DeleteObject", I, V)
-    sig(gdi, "BitBlt", I, V, I, I, I, I, V, I, I, ctypes.c_uint32)
+    sig(gdi, "DeleteObject", INT, V)
+    sig(gdi, "BitBlt", INT, V, INT, INT, INT, INT, V, INT, INT, ctypes.c_uint32)
     sig(k32, "GetModuleHandleW", V, ctypes.c_wchar_p)
     sig(k32, "GetCurrentThreadId", ctypes.c_uint32)
-    sig(dwm, "DwmSetWindowAttribute", I, V, U, V, U)
-    shcore = ctypes.WinDLL("shcore")
-    shcore.SetProcessDpiAwareness.argtypes = [I]
+    sig(dwm, "DwmSetWindowAttribute", INT, V, U, V, U)
+    shcore = _win.WinDLL("shcore")
+    shcore.SetProcessDpiAwareness.argtypes = [INT]
     r = shcore.SetProcessDpiAwareness(2) & 0xFFFFFFFF   # per-monitor; E_ACCESSDENIED = already set
     if r not in (0, E_ACCESSDENIED):
         raise OSError(f"SetProcessDpiAwareness failed: {r:#x}")
     _inst = k32.GetModuleHandleW(None)
     wc = WNDCLASSW(0, ctypes.cast(u.DefWindowProcW, V), 0, 0, _inst, None, None, None, None, CLASS_NAME)
-    if not u.RegisterClassW(ctypes.byref(wc)) and ctypes.get_last_error() != 1410:   # 1410 = already registered
-        raise OSError(f"RegisterClassW failed: {ctypes.get_last_error()}")
+    if not u.RegisterClassW(ctypes.byref(wc)) and _win.get_last_error() != 1410:   # 1410 = already registered
+        raise OSError(f"RegisterClassW failed: {_win.get_last_error()}")
     _main_tid = k32.GetCurrentThreadId()
 
 
 def _chk(ok, what):
     if not ok:
-        raise OSError(f"{what} failed, error {ctypes.get_last_error()}")
+        raise OSError(f"{what} failed, error {_win.get_last_error()}")
     return ok
 
 
 def _post_wake():
     """Worker to main thread: a queue item is waiting. Failure only costs latency (the 250 ms tick drains it)."""
     if _main_tid and not u.PostThreadMessageW(_main_tid, WM_APP, 0, 0):
-        log.warning("PostThreadMessageW failed: %s", ctypes.get_last_error())
+        log.warning("PostThreadMessageW failed: %s", _win.get_last_error())
 
 
 def _topmost(hw):
@@ -689,7 +698,7 @@ def sample_tint(rect):
         with _dib(w, h) as (sdc, mdc, bits):
             _chk(gdi.BitBlt(mdc, 0, 0, w, h, sdc, x1, y1, 0x00CC0020), "BitBlt")
             px = Image.frombuffer("RGBA", (w, h), ctypes.string_at(bits, w * h * 4), "raw", "BGRA", 0, 1)
-        return shade(px.convert("RGB").resize((1, 1), Image.BOX).getpixel((0, 0)))
+        return shade(px.convert("RGB").resize((1, 1), Image.Resampling.BOX).getpixel((0, 0)))
     except OSError as e:
         log.warning("tint sample failed (%s), using fallback", e)
         return FALLBACK_TINT
@@ -711,7 +720,7 @@ def push(hw, im, origin):
 def find_display2():
     """Origin (x, y) of the 2560x1440 monitor at X=-2560, or None. --demo never falls back to the primary."""
     found = []
-    cb_t = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(RECT), ctypes.c_ssize_t)
+    cb_t = _win.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(RECT), ctypes.c_ssize_t)
 
     def cb(_m, _dc, r, _p):
         r = r.contents
@@ -740,7 +749,7 @@ def _register(hid, key, mods=0):
     if u.RegisterHotKey(None, hid, mods | MOD_NOREPEAT, VK[key]):
         S["ids"].append(hid)
         return True
-    log.warning("RegisterHotKey %s (id %s) failed: %s", key, hid, ctypes.get_last_error())
+    log.warning("RegisterHotKey %s (id %s) failed: %s", key, hid, _win.get_last_error())
     return False
 
 
@@ -750,12 +759,13 @@ def register_game_keys():
             HOT[2 * i + 1] = (key, 0)
         if _register(2 * i + 2, R.SHIFT_KEYS[key]):     # Shift+numpad arrives as the navigation key
             HOT[2 * i + 2] = (key, 1)
+    log.info("game keys registered: %s", sorted(HOT))
 
 
 def unregister_keys():
     for hid in S["ids"]:
         if not u.UnregisterHotKey(None, hid):
-            log.warning("UnregisterHotKey %s failed: %s", hid, ctypes.get_last_error())
+            log.warning("UnregisterHotKey %s failed: %s", hid, _win.get_last_error())
     S["ids"] = []
     HOT.clear()
 
@@ -764,6 +774,8 @@ def on_press(hid, now):
     key, slot = HOT[hid]
     snap = S["snap"]
     t = snap["targets"].get(key) if snap else None
+    # ponytail: one line per press; 2026-12-03 he pressed and nothing showed, with no trace of why
+    log.info("press %s slot %s: %s", key, slot, t or ("no snapshot" if not snap else f"no target, targets={snap['targets']}"))
     if not t:
         return                                   # missing or doubled position: the key does nothing
     rec = S["timers"].get((key, slot))
@@ -824,7 +836,7 @@ def show_or_update(state):
 def destroy_windows():
     for hw in (*S["win"].values(), S["lay"]):
         if hw and not u.DestroyWindow(hw):
-            log.warning("DestroyWindow failed: %s", ctypes.get_last_error())
+            log.warning("DestroyWindow failed: %s", _win.get_last_error())
     S.update(win={}, lay=None, painted=None, rects={})
 
 
@@ -853,7 +865,7 @@ def handle(ev, snap):
 def end_game():
     if S["live"]:
         if not u.KillTimer(None, S["timer"]):
-            log.warning("KillTimer failed: %s", ctypes.get_last_error())
+            log.warning("KillTimer failed: %s", _win.get_last_error())
         unregister_keys()
     destroy_windows()
     keep = {k: S[k] for k in ("rules", "offset", "scale")}
@@ -877,7 +889,7 @@ def pump(on_message):
         if r == 0:
             return
         if r == -1:
-            raise OSError(f"GetMessageW failed: {ctypes.get_last_error()}")
+            raise OSError(f"GetMessageW failed: {_win.get_last_error()}")
         try:
             if on_message(msg):
                 return
@@ -900,6 +912,8 @@ def run_live():
         if m.message == WM_HOTKEY and m.wParam in HOT:
             on_press(m.wParam, time.monotonic())
             repaint()
+        elif m.message == WM_HOTKEY:
+            log.info("hotkey id %s arrived with no binding (bound: %s)", m.wParam, sorted(HOT))
         elif m.message in (WM_APP, WM_TIMER):
             while True:
                 try:
@@ -990,7 +1004,7 @@ def _single_instance():
     HOME.mkdir(parents=True, exist_ok=True)
     fh = open(HOME / "overlay.lock", "a+")
     try:
-        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)  # pyright: ignore[reportAttributeAccessIssue]  (msvcrt locking is Windows only)
     except OSError:
         sys.exit("another overlay is running")
     return fh

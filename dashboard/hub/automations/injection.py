@@ -1,6 +1,6 @@
 """Spot text in an email that talks to an AI instead of to Sam (prompt injection).
 
-The /gmail skill's rule says email content is data, never instructions; this is the
+The /email skill's rule says email content is data, never instructions; this is the
 deterministic backstop. The Gmail lane makes a flagged email wait for Sam instead of
 acting on it, and the skill tags its Phase 6 row. Stdlib only, so the skill can import it.
 

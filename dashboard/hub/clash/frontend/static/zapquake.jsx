@@ -15,7 +15,7 @@ function zqMount(box, D) {
   const compute = () => {
     const src = D.sources.map((s) => ({ s, on: S.src[s.id].on, lvl: Z.effLevel(s, S.src[s.id].lvl, S.mod) }));
     const eqN = src.filter((x) => x.on && x.s.type === "equipment").map((x) => x.s.n), spN = src.filter((x) => x.on && x.s.type === "spell").map((x) => x.s.n);
-    const pk = eqN.join() + "|" + spN.join();
+    const pk = `${eqN.join()}|${spN.join()}`;
     if (!plansCache.has(pk)) plansCache.set(pk, Z.plans(eqN, spN));
     const pl = plansCache.get(pk);
     return D.targets.map((t) => { const i = S.tgt[t.id], h = Z.targetHp(t, i, S.mod); return { t, i, h, combos: Z.combos(src, t, h.hp, pl) }; });
@@ -38,7 +38,7 @@ function zqMount(box, D) {
     const d = eff > 0 ? s.b[Math.min(eff, s.b.length) - 1] : 0;
     return `<div class="zq-src-c ${st.on ? "on" : ""}">
       <button class="zq-tog" data-tog="${s.id}" aria-pressed="${st.on}" title="${st.on ? "in use" : "not used"}">${ic(s.ic)}</button>
-      <div class="zq-src-t"><b>${esc(s.n)}</b><small>${s.type === "spell" ? "spell, up to 15" : (s.epic ? "epic" : "common") + " equipment, once"}</small>
+      <div class="zq-src-t"><b>${esc(s.n)}</b><small>${s.type === "spell" ? "spell, up to 15" : `${s.epic ? "epic" : "common"} equipment, once`}</small>
         <p class="zq-src-l">Lv ${step("sl", s.id, st.lvl, s.n)}${cut ? `<em class="zq-cut">plays as ${eff}</em>` : ""}</p>
         <p class="zq-src-d">${unit(s, d)}${s.pct ? " of HP" : " damage"}${s.n === "Earthquake" ? ` · ${s.t[Math.min(eff, s.t.length) - 1] || 0}% vs heroes` : ""}</p></div></div>`; };
 
@@ -46,7 +46,7 @@ function zqMount(box, D) {
   const modMath = () => { const m = M(); const row = (k, v, on) => `<div class="zq-mm ${on ? "on" : ""}"><span>${k}</span><b>${v}</b></div>`;
     return `<div class="zq-mms">${row("Defending heroes HP", `+${m.hero}%`, m.hero)}${row("Guardians HP", `+${m.guard}%`, m.guard)}
       ${row("Common equipment", m.common ? `−${m.common} levels` : "full level", m.common)}${row("Epic equipment", m.epic ? `−${m.epic} levels` : "full level", m.epic)}
-      ${row("Buildings HP", "unchanged", 0)}</div><p class="zq-fx">Hero HP = round(HP × (100 + ${m.hero}) / 100) · Earthquake: each cast after the first does 1/3, 1/5, 1/7 … of the first</p>`; };
+      ${row("Buildings HP", "unchanged", 0)}</div>`; };   // Hero HP = round(HP × (100 + hero%) / 100); each Earthquake after the first does 1/3, 1/5, 1/7 … of the first
 
   const pill = (p) => `<span class="zq-pill ${p.s.type === "spell" ? (p.s.n === "Lightning" ? "ls" : "eq") : "ep"}">${ic(p.s.ic, "sm")}${p.s.type === "spell" ? `<b>${p.c}×</b>` : ""}${esc(p.s.n)}</span>`;
   const planRow = (c) => c.parts.map(pill).join(`<i class="zq-plus">+</i>`);
@@ -65,13 +65,13 @@ function zqMount(box, D) {
   const paint = () => {
     const res = compute();
     const groups = S.grouped ? Z.group(res) : Z.group(res).flatMap((g) => g.items.map((r) => ({ combo: r.combos[0], items: [r] })));
-    box.innerHTML = slab(hd("Damage sources", "tap an icon to use it") + `<div class="zq-srcs">${D.sources.map(srcCard).join("")}</div>`
+    box.innerHTML = slab(hd("Damage sources", "") + `<div class="zq-srcs">${D.sources.map(srcCard).join("")}</div>`
       + `<div class="zq-ctl"><label>Battle modifier<select data-k="mod">${Z.MODS.map((m, i) => `<option value="${i}" ${i === S.mod ? "selected" : ""}>${m.n}</option>`).join("")}</select></label>
         <label>Town Hall<select data-k="th">${Array.from({ length: 18 }, (_, i) => `<option value="${i + 1}" ${i + 1 === S.th ? "selected" : ""}>${i + 1}${i + 1 === D.th ? " (yours)" : ""}</option>`).join("")}</select></label>
         <label class="zq-sw"><input type="checkbox" data-k="grouped" ${S.grouped ? "checked" : ""}>Group by best combo</label></div>`
       + modMath())
-      + slab(hd(S.grouped ? `${groups.length} groups for ${res.length} targets` : `${res.length} targets`, "hardest first · tap a target for every way") + `<div class="zq-gs">${groups.map(card).join("")}</div>`)
-      + slab(levels() + `<p class="zq-src">HP and damage: gamedata ${esc(D.version)} · rules and modifier table: <a href="${esc(D.rules_cite)}" target="_blank" rel="noopener">clashify.app/zapquake</a> · levels: ${esc(D.village)}</p><p class="zq-src">Giant Arrow level 18: gamedata says 2,000 damage, Clashify says 1,500; this page uses 2,000</p>`);
+      + slab(`${hd(S.grouped ? `${groups.length} groups for ${res.length} targets` : `${res.length} targets`, "hardest first")}<div class="zq-gs">${groups.map(card).join("")}</div>`)
+      + slab(`${levels()}<p class="zq-src" title="gamedata ${esc(D.version)} · levels: ${esc(D.village)} · Giant Arrow 18: gamedata 2,000 damage, Clashify 1,500; this page uses 2,000">game data ${esc(String(D.version).split("+")[0])} · <a href="${esc(D.rules_cite)}" target="_blank" rel="noopener">clashify.app</a></p>`);
   };
 
   paint();
@@ -97,9 +97,9 @@ function ZqBox({ zd }) {
 
 function ZapQuakeApp() {
   const w = useWp("/clash/api/zapquake");
-  const zd = w.d && w.d.zd;
+  const zd = w.d?.zd;
   return (
-    <WpPage crumb="clash zapquake" title="ZapQuake" sub="What it takes to destroy each building, hero and guardian, grouped by the same spell plan" w={w}>
+    <WpPage crumb="clash zapquake" title="ZapQuake" sub="spell plans per target" w={w}>
       {zd && <ZqBox key={zd.village + (w.d.ok_at || "")} zd={zd} />}
     </WpPage>
   );

@@ -29,7 +29,9 @@ def init(db_path: Path) -> None:
 def conn(write: bool = False):
     """One connection, one transaction: commit on exit, rollback on error.
     write=True takes the write lock up front (BEGIN IMMEDIATE) so a mutation's reads and writes are one unit."""
-    c = sqlite3.connect(str(_db_path), isolation_level=None if write else "")
+    if _db_path is None:  # str(None) would create a database file named "None"
+        raise RuntimeError("idleslayer.db.init() must be called before any query")
+    c = sqlite3.connect(str(_db_path), isolation_level=None if write else "DEFERRED")
     c.row_factory = sqlite3.Row
     apply_pragmas(c)
     try:

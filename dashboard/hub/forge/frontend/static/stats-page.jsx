@@ -56,7 +56,7 @@ window.ForgeUI = window.ForgeUI || {};
       <span className={`wr ${cls}`}>
         <b>{pct.toFixed(0)}%</b>
         <span className="bar" style={{ width: `${w}px` }} title={`${played} game${played === 1 ? '' : 's'}`}>
-          <i style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}></i></span>
+          <HubCharts.BarTrack className="wr-track" value={pct} max={100} tone={pct >= 50 ? 'buff' : 'nerf'} /></span>
       </span>
     );
   }
@@ -206,7 +206,7 @@ window.ForgeUI = window.ForgeUI || {};
         : 'Not enough ranked games yet to draw a line.'}</p></div>
     );
     const H = 180, L = 64, R = 16, T = 14, B = 26;
-    const ts = byGame ? pts.map((p, i) => i) : pts.map(p => Date.parse(p.at));
+    const ts = byGame ? pts.map((_, i) => i) : pts.map(p => Date.parse(p.at));
     const t0 = Math.min(...ts), t1 = Math.max(...ts) || t0 + 1;
     const lo = Math.floor((Math.min(...pts.map(p => p.v)) - 10) / 100) * 100;
     const hi = Math.ceil((Math.max(...pts.map(p => p.v)) + 10) / 100) * 100;
@@ -239,7 +239,7 @@ window.ForgeUI = window.ForgeUI || {};
           ? <React.Fragment><b>{`${tier(h)} ${h.lp ?? 0} LP`}</b>{byGame
             ? ` · after ${h.win ? 'a win' : 'a loss'} on ${h.champion}, ${day(h.at)}${h.games > 1 ? ` (shared with ${h.games - 1} other game${h.games > 2 ? 's' : ''})` : ''}`
             : ` · ${h.now ? 'now' : day(h.at)}`}</React.Fragment>
-          : `${pts.length} ${byGame ? 'games' : 'points'} since ${day(pts[0].at)}. Hover a point for its rank.`}</p>
+          : `${pts.length} ${byGame ? 'games' : 'points'} since ${day(pts[0].at)}`}</p>
       </div>
     );
   }
@@ -253,7 +253,7 @@ window.ForgeUI = window.ForgeUI || {};
   const avg = (gs, f) => { const v = gs.map(f).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 
   function Ic({ icons, kind, id, cls = '' }) {
-    const o = ((icons || {})[kind] || {})[String(id)];
+    const o = icons?.[kind]?.[String(id)];
     return o ? <img className={`ml-ic ${cls}`} src={o.u} alt={o.n} title={o.n} loading="lazy" /> : <i className={`ml-ic ${cls} none`}></i>;
   }
 
@@ -293,7 +293,7 @@ window.ForgeUI = window.ForgeUI || {};
     return (
       <div className="gd-tug">
         <span className="ml-num">{fmt(a)}</span>
-        <div><small>{label}{lead}</small><div className="gd-tbar"><i style={{ width: `${Math.round(100 * a / ((a + b) || 1))}%` }}></i></div></div>
+        <div><small>{label}{lead}</small><window.HubCharts.ShareStrip className="gd-tbar" parts={[{ label: `Your team ${label}`, value: a, tone: "accent" }, { label: `Other team ${label}`, value: b, tone: "nerf" }]} /></div>
         <span className="ml-num">{fmt(b)}</span>
       </div>
     );
@@ -305,7 +305,7 @@ window.ForgeUI = window.ForgeUI || {};
     if (!d) return <div className="gd-wait ml-dim">Loading the full game from OP.GG</div>;
     if (d.error || !(d.teams || []).length) return <div className="gd-wait ml-loss">{d.error || 'OP.GG sent no teams for this game.'}</div>;
     const ic = { ...(icons || {}) };
-    ['items', 'spells', 'runes', 'trees'].forEach(k => { ic[k] = { ...((icons || {})[k] || {}), ...((d.icons || {})[k] || {}) }; });
+    ['items', 'spells', 'runes', 'trees'].forEach(k => { ic[k] = { ...(icons?.[k] || {}), ...(d.icons?.[k] || {}) }; });
     const [A, B] = d.teams;
     const max = Math.max(1, ...d.teams.flatMap(t => t.players.map(p => p.damage || 0)));
     const side = t => (t.side === 'BLUE' ? 'Blue side' : 'Red side');
@@ -313,7 +313,7 @@ window.ForgeUI = window.ForgeUI || {};
       <div className="gd-body">
         <div className="gd-vs">
           <div className="gd-vs-h"><b className={A.win ? 'ml-win' : 'ml-loss'}>{`Your team · ${side(A)}`}</b>
-            <b className={B && B.win ? 'ml-win' : 'ml-loss'}>{B ? side(B) : ''}</b></div>
+            <b className={B?.win ? 'ml-win' : 'ml-loss'}>{B ? side(B) : ''}</b></div>
           {B ? <div className="gd-tugs">
             <Tug label="Kills" a={A.kills} b={B.kills} />
             <Tug label="Gold" a={A.gold} b={B.gold} fmt={k1} />
@@ -341,7 +341,7 @@ window.ForgeUI = window.ForgeUI || {};
                     </td>
                     <td><Kda p={p} /><span className="ml-dim ml-num">{`${kdaText(p)} · ${p.kp == null ? '–' : `${p.kp}%`}`}</span></td>
                     <td><span className="ml-num">{k1(p.damage)}</span>
-                      <div className={`gd-bar${ti ? ' red' : ''}`}><i style={{ width: `${Math.round(100 * (p.damage || 0) / max)}%` }}></i></div></td>
+                      <div className="gd-bar"><HubCharts.BarTrack className="gd-track" value={p.damage || 0} max={max} tone={ti ? 'nerf' : null} /></div></td>
                     <td className="ml-num">{k1(p.gold)}</td>
                     <td className="ml-num">{p.cs} <span className="ml-dim">{`(${p.csPerMin ?? '–'})`}</span></td>
                     <td className="ml-num">{p.wards ?? '–'}</td>

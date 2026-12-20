@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from flask import Blueprint, current_app, jsonify, redirect, request, send_from_directory
+from flask import Blueprint, current_app, jsonify, redirect, request
 
 from . import budget, herdr as herdr_mod, owners, route, store
 
@@ -53,9 +54,10 @@ def _relay_end(vault, name):
     import os
     path = Path(vault) / ".claude" / "skills" / "relay" / "relay.py"
     spec = importlib.util.spec_from_file_location("relay_cli", path)
+    assert spec is not None and spec.loader is not None  # the file is read from the vault
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    mod.my_claude = lambda: 0
+    mod.my_claude = lambda: 0  # pyright: ignore[reportAttributeAccessIssue]  (relay.py defines it, loaded by path)
     old = os.environ.get("RELAY_ROOT")
     os.environ["RELAY_ROOT"] = str(vault)
     try:
@@ -83,24 +85,62 @@ def _owner_file(vault, pid):
     return f"{hits[0][0]}/{hits[0][1].name}" if hits else None
 
 
+_CHAIN_MEMO = {}  # {path: (stamp, parsed)}; the stamp is (mtime_ns, size, ino), exact because relay.py writes via os.replace
+
+
+def _row_copy(row):
+    """Hand out a copy, so no caller can edit the memo: each leg is copied and `last` points at the copy."""
+    legs = [dict(leg) for leg in row["legs"]]
+    return {**row, "legs": legs, "last": legs[-1] if legs else None}
+
+
 def _chains(vault):
-    out = []
+    out, seen = [], set()
     for f in sorted((vault / ".handoff" / "relay").glob("*.json")):
+        seen.add(f)
+        try:
+            st = os.stat(f)
+            stamp = (st.st_mtime_ns, st.st_size, st.st_ino)  # read before the parse it guards
+        except OSError:
+            stamp = None  # no stamp: skip the memo and take the original path
+        hit = _CHAIN_MEMO.get(f)
+        if stamp is not None and hit and hit[0] == stamp:
+            out.append(_row_copy(hit[1]))
+            continue
         try:
             t = json.loads(f.read_text())
-            legs = [{"seq": l.get("seq"), "state": l.get("state"), "at": l.get("at")} for l in t.get("legs", [])]
-            out.append({"name": t.get("chain", f.stem), "state": t.get("status"), "legs": legs,
-                        "last": legs[-1] if legs else None})
+            legs = [{"seq": leg.get("seq"), "state": leg.get("state"), "at": leg.get("at")} for leg in t.get("legs", [])]
+            row = {"name": t.get("chain", f.stem), "state": t.get("status"), "legs": legs,
+                   "last": legs[-1] if legs else None}
         except (OSError, ValueError, AttributeError, TypeError):
-            continue  # one corrupt tracker never hides the rest
+            continue  # one corrupt tracker never hides the rest (and is never cached)
+        if stamp is not None:
+            _CHAIN_MEMO[f] = (stamp, row)  # one tuple assignment
+        out.append(_row_copy(row))
+    for k in [k for k in list(_CHAIN_MEMO) if k not in seen]:  # list(): another request thread may add keys meanwhile
+        _CHAIN_MEMO.pop(k, None)
     return out
+
+
+def _owner_index(vault):
+    """{pid text: ".pending/x.md"} in the order _owner_file walks: .pending then .handoff, sorted, first wins."""
+    idx = {}
+    for d in (".pending", ".handoff"):
+        for f in sorted((Path(vault) / d).glob("*.md")):
+            try:
+                text = f.read_text(errors="ignore")
+            except OSError:
+                continue
+            for p in owners.PID_RE.findall(text):
+                idx.setdefault(p, f"{d}/{f.name}")
+    return idx
 
 
 def _label(r):
     if r["kind"] == "burn":  # burn's prompt opens on its copy paths, not a title
         return "Burn job " + r["key"].rsplit(":", 1)[-1]
     first = ((r["prompt"] or "").strip().splitlines() or [""])[0]
-    return first[:80] or r["key"]
+    return first[:240] or r["key"]
 
 
 def _cancel(conn, key):
@@ -130,22 +170,24 @@ def state():
         pending = conn.execute("SELECT COUNT(*) FROM slots WHERE opened_by_conductor=1 AND pane_id IS NULL").fetchone()[0]
         held = pending + sum(1 for p in held_rows if p in live)
         pids = {pane: pid for pane, (pid, _) in owners.claude_panes(c["proc"]).items()}
-        tabs = []
+        tabs, idx = [], None  # owner index: built on the first tab that needs it, once per request
         for p in claude:
             pid, tab = p["pane_id"], p.get("tab_id")
             mine = pid in held_rows
+            if idx is None and not mine and pid in pids:
+                idx = _owner_index(c["vault"])
             tabs.append({
                 "tab_id": tab, "pane_id": pid, "title": p.get("terminal_title_stripped") or pid,
                 "opened_by": "conductor" if mine else "you", "state": p.get("agent_status"),
                 "done_marker": (Path(c["done_dir"]) / str(tab).replace(":", "_")).exists(),
-                "owner_file": held_rows[pid] if mine else (_owner_file(c["vault"], pids[pid]) if pid in pids else None),
+                "owner_file": held_rows[pid] if mine else (idx.get(str(pids[pid])) if idx is not None and pid in pids else None),
                 "ctx_tokens": route._ctx_tokens(c["ctx_dir"], p), "focused": bool(p.get("focused"))})
         rows = conn.execute("SELECT * FROM items WHERE state IN ('queued','sending','uncertain','parked') "
                             "ORDER BY id").fetchall()
         queue = [{"key": r["key"], "label": _label(r), "kind": r["kind"], "wait_s": _wait_s(r["created"], now),
-                  "reason": r["reason"]} for r in rows]
-        waiting = [q["wait_s"] for q, r in zip(queue, rows) if r["state"] != "parked" and q["wait_s"] is not None]
-        cap = int(store.get_setting(conn, "cap", 5))
+                  "reason": r["reason"], "parked": r["state"] == "parked"} for r in rows]
+        waiting = [q["wait_s"] for q, r in zip(queue, rows, strict=True) if r["state"] != "parked" and q["wait_s"] is not None]
+        cap = int(store.get_setting(conn, "cap", budget.CAP))
         return jsonify({
             "enabled": store.get_setting(conn, "enabled", "1") == "1", "cap": cap,
             "new_tabs": store.get_setting(conn, "new_tabs", "1") == "1",

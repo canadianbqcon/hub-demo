@@ -31,7 +31,12 @@ READY_TO_ASSIGN = "Inflow: Ready to Assign"
 
 # Bank wording for a payment to a credit card: "PAYMENT TO CHASE CARD ENDING IN 0000",
 # "CITI CARD ONLINE PAYMENT", "DISCOVER E-PAYMENT". Venmo / Zelle payments do not match.
-_CARD_PAYMENT = re.compile(r"payment to \w+ card|card (?:online )?payment|\be-?payment\b|autopay", re.I)
+# The last alternative is a bounced payment coming back ("Returned Mobile ACH Payment"):
+# it undoes a card payment, so it is no more spend than the payment was. The fee that
+# comes with it ("RETURNED PAYMENT FEE") is real spend and must not match.
+_CARD_PAYMENT = re.compile(
+    r"payment to \w+ card|card (?:online )?payment|\be-?payment\b|autopay"
+    r"|\breturned\b.*\bpayment\b(?!\s*fee)", re.I)
 
 # Payees that look recurring but aren't subscriptions
 _NOISE = re.compile(
@@ -200,6 +205,12 @@ def _is_monthly(dates: list[str]) -> bool:
     return 25 <= (sum(gaps) / len(gaps)) <= 45
 
 
+def first_date() -> str | None:
+    """The oldest live transaction date. Months before it have no spending record, which is not zero spending."""
+    with _conn() as c:
+        return c.execute("SELECT MIN(date) FROM txn WHERE deleted = 0").fetchone()[0]
+
+
 def fetch_subscriptions(
     budget_id: str = "last-used", lookback_days: int = 90
 ) -> list[dict]:
@@ -283,6 +294,7 @@ def fetch_transactions(
 def fetch_spend(
     since_date: str | None = None,
     budget_id: str = "last-used",
+    net_refunds: bool = False,
 ) -> list[dict]:
     """Every non-transfer outflow across all accounts, oldest first.
 
@@ -290,8 +302,19 @@ def fetch_spend(
     category). Transfers, inflows and the Ready to Assign opening balance are
     dropped.
 
-    Each dict: {id, date, category, amount, payee}. `amount` is positive dollars.
+    `net_refunds=True` also returns each categorized inflow (a refund or a
+    statement credit: eBay, Apple, the Sapphire hotel credit) as a NEGATIVE
+    amount in its category, so a sum is what he actually spent. Uncategorized
+    inflows (card-side payment rows, transfers not yet linked) never count.
+    The budget's spend rate needs this; without it the 2026-11-24 rate counted
+    a refunded $118.67 YNAB renewal and two refunded eBay orders as spending.
+
+    Each dict: {id, date, category, amount, payee}. `amount` is positive dollars,
+    or negative for a netted refund.
     """
+    # ponytail: off by default because spending.py's subscription finder reads the
+    # newest charge per category and would take a refund for a price; turn it on
+    # there once that finder skips negative rows.
     if since_date is None:
         since_date = _days_ago(180)
     try:
@@ -300,6 +323,13 @@ def fetch_spend(
             payee = (t.get("payee_name") or "").strip()
             for leg in (t["subtransactions"] or [t]):
                 if leg is t and t.get("transfer_account_id"):
+                    continue
+                cat = (leg.get("category_name") or "").strip()
+                if leg["amount"] > 0 and net_refunds and cat not in (
+                        "", "Uncategorized", READY_TO_ASSIGN):
+                    out.append({"id": leg["id"], "date": t["date"], "category": cat,
+                                "amount": -round(leg["amount"] / 1000.0, 2),
+                                "payee": (leg.get("payee_name") or "").strip() or payee})
                     continue
                 if leg["amount"] >= 0:
                     continue
@@ -482,6 +512,39 @@ def fetch_card_payments(
         return []
 
 
+def fetch_unsynced_card_credits() -> list[dict]:
+    """Card payments the bank has applied but SimpleFIN has not sent as a row yet.
+
+    Citi drops a payment from the reported balance days before the transaction
+    reaches the feed (2026-11-24: $41 off the balance, no row after three syncs).
+    The gap between the bank's balance and the book's own rows is that money.
+    Pending charges stay out of the ledger side, or one the bank has not counted
+    yet would read as a credit; pending credits stay in, so a pending payment row
+    is not counted twice. Same dict shape as fetch_card_payments.
+    ponytail: an unsynced refund also reads as a payment; rare, and it clears
+    on the next sync that brings the real row.
+    """
+    try:
+        with _conn() as c:
+            rows = c.execute(
+                "SELECT a.name, a.balance_cents, a.balance_at, ("
+                " SELECT COALESCE(SUM(amount_cents), 0) FROM txn"
+                " WHERE account_id = a.id AND deleted = 0 AND (pending = 0 OR amount_cents > 0)"
+                ") AS ledger FROM account a"
+                " WHERE a.type = 'credit' AND a.closed = 0 AND a.balance_cents IS NOT NULL"
+            ).fetchall()
+        return [
+            {"id": f"unsynced:{r['name']}", "date": r["balance_at"][:10], "card": r["name"],
+             "amount": round((r["balance_cents"] - r["ledger"]) / 100.0, 2),
+             "payee": "bank balance, row not synced yet", "memo": "", "kind": "payment",
+             "source": ""}
+            for r in rows if r["balance_cents"] - r["ledger"] >= 100 and r["balance_at"]
+        ]
+    except Exception:
+        logger.exception("fetch_unsynced_card_credits failed")
+        return []
+
+
 def is_pending_hold(txn: dict) -> bool:
     """True if this row is a pending card authorization, not a posted charge."""
     return bool(txn.get("pending"))
@@ -493,7 +556,8 @@ def fetch_unreviewed(
 ) -> list[dict]:
     """Rows that need attention: unapproved OR uncategorized OR memo-blank.
 
-    Transfers are excluded. Pending rows are included, flagged `pending`, but
+    Transfers surface for approval and memo only: they carry no category, since
+    they are not spend. Pending rows are included, flagged `pending`, but
     never ask for approval. A split row counts as categorized. Both inflow and
     outflow surface; `direction` distinguishes them.
 
@@ -507,14 +571,13 @@ def fetch_unreviewed(
     try:
         results = []
         for t in _load(since_date):
-            if t.get("transfer_account_id"):
-                continue
+            transfer = bool(t.get("transfer_account_id"))
             pending = is_pending_hold(t)
             split = bool(t["subtransactions"])
             needs = []
             if not t["approved"] and not pending:
                 needs.append("approval")
-            if not t["category_id"] and not split:
+            if not t["category_id"] and not split and not transfer:
                 needs.append("category")
             if not (t["memo"] or "").strip():
                 needs.append("memo")
@@ -564,10 +627,12 @@ def find_superseded_holds(
     by no more than TIP_MAX_RATIO (the gratuity case). The exact pass runs to
     completion first so a fuzzy tip match can never steal a hold an exact match
     needed. Each hold is consumed by at most one charge, charges oldest-first.
+    **Split** covers the reverse of exact: one hold that posted as 2 or 3 charges
+    (split shipments). It is reported here only, so the sync never folds one.
     A charge must be a bank-fed or YNAB-imported row, not a transfer.
 
     Each dict: {id, date, payee, amount_str, memo, covered_by, confidence}.
-    ``confidence`` is ``"exact"`` or ``"tip"``; a tip match is inferred from a
+    ``confidence`` is ``"exact"``, ``"split"`` or ``"tip"``; a tip match is inferred from a
     ratio, so callers must surface it as the weaker claim it is.
     """
     if since_date is None:
@@ -575,6 +640,10 @@ def find_superseded_holds(
     try:
         with _conn() as c:
             pairs = _match_holds(c, since_date)
+            splits = _split_matches(c, since_date, pairs)
+        split_ids = {h["uid"] for h, _, _ in splits}
+        # an exact sum beats a tip ratio, so a split claim drops the tip guess for that hold
+        found = [(h, [chg], conf) for h, chg, conf in pairs if h["uid"] not in split_ids] + splits
         out = [
             {
                 "id": h["uid"],
@@ -582,10 +651,11 @@ def find_superseded_holds(
                 "payee": (h["payee_name"] or "").strip(),
                 "amount_str": f"${abs(h['amount_cents']) / 100.0:.2f}",
                 "memo": h["memo"] or "",
-                "covered_by": f"{chg['date']} ${abs(chg['amount_cents']) / 100.0:.2f}",
+                "covered_by": " + ".join(
+                    f"{x['date']} ${abs(x['amount_cents']) / 100.0:.2f}" for x in charges),
                 "confidence": conf,
             }
-            for h, chg, conf in pairs
+            for h, charges, conf in found
         ]
         out.sort(key=lambda x: x["date"])
         return out
@@ -599,7 +669,7 @@ def find_superseded_holds(
 # xfer: counterparts convert_to_transfer inserts are never a charge.
 _MATCH_SQL = """
 SELECT t.id AS rid, t.uid, t.account_id, t.date, t.amount_cents, t.payee_id, t.pending,
-       t.category_id, t.memo, t.approved,
+       t.category_id, t.memo, t.approved, t.first_seen_at,
        COALESCE(p.name, NULLIF(t.raw_description, ''), '') AS payee_name
 FROM txn t LEFT JOIN payee p ON p.id = t.payee_id
 WHERE t.deleted = 0 AND t.date >= ? AND t.transfer_account_id IS NULL
@@ -636,19 +706,43 @@ def _match_holds(c: sqlite3.Connection, since: str,
     return pairs
 
 
+def _split_matches(c: sqlite3.Connection, since: str,
+                   pairs: list[tuple[dict, dict, str]]) -> list[tuple[dict, list[dict], str]]:
+    """(hold, [charges], "split") for a hold that 2 or 3 same-merchant charges sum to.
+    Skips holds and charges an exact pair already used."""
+    exact = [(h, chg) for h, chg, conf in pairs if conf == "exact"]
+    used = {r["uid"] for pair in exact for r in pair}
+    rows = [dict(r) for r in c.execute(_MATCH_SQL, (since,))]
+    charges = sorted((r for r in rows if not is_pending_hold(r) and r["uid"] not in used),
+                     key=lambda r: r["date"])
+    out = []
+    for h in (r for r in rows if is_pending_hold(r) and r["uid"] not in used):
+        pool = [x for x in charges if x["uid"] not in used
+                and _candidate_holds(x, [h], set()) and same_payee(h, x)]
+        combo = next((cm for size in (2, 3) for cm in combinations(pool, size)
+                      if sum(x["amount_cents"] for x in cm) == h["amount_cents"]), None)
+        if combo:
+            used.update(x["uid"] for x in combo)
+            out.append((h, list(combo), "split"))
+    return out
+
+
 def _candidate_holds(chg: dict, holds: list[dict], consumed: set[str]) -> list[dict]:
     """Unconsumed holds this charge could plausibly settle.
 
-    Same account and same sign are required. Payee is compared only when both
-    rows have a resolved payee_id: a bank description changes between pending
-    and posted ("PENDING ..." prefixes), so descriptions are never compared.
+    Same account and same sign are required, and the two rows must not name
+    different merchants. A charge the book already had before the hold first
+    appeared is an earlier purchase, not its settlement (2026-12-13: a $10.88
+    Supercell charge claimed a later $10.88 Apple hold).
     """
     return [
         h for h in holds
         if h["uid"] not in consumed
         and h["account_id"] == chg["account_id"]
         and h["amount_cents"] * chg["amount_cents"] > 0
-        and (not h["payee_id"] or not chg["payee_id"] or h["payee_id"] == chg["payee_id"])
+        and not _other_merchant(h, chg)
+        and not (h.get("first_seen_at") and chg.get("first_seen_at")
+                 and chg["first_seen_at"] < h["first_seen_at"])
         # A hold carries the tap/auth date; the posted charge carries the
         # bank's post date, one to two days later (Chase CSV, 2026-09-03).
         # So a charge never predates its own hold. The old -1 tolerance
@@ -667,8 +761,22 @@ def same_payee(a: dict, b: dict) -> bool:
     like "PENDING" or "POS" ignored)."""
     if a["payee_id"] and b["payee_id"]:
         return a["payee_id"] == b["payee_id"]
-    words = lambda r: set(_WORD.findall((r["payee_name"] or "").lower())) - _BANK_WORDS  # noqa: E731
-    return bool(words(a) & words(b))
+    return bool(_words(a) & _words(b))
+
+
+def _words(r: dict) -> set[str]:
+    return set(_WORD.findall((r["payee_name"] or "").lower())) - _BANK_WORDS
+
+
+def _other_merchant(a: dict, b: dict) -> bool:
+    """Do two rows positively name different merchants? A row with no usable
+    word names nobody. "Citi Bike" and "CITIBIKE NYC" are one: a word of either
+    name found inside the other, spaces dropped, is enough."""
+    if a["payee_id"] and b["payee_id"]:
+        return a["payee_id"] != b["payee_id"]
+    wa, wb = _words(a), _words(b)
+    flat = lambda r: re.sub(r"[^a-z]", "", (r["payee_name"] or "").lower())  # noqa: E731
+    return bool(wa and wb) and not (any(w in flat(b) for w in wa) or any(w in flat(a) for w in wb))
 
 
 def _find_exact_combo(pool: list[dict], chg: dict) -> tuple | None:
@@ -686,9 +794,16 @@ def _find_exact_combo(pool: list[dict], chg: dict) -> tuple | None:
 
 
 def _best_tip_match(chg: dict, holds: list[dict], consumed: set[str]) -> dict | None:
-    """The single hold the charge exceeds by the smallest ratio within TIP_MAX_RATIO."""
+    """The single hold the charge exceeds by the smallest ratio within TIP_MAX_RATIO.
+
+    The hold must name the charge's merchant: a ratio band alone let a $15.46
+    restaurant charge claim a $15.29 Uber hold when neither row had a payee id
+    (2026-11-24).
+    """
     best = None
     for h in _candidate_holds(chg, holds, consumed):
+        if not same_payee(h, chg):
+            continue
         ratio = abs(chg["amount_cents"]) / abs(h["amount_cents"])
         if 1.0 < ratio <= TIP_MAX_RATIO and (best is None or ratio < best[0]):
             best = (ratio, h)

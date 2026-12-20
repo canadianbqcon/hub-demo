@@ -246,14 +246,60 @@ def set_constraint_check(cid):
 # ── Orders — every purchase and where it is ───────────────────────────────────
 
 
+def _with_charges(orders: list[dict]) -> list[dict]:
+    """Attach the book charge to each order (purchases/charges.py, read only)."""
+    from finances import book
+    from . import charges
+
+    found = charges.match_all(orders, book._path())
+    for o in orders:
+        o["charge"] = found.get(o["id"])
+    return orders
+
+
 @bp.route("/api/orders", methods=["GET"])
 def list_orders():
-    return jsonify(db.list_orders())
+    from datetime import date
+
+    from notify.sources import ORDER_OPEN, order_trouble, unmatched_trouble
+
+    orders = _with_charges(db.list_orders())
+    today = date.today()
+    for o in orders:  # the bell's own rule, so the card goes red exactly when the bell rings
+        found = order_trouble(o, today) if o["ship_status"] in ORDER_OPEN else []
+        o["trouble"] = [{"kind": k, "title": t, "body": b} for k, t, b in found + unmatched_trouble(o)]
+    return jsonify(orders)
+
+
+@bp.route("/api/orders/<int:oid>/charges", methods=["GET"])
+def order_charges(oid):
+    """The Change control's choices for one order."""
+    from finances import book
+    from . import charges
+
+    orders = db.list_orders()
+    order = next((o for o in orders if o["id"] == oid), None)
+    if order is None:
+        return jsonify({"error": "not found"}), 404
+    try:
+        return jsonify(charges.choices(order, orders, book._path()))
+    except Exception as e:
+        logger.warning("charge choices unavailable: %s", e)
+        return jsonify({"error": "book unavailable"}), 503
+
+
+# A cleared field arrives as null; every other orders column is TEXT NOT NULL.
+_ORDER_NULLABLE = {"decision_id", "total", "return_days", "delivery_lat", "delivery_lng", "charge_uid"}
+
+
+def _order_body() -> dict:
+    data = request.get_json(force=True, silent=True) or {}
+    return {k: "" if v is None and k not in _ORDER_NULLABLE else v for k, v in data.items()}
 
 
 @bp.route("/api/orders", methods=["POST"])
 def create_order():
-    data = request.get_json(force=True, silent=True) or {}
+    data = _order_body()
     if not (data.get("item") or "").strip():
         return jsonify({"error": "item required"}), 400
     return jsonify(db.create_order(data)), 201
@@ -261,9 +307,16 @@ def create_order():
 
 @bp.route("/api/orders/<int:oid>", methods=["PATCH"])
 def patch_order(oid):
-    data = request.get_json(force=True, silent=True) or {}
+    data = _order_body()
+    uid = data.get("charge_uid")
+    if uid and any(o["charge_uid"] == uid and o["id"] != oid for o in db.list_orders()):
+        return jsonify({"error": "another order already holds that charge"}), 409
     updated = db.update_order(oid, data)
-    return jsonify(updated) if updated else (jsonify({"error": "not found"}), 404)
+    if not updated:
+        return jsonify({"error": "not found"}), 404
+    orders = _with_charges(db.list_orders())
+    updated["charge"] = next((o["charge"] for o in orders if o["id"] == oid), None)
+    return jsonify(updated)
 
 
 @bp.route("/api/orders/<int:oid>", methods=["DELETE"])
@@ -287,6 +340,8 @@ def scan_orders():
     except Exception as e:  # a Gmail hiccup is a message in the UI, not a 500 page
         logger.exception("order mail scan failed")
         return jsonify({"error": str(e)}), 502
+    if report.get("busy"):
+        return jsonify(report), 409
     return (jsonify(report), 502) if report.get("error") else jsonify(report)
 
 

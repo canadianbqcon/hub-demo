@@ -84,7 +84,9 @@ function Pip({ label, one, booked, total }) {
 
 function Card({ trip, today }) {
   const nights = nightCount(trip);
-  const next = nextUp(trip, today);
+  // a finished trip has no "first up": the line answers nothing there
+  const over = trip.end_date && trip.end_date < today;
+  const next = over ? null : nextUp(trip, today);
   const nextTime = next ? T.fmtClock(T.parseClock(next.scheduled_time)) : "";
   const name = String(trip.name || "untitled").replace(/\s+trip$/i, "");
   const where = String(trip.destination || "");
@@ -183,6 +185,8 @@ function Body() {
             <span className="past-caret">{"›"}</span> past · {past.length}</button>
           <div id="pastList"><HubCollapse open={open}>{past.map((t) => <Node key={t.id} trip={t} today={today} isNext={false} />)}</HubCollapse></div>
         </>}
+        {/* the phone dock has no room for these two words, so they sit under the list there (Hub only: a crew viewer has a key) */}
+        {!window.TRIP_VIEWER && <div className="phone-links hub-text-act"><a className="hub-link-chip" href="/trips/crew">crew</a><a className="hub-link-chip" href="/trips/research">research</a></div>}
       </div>
     );
   }
@@ -193,7 +197,97 @@ function Body() {
   return <div className="spine-loading">loading trips…</div>;
 }
 
+/* Welcome page (save to home): guest on a phone browser only, until Continue is tapped. */
+const SEEN = "qt.welcome.seen";
+const store = {
+  get() { try { return localStorage.getItem(SEEN); } catch (e) { return null; } },
+  set() { try { localStorage.setItem(SEEN, "1"); } catch (e) {} },
+};
+function welcomeWanted() {
+  try {
+    const mm = (q) => !!(window.matchMedia && window.matchMedia(q).matches);
+    return document.body.classList.contains("guest") && mm("(pointer: coarse)") && mm("(max-width: 600px)")
+      && !mm("(display-mode: standalone)") && navigator.standalone !== true && !store.get();
+  } catch (e) { return false; }
+}
+const SV = { fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round" };
+const Glyph = ({ children, w = 20 }) => <svg className="sx-g" viewBox="0 0 24 24" width={w} height={w} aria-hidden="true">{children}</svg>;
+const G = {
+  more: <Glyph><circle cx="12" cy="12" r="9.2" {...SV} /><circle cx="7.8" cy="12" r="1.15" fill="currentColor" /><circle cx="12" cy="12" r="1.15" fill="currentColor" /><circle cx="16.2" cy="12" r="1.15" fill="currentColor" /></Glyph>,
+  kebab: <Glyph><circle cx="12" cy="5.6" r="1.4" fill="currentColor" /><circle cx="12" cy="12" r="1.4" fill="currentColor" /><circle cx="12" cy="18.4" r="1.4" fill="currentColor" /></Glyph>,
+  book: <Glyph><path d="M12 6.6C10.2 5.1 7.5 4.5 4.2 4.8v13.2c3.3-.3 6 .3 7.8 1.8 1.8-1.5 4.5-2.1 7.8-1.8V4.8c-3.3-.3-6 .3-7.8 1.8Z M12 6.6v13.2" {...SV} /></Glyph>,
+  star: <Glyph><path d="m12 3.9 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8Z" {...SV} /></Glyph>,
+  share: <Glyph><path d="M8.4 9.6H7.2a1.8 1.8 0 0 0-1.8 1.8v7.2a1.8 1.8 0 0 0 1.8 1.8h9.6a1.8 1.8 0 0 0 1.8-1.8v-7.2a1.8 1.8 0 0 0-1.8-1.8h-1.2 M12 3.6v10.2 M8.7 6.9 12 3.6l3.3 3.3" {...SV} /></Glyph>,
+  add: <Glyph><rect x="4.2" y="4.2" width="15.6" height="15.6" rx="4" {...SV} /><path d="M12 8.4v7.2 M8.4 12h7.2" {...SV} /></Glyph>,
+  toggle: <Glyph><rect x="3" y="7.2" width="18" height="9.6" rx="4.8" {...SV} /><circle cx="16.2" cy="12" r="3" fill="currentColor" /></Glyph>,
+  install: <Glyph w={18}><rect x="6.6" y="2.4" width="10.8" height="19.2" rx="2.4" {...SV} /><path d="M12 7.8v6 M9.6 11.6 12 14l2.4-2.4 M10.2 18.6h3.6" {...SV} /></Glyph>,
+};
+const APPLE = {
+  book: [[G.more, <>Tap <b>•••</b> next to the address</>], [G.book, <>Tap <b>Add Bookmark</b>, then <b>Save</b></>]],
+  home: [[G.more, <>Tap <b>•••</b>, then <b>Share</b></>], [G.add, <>Tap <b>Add to Home Screen</b></>], [G.toggle, <>Leave <b>Open as Web App</b> on, tap <b>Add</b></>]],
+};
+const ANDROID = {
+  book: [[G.kebab, <>Tap <b>⋮</b> at the top right</>], [G.star, <>Tap the <b>star</b></>]],
+  home: [[G.kebab, <>Tap <b>⋮</b> at the top right</>], [G.add, <>Tap <b>Add to home screen</b> or <b>Install app</b></>]],
+};
+
+function Steps({ rows }) {
+  return (
+    <ol className="sx-steps">
+      {rows.map(([g, t], i) => <li key={i}><span className="sx-n">{i + 1}</span><span className="sx-key">{g}</span><span className="sx-t">{t}</span></li>)}
+    </ol>
+  );
+}
+
+function Welcome() {
+  const [open, setOpen] = useState(welcomeWanted);
+  const [tab, setTab] = useState("book");
+  const android = /Android/i.test(navigator.userAgent);
+  // Android home tab: Install button while a prompt event is held; menu steps once it is used, dismissed or absent
+  const [, bump] = useState(0);
+  useEffect(() => {
+    // the head script stored the event first (its listener is older); this only redraws on a late one
+    const f = () => bump((n) => n + 1);
+    window.addEventListener("beforeinstallprompt", f);
+    return () => window.removeEventListener("beforeinstallprompt", f);
+  }, []);
+  if (!open) return null;
+  const install = () => {
+    const ev = window.__qtInstall;
+    window.__qtInstall = null;   // a prompt event fires once
+    bump((n) => n + 1);
+    if (!ev) return;
+    ev.prompt();
+    Promise.resolve(ev.userChoice).then(() => bump((n) => n + 1), () => bump((n) => n + 1));
+  };
+  const rows = (android ? ANDROID : APPLE)[tab];
+  const showInstall = android && tab === "home" && !!window.__qtInstall;
+  return (
+    <div className="hub-modal-scrim sx sx-f">
+      <div className="sx-full">
+        <section className="hub-card sx-card sx-welcome" role="dialog" aria-label="Welcome to Rivera Trips">
+          <div className="sx-hero">
+            <span className="sx-app" style={{ "--sz": "72px" }}><img src="/static/assets/apple-touch-icon.png" alt="" /></span>
+            <h2 className="sx-big">Rivera Trips</h2>
+            <p className="sx-sub">Keep the board one tap away, so the link never gets lost in your texts.</p>
+          </div>
+          <div className="hub-tabs hub-tabs--segmented sx-tabs" role="tablist">
+            <button type="button" className="hub-tab" role="tab" aria-selected={tab === "book"} onClick={() => setTab("book")}>Bookmark</button>
+            <button type="button" className="hub-tab" role="tab" aria-selected={tab === "home"} onClick={() => setTab("home")}>Home screen app</button>
+          </div>
+          {showInstall
+            ? <div className="sx-inst"><button type="button" className="hub-btn hub-btn--accent sx-go" onClick={install}>{G.install}<span>Install</span></button>
+                <p className="sx-note">Chrome adds Rivera Trips to your home screen.</p></div>
+            : <Steps rows={rows} />}
+          {!android && tab === "home" && <p className="sx-note">These steps are for Safari. The new icon asks for your code once more.</p>}
+          <button type="button" className="hub-btn sx-wide" onClick={() => { store.set(); setOpen(false); }}>Continue to the board</button>
+        </section>
+      </div>
+    </div>
+  );
+}
+
 const host = document.getElementById("landing");
 host.textContent = "";  // the template's static copy is only the load fallback
-ReactDOM.createRoot(host).render(<Boundary><Body /></Boundary>);
+ReactDOM.createRoot(host).render(<Boundary><Welcome /><Body /></Boundary>);
 })();

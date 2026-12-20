@@ -126,12 +126,96 @@
   // by hand-editing a markdown table nobody opens.
 
   // "asked for" is the distinction the markdown could not carry: an unrequested
-  // debt is not a slow payer, it is a message he never sent.
-  const OWED_ACTS = [
-    { act: "request", label: "ask",   when: r => r.status === "open" && r.dir !== -1 },
-    { act: "open",    label: "unask", when: r => r.status === "requested" && r.dir !== -1 },
-    { act: "paid",    label: "paid",  when: r => r.status !== "paid" },
+  // debt is not a slow payer, it is a message he never sent. So a person's lines are grouped by it,
+  // and the group a line sits in is its status (no tag on the line).
+  const OWED_GROUPS = [
+    { k: "never", t: "Never asked", f: l => l.dir !== -1 && l.status !== "requested" },
+    { k: "asked", t: "Asked", f: l => l.dir !== -1 && l.status === "requested" },
+    { k: "out", t: "You owe them", f: l => l.dir === -1 },
   ];
+  const owedSum = ls => Math.round(ls.reduce((t, l) => t + l.due, 0) * 100) / 100;
+  const OWED_DAY = 864e5;
+  // days since the oldest money-in line, the "how long has this sat" read in the people list
+  const owedAge = p => {
+    const iso = p.lines.filter(l => l.dir !== -1 && l.incurred).map(l => l.incurred).sort()[0];
+    if (!iso) return null;
+    const t = new Date(); t.setHours(0, 0, 0, 0);
+    return Math.max(0, Math.round((t - new Date(`${iso}T00:00:00`)) / OWED_DAY));
+  };
+  // the line's full story for its hover title: one line on screen, the rest here
+  const owedTip = l => [l.what,
+    l.grp ? `Event: ${l.grp}` : "",
+    l.paid_out != null && Math.abs(l.paid_out - l.amount) > 0.005 ? `Share of ${moneyC(l.paid_out)}` : "",
+    l.paid_in > 0.005 ? `${moneyC(l.paid_in)} of ${moneyC(l.amount)} paid` : "",
+    l.note || ""].filter(Boolean).join("\n");
+
+  // per-line icons (stroke, currentColor)
+  const OWED_ICON = { ask: "M4 12l16-8-6 16-3-7z", paid: "M5 12.5l4.5 4.5L19 7", edit: "M4 20h4L19 9l-4-4L4 16z",
+    del: "M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12", more: "M6 12h.01M12 12h.01M18 12h.01", close: "M7 7l10 10M17 7L7 17",
+    undo: "M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3" };
+  // text: the label is shown beside the icon (the opened action set), not only in the tooltip
+  const OwedIb = ({ k, label, onClick, act, extra, text }) => (
+    <button type="button" className={`hub-btn owed-ib is-${k}${text ? " has-text" : ""}${text && k === "ask" ? " hub-btn--accent" : ""}`} aria-label={text ? null : label} title={text ? null : label}
+            data-act={act} onClick={onClick} {...(extra || {})}>
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor"
+           strokeWidth={k === "more" ? 3.2 : 1.9} strokeLinecap="round" strokeLinejoin="round"><path d={OWED_ICON[k]} /></svg>
+      {text ? <span>{label}</span> : null}
+    </button>);
+
+  // One debt, one line: date | what | amount | one button. The button opens in place into the
+  // line's actions (his note on the Workbench pick, 2026-11-26: "make all the buttons collapse into
+  // one button and expand into a set of buttons"). Edit turns the line into inputs; Enter saves,
+  // Escape cancels.
+  function OwedRow({ r, open, setOpen, ops }) {
+    const [ed, setEd] = useState(null);
+    const neg = r.dir === -1;
+    const close = () => setOpen(null);
+    if (ed) {
+      const set = k => e => { const v = e.target.value; setEd(o => Object.assign({}, o, { [k]: v })); };
+      const save = () => {
+        const amt = Number(ed.amount);
+        if (!ed.what.trim() || !(amt > 0)) { ops.err("a line needs a what and an amount above zero."); return; }
+        ops.patch(r.id, { what: ed.what.trim(), amount: amt, incurred: ed.incurred || null });
+        setEd(null);
+      };
+      const key = e => { if (e.key === "Enter") save(); if (e.key === "Escape") setEd(null); };
+      return (
+        <li className="owed-line is-edit" data-id={r.id}>
+          <input className="owed-in" type="date" value={ed.incurred} onChange={set("incurred")} onKeyDown={key} aria-label="Date" />
+          <input className="owed-in" value={ed.what} onChange={set("what")} onKeyDown={key} autoFocus aria-label="What" />
+          <input className="owed-in is-num" type="number" step="0.01" min="0" value={ed.amount} onChange={set("amount")} onKeyDown={key} aria-label="Amount" />
+          <span className="owed-acts"><OwedIb k="paid" label="Save" act="save" onClick={save} />
+            <OwedIb k="close" label="Cancel" act="cancel" onClick={() => setEd(null)} /></span>
+        </li>);
+    }
+    const go = fn => ev => { fn(ev); close(); };
+    return (
+      <li className={`owed-line${open ? " is-open" : ""}`} data-id={r.id} title={owedTip(r)}
+          onKeyDown={e => { if (open && e.key === "Escape") close(); }}>
+        <span className="owed-when">{owedDate(r.incurred) || "no date"}</span>
+        <span className="owed-what">{r.what}</span>
+        <span className={`owed-amt${neg ? " is-neg" : ""}`}>{moneyC(neg ? -r.due : r.due)}</span>
+        <span className="owed-acts">
+          {/* always mounted so it can open and close with motion; closed it is hidden (visibility), out of tab order */}
+          <span className="owed-set" role="group" aria-label={`Actions for ${r.what}`}><span className="owed-set-in">
+            {neg ? null : <OwedIb k="ask" act="request" text label={r.status === "requested" ? "Ask again on Venmo" : "Ask on Venmo"}
+                                  onClick={go(ev => ops.act(ev, r.id, "request"))} />}
+            {r.status === "requested" ? <OwedIb k="undo" act="open" text label="Back to never asked" onClick={go(ev => ops.act(ev, r.id, "open"))} /> : null}
+            <OwedIb k="paid" act="paid" text label="Mark paid" onClick={go(ev => ops.act(ev, r.id, "paid"))} />
+            <OwedIb k="edit" act="edit" text label="Edit" onClick={go(() => setEd({ what: r.what, amount: String(r.amount), incurred: r.incurred || "" }))} />
+            <OwedIb k="del" act="delete" text label="Delete" onClick={ev => { ops.del(ev, r.id); close(); }} />
+          </span></span>
+          {/* both glyphs drawn, cross-faded and turned by CSS, so the dots become the cross instead of swapping */}
+          <button type="button" className="hub-btn owed-ib is-toggle" aria-label={open ? "Close actions" : `Actions for ${r.what}`}
+                  title={open ? "Close actions" : `Actions for ${r.what}`} data-act="more" aria-expanded={open}
+                  onClick={() => setOpen(open ? null : r.id)}>
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor"
+                 strokeLinecap="round" strokeLinejoin="round">
+              <path className="g-more" d={OWED_ICON.more} strokeWidth={3.2} /><path className="g-close" d={OWED_ICON.close} strokeWidth={1.9} /></svg>
+          </button>
+        </span>
+      </li>);
+  }
 
   const BLANK_OWED = { person: "", what: "", amount: "", incurred: "", paid_out: "", grp: "", note: "" };
 
@@ -185,43 +269,68 @@
 
   // Live "$X of $Y selected", so a payment that does not add up to the lines
   // picked is visible before it is applied rather than after.
+  // A matched payment sits at the top of that person's pane; one with no open debt under its name
+  // stays in the money in band.
   function PayCard({ p, owedErr, reload }) {
     const [picked, setPicked] = useState(() => new Set((p.candidates || []).filter(l => l.suggested).map(l => l.id)));
     const cands = p.candidates || [];
-    let sum = 0;
-    cands.forEach(l => { if (picked.has(l.id)) sum += l.due; });
-    const off = sum < p.amount - 0.005;  // money left with no line to land on
-    // Short is fine now (it deducts, oldest line first); say what stays open.
-    const sumText = !sum ? "" : sum > p.amount + 0.005
-      ? `${moneyC(p.amount)} toward ${moneyC(sum)} · ${moneyC(sum - p.amount)} stays open`
-      : `${moneyC(sum)} of ${moneyC(p.amount)}`;
+    const sum = owedSum(cands.filter(l => picked.has(l.id)));
+    // What is still free on this payment: less than its amount once a reopened line handed some back.
+    const left = p.left ?? p.amount;
+    const even = Math.abs(sum - left) < 0.005;
+    // Short is fine (it deducts, in tick order). Lead with which way it is off, then what that leaves.
+    const msg = !cands.length ? "no open debt under this name" : !sum ? "tick the lines this covers"
+      : even ? "covers exactly" : sum > left
+        ? <React.Fragment><b>{`Payment ${moneyC(sum - left)} short`}</b>{` · ${moneyC(sum - left)} stays owed`}</React.Fragment>
+        : <React.Fragment><b>{`Payment ${moneyC(left - sum)} over`}</b>{` · ${moneyC(left - sum)} stays unassigned`}</React.Fragment>;
     return (
       <article className="owed-pay" data-pid={p.id}>
         <header className="owed-pay-head">
-          <span className="owed-pay-who">{p.matched_person
-            ? p.matched_person
-            : <React.Fragment>{p.person} <span className="cat-tag">no open debt under this name</span></React.Fragment>}</span>
-          <span className="owed-pay-amt">{moneyC(p.amount)}</span>
+          <div><span className="owed-pay-tag">Payment in</span>
+            <b className="owed-pay-who">{p.matched_person || p.person}</b>
+            <span className="owed-pay-meta">{`${owedDate(p.received)} · ${p.method}${p.note ? ` · “${p.note}”` : ""}`}</span></div>
+          <b className="owed-pay-amt">{moneyC(left)}{left < p.amount - 0.005 ? <span className="owed-pay-meta">{` left of ${moneyC(p.amount)}`}</span> : null}</b>
         </header>
-        <div className="owed-pay-meta">{`${owedDate(p.received)} · ${p.method}${p.note ? ` · “${p.note}”` : ""}`}</div>
-        {cands.length ? <div className="owed-picks">{cands.map(l => (
-          <label className="owed-pick" key={l.id}><input type="checkbox" value={l.id} checked={picked.has(l.id)}
+        {cands.length ? <ul className="owed-picks">{cands.map(l => {
+          const on = picked.has(l.id);
+          return <li key={l.id}><label className={`owed-pick${on ? " is-on" : ""}`}><input type="checkbox" value={l.id} checked={on}
             onChange={() => setPicked(prev => { const n = new Set(prev); n.has(l.id) ? n.delete(l.id) : n.add(l.id); return n; })} />
+            <span className="owed-when">{owedDate(l.incurred) || "no date"}</span>
             <span className="owed-pick-what">{l.what}</span>
-            <span className="owed-pick-amt">{moneyC(l.due)}</span></label>))}</div> : null}
+            <span className="owed-pick-amt">{moneyC(l.due)}</span></label></li>;
+        })}</ul> : null}
         <footer className="owed-pay-foot">
-          <span className={`owed-pay-sum${off && sum > 0 ? " is-off" : ""}`}>{sumText}</span>
-          {cands.length ? <button type="button" data-pay="apply" onClick={() => {
-            const ids = cands.filter(l => picked.has(l.id)).map(l => Number(l.id));
-            if (!ids.length) { owedErr("tick the lines this payment covers first."); return; }
-            postJSON(`/finances/api/owed/payments/${p.id}/apply`, { owed_ids: ids }).then(reload);
-          }}>apply to these</button> : null}
-          <button type="button" data-pay="ignore"
-                  onClick={() => postJSON(`/finances/api/owed/payments/${p.id}`, { status: "ignored" }, "PATCH").then(reload)}>not a repayment</button>
+          <span className="owed-pay-sum">{cands.length ? <b>{`${moneyC(sum)} of ${moneyC(left)}`}</b> : null}
+            <span className={!cands.length || (sum && !even) ? "is-off" : ""}>{msg}</span></span>
+          <span className="owed-pay-btns">
+            <button type="button" className="hub-btn" data-pay="ignore"
+                    onClick={() => postJSON(`/finances/api/owed/payments/${p.id}`, { status: "ignored" }, "PATCH").then(reload)}>Not a repayment</button>
+            {cands.length ? <button type="button" className="hub-btn hub-btn--accent" data-pay="apply" disabled={!picked.size} onClick={() => {
+              const ids = cands.filter(l => picked.has(l.id)).map(l => Number(l.id));
+              if (!ids.length) { owedErr("tick the lines this payment covers first."); return; }
+              postJSON(`/finances/api/owed/payments/${p.id}/apply`, { owed_ids: ids }).then(reload);
+            }}>{`Apply to ${plural(picked.size, "line")}`}</button> : null}
+          </span>
         </footer>
       </article>
     );
   }
+
+  // The picked person survives a reload of the page for the session (a name, not line ids).
+  // ponytail: in-memory fallback when sessionStorage throws; lost on full reload only.
+  const OWED_OPEN_KEY = "fin.owed.open";
+  let owedOpenMem = [];
+  function readOwedOpen() {
+    try {
+      const v = JSON.parse(sessionStorage.getItem(OWED_OPEN_KEY) || "[]");
+      return Array.isArray(v) ? v.filter(x => typeof x === "string") : [];
+    } catch { return owedOpenMem.slice(); }
+  }
+  function writeOwedOpen(list) {
+    owedOpenMem = list.slice();
+    try { sessionStorage.setItem(OWED_OPEN_KEY, JSON.stringify(list)); } catch { /* memory copy above */ }
+  }
+  const OwedCaret = ({ o }) => <span className={`hub-band-caret${o ? " is-open" : ""}`}><svg className="fin-h-g" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></span>;
 
   function OwedPanel({ active }) {
     const [d, setD] = useState(null);
@@ -232,8 +341,49 @@
     const [form, setForm] = useState(BLANK_OWED);
     const [scanning, setScanning] = useState(false);
     const [incOpen, setIncOpen] = useState(false);
-    const O = useRef({ loaded: false, touched: false, data: null, loadSeq: 0 }).current;
+    const [sel, setSelRaw] = useState(() => readOwedOpen()[0] || null);   // the picked person
+    const [rowOpen, setRowOpen] = useState(null);  // the one line whose actions are open
+    const [narrow, setNarrow] = useState(() => window.innerWidth < 760);
+    const [secOpen, setSecOpen] = useState({ unassigned: false, settled: false, payments: false });
+    const O = useRef({ loaded: false, touched: false, data: null, loadSeq: 0, focus: null }).current;
     const personRef = useRef(null);
+    const rootRef = useRef(null);
+    const splitRef = useRef(null);
+
+    const setSel = name => { setSelRaw(name); setRowOpen(null); writeOwedOpen(name ? [name] : []); };
+    const toggleSec = k => setSecOpen(prev => Object.assign({}, prev, { [k]: !prev[k] }));
+
+    // List beside pane needs about 760px of its own width (a 20rem list plus a pane that still fits
+    // date, what, amount and the open action set); under that the picked person opens under its row.
+    // Sized off the panel, not the window, so the half-snapped browser gets the same call.
+    useEffect(() => {
+      const el = splitRef.current;
+      if (!el || !window.ResizeObserver) return;
+      const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < 760));
+      ro.observe(el);
+      return () => ro.disconnect();
+    }, [!!d]);
+
+    // After an action the line (or the whole person) may be gone and the old focus with it:
+    // land on that person's row in the list, or the next person's (and pick them) when they left.
+    useEffect(() => {
+      const f = O.focus;
+      if (!f || !rootRef.current) return;
+      O.focus = null;
+      const find = k => [...rootRef.current.querySelectorAll("[data-band]")].find(b => b.dataset.band === k);
+      let el = find(f.key);
+      if (!el) {
+        const i = f.order.indexOf(f.key);
+        for (let j = i + 1; j < f.order.length && !el; j++) el = find(f.order[j]);
+        for (let j = i - 1; j >= 0 && !el; j--) el = find(f.order[j]);
+        if (el?.dataset.person && !narrow) setSel(el.dataset.person);
+      }
+      if (el) el.focus();
+    }, [seq]);
+    const keepFocus = ev => {
+      const k = ev.currentTarget.closest("[data-bandkey]")?.dataset.bandkey;
+      if (k) O.focus = { key: k, order: (O.data?.people || []).map(p => p.person) };
+    };
 
     const owedErr = (msg, ok) => setErr({ text: msg || "", ok: !!ok, hidden: !msg });
 
@@ -247,6 +397,10 @@
         setSeq(s => s + 1);
         // Open on its own only while the queue is short enough to act on in one look.
         const inc = data.incoming || [];
+        // A payment waiting on a match opens its person on the first read of the session.
+        const waiting = inc.find(p => p.matched_person);
+        if (!O.picked && waiting && !readOwedOpen().length) setSel(waiting.matched_person);
+        O.picked = true;
         if (!O.touched) setIncOpen(inc.length > 0 && inc.length <= 3);
       }).catch(e => {
         console.error("[owed] fetch failed", e);
@@ -319,10 +473,12 @@
       const line = ev.currentTarget.closest(".owed-line, tr");
       const what = line ? line.querySelector(".owed-what, td:nth-child(2)").textContent.trim() : "this line";
       if (!window.confirm(`Delete "${what}"? Marking it paid keeps the record; deleting does not.`)) return;
+      keepFocus(ev);
       fetch(`/finances/api/owed/${id}`, { method: "DELETE" }).then(loadOwed).catch(e => console.error("[owed] delete failed", e));
     }
 
-    function act(_ev, id, a) {
+    function act(ev, id, a) {
+      keepFocus(ev);
       if (a === "request") {
         const line = O.data.people.flatMap(p => p.lines).find(l => String(l.id) === String(id));
         owedAsk([Number(id)], line ? line.person : "");
@@ -331,30 +487,92 @@
       owedPatch(id, { status: a });
     }
 
-    function OwedLine(r) {
-      const acts = OWED_ACTS.filter(a => a.when(r));
-      // paid_out is only worth printing when the debt is a share of something bigger ,
-      // "owes $100.00" alone loses that he laid out $200.00 for it.
-      const sharePart = (r.paid_out != null && Math.abs(r.paid_out - r.amount) > 0.005);
-      const part = r.paid_in > 0.005;
-      const neg = r.dir === -1;  // he owes them: a Venmo request sent to him
+    const ops = { act, del, err: owedErr, patch: (id, body) => owedPatch(id, body) };
+
+    // The picked person: name and net, the three-way split, the whole-balance asks, any payment
+    // waiting to be matched to them, then their lines grouped by status.
+    function personDetail(p) {
+      const ins = p.lines.filter(l => l.dir !== -1);
+      const never = owedSum(ins.filter(l => l.status !== "requested"));
+      const asked = owedSum(ins.filter(l => l.status === "requested"));
+      const out = owedSum(p.lines.filter(l => l.dir === -1));
+      const stat = (k, label, v) => (
+        <div className={`owed-stat is-${k}${v ? "" : " is-zero"}`} key={k}><span>{label}</span><b>{v ? moneyC(v) : "none"}</b></div>);
+      const handle = d.handles[p.person];
       return (
-        <li className={`owed-line${r.status === "requested" ? " is-asked" : ""}${neg ? " is-neg" : ""}`} data-id={r.id} key={`${r.id}:${seq}`}>
-          <span className="owed-when">{owedDate(r.incurred) || "\u2014"}</span>
-          <span className="owed-what">{r.what}
-            {sharePart ? <React.Fragment>{" "}<span className="owed-share">{`of ${moneyC(r.paid_out)}`}</span></React.Fragment> : null}
-            {part ? <React.Fragment>{" "}<span className="owed-share">{`· ${moneyC(r.paid_in)} of ${moneyC(r.amount)} paid`}</span></React.Fragment> : null}
-            {r.grp ? <React.Fragment>{" "}<span className="cat-tag">{r.grp}</span></React.Fragment> : null}
-            {r.status === "requested" ? <React.Fragment>{" "}<span className="cat-tag">asked</span></React.Fragment> : null}
-            {r.note ? <OwedNote>{r.note}</OwedNote> : null}</span>
-          <span className="owed-amt">{moneyC(neg ? -r.due : r.due)}</span>
-          <span className="owed-acts">{acts.map(a => (
-            <button type="button" data-act={a.act} data-id={r.id} key={a.act} onClick={ev => act(ev, r.id, a.act)}>{a.label}</button>))}
-            <button type="button" className="owed-del" data-act="delete" data-id={r.id} aria-label="delete"
-                    onClick={ev => del(ev, r.id)}>&times;</button>
-          </span>
-        </li>
-      );
+        <div className="owed-detail" data-bandkey={p.person} data-person={p.person}>
+          {(d.incoming || []).filter(x => x.matched_person === p.person).map(x =>
+            <PayCard p={x} owedErr={owedErr} reload={loadOwed} key={`${x.id}:${seq}`} />)}
+          <div className="owed-dhead">
+            <div className="owed-dname"><h3>{p.person}</h3>{handle ? <span className="owed-handle">@{handle}</span> : null}</div>
+            <div className="owed-dnet"><span>{p.total < 0 ? "you owe, net" : "owes you, net"}</span>
+              <b className={`owed-person-total${p.total < 0 ? " is-neg" : ""}`}>{moneyC(Math.abs(p.total))}</b></div>
+          </div>
+          <div className="owed-stats">{stat("never", "Never asked", never)}{stat("asked", "Asked", asked)}{stat("out", "You owe", out)}</div>
+          {ins.length ? <div className="owed-person-acts">
+            <button type="button" className="hub-btn" data-ask-person={p.person} onClick={() => askPerson(p.person, false)}>Ask for all</button>
+            <button type="button" className="hub-btn" data-zelle-person={p.person} onClick={() => askPerson(p.person, true)}>Zelle memo</button>
+          </div> : null}
+          {OWED_GROUPS.map(g => {
+            const ls = p.lines.filter(g.f);
+            if (!ls.length) return null;
+            return (
+              <div className={`owed-grp is-${g.k}`} key={g.k}>
+                <h4><span>{`${g.t} · ${ls.length}`}</span><b>{moneyC(g.k === "out" ? -owedSum(ls) : owedSum(ls))}</b></h4>
+                <ul className="owed-lines">{ls.map(r => <OwedRow r={r} key={`${r.id}:${seq}`} open={rowOpen === r.id} setOpen={setRowOpen} ops={ops} />)}</ul>
+              </div>);
+          })}
+          {payHistory(p)}
+        </div>);
+    }
+
+    // What this person has paid back (mark 193504 #5): every payment received that settled one of their
+    // lines (or names them), plus lines marked paid by hand with no payment behind them. Newest first.
+    function payHistory(p) {
+      const name = p.person.trim().toLowerCase();
+      const settled = d.settled.filter(r => r.person === p.person);
+      const ids = new Set([...p.lines, ...settled].map(r => r.id));
+      const pays = (d.payments || []).filter(x => x.status !== "ignored"
+        && ((x.lines || []).some(l => ids.has(l.owed_id)) || (x.person || "").trim().toLowerCase() === name));
+      const viaPay = new Set(pays.flatMap(x => (x.lines || []).map(l => l.owed_id)));
+      // One row per debt, not per transfer (mark 232846 #1): a debt paid in full is one row however many
+      // payments it took (dated by the last); a debt still partly owed shows each piece as partial.
+      const byId = new Map([...p.lines, ...settled].map(r => [r.id, r]));
+      const parts = new Map();
+      pays.forEach(x => (x.lines || []).forEach(l => {
+        if (!parts.has(l.owed_id)) parts.set(l.owed_id, { what: l.what, ps: [] });
+        parts.get(l.owed_id).ps.push({ pid: x.id, when: x.received, amt: l.amount, how: x.method, note: x.note });
+      }));
+      const itemRows = [...parts].flatMap(([oid, it]) => {
+        const r = byId.get(oid);
+        const done = !r || r.status === "paid" || r.due <= 0.005;
+        if (!done) return it.ps.map(s => ({ ...s, k: `i${oid}p${s.pid}`, what: it.what, part: "partial",
+          tip: [`${moneyC(s.amt)} of ${moneyC(r.amount)}, ${moneyC(r.due)} still owed`, s.note && `“${s.note}”`].filter(Boolean).join(" · ") }));
+        const ps = [...it.ps].sort((a, b) => (a.when || "").localeCompare(b.when || ""));
+        return [{ k: `i${oid}`, what: it.what, when: ps[ps.length - 1].when, amt: ps.reduce((t, s) => t + s.amt, 0),
+          how: [...new Set(ps.map(s => s.how))].join(", ") + (ps.length > 1 ? ` · ${ps.length} payments` : ""),
+          note: ps.map(s => s.note).filter(Boolean).join(" / ") }];
+      });
+      const rows = [
+        ...itemRows,
+        ...pays.filter(x => (x.lines || []).length ? x.left > 0.005 : true).map(x => ({ k: `p${x.id}`, when: x.received,
+          amt: (x.lines || []).length ? x.left : x.amount, how: x.method, note: x.note,
+          what: (x.lines || []).length ? "left over, not matched to a line" : x.note || "payment, not matched to a line" })),
+        ...settled.filter(r => !viaPay.has(r.id)).map(r => ({ k: `s${r.id}`, when: r.settled, amt: r.paid_in || r.amount,
+          how: r.method || "marked paid", what: r.what })),
+      ].sort((a, b) => (b.when || "").localeCompare(a.when || "") || a.what.localeCompare(b.what));
+      if (!rows.length) return null;
+      return (
+        <div className="owed-grp is-paid" key="paid">
+          <h4><span>{`Payment history · ${rows.length}`}</span><b>{moneyC(rows.reduce((t, r) => t + r.amt, 0))}</b></h4>
+          <ul className="owed-lines">{rows.map(r => (
+            <li className="owed-line is-hist" key={r.k} title={r.tip || (r.note ? `“${r.note}”` : undefined)}>
+              <span className="owed-when">{owedDate(r.when) || "date unknown"}</span>
+              <span className="owed-what"><span>{r.what}</span>{r.part ? <span className="owed-part">{r.part}</span> : null}<span className="owed-how">{r.how}</span></span>
+              <span className="owed-amt">{moneyC(r.amt)}</span>
+              <span className="owed-hist-pad" aria-hidden="true" />
+            </li>))}</ul>
+        </div>);
     }
 
     function sendHandles(rows) {
@@ -420,62 +638,79 @@
     const pays = d ? (d.payments || []) : [];
     const peopleNames = d ? [...new Set([...d.people, ...d.settled.map(r => ({ person: r.person }))].map(p => p.person))] : [];
 
+    // One band: a native toggle (caret + title) with the row's actions as its siblings, never inside it.
+    const bandEl = b => (
+      <div className={`owed-band hub-band${b.open ? " is-open" : ""}`} id={b.rootId} data-person={b.person} data-bandkey={b.key} key={b.key}>
+        <div className="hub-band-row owed-band-row">
+          <button type="button" className="hub-band-toggle" aria-expanded={b.open}
+                  aria-controls={b.id || `${b.rootId}-body`} data-band={b.key} onClick={b.onToggle}>
+            <OwedCaret o={b.open} />{b.title}
+          </button>
+          {b.extras}
+        </div>
+        <div className="hub-band-body owed-band-body" id={b.id || `${b.rootId}-body`} hidden={!b.open}>{b.body}</div>
+      </div>
+    );
+
     return (
-      <div className="owed-main fin-panel" role="tabpanel" id="panel-owed" aria-labelledby="tab-owed" tabIndex={0} hidden={!active}>
+      <div className="owed-main fin-panel" role="tabpanel" id="panel-owed" aria-labelledby="tab-owed" tabIndex={0} hidden={!active} ref={rootRef}>
 
         <div className={`hub-error${err.ok ? " is-ok" : ""}`} id="owed-error" aria-live="polite" hidden={err.hidden}>{err.text}</div>
 
-        {/* ─── TOTALS: outstanding split by whether he has actually asked ─── */}
-        <section className="totals" id="owed-totals">
-          {[["outstanding", "outstanding"], ["requested", "asked for"], ["recovered", "paid back"], ["you_owe", "you owe"]].map(([scope, title]) => (
-            <div className="total-card" data-scope={scope} key={scope}>
-              <h3>{title}</h3>
-              <div className="figs">{fig ? <React.Fragment>
-                <span className="net">{fig[scope][0]}</span>
-                {fig[scope][1] ? <span className="sub">{fig[scope][1]}</span> : null}
-                {fig[scope][2] ? <span className="sub">{fig[scope][2]}</span> : null}
-              </React.Fragment> : null}</div>
-            </div>))}
+        {/* ─── HEADLINE: outstanding leads, the other three sit beside it as a quiet
+            readout; wears Debt's .debt-stats card (Workbench set owed-headline-figures) ─── */}
+        <section className="debt-stats" id="owed-totals">
+          <div className="dx-lead" data-k="outstanding">
+            <h3>Outstanding</h3>
+            <div className="dx-big hub-stat-v">{t ? moneyC(t.outstanding) : "--"}</div>
+            {t ? <div className="dx-sub">{[fig.outstanding[1], fig.outstanding[2]].filter(Boolean).join(" · ")}</div> : null}
+            {t ? <div className="dx-sub">{`net ${moneyC(t.net)} after what you owe`}</div> : null}
+          </div>
+          <dl className="dx-rd">
+            {[["requested", "Asked for"], ["recovered", "Paid back"], ["you_owe", "You owe"]].map(([k, label]) => (
+              <div className="dx-p" data-k={k} key={k}>
+                <dt>{label}</dt><dd className="hub-stat-v">{t ? fig[k][0] : "--"}</dd>
+              </div>))}
+          </dl>
         </section>
+
 
         {/* ─── MONEY IN: arrivals read out of Venmo and Zelle notification email.
             Nothing here settles itself unless the payment note carried the tag
             the request button wrote and the amount matched to the cent; the rest
             waits for a click, because a payment applied to the wrong debt is
-            indistinguishable from a debt that was paid. ─── */}
-        <section className="periods" id="owed-incoming-sec">
-          <div className="periods-head">
-            <h3>money in</h3>
-            <button id="owed-scan" type="button" disabled={scanning} onClick={scan}>{scanning ? "reading…" : "check email"}</button>
-          </div>
-          {/* Collapsed once the queue is more than a glance: this sits above the
-              debt list, and a back-scan of a few months of already-settled
-              history would otherwise push what he actually owes off the screen. */}
-          <details id="owed-incoming-det" open={incOpen}
-                   onToggle={e => { O.touched = true; setIncOpen(e.currentTarget.open); }}>
-            <summary>
-              <span className="pw-caret"></span>
-              <span id="owed-incoming-note">{d ? (inc.length
+            indistinguishable from a debt that was paid. Open on its own only while
+            the queue is short enough to act on in one look. ─── */}
+        <div id="owed-incoming-sec">
+          {bandEl({
+            key: "#incoming", rootId: "owed-incoming-det", open: incOpen,
+            onToggle: () => { O.touched = true; setIncOpen(o => !o); },
+            title: <React.Fragment><b className="owed-band-name">money in</b>
+              <span className="pay-note" id="owed-incoming-note">{d ? (inc.length
                 ? `${plural(inc.length, "payment")} waiting · ${moneyC(inc.reduce((s, p) => s + p.amount, 0))}`
-                : "nothing waiting") : ""}</span>
-            </summary>
-            <div className="owed-incoming" id="owed-incoming">{d ? (inc.length
-              ? inc.map(p => <PayCard p={p} owedErr={owedErr} reload={loadOwed} key={`${p.id}:${seq}`} />)
-              : <p className="by-source-empty">nothing waiting &mdash; every payment that has landed is matched.</p>) : null}</div>
-          </details>
-        </section>
+                : "nothing waiting") : ""}</span></React.Fragment>,
+            extras: <button id="owed-scan" type="button" className="hub-btn owed-band-act" disabled={scanning} onClick={scan}>{scanning ? "reading…" : "check email"}</button>,
+            // a payment with a person to match sits in that person's pane; this lists where, plus the ones with no open debt
+            body: <div className="owed-incoming" id="owed-incoming">{d ? (inc.length
+              ? inc.map(p => p.matched_person
+                ? <div className="owed-inc-row" key={`${p.id}:${seq}`}><span>{`${p.matched_person} · ${moneyC(p.amount)}`}</span>
+                    <button type="button" className="hub-btn" onClick={() => setSel(p.matched_person)}>Show</button></div>
+                : <PayCard p={p} owedErr={owedErr} reload={loadOwed} key={`${p.id}:${seq}`} />)
+              : <p className="by-source-empty">nothing waiting</p>) : null}</div>,
+          })}
+        </div>
 
-        {/* ─── WHO OWES WHAT: one card per person, biggest balance first ─── */}
+        {/* ─── WHO OWES WHAT: one band per person, biggest balance first ─── */}
         <section className="periods">
           <div className="periods-head">
             <h3>who owes what</h3>
-            <button id="owed-handles-toggle" type="button" aria-expanded={hOpen} aria-controls="owed-handles-wrap"
+            <button id="owed-handles-toggle" type="button" className="hub-btn" aria-expanded={hOpen} aria-controls="owed-handles-wrap"
                     onClick={() => {
                       const next = !hOpen;
                       setHOpen(next);
                       if (next) setTimeout(() => { const i = document.querySelector("#owed-handles-wrap input"); if (i) i.focus(); }, 0);
                     }}>venmo handles</button>
-            <button id="owed-add-toggle" type="button" aria-expanded={addOpen} aria-controls="owed-add-wrap"
+            <button id="owed-add-toggle" type="button" className="hub-btn" aria-expanded={addOpen} aria-controls="owed-add-wrap"
                     onClick={() => {
                       const next = !addOpen;
                       setAddOpen(next);
@@ -535,104 +770,113 @@
            </div>
           </div>
 
-          <div className="owed-people" id="owed-people">{d ? (d.people.length
-            ? d.people.map(p => (
-              <article className="owed-person" key={`${p.person}:${seq}`}>
-                <header className="owed-person-head">
-                  <h4>{p.person}</h4>
-                  {d.handles[p.person] ? <span className="owed-handle">@{d.handles[p.person]}</span> : null}
-                  <span className={`owed-person-total${p.total < 0 ? " is-neg" : ""}`}>{moneyC(p.total)}</span>
-                  {p.lines.some(l => l.dir !== -1)
-                    ? <span className="owed-person-acts">
-                        <button type="button" data-ask-person={p.person} onClick={() => askPerson(p.person, false)}>ask for all</button>
-                        <button type="button" data-zelle-person={p.person} onClick={() => askPerson(p.person, true)}>zelle memo</button>
-                      </span>
-                    : null}
-                </header>
-                <ul className="owed-lines">{p.lines.map(OwedLine)}</ul>
-              </article>))
+          {/* People list beside the picked person's pane (Workbench fin-owed-look, "Row actions",
+              2026-11-26). Under 760px of panel the pane is dropped and the person opens under its row. */}
+          <div className={`owed-people${narrow ? " is-narrow" : ""}`} id="owed-people" ref={splitRef}>{d ? (d.people.length
+            ? (() => {
+                const names = d.people.map(p => p.person);
+                const cur = names.includes(sel) ? sel : (narrow ? null : names[0]);
+                const pay = new Set((d.incoming || []).map(x => x.matched_person).filter(Boolean));
+                const curP = d.people.find(p => p.person === cur);
+                return <React.Fragment>
+                  <ul className="owed-list" aria-label="People">{d.people.map(p => {
+                    const on = p.person === cur;
+                    const ins = p.lines.filter(l => l.dir !== -1);
+                    const age = owedAge(p);
+                    return (
+                      <li className={`hub-band owed-li${on ? " is-on" : ""}`} key={p.person} data-person={p.person}>
+                        <button type="button" className="hub-band-row owed-prow" data-band={p.person} data-person={p.person}
+                                {...(narrow ? { "aria-expanded": on } : { "aria-pressed": on })}
+                                onClick={() => setSel(on && narrow ? null : p.person)}>
+                          <span className="owed-who"><b>{p.person}</b>
+                            <span>{`${age == null ? "nothing waiting" : `${age}d waiting`} · ${plural(p.lines.length, "line")}`}</span></span>
+                          <span className="owed-flags">
+                            {pay.has(p.person) ? <span className="is-pay">payment in</span> : null}
+                            {ins.some(l => l.status !== "requested") ? <span className="is-never">never asked</span> : null}
+                            {ins.some(l => l.status === "requested") ? <span className="is-asked">asked</span> : null}
+                          </span>
+                          <b className={`owed-person-total${p.total < 0 ? " is-neg" : ""}`}>{moneyC(p.total)}</b>
+                        </button>
+                        {on && narrow ? <div className="owed-inline">{personDetail(p)}</div> : null}
+                      </li>);
+                  })}</ul>
+                  {narrow ? null : <aside className="owed-pane">{curP ? personDetail(curP) : null}</aside>}
+                </React.Fragment>;
+              })()
             : <p className="by-source-empty">nothing open either way.</p>) : null}</div>
         </section>
 
         {/* ─── GROUP FRONTS: one expense, several debtors; the total nobody owes alone ─── */}
-        <section className="by-source" id="owed-groups" hidden={!d?.groups.length}>
+        <section className="by-source owed-groups-sec" hidden={!d?.groups.length}>
           <h3>group fronts</h3>
-          <ul>{d ? d.groups.map(g => (
-            <li key={g.grp}><span className="src-name">{g.grp}</span>
-              <span className="src-figs">{`${moneyC(g.total)} · ${plural(g.people, "share")}`}</span></li>)) : null}</ul>
+          <div className="hub-rank owed-rank" id="owed-groups">{d ? d.groups.map((g, i) => (
+            <div className="hub-rank-row owed-rank-row" key={g.grp}>
+              <span className="hub-rank-n">{i + 1}</span>
+              <span className="hub-rank-label"><b>{g.grp}</b><small>{plural(g.people, "share")}</small></span>
+              <b className="owed-rank-total">{moneyC(g.total)}</b>
+            </div>)) : null}</div>
         </section>
 
         {/* ─── UNASSIGNED: real money out with no confirmed debtor. Kept, not
             deleted: dropping these is how they were forgotten the first time. ─── */}
-        <section className="periods" id="owed-unassigned-sec" hidden={!d?.unassigned.length}>
-          <details>
-            <summary>
-              <span className="pw-caret"></span>
-              <span>unassigned</span>
-              <span className="pay-note">money out with no confirmed debtor</span>
-            </summary>
-            <table id="owed-unassigned-table">
+        <div id="owed-unassigned-sec" hidden={!d?.unassigned.length}>
+          {bandEl({
+            key: "#unassigned", rootId: "owed-unassigned", open: secOpen.unassigned, onToggle: () => toggleSec("unassigned"),
+            title: <React.Fragment><b className="owed-band-name">unassigned</b><span className="pay-note">money out with no confirmed debtor</span></React.Fragment>,
+            body: <table id="owed-unassigned-table">
               <thead><tr><th>date</th><th>what</th><th>who</th><th>amount</th><th></th></tr></thead>
               <tbody>{d ? d.unassigned.map(r => (
-                <tr key={`${r.id}:${seq}`}><td>{owedDate(r.incurred) || "\u2014"}</td>
+                <tr key={`${r.id}:${seq}`}><td>{owedDate(r.incurred) || "—"}</td>
                   <td>{r.what}{r.note ? <OwedNote>{r.note}</OwedNote> : null}</td>
-                  <td>{r.person === "unassigned" ? "\u2014" : r.person}</td>
+                  <td>{r.person === "unassigned" ? "—" : r.person}</td>
                   <td>{moneyC(r.amount)}</td>
                   <td className="owed-acts"><button type="button" data-act="open" data-id={r.id} onClick={ev => act(ev, r.id, "open")}>claim</button>
                     <button type="button" className="owed-del" data-act="delete" data-id={r.id} aria-label="delete"
                             onClick={ev => del(ev, r.id)}>&times;</button></td></tr>)) : null}</tbody>
-            </table>
-          </details>
-        </section>
+            </table>,
+          })}
+        </div>
 
         {/* ─── SETTLED: the paid-back log ─── */}
-        <section className="periods">
-          <details id="owed-settled">
-            <summary>
-              <span className="pw-caret"></span>
-              <span>settled</span>
-              <span className="pay-note" id="owed-settled-note">{d ? (d.settled.length ? `${plural(d.settled.length, "line")} · ${moneyC(t.recovered)}` : "nothing yet") : ""}</span>
-            </summary>
-            <table id="owed-settled-table">
-              <thead><tr><th>paid</th><th>who</th><th>what</th><th>amount</th><th></th></tr></thead>
-              <tbody>{d ? d.settled.map(r => (
-                <tr key={`${r.id}:${seq}`}><td>{owedDate(r.settled) || "date unknown"}</td>
-                  <td>{r.person}</td>
-                  <td>{r.what}{r.method ? <React.Fragment>{" "}<span className="cat-tag">{r.method}</span></React.Fragment> : null}</td>
-                  <td>{moneyC(r.amount)}</td>
-                  <td className="owed-acts"><button type="button" data-act="open" data-id={r.id} onClick={ev => act(ev, r.id, "open")}>reopen</button></td></tr>)) : null}</tbody>
-            </table>
-          </details>
-        </section>
+        {bandEl({
+          key: "#settled", rootId: "owed-settled", open: secOpen.settled, onToggle: () => toggleSec("settled"),
+          title: <React.Fragment><b className="owed-band-name">settled</b>
+            <span className="pay-note" id="owed-settled-note">{d ? (d.settled.length ? `${plural(d.settled.length, "line")} · ${moneyC(t.recovered)}` : "nothing yet") : ""}</span></React.Fragment>,
+          body: <table id="owed-settled-table">
+            <thead><tr><th>paid</th><th>who</th><th>what</th><th>amount</th><th></th></tr></thead>
+            <tbody>{d ? d.settled.map(r => (
+              <tr key={`${r.id}:${seq}`}><td>{owedDate(r.settled) || "date unknown"}</td>
+                <td>{r.person}</td>
+                <td>{r.what}{r.method ? <React.Fragment>{" "}<span className="cat-tag">{r.method}</span></React.Fragment> : null}</td>
+                <td>{moneyC(r.amount)}</td>
+                <td className="owed-acts"><button type="button" data-act="open" data-id={r.id} onClick={ev => act(ev, r.id, "open")}>reopen</button></td></tr>)) : null}</tbody>
+          </table>,
+        })}
 
         {/* ─── PAYMENTS RECEIVED: every transfer that actually landed, whether or
             not it has been matched to a debt. The settled table above is debts
             closed; this one is money in the door. ─── */}
-        <section className="periods">
-          <details id="owed-payments">
-            <summary>
-              <span className="pw-caret"></span>
-              <span>payments received</span>
-              <span className="pay-note" id="owed-payments-note">{d ? (pays.length
-                ? `${plural(pays.length, "payment")} · ${moneyC(pays.reduce((s, p) => s + p.amount, 0))}`
-                : "nothing recorded yet") : ""}</span>
-            </summary>
-            <table id="owed-payments-table">
-              <thead><tr><th>date</th><th>who</th><th>note</th><th>amount</th><th>how</th><th></th></tr></thead>
-              <tbody>{pays.map(p => (
-                <tr key={`${p.id}:${seq}`}><td>{owedDate(p.received)}</td>
-                  <td>{p.person}</td>
-                  <td>{p.note || ""}{p.status === "ignored" ? <React.Fragment>{" "}<span className="cat-tag">not a repayment</span></React.Fragment> : null}
-                    {p.lines?.length ? <OwedNote>{p.lines.map(l => `${l.what} (${moneyC(l.amount)})`).join(", ")}</OwedNote> : null}</td>
-                  <td>{moneyC(p.amount)}</td>
-                  <td><span className="cat-tag">{p.method}</span></td>
-                  <td className="owed-acts">
-                    {p.status === "applied" ? <button type="button" data-unapply={p.id}
-                      onClick={() => postJSON(`/finances/api/owed/payments/${p.id}/apply`, {}, "DELETE").then(loadOwed)}>undo</button> : null}
-                  </td></tr>))}</tbody>
-            </table>
-          </details>
-        </section>
+        {bandEl({
+          key: "#payments", rootId: "owed-payments", open: secOpen.payments, onToggle: () => toggleSec("payments"),
+          title: <React.Fragment><b className="owed-band-name">payments received</b>
+            <span className="pay-note" id="owed-payments-note">{d ? (pays.length
+              ? `${plural(pays.length, "payment")} · ${moneyC(pays.reduce((s, p) => s + p.amount, 0))}`
+              : "nothing recorded yet") : ""}</span></React.Fragment>,
+          body: <table id="owed-payments-table">
+            <thead><tr><th>date</th><th>who</th><th>note</th><th>amount</th><th>how</th><th></th></tr></thead>
+            <tbody>{pays.map(p => (
+              <tr key={`${p.id}:${seq}`}><td>{owedDate(p.received)}</td>
+                <td>{p.person}</td>
+                <td>{p.note || ""}{p.status === "ignored" ? <React.Fragment>{" "}<span className="cat-tag">not a repayment</span></React.Fragment> : null}
+                  {p.lines?.length ? <OwedNote>{p.lines.map(l => `${l.what} (${moneyC(l.amount)})`).join(", ")}</OwedNote> : null}</td>
+                <td>{moneyC(p.amount)}</td>
+                <td><span className="cat-tag">{p.method}</span></td>
+                <td className="owed-acts">
+                  {p.lines?.length ? <button type="button" data-unapply={p.id}
+                    onClick={() => postJSON(`/finances/api/owed/payments/${p.id}/apply`, {}, "DELETE").then(loadOwed)}>undo</button> : null}
+                </td></tr>))}</tbody>
+          </table>,
+        })}
 
       </div>
     );

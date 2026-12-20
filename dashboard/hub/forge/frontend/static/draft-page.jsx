@@ -48,7 +48,7 @@ window.ForgeUI = window.ForgeUI || {};
 
   /* ── archetype on a seat: closed chip, and the seat opened in place ───── */
 
-  const WHY = { yours: 'your pick', items: 'from items', keystone: 'your keystone', heuristic: 'heuristic', 'most-played': 'most-played' };
+  const WHY = { yours: 'your pick', items: 'from items', keystone: 'your keystone', set: 'your set', heuristic: 'heuristic', 'most-played': 'most-played' };
   const WHY_TONE = { yours: ' mine', items: ' items' };
   const WHY_NOTE = { 'api-miss': 'coachless: API miss', absent: 'coachless: none in this role', unbaked: 'coachless: not baked' };
 
@@ -99,7 +99,7 @@ window.ForgeUI = window.ForgeUI || {};
     const cur = a.list[a.index ?? 0];
     const name = id => x.items[String(id)]?.n || id;
     const path = arch => (arch.path || []).length
-      ? 'then ' + arch.path.map(p => `${p.items.slice((arch.core || []).length).map(name).join(' + ')} (${p.games.toLocaleString()})`).join(', ')
+      ? `then ${arch.path.map(p => `${p.items.slice((arch.core || []).length).map(name).join(' + ')} (${p.games.toLocaleString()})`).join(', ')}`
       : 'no third item reading';
     const ks = x.R[String(cur.keystone)]?.name || cur.keystone;
     const q = a.identity;
@@ -290,15 +290,16 @@ window.ForgeUI = window.ForgeUI || {};
       <div className="card" id="build">
         {build.set ? <div className="note">{steps.some(s => s.source === 'set')
           ? `Items swapped in from your set ${build.set.name}.`
-          : `No counter swaps from ${build.set.name}: this draft is not skewed enough to give up a damage item.`}</div> : null}
+          : `No counter swaps from ${build.set.name}`}</div> : null}
         {steps.map(s => {
           const it = items[String(s.itemId)];
           return (
             <div className={s.thin ? 'step thin' : 'step'} key={`${s.slot}-${s.itemId}`}>
               {it ? <img src={it.u} alt="" /> : <span></span>}
               <div>
-                <div className="n">{it ? it.n : s.itemId}</div>
-                <div className="why">{s.why}</div>
+                <div className="n"><span className="no">{s.slot}</span>{it ? it.n : s.itemId}</div>
+                {/* the repeated "Next in the Mino order" line is the numbering now */}
+                {s.why && !s.why.startsWith("Next in the Mino") ? <div className="why">{s.why}</div> : null}
                 {s.counter?.why?.length ? <div className="why">{`Counters: ${s.counter.why.join('; ')}.`}</div> : null}
                 {s.replaced && !s.replaced.damage ? <div className="why">{`Score ${s.counter.score} vs ${s.replaced.score} for ${items[String(s.replaced.itemId)]?.n || s.replaced.itemId}.`}</div> : null}
               </div>
@@ -408,8 +409,8 @@ window.ForgeUI = window.ForgeUI || {};
         {(r.secondary || []).map(id => row(id, tree(id)))}
         <div className="rune"><span></span><div><div><span className="n">Shards</span>
           <span className="t">{shardNames}</span></div></div></div>
-        {(build.skipped || []).map((s, i) => <div className="note" key={i}>{`Skipped ${s.rule}: ${s.why}`}</div>)}
-        <div className="note">Typed in by hand in the client; nothing is pushed to it.</div>
+        {(build.skipped || []).map((s, i) => <div className="note" key={i}>{`Skipped ${s.rule}`}</div>)}
+        <div className="note">Manual entry</div>
       </div>
     );
   }
@@ -475,10 +476,10 @@ window.ForgeUI = window.ForgeUI || {};
     const top = t.scale || Math.max(Math.abs(t.a), Math.abs(t.e)) || 1;
     return (
       <div className={`tr${t.gap ? ' gap' : ''}`} data-trait={t.name}>
-        <span className="bar l"><i style={{ width: `${Math.min(100, 100 * Math.abs(t.a) / top)}%` }}></i></span>
+        <span className="bar"><HubCharts.BarTrack className="tr-track" end value={Math.abs(t.a)} max={top} tone={t.gap ? 'gold' : null} /></span>
         <span className="lab"><span>{fmt(t.name, t.a)}</span><span>{human(t.name)}{t.gap ? ' · gap' : t.gapState === 'partial' ? ' · partial' : ''}</span>
           <span>{fmt(t.name, t.e)}</span></span>
-        <span className="bar r"><i style={{ width: `${Math.min(100, 100 * Math.abs(t.e) / top)}%` }}></i></span>
+        <span className="bar"><HubCharts.BarTrack className="tr-track" value={Math.abs(t.e)} max={top} tone="nerf" /></span>
       </div>
     );
   }
@@ -499,7 +500,7 @@ window.ForgeUI = window.ForgeUI || {};
           <summary>{`More traits (${rest.length})`}</summary>
           <div className="traits">{rest.map(t => <TraitRow t={t} key={t.name} />)}</div>
         </details> : null}
-        <div className="note">{'Shares are weighted by each champion\'s damage in a 10 s fight, so a big damage dealer counts for more. '
+        <div className="note">{'Damage-weighted (10 s fight). '
           + (left.length || right.length ? `No trait data yet: ${[...left, ...right].join(', ')}.` : '')}</div>
       </React.Fragment>
     );
@@ -524,7 +525,7 @@ window.ForgeUI = window.ForgeUI || {};
     const picks = Object.entries(m.picks || {}).map(([c, id]) => `${c}:${id}`).join(',');
     if (picks) q.set('picks', picks);
     if (m.queue) q.set('queue', m.queue);
-    return 'api/draft/mock?' + q;
+    return `api/draft/mock?${q}`;
   }
 
   // A random draft around his seat: his champion and role stay, every other seat
@@ -546,7 +547,7 @@ window.ForgeUI = window.ForgeUI || {};
 
   // The seat pickers. One champion fills one seat, so a champion already
   // used is greyed out everywhere else.
-  function pickers(m, setM, champs) {
+  function pickers(m, _setM, champs) {
     const used = new Set([m.me, ...m.allies.map(a => a.c), ...m.enemies].filter(Boolean).map(String));
     const champ = (value, onChange, label) => (
       <select className="pickc" aria-label={label} value={value} onChange={e => onChange(e.target.value)}>
@@ -576,7 +577,7 @@ window.ForgeUI = window.ForgeUI || {};
       const g = (games || []).find(x => x.id === id);
       if (!g) return;
       setMsg('loading the lobby');
-      fetch('api/draft/history?' + new URLSearchParams({ id: g.id, at: g.at })).then(r => r.json()).then(lb => {
+      fetch(`api/draft/history?${new URLSearchParams({ id: g.id, at: g.at })}`).then(r => r.json()).then(lb => {
         if (lb.error) { setMsg('op.gg could not load that game'); return; }
         const s = k => (k == null ? '' : String(k));
         setM({ ...MOCK0, me: s(lb.me.k), role: lb.me.role || 'jungle', game: id, bans: lb.bans,

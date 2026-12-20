@@ -94,26 +94,14 @@ window.ArmoryUI = window.ArmoryUI || {};
   function History({ chart }) {
     if (!chart) {
       return (
-        <p className="why">
-          No daily series stored for this item. Per-item history is pulled for the holdings carrying 95% of the
-          book's value, so the long tail carries a mark without a chart rather than a chart built from nothing.
-        </p>
+        <p className="why">no daily series stored</p>
       );
     }
     const n = chart.rejected_n;
     return (
       <>
-        <p className="why">
-          {chart.days} days of daily sale average, with trade count as the rail beneath.{" "}
-          {n ? (
-            <>
-              {n} day{n !== 1 ? "s" : ""} sat more than 3x above the trailing
-              30-day median and {n !== 1 ? "were" : "was"} rejected {EM} drawn as an open circle
-              rather than deleted, because a filter that hides its own discards cannot be checked. Hover one to see
-              what it was measured against.
-            </>
-          ) : "Nothing in this series tripped the outlier filter."}
-        </p>
+        {/* rejected days are drawn as open circles, not deleted: a filter that hides its own discards cannot be checked */}
+        <p className="why">{n ? `${chart.days} days · ${n} rejected (>3x 30d median)` : `${chart.days} days · no outliers`}</p>
         <Chart chart={chart} />
       </>
     );
@@ -147,11 +135,8 @@ window.ArmoryUI = window.ArmoryUI || {};
             </section>
 
             <Slab title="The mark and its working" side={`window carrying ${depth_target} trades`}>
-              <p className="why">
-                The adaptive window is the shortest one carrying {depth_target} trades. Every window's answer is
-                below, not just the chosen one {EM} windows disagreeing is the thing worth seeing, and resolving that
-                silently behind the reader would be the same trick as quoting a number with no basis.
-              </p>
+              {/* every window's answer is listed, not just the chosen one: windows disagreeing is the thing worth seeing */}
+              <p className="why">{`window: shortest with ${depth_target} trades`}</p>
               <div className="lg-scroll"><table className="lg-tbl">
                 <thead><tr>
                   <th>Window</th><th className="num">Median</th><th className="num">Low</th>

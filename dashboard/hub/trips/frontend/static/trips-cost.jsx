@@ -45,11 +45,11 @@ function TripsCost({ trip }) {
   const yours = done(m.committed) ? m.committed : m.projected;
   if (!priceText(yours)) return null;
   const title = (done(m.committed) ? "committed" : "projected — nothing booked yet")
-    + (m.party > 1 ? ` · your share, split ${m.party} ways of ${priceText(done(m.group.committed) ? m.group.committed : m.group.projected, true)}` : "");
+    + (m.party > 1 ? ` · ${window.TripCost.say("your share", "Sam's share")}, split ${m.party} ways of ${priceText(done(m.group.committed) ? m.group.committed : m.group.projected, true)}` : "");
   return (
     <span className="stat" title={title}>
       <span className="stat-n"><Price p={yours} /></span>
-      <span className="stat-l">your share</span>
+      <span className="stat-l">{window.TripCost.say("your share", "Sam's share")}</span>
     </span>
   );
 }

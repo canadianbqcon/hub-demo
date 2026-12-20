@@ -1,8 +1,10 @@
 from __future__ import annotations
+import copy
 import json
 import re
 import logging
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from flask import Blueprint, jsonify, render_template
@@ -10,6 +12,7 @@ from flask import Blueprint, jsonify, render_template
 if str(Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vault_path import vault_root  # noqa: E402
+from sqlite_helpers import db_stamp  # noqa: E402
 from hub_modules import MODULES as _MODULES
 
 logger = logging.getLogger(__name__)
@@ -38,11 +41,16 @@ _GAMES = [
     ("cs2", "Counter-Strike 2", "Inventory book and sell desk", ["Open Armory", "/armory/"], [
         ("Armory", "Marked value of the inventory, sell routes and per-item price history", "/armory/"),
     ]),
-    ("clash", "Clash of Clans", "Village, profile, war, upgrade plan, layouts and patch notes", ["Open Village", "/clash/"], [
-        ("Village", "Builders, profile, war, plan, layouts and patch notes, as tabs", "/clash/"),
+    # the Village row names every tab in wp-common.jsx CX_TABS (tests/test_gaming_clash_tabs.py keeps them in step)
+    ("clash", "Clash of Clans", "Village builders, war, ores, attack tools, guides and layouts", ["Open Village", "/clash/"], [
+        ("Village", "Tabs: village, profile, war, ores, ZapQuake, compare, guide, meta, layouts, patch", "/clash/"),
     ]),
     ("idleslayer", "Idle Slayer", "Ascension tree, buy-next by value and history", ["Open Tree", "/idleslayer/"], [
         ("Ascension tree", "What you own, what to buy next and every buy by ascension", "/idleslayer/"),
+    ]),
+    ("chess", "Chess", "Weak spots from every chess.com game and a move-by-move board", ["Open Chess", "/chess/"], [
+        ("Weak spots", "What decided your losses and where you lose more than usual", "/chess/"),
+        ("Board", "Step through any game move by move with Stockfish", "/chess/board/"),
     ]),
 ]
 
@@ -153,6 +161,37 @@ def _idleslayer_stats() -> dict:
     return {} if s.get("empty") else {"sp": s["state"]["sp_banked"], "target": s["headline"]["target"]}
 
 
+_chess_memo = None  # (key, stats dict)
+
+
+def _chess_stats() -> dict:
+    """Top weak spot (first ranked row with enough games) and games analysed, read-only."""
+    import sqlite3
+    from chess_review import rank
+    global _chess_memo
+    path = _DATA / "chess.db"
+    if not path.exists():  # sqlite would create an empty file on connect
+        raise FileNotFoundError(path)
+    # Reads only chess.db, so its stamp (read before the connection opens) is an exact key.
+    key = (str(path), db_stamp(path))
+    m = _chess_memo
+    if key[1] is not None and m and m[0] == key:
+        return copy.deepcopy(m[1])
+    c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    c.row_factory = sqlite3.Row
+    try:
+        n, done = c.execute("SELECT count(*), sum(status = 'analyzed') FROM game").fetchone()
+        top = next((r for r in rank.lists(c)["decided"] if not r["fold"]), None)
+    finally:
+        c.close()
+    out = {"games": n, "analyzed": done or 0}
+    if top:
+        out["top"] = top["name"]
+    if key[1] is not None:
+        _chess_memo = (key, copy.deepcopy(out))
+    return out
+
+
 def _until(iso: str) -> str:
     from datetime import datetime, timezone
     secs = int((datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
@@ -171,7 +210,9 @@ def _safe(fn) -> dict:
 
 
 def _stat(url: str, league: dict, cs2: dict, clash: dict | None = None, idle: dict | None = None,
-          tft: dict | None = None) -> str:
+          tft: dict | None = None, chess: dict | None = None) -> str:
+    if url == "/chess/" and chess:
+        return f"{chess['analyzed']} of {chess['games']} games analysed"
     if url == "/tft/" and tft and tft.get("avg20"):
         return f"Last 20: {tft['avg20']} avg"
     if url == "/idleslayer/" and idle:
@@ -185,13 +226,15 @@ def _stat(url: str, league: dict, cs2: dict, clash: dict | None = None, idle: di
     if url == "/armory/" and cs2:
         return f"{cs2['mark']} across {cs2['items']} items"
     if url == "/clash/" and clash:
-        nxt = f", next in {_until(clash['next'])}" if clash.get("next") else ""
-        return f"{clash['busy']} of {clash['total']} builders busy{nxt}"
+        # the band headline already says busy of total; the row adds only the next finish (UI rules sweep, no stacked repeat)
+        return f"next free in {_until(clash['next'])}" if clash.get("next") else ""
     return ""
 
 
 def _headline(gid: str, league: dict, cs2: dict, clash: dict | None = None, idle: dict | None = None,
-              tft: dict | None = None) -> dict | None:
+              tft: dict | None = None, chess: dict | None = None) -> dict | None:
+    if gid == "chess" and chess and chess.get("top"):
+        return {"label": "Top weak spot", "value": chess["top"]}
     if gid == "tft" and tft and tft.get("rank"):
         return {"label": "Rank", "value": tft["rank"]}
     if gid == "idleslayer" and idle and idle.get("target"):
@@ -212,13 +255,19 @@ def _headline(gid: str, league: dict, cs2: dict, clash: dict | None = None, idle
 
 
 def summary() -> dict:
-    league, cs2, clash, idle = _safe(_league_stats), _safe(_cs2_stats), _safe(_clash_stats), _safe(_idleslayer_stats)
-    tft = _safe(_tft_stats)
+    # each source is wrapped by _safe on its own thread, so every exception is still caught where it is today.
+    # _cs2_stats stays on the request thread: it uses sqlite_helpers' per-thread connection, which only
+    # this thread's teardown (close_scoped) releases.
+    with ThreadPoolExecutor(5) as ex:
+        fs = [ex.submit(_safe, fn) for fn in
+              (_league_stats, _clash_stats, _idleslayer_stats, _tft_stats, _chess_stats)]
+        cs2 = _safe(_cs2_stats)
+        league, clash, idle, tft, chess = [f.result() for f in fs]
     games = []
     for gid, name, sub, launch, mods in _GAMES:
-        modules = [{"title": t, "desc": d, "url": u, "stat": _stat(u, league, cs2, clash, idle, tft)} for t, d, u in mods]
+        modules = [{"title": t, "desc": d, "url": u, "stat": _stat(u, league, cs2, clash, idle, tft, chess)} for t, d, u in mods]
         games.append({"id": gid, "name": name, "sub": sub, "launch": launch, "modules": modules,
-                      "count": len(modules), "headline": _headline(gid, league, cs2, clash, idle, tft)})
+                      "count": len(modules), "headline": _headline(gid, league, cs2, clash, idle, tft, chess)})
     return {"games": games}
 
 

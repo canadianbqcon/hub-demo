@@ -634,7 +634,9 @@ def finish(app) -> None:
         hub_modules.MODULES.insert(0, guide_api.MODULE)  # same list app.py serves
     # Machines is the wheel, Claude tabs and PC/Mac merges: every data route under it is
     # integration-class, so the page would be a column of refusals. Off the demo's nav.
-    hub_modules.MODULES[:] = [m for m in hub_modules.MODULES if m.get("name") != "machines"]
+    # Calendar (live Google only) and Console (live Claude tabs) are the same.
+    hub_modules.MODULES[:] = [m for m in hub_modules.MODULES
+                              if m.get("name") not in ("machines", "calendar", "console")]
     # One machine, no peer: the demo always holds the wheel, or every write is a 409.
     import wheel
     wheel.holds = lambda vault=None: True

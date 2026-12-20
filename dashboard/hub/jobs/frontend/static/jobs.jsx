@@ -429,15 +429,13 @@
 
   function ReadyRow() {
     const waiting = U.waitingRows().length;
-    const k = S.review.needs.length;
     const painted = S.readyPainted;
+    // one line, label and count, like the stage tiles above it: the caption that repeated the
+    // count ("62 waiting for your ok · 62 need you") went on mark 170153 #9 ("literally pointless")
     return (
       <button type="button" className="funnel-ready-row" id="readyRow" onClick={openReady}>
         <span className="frr-n" id="readyRowCount">{painted ? String(waiting) : "0"}</span>
         <span className="frr-t">ready to send <span aria-hidden="true">›</span></span>
-        <span className="frr-s" id="readyRowSub">
-          {painted ? ([waiting && `${waiting} waiting for your ok`, k && `${k} need you`].filter(Boolean).join(" · ") || "nothing waiting") : ""}
-        </span>
       </button>
     );
   }
@@ -572,7 +570,7 @@
       : [["role", null, 45], ["comp", null, 25], ["culture", null, 15], ["arrange", null, 15]];
     return (
       <div className="rail-card" id="railScore">
-        <div style={{ display: "flex", alignItems: "baseline", gap: "11px" }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: "var(--s-2-5)" }}>
           <span className={`score-big${s ? "" : " empty"}`} id="railScoreBig">{s ? s.blended.toFixed(1) : "—"}</span>
           <span className="score-meta" id="railScoreMeta">{s ? "/ 10 · blended" : "/ 10 · no app selected"}</span>
         </div>
@@ -583,9 +581,7 @@
             return (
               <div className="score-row" key={label}>
                 <span className="score-l">{label}<span className="score-w">{`${weight}%`}</span></span>
-                <div className="hub-track score-track">
-                  <div className={has ? "hub-bar score-fill" : "hub-bar score-fill empty"} style={{ width: `${pct}%` }}></div>
-                </div>
+                <window.HubCharts.BarTrack value={pct} max={100} className="score-track" />
                 <span className={has ? "score-n" : "score-n empty"}>{has ? val.toFixed(1) : "—"}</span>
               </div>
             );
@@ -691,39 +687,44 @@
 
         <div className="panel">
           <div className="panel-head">
-            <h2 className="panel-title">01 — score</h2>
+            <h2 className="panel-title">Score</h2>
           </div>
           <RailScore />
         </div>
 
+        {/* the intake surface edits these two lists itself, so the rail repeats them everywhere else */}
+        {S.surface !== "intake" && (
+          <React.Fragment>
         <div className="panel">
           <div className="panel-head">
-            <h2 className="panel-title">02 — requirements</h2>
+            <h2 className="panel-title">Requirements</h2>
           </div>
-          <div className="rail-card tight" id="railRequirements"><ReqRows lines={S.rail ? S.rail.reqs : []} empty="no requirements logged" /></div>
+          <div className="rail-card tight" id="railRequirements"><ReqRows lines={S.rail ? S.rail.reqs : []} empty="none logged" /></div>
         </div>
 
         <div className="panel">
           <div className="panel-head">
-            <h2 className="panel-title">03 — nice to have</h2>
+            <h2 className="panel-title">Nice to have</h2>
           </div>
-          <div className="rail-card tight" id="railNiceToHave"><ReqRows lines={S.rail ? S.rail.nice : []} empty="no nice-to-haves logged" /></div>
+          <div className="rail-card tight" id="railNiceToHave"><ReqRows lines={S.rail ? S.rail.nice : []} empty="none logged" /></div>
         </div>
+          </React.Fragment>
+        )}
 
         <div className="panel">
           <div className="panel-head">
-            <h2 className="panel-title">04 — pipeline</h2>
+            <h2 className="panel-title">Pipeline</h2>
             <span className="panel-meta" id="railPipelineMeta">{S.pipe ? S.pipe.meta : "no steps"}</span>
           </div>
           <div className="rail-card tight" id="railPipeline"><RailPipeline /></div>
         </div>
 
-        <div className="glossary-footer">
-          <div className="glossary-head">
-            <span className="glossary-l">05 — glossary</span>
-            <span className="glossary-meta" id="railGlossaryMeta">{S.glossMeta}</span>
+        <div className="panel">
+          <div className="panel-head">
+            <h2 className="panel-title">Glossary</h2>
+            <span className="panel-meta" id="railGlossaryMeta">{S.glossMeta}</span>
           </div>
-          <RailGlossary />
+          <div className="rail-card tight"><RailGlossary /></div>
         </div>
 
       </section>
@@ -804,7 +805,6 @@
   // page's top line (that page hides the Pipeline column, so the switch back lives there too)
   function Modes() {
     const waiting = U.waitingRows().length;
-    const k = S.review.needs.length;
     const switchTo = (mode) => {
       if (mode === "ready") return openReady();
       const back = S.current ? `#app/${S.current.id}` : location.pathname + location.search;
@@ -814,7 +814,7 @@
     const buttons = (withId) => (
       <React.Fragment>
         <button type="button" className={`jobs-mode${S.reviewOpen ? "" : " active"}`} data-mode="pipeline" onClick={() => switchTo("pipeline")}>Pipeline</button>
-        <button type="button" className={`jobs-mode${S.reviewOpen ? " active" : ""}`} data-mode="ready" onClick={() => switchTo("ready")}>Ready to send <span className="jobs-mode-n" id={withId ? "readyModeCount" : undefined}>{String(S.readyPainted ? waiting + k : 0)}</span></button>
+        <button type="button" className={`jobs-mode${S.reviewOpen ? " active" : ""}`} data-mode="ready" onClick={() => switchTo("ready")}>Ready to send <span className="jobs-mode-n" id={withId ? "readyModeCount" : undefined}>{String(S.readyPainted ? waiting : 0)}</span></button>
       </React.Fragment>
     );
     const main = byId("jobsModes"), rts = byId("rtsModes");
@@ -834,11 +834,6 @@
       if (shell) {
         shell.classList.toggle("is-detail", S.detail);
         shell.classList.toggle("is-ready-page", S.reviewOpen);
-      }
-      if (S.readyPainted) {
-        const pill = byId("needsYouPill");
-        const k = S.review.needs.length;
-        if (pill) { pill.hidden = k === 0; pill.textContent = `${k} need you`; }
       }
     });
     useEffect(() => {
@@ -904,10 +899,9 @@
         <section className="col hub-e3p-list-col" id="funnelCol">
           <Funnel layout={layout} />
           <ReadyRow />
-          {/* view switch and needs-you count sit at the bottom of the rail (mark 2026-11-03-180641:3) */}
+          {/* view switch sits at the bottom of the rail (mark 2026-11-03-180641:3); the needs-you count is the topbar pill and the Ready to send page heading */}
           <div className="funnel-col-header funnel-col-foot">
             <nav className="jobs-modes" id="jobsModes" aria-label="view"></nav>
-            <span className="hub-pill is-alert crumb-pill" id="needsYouPill" hidden></span>
           </div>
         </section>
 
@@ -939,7 +933,6 @@
                 <div className="focus-empty-state hub-e3p-empty" id="focusEmptyState" style={{ display: S.focus === "app" ? "none" : "" }}>
                   <div className="focus-empty-icon">✦</div>
                   <div className="focus-empty-title">select an application</div>
-                  <div className="focus-empty-text">pick a row from the funnel rail on the left, or click <em>+ new</em> in the top bar to start a new application.</div>
                 </div>
 
                 <U.IntakeSurface />

@@ -71,9 +71,13 @@ def main():
     dump("academy-comps.json", {"guides": guides})
 
     page = get("https://tactics.tools/player/na/CanadianBacon/PORK")
-    block = re.search(r'<script id="__NEXT_DATA__"[^>]*>.*?</script>', page, re.S).group(0)
+    block_m = re.search(r'<script id="__NEXT_DATA__"[^>]*>.*?</script>', page, re.S)
+    assert block_m is not None, "tactics.tools page has no __NEXT_DATA__ block"
+    block = block_m.group(0)
     (OUT / "tactics-player.html").write_text(block, encoding="utf-8")
-    tactics = json.loads(re.search(r">(.*)</script>", block, re.S).group(1))
+    data_m = re.search(r">(.*)</script>", block, re.S)
+    assert data_m is not None
+    tactics = json.loads(data_m.group(1))
 
     cd = json.loads(get("https://raw.communitydragon.org/latest/cdragon/tft/en_us.json"))
     s18 = next(s for s in cd["setData"] if s["mutator"] == "TFTSet18")
@@ -99,7 +103,7 @@ def main():
 
     ids = {"tft-champion": {c["apiName"] for c in champs}, "tft-item": {i["apiName"] for i in items},
            "tft-augments": {a["apiName"] for a in augs}, "tft-trait": {t["apiName"] for t in traits}}
-    dd = {"ver": VER}
+    dd: dict = {"ver": VER}
     for kind, keys in ids.items():
         data = json.loads(get(f"https://ddragon.leagueoflegends.com/cdn/{VER}/data/en_US/{kind}.json"))["data"]
         dd[kind] = {v["id"]: v["image"]["full"] for v in data.values() if v["id"] in keys}

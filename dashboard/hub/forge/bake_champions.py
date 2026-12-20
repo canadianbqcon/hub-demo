@@ -19,6 +19,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from urllib.error import HTTPError, URLError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -225,7 +226,11 @@ def _pp_steps(parts, args):
         each = _number(step.removesuffix("*x"))
         if total is None or each is None or (step.endswith("*x") and not span):
             return None
-        total += each * (int(span[2]) - int(span[1]) - len(steps) + 1 if step.endswith("*x") else 1)
+        if step.endswith("*x"):
+            assert span  # the guard above returned None without a span
+            total += each * (int(span[2]) - int(span[1]) - len(steps) + 1)
+        else:
+            total += each
     return [parts[0], _show(total)]
 
 
@@ -433,7 +438,7 @@ def read_history(wikitext):
 
 # ---- patch release dates (mark 2026-11-05-024817:7)
 
-_MONTHS = "January February March April May June July August September October November December".split()
+_MONTHS: list[str] = [*"January February March April May June July August September October November December".split()]
 _ROW_DATE = re.compile(rf"({'|'.join(_MONTHS)})'*\s+(\d{{1,2}})'*\s*<br\s*/?>\s*(\d{{4}})")
 _ROW_VER = re.compile(r"\[\[(V\d[\w.]*\w)(?:\|[^\]]*)?\]\]")
 PATCH_VER = re.compile(r"\bV\d[\w.]*\w")
@@ -516,10 +521,10 @@ def _lua_table(toks, i):
     if not keyed:
         return plain, i + 1
     free = (n for n in itertools.count(1) if str(n) not in keyed)
-    return {**keyed, **{str(n): v for n, v in zip(free, plain)}}, i + 1
+    return {**keyed, **{str(n): v for n, v in zip(free, plain, strict=False)}}, i + 1
 
 
-def read_module(text):
+def read_module(text) -> Any:
     """`Module:ChampionData/data`, a Lua table, as dicts."""
     toks = [m.group() for m in _LUA_TOKEN.finditer(text)]
     toks = [t for t in toks if not t.isspace() and not t.startswith("--")]
@@ -697,7 +702,7 @@ def calc_archetype(binj, arch, src):
     bt.convert_stats(rec, items, ids, src["passives"])
     stats = bt.ref_stats(rec, items)
     by_rank, unknown = {}, set()
-    for i, (slot, spell) in enumerate(zip("QWER", bt._spells(binj, rec))):
+    for i, (slot, spell) in enumerate(zip("QWER", bt._spells(binj, rec), strict=False)):
         if not spell:
             continue
         rows = []
@@ -730,7 +735,7 @@ def _compare(field, text, values, unit=False):
     run = [float(x) for x in m.group(1).split(" / ")]
     if len(run) not in (1, len(values)):
         return out
-    same = all(abs(a - b) < _NEAR for a, b in zip(run * len(values) if len(run) == 1 else run, values))
+    same = all(abs(a - b) < _NEAR for a, b in zip(run * len(values) if len(run) == 1 else run, values, strict=False))
     return {**out, "bin": values, "state": "verified" if same else "differs"}
 
 
@@ -813,7 +818,7 @@ def stats_check(wiki, calc):
         rows.append({"field": field, "state": state, "wiki": a, "bin": b})
 
     for key in _COMPARED:
-        for label, a, b in zip(("base", "lvl"), wiki.get(key) or (None, None), calc[key]):
+        for label, a, b in zip(("base", "lvl"), wiki.get(key) or (None, None), calc[key], strict=False):
             one(f"{key} {label}", a, b)
     one("range", wiki.get("range"), calc["range"])
     one("ms", wiki.get("ms"), calc["ms"])
@@ -862,7 +867,7 @@ def _read_calc(row, champ, version, arch_store, sources):
     if stats:
         stats.update(calculator=mine, check=stats_check(stats["wiki"], mine))
     forms = (row.get("abilities") or {}).get("value") or []
-    for form, spell in zip(forms, bind_spells(forms, binj, src["strings"])):
+    for form, spell in zip(forms, bind_spells(forms, binj, src["strings"]), strict=False):
         form["check"] = ability_check(form, spell, binj)
     unknown = sorted({u for a in by.values() for u in a.get("unknown", ())})
     return {"value": {"byArchetype": by, "unknown": unknown},
@@ -1004,6 +1009,8 @@ def _bake_row(champ, version, row, fetch, ctx):
             raise Removed()
         if hist in ctx["history_error"]:
             raise ctx["history_error"][hist]
+        if hist_info is None:   # not in the batch at all: _refresh records it as a failed read
+            raise TypeError(f"no revision for {hist}")
         return {"value": read_history(ctx["history"][hist]),
                 "src": _src("wiki", _url(hist_info[0]), lastrevid=hist_info[1])}
 
@@ -1025,7 +1032,7 @@ def _icons(dd):
 def _gather(names, rows, fetch):
     """Everything that batches: revisions, the table, champion pages, histories. A
     failure here lands on the components that needed it, not on the run."""
-    ctx = {"module": None, "revs": {}, "forms": {}, "history": {}, "history_error": {}, "page_errors": {}, "moved": {}}
+    ctx: dict[str, Any] = {"module": None, "revs": {}, "forms": {}, "history": {}, "history_error": {}, "page_errors": {}, "moved": {}}
     hist = {n: f"{n}/Patch history" for n in names}
     ctx["revs"] = fetch.revisions([MODULE] + names + list(hist.values()))
     stale = lambda row, part, key: (row.get(part) or {}).get("key", {}).get(key)  # noqa: E731

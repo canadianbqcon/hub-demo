@@ -105,7 +105,7 @@ MODULES = [
     },
     {
         "name": "mail",
-        "desc": "inbox by sender: read, sort, summarize and draft. never sends.",
+        "desc": "inbox with a Focus view: read, sort, summarize and draft. never sends.",
         "meta": "→ /mail",
         "href": "/mail/",
         "tier": "today",
@@ -113,6 +113,18 @@ MODULES = [
         "icon": (
             '<rect x="4.2" y="5.4" width="16.8" height="13.2" rx="1.2"/>'
             '<path d="M4.2 7.8 L12.6 13.8 L21 7.8"/>'
+        ),
+    },
+    {
+        "name": "calendar",
+        "desc": "week, day, month and schedule views over every Google calendar.",
+        "meta": "→ /calendar",
+        "href": "/calendar/",
+        "tier": "today",
+        # A page with a header rule and two binder rings; straight strokes on 1.2n + 0.6.
+        "icon": (
+            '<rect x="4.2" y="5.4" width="16.8" height="15.6" rx="1.2"/>'
+            '<path d="M4.2 9 H21 M9 3 V6.6 M16.2 3 V6.6"/>'
         ),
     },
     {
@@ -300,6 +312,18 @@ MODULES = [
             '<rect x="3.6" y="4.8" width="17.4" height="14.4" rx="2"/>'
             '<circle cx="9" cy="10.2" r="1.8"/>'
             '<path d="M3.6 17 L9.6 12.6 L14 16 L17 13.8 L21 17"/>'
+        ),
+    },
+    {
+        "name": "console",
+        "desc": "every Claude tab in one place: read it, answer it, send to it.",
+        "meta": "→ /console",
+        "href": "/console/",
+        "tier": "system",
+        "icon": (
+            '<rect x="3.6" y="4.8" width="17.4" height="14.4" rx="2"/>'
+            '<path d="M7.6 10 L10.6 12.4 L7.6 14.8"/>'
+            '<path d="M12.6 15 H16.6"/>'
         ),
     },
     {

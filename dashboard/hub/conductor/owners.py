@@ -23,6 +23,17 @@ def _is_claude(pid, proc):
         return False
 
 
+def _live(pid, proc):
+    """pid itself when it is a live claude, else the claude that resumed its session after a crash
+    or reboot (Claude's sessions/<pid>.json outlives a killed process), else None (2026-12-15)."""
+    if _is_claude(pid, proc):
+        return int(pid)
+    from marks import store as marks_store  # lazy: same import sources.py makes
+    # a fake /proc tree in tests carries its own sessions dir, never the real one
+    sessions = marks_store.SESSIONS if str(proc) == "/proc" else Path(proc) / "sessions"
+    return marks_store.resumed_pid(marks_store._sid(pid, None, sessions), proc, sessions)
+
+
 def _environ(pid, proc):
     try:
         raw = (Path(proc) / str(pid) / "environ").read_bytes()
@@ -61,6 +72,17 @@ def _owners(slug, vault, proc):
         pass
     marked = {build_pending(s, vault) for s in slugs} - {None}
     found = {}
+    # the set's handed-over stamp names the tab that built it (Stop hook vault-workbench-ready-stamp.py);
+    # the .pending/.handoff file is usually closed in that same turn, so without this a click on a
+    # finished build found no owner and opened a new tab (2026-11-26 fin-tx-look-after)
+    if re.fullmatch(r"[\w][\w.-]*", slug or ""):
+        try:
+            text = (vault / "data" / "workbench" / "options" / slug / "ready.txt").read_text(errors="ignore")
+        except OSError:
+            text = ""
+        for p in PID_RE.findall(text):
+            if live := _live(int(p), proc):
+                found.setdefault(live, set()).update(SESS_RE.findall(text))
     for d in (".pending", ".handoff"):
         for f in (vault / d).glob("*.md"):
             try:
@@ -71,8 +93,8 @@ def _owners(slug, vault, proc):
             if not (d == ".pending" and f.name in marked) and (not m or m.group(1).strip("\"'`* ") not in slugs):
                 continue
             for p in PID_RE.findall(text):
-                if _is_claude(int(p), proc):
-                    found.setdefault(int(p), set()).update(SESS_RE.findall(text))
+                if live := _live(int(p), proc):
+                    found.setdefault(live, set()).update(SESS_RE.findall(text))
     return found
 
 

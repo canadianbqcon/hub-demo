@@ -18,13 +18,6 @@
 html:has(body.acct), body.acct { height: auto; overflow: visible; }
 
 body.acct { padding-bottom: var(--s-7); }
-/* Not under liquid: there the theme's own bar is clear at rest and turns into the floating
-   glass island on scroll. This solid fill and hard line outranked it (body.acct .topbar beats
-   [data-theme] .topbar), which left a black slab across the page (2026-11-11 mark). */
-html:not([data-theme="liquid"]) body.acct .topbar {
-  position: sticky; top: 0; z-index: 30;
-  background: var(--bg); border-bottom: 1px solid var(--line);
-}
 
 /* ── the gate strip ──────────────────────────────────────────────────────────
    Only drawn while a form is still owed. It is a full-width band, not a bordered
@@ -32,11 +25,11 @@ html:not([data-theme="liquid"]) body.acct .topbar {
    follows, one row above the content saying the one thing that is true. */
 .acct-gate {
   display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap;
-  padding: 10px var(--s-5);
+  padding: var(--s-2-5) var(--s-5);
   background: var(--bg-elev); border-bottom: 1px solid var(--line);
   color: var(--fg); font-size: var(--fs-footnote);
 }
-.acct-gate b { color: var(--warn); font-weight: 600; }
+.acct-gate b { color: var(--warn-ink); font-weight: 600; }
 .acct-gate .acct-gate-sub { color: var(--fg-dim); }
 
 /* ── the two columns ─────────────────────────────────────────────────────── */
@@ -67,7 +60,7 @@ html:not([data-theme="liquid"]) body.acct .topbar {
 .acct-nav { display: flex; flex-direction: column; gap: 1px; }
 .acct-nav a {
   display: flex; align-items: baseline; gap: var(--s-3);
-  padding: 7px 10px; border: 1px solid transparent; border-radius: var(--r-card);
+  padding: var(--s-2) var(--s-2-5); border: 1px solid transparent; border-radius: var(--r-card);
   color: var(--fg-dim); font-size: var(--fs-footnote); text-decoration: none;
   transition: color 140ms var(--e-out-quart), background 140ms var(--e-out-quart),
               border-color 140ms var(--e-out-quart);
@@ -78,7 +71,7 @@ html:not([data-theme="liquid"]) body.acct .topbar {
    says how much is behind each entry instead of only naming it. */
 .acct-nav .nav-n { margin-left: auto; color: var(--fg-faint); font-size: var(--fs-caption); }
 .acct-nav a.on .nav-n { color: var(--accent-dim); }
-.acct-nav .nav-owe { color: var(--warn); }
+.acct-nav .nav-owe { color: var(--warn-ink); }
 
 /* ── sections ────────────────────────────────────────────────────────────── */
 .acct-main { min-width: 0; }
@@ -95,7 +88,7 @@ html:not([data-theme="liquid"]) body.acct .topbar {
 .asec-h {
   font-family: var(--font-display); font-feature-settings: var(--feat-display);
   font-size: var(--fs-title); font-weight: 500; line-height: 1.15; color: var(--fg);
-  text-wrap: balance; margin-bottom: 4px;
+  text-wrap: balance; margin-bottom: var(--s-1);
 }
 .asec-sub { color: var(--fg-dim); font-size: var(--fs-footnote); max-width: 62ch; text-wrap: pretty; }
 .asec-foot { margin-top: var(--s-5); color: var(--fg-faint); font-size: var(--fs-footnote); }
@@ -120,22 +113,22 @@ html:not([data-theme="liquid"]) body.acct .topbar {
   border: 1px solid var(--line); color: var(--fg-faint); font-size: var(--fs-caption);
   transition: border-color 160ms var(--e-out-quart), color 160ms var(--e-out-quart);
 }
-.lrung.done .lrung-pip { border-color: var(--good); color: var(--good); }
+.lrung.done .lrung-pip { border-color: var(--good); color: var(--good-ink); }
 .lrung-t { font-size: var(--fs-subhead); color: var(--fg); }
 .lrung-s { display: block; color: var(--fg-dim); font-size: var(--fs-footnote); margin-top: 1px; }
 .lrung.done .lrung-s { color: var(--fg-dim); }
 .lrung-go {
   font-size: var(--fs-footnote); color: var(--fg-dim); border: 1px solid var(--line);
-  border-radius: var(--r-card); padding: 4px 9px; background: transparent;
+  border-radius: var(--r-card); padding: var(--s-1) var(--s-2-5); background: transparent;
   transition: all 140ms var(--e-out-quart); white-space: nowrap;
 }
 .lrung-go:hover { color: var(--accent); border-color: var(--accent-dim); text-decoration: none; }
 
 /* ── details form ────────────────────────────────────────────────────────── */
 .arow { margin-bottom: var(--s-4); }
-.arow label { display: block; font-size: var(--fs-footnote); color: var(--fg-dim); margin-bottom: 4px; }
+.arow label { display: block; font-size: var(--fs-footnote); color: var(--fg-dim); margin-bottom: var(--s-1); }
 .arow input {
-  width: 100%; font: inherit; font-size: var(--fs-subhead); padding: 8px 10px;
+  width: 100%; font: inherit; font-size: var(--fs-subhead); padding: var(--s-2) var(--s-2-5);
   border: 1px solid var(--line); border-radius: var(--r-card);
   background: var(--bg-elev); color: var(--fg);
   transition: border-color 140ms var(--e-out-quart);
@@ -143,7 +136,7 @@ html:not([data-theme="liquid"]) body.acct .topbar {
 .arow input:hover { border-color: var(--line-strong); }
 .arow input:focus { border-color: var(--accent); }
 .arow input[aria-invalid="true"] { border-color: var(--alert); }
-.arow-err { display: block; margin-top: 4px; font-size: var(--fs-caption); color: var(--alert); }
+.arow-err { display: block; margin-top: var(--s-1); font-size: var(--fs-caption); color: var(--alert); }
 
 /* The address field's suggestion list is styled by addr-combo.js, which owns
    it on both pages that use it. Nothing is needed here any more: the list is
@@ -159,7 +152,7 @@ html:not([data-theme="liquid"]) body.acct .topbar {
    to be saved before it has been changed. */
 
 .abtn {
-  font: inherit; font-size: var(--fs-footnote); padding: 7px 13px;
+  font: inherit; font-size: var(--fs-footnote); padding: var(--s-2) var(--s-3);
   border: 1px solid var(--line); border-radius: var(--r-card);
   background: var(--bg-elev); color: var(--fg); cursor: pointer;
   transition: all 140ms var(--e-out-quart);
@@ -170,18 +163,20 @@ html:not([data-theme="liquid"]) body.acct .topbar {
 .abtn:disabled { opacity: .45; cursor: default; }
 .anote { color: var(--fg-dim); font-size: var(--fs-footnote); }
 .anote-bad { color: var(--alert); }
-.anote-ok { color: var(--good); }
+.anote-ok { color: var(--good-ink); }
 
 /* ── preference read-back ────────────────────────────────────────────────── */
 .pblock { border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg-elev); }
 .pblock + .pblock { margin-top: var(--s-4); }
+/* baseline, not centre: the title and its "answered <date>" are two type sizes, and on a phone the
+   title wraps, which put the date 2px off the title's first line (hub_align_check, 2026-12-12) */
 .pblock-h {
-  display: flex; align-items: center; gap: var(--s-3);
+  display: flex; align-items: baseline; gap: var(--s-3);
   padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line);
 }
 .pblock-t { font-size: var(--fs-subhead); color: var(--fg); font-weight: 600; }
 .pblock-when { color: var(--fg-faint); font-size: var(--fs-footnote); }
-.pblock-h .abtn { margin-left: auto; }
+.pblock-h .abtn { margin-left: auto; align-self: center; }
 .pblock-body { padding: var(--s-4); }
 .pblock-empty { padding: var(--s-4); color: var(--fg-dim); font-size: var(--fs-footnote); }
 
@@ -194,7 +189,7 @@ html:not([data-theme="liquid"]) body.acct .topbar {
   background: color-mix(in oklab, var(--warn) 8%, transparent);
   color: var(--fg-dim); font-size: var(--fs-footnote); line-height: 1.5;
 }
-.pblock-owed b { color: var(--warn); font-weight: 600; }
+.pblock-owed b { color: var(--warn-ink); font-weight: 600; }
 /* The fact grid and the note rows are the crew card's own, reused verbatim, so
    what you read here and what the crew reads on your card are the same words.
    Two columns rather than the card's cramped pair — this column is wider. */
@@ -203,19 +198,33 @@ html:not([data-theme="liquid"]) body.acct .topbar {
   gap: var(--s-4) var(--s-5);
 }
 .pblock-body .cfact { display: block; }
-.pblock-body .cfact-k { display: block; font-size: var(--fs-caption); color: var(--fg-dim); margin-bottom: 2px; }
+.pblock-body .cfact-k { display: block; font-size: var(--fs-caption); color: var(--fg-dim); margin-bottom: var(--s-0-5); }
 .pblock-body .cfact-v { display: block; font-size: var(--fs-footnote); color: var(--fg); }
 .pblock-body .ccard-pills { margin-bottom: var(--s-4); }
-/* liquid draws facts as grouped label/value rows (liquid.css), and the stacked
-   block layout above split each row into a label up top and a value adrift on the
-   right (Sam 2026-10-12 mark): two columns of those rows instead, the same
-   rows "the three that can wreck a plan" uses under it. */
-[data-theme="liquid"] .pblock-body .ccard-facts { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0 var(--s-5); }
+/* The crew card's rows, exactly (Sam 2026-12-12 on the food-prefs-answers-layout set: "match it to
+   the info card for crew"): one column of liquid's fact rows (liquid.css .hub-card-fact), label on the
+   left, the five dots, the answer right in a 96px column (trips.css .sbar rules, shared with .ccard),
+   the inset hairline over each row, the rows run edge to edge of the card as they do on the crew card.
+   The base block above (stacked captions, auto-fit grid) is undone here only where it would win on
+   order: account.css is linked after the theme, so display, type size and margin need restating. */
+[data-theme="liquid"] .pblock-body :is(.ccard-facts, .ccard-notes) { display: block; margin: 0 calc(-1 * var(--s-5)); }
 [data-theme="liquid"] .pblock-body .cfact { display: flex; }
-[data-theme="liquid"] .pblock-body :is(.cfact-k, .cfact-v) { display: inline; margin: 0; font-size: var(--fs-subhead); }
-/* no hairline per row: fourteen in one card (Sam 2026-10-12 mark); spacing groups them */
-[data-theme="liquid"] .pblock-body :is(.cfact, .ccard-notes > *) { background: none; padding-block: 7px; }
-.pblock-body .ccard-notes { margin-top: var(--s-4); padding-top: var(--s-4); gap: 3px; }
+/* no display here: the base block's display:block holds, and a value carrying dots becomes a grid
+   through trips.css (same weight as these rules; account.css loads later and would win) */
+[data-theme="liquid"] .pblock-body :is(.cfact-k, .cfact-v) { margin: 0; font-size: var(--fs-subhead); }
+[data-theme="liquid"] .pblock-body .cfact-k { color: var(--fg); }
+[data-theme="liquid"] .pblock-body .cfact-v { font-weight: 400; color: var(--fg-dim); }
+/* nothing cut, as on the crew card: a long "won't eat" list wraps under its label; a dot row
+   centres instead (trips.css), the dots having no baseline */
+[data-theme="liquid"] .pblock-body :is(.cfact, .hub-card-note) { white-space: normal; }
+[data-theme="liquid"] .pblock-body :is(.cfact:not(:has(.sbar)), .hub-card-note) { align-items: baseline; }
+[data-theme="liquid"] .pblock-body :is(.cfact-v, .cnote-v) { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+/* facts and flags are one run of rows, no gap, as the crew card stacks them */
+[data-theme="liquid"] .pblock-body .ccard-notes { margin-top: 0; padding-top: 0; border-top: 0; }
+/* a body that opens on the rows starts at the head's line, so the first row's hairline and the
+   head's underline are one line, not two with 16px of nothing between */
+[data-theme="liquid"] body.acct .pblock-body:has(> .ccard-facts:first-child) { padding-top: 0; }
+.pblock-body .ccard-notes { margin-top: var(--s-4); padding-top: var(--s-4); gap: var(--s-1); }
 /* The heading already separates it. Keeping the rule's own dashed top as well
    drew a line under a label with nothing between them. */
 .rb-h + .ccard-notes { margin-top: 0; padding-top: 0; border-top: 0; }
@@ -232,30 +241,29 @@ html:not([data-theme="liquid"]) body.acct .topbar {
 .rb-h { font-size: var(--fs-footnote); color: var(--fg-dim); font-weight: 500; margin-bottom: var(--s-3); }
 .ccard-notes + .rb-h, .rateset + .rb-h { margin-top: var(--s-5); }
 .rateset { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0 var(--s-5); }
-/* position + the extra 3px of bottom padding are what the .sbar (trips.css) sits
-   in: the bar is out of flow, so the row has to reserve the space itself. */
+/* The scale dots (.sbar, trips.css) sit in the row between title and rating, in
+   flow, so the row reserves nothing under the text and the padding is even. */
 .rate {
-  position: relative;
-  display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3);
-  padding: 6px 0 9px; border-bottom: 1px solid var(--line-soft); font-size: var(--fs-footnote);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-3);
+  padding: var(--s-2) 0; border-bottom: 1px solid var(--line-soft); font-size: var(--fs-footnote);
 }
 .rate-t { color: var(--fg-dim); min-width: 0; }
 /* The rating is the answer, so it carries the weight and the tone. Neutral stays
    dim on purpose — a page where every row shouts says nothing. */
 .rate-v { color: var(--fg-faint); white-space: nowrap; }
 .rate-must .rate-t, .rate-want .rate-t { color: var(--fg); }
-.rate-must .rate-v { color: var(--good); }
+.rate-must .rate-v { color: var(--good-ink); }
 .rate-want .rate-v { color: var(--fg); }
-.rate-no .rate-v { color: var(--warn); }
+.rate-no .rate-v { color: var(--warn-ink); }
 
 /* ── outliers ────────────────────────────────────────────────────────────── */
 .outs { margin-top: var(--s-5); }
-.outs-h { font-size: var(--fs-subhead); color: var(--fg); margin-bottom: 4px; }
+.outs-h { font-size: var(--fs-subhead); color: var(--fg); margin-bottom: var(--s-1); }
 .outs-sub { color: var(--fg-dim); font-size: var(--fs-footnote); max-width: 62ch; }
 .outs-list { margin-top: var(--s-4); }
 .hub-card.out .out-r { color: var(--fg-dim); }
-.hub-card.out-keener .out-r { color: var(--good); }
-.hub-card.out-cooler .out-r { color: var(--warn); }
+.hub-card.out-keener .out-r { color: var(--good-ink); }
+.hub-card.out-cooler .out-r { color: var(--warn-ink); }
 
 /* ── card designer ───────────────────────────────────────────────────────────
    The slot rows and swatches are the board's own (.cp-slot / .cp-sw / .cp-p in
@@ -279,7 +287,7 @@ html:not([data-theme="liquid"]) body.acct .topbar {
 .trip:hover .trip-n { color: var(--accent); }
 .trip-n { font-size: var(--fs-subhead); color: var(--fg); transition: color 140ms var(--e-out-quart); }
 .trip-w { display: block; color: var(--fg-dim); font-size: var(--fs-footnote); margin-top: 1px; }
-.trip-r { color: var(--fg-faint); font-size: var(--fs-footnote); white-space: nowrap; }
+.trip-r { color: var(--fg-dim); font-size: var(--fs-footnote); white-space: nowrap; }
 
 /* ── the form editor ─────────────────────────────────────────────────────── */
 .aform-bar { display: flex; align-items: baseline; gap: var(--s-4); margin-bottom: var(--s-5); }
@@ -303,13 +311,13 @@ html:not([data-theme="liquid"]) body.acct .topbar {
           color: var(--fg-dim); text-transform: lowercase; letter-spacing: .02em; }
 .fq { margin-bottom: var(--s-5); }
 .fq:last-child { margin-bottom: 0; }
-.fq-t { display: block; font-size: var(--fs-footnote); margin-bottom: 7px; }
+.fq-t { display: block; font-size: var(--fs-footnote); margin-bottom: var(--s-2); }
 /* Said once at the top of the form, because the form is reached from a trip and
-   otherwise reads like it is about that trip. Left rule rather than a tinted
-   panel: it is a standing note, not a warning. */
+   otherwise reads like it is about that trip. An accent-tinted inset, never an
+   edge stripe: it is a standing note, not a warning. */
 .fstanding {
-  border: 1px solid var(--line); border-left: 3px solid var(--accent);
-  border-radius: var(--r-card); background: var(--bg); padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card); background: color-mix(in oklab, var(--accent) 7%, var(--bg)); padding: var(--s-2-5) var(--s-3);
   margin-bottom: var(--s-5); font-size: var(--fs-footnote); line-height: 1.5; color: var(--fg-mute);
 }
 .fstanding b { color: var(--fg); font-weight: 600; }
@@ -317,20 +325,20 @@ html:not([data-theme="liquid"]) body.acct .topbar {
    being answered and not as an unordered list of phrases. */
 .fq-axis {
   display: flex; justify-content: space-between; gap: var(--s-3);
-  margin: -2px 0 6px; font-size: var(--fs-caption); line-height: 1.3; color: var(--fg-faint);
+  margin: -2px 0 var(--s-1-5); font-size: var(--fs-caption); line-height: 1.3; color: var(--fg-faint);
 }
 .fq-axis span:last-child { text-align: right; }
-.fq-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.fq-opts { display: flex; flex-wrap: wrap; gap: var(--s-1-5); }
 /* The radio itself is hidden, not removed: it stays the thing that holds the
    value and the thing a keyboard tabs onto, and :focus-visible below draws the
    ring the native control would have. */
 .fq-opts input { position: absolute; opacity: 0; width: 0; height: 0; }
 .fq-opts label {
-  padding: 6px 11px; border: 1px solid var(--line-soft); border-radius: var(--r-pill);
+  padding: var(--s-1-5) var(--s-3); border: 1px solid var(--line-soft); border-radius: var(--r-pill);
   font-size: var(--fs-footnote); cursor: pointer; color: var(--fg-dim); user-select: none;
   background: transparent; line-height: 1.25;
-  transition: background 120ms var(--e-out-quart), color 120ms var(--e-out-quart),
-              border-color 120ms var(--e-out-quart);
+  transition: background var(--dur-fast, 120ms) var(--e-out-quart), color var(--dur-fast, 120ms) var(--e-out-quart),
+              border-color var(--dur-fast, 120ms) var(--e-out-quart);
 }
 /* Hover deliberately does NOT touch the accent. It used to, so a hovered option
    and a chosen one were the same outline and the row read as one blob. Hover is
@@ -345,7 +353,7 @@ html:not([data-theme="liquid"]) body.acct .topbar {
    the options that are NOT points on a scale — the scaled ones keep their dot
    there and take the tick on the other side (below). */
 .fq-opts input:checked + label:not(.fq-scaled)::before {
-  content: "\2713"; margin-right: 5px; font-weight: 700;
+  content: "\2713"; margin-right: var(--s-1-5); font-weight: 700;
 }
 /* An option that IS a point on the scale carries a swatch of where it sits, from
    the same ramp the read-back and the group rail use. Only options on the scale
@@ -355,7 +363,7 @@ html:not([data-theme="liquid"]) body.acct .topbar {
    two markers. */
 .fq-scaled::before {
   content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
-  background: var(--c); margin-right: 6px; vertical-align: 1px;
+  background: var(--c); margin-right: var(--s-1-5); vertical-align: 1px;
 }
 /* Picking an option used to ERASE its position: the accent fill painted over the
    colour and the tick replaced the dot, so the one answer you had actually chosen
@@ -370,7 +378,7 @@ html:not([data-theme="liquid"]) body.acct .topbar {
   color: var(--fg); font-weight: 600;
 }
 .fq-opts input:checked + .fq-scaled::after {
-  content: "\2713"; margin-left: 6px; font-weight: 700; color: var(--c);
+  content: "\2713"; margin-left: var(--s-1-5); font-weight: 700; color: var(--c);
 }
 /* The dot sits on a wash of its own hue once chosen, which is the one place it
    could disappear into its own background. A ring in the panel colour separates
@@ -378,14 +386,14 @@ html:not([data-theme="liquid"]) body.acct .topbar {
 .fq-opts input:checked + .fq-scaled::before { box-shadow: 0 0 0 1.5px var(--bg-elev); }
 .fq-opts input:focus-visible + label { outline: 2px solid var(--fg); outline-offset: 2px; }
 .fq input[type="text"], .fq textarea {
-  width: 100%; font: inherit; font-size: var(--fs-subhead); padding: 8px 10px;
+  width: 100%; font: inherit; font-size: var(--fs-subhead); padding: var(--s-2) var(--s-2-5);
   border: 1px solid var(--line); border-radius: var(--r-card);
   background: var(--bg); color: var(--fg);
 }
 .fq textarea { min-height: 76px; resize: vertical; }
-.fgrid-row { padding: 8px 10px; border-radius: var(--r-card); background: var(--bg); margin-bottom: 6px; }
+.fgrid-row { padding: var(--s-2) var(--s-2-5); border-radius: var(--r-card); background: var(--bg); margin-bottom: var(--s-1-5); }
 .fgrid-row:last-child { margin-bottom: 0; }
-.fgrid-l { display: block; font-size: var(--fs-footnote); font-weight: 600; color: var(--fg); margin-bottom: 6px; }
+.fgrid-l { display: block; font-size: var(--fs-footnote); font-weight: 600; color: var(--fg); margin-bottom: var(--s-1-5); }
 
 /* ── the stale-answer markers ────────────────────────────────────────────────
    One badge, four places: the ladder rung, the preferences block header, the
@@ -396,44 +404,41 @@ html:not([data-theme="liquid"]) body.acct .topbar {
    the crew cannot finish is worse than one with a stale answer in it. */
 .owe-b {
   flex: none; font-size: var(--fs-caption); font-weight: 600; line-height: 1;
-  padding: 4px 7px; border-radius: 999px;
+  padding: var(--s-1) var(--s-2); border-radius: 999px;
   background: color-mix(in oklab, var(--warn) 20%, transparent);
   border: 1px solid color-mix(in oklab, var(--warn) 45%, transparent);
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 /* On a question the badge names the ask instead of counting to one — "1" beside
    a single question is a number with nothing to compare it to. */
 .owe-b-q { margin-left: var(--s-3); text-transform: none; letter-spacing: 0; }
 
-.lrung.stale .lrung-s { color: var(--warn); }
+.lrung.stale .lrung-s { color: var(--warn-ink); }
 .pblock.stale { border-color: color-mix(in oklab, var(--warn) 40%, var(--line)); }
 
-/* The question itself. A left rule rather than a fill: the options underneath
-   carry the scale's own colours and a tinted panel behind them would read as a
-   sixth tint on the ramp. */
+/* The question itself: a faint warn inset (not an edge stripe), light enough that the
+   options' own scale colours underneath still read as the scale. */
 .fq-owe {
-  border-left: 3px solid var(--warn);
-  padding-left: 10px; margin-left: -13px;
+  background: color-mix(in oklab, var(--warn) 6%, transparent); border-radius: var(--r-card);
+  padding: var(--s-2-5); margin-inline: calc(var(--s-2-5) * -1);
 }
 /* A marked row sits inside a grid of twenty-nine that all look alike, and the
    options in it carry the ramp's own strong colours — so a faint tint loses to
-   its own contents. The left bar is what survives that. */
+   its own contents. The 14% warn fill carries it, no edge stripe. */
 .fgrid-row.owe {
   background: color-mix(in oklab, var(--warn) 14%, var(--bg));
-  border-left: 3px solid var(--warn);
-  padding-left: 7px;
+  padding-left: var(--s-2);
 }
 /* Same shape as .fstanding directly above it, warn where that one is accent:
    the two are read together, and a different shape would say they are different
    kinds of note when they are the same kind with different urgency. */
 .fowe {
   border: 1px solid color-mix(in oklab, var(--warn) 35%, var(--line));
-  border-left: 3px solid var(--warn);
   border-radius: var(--r-card); background: color-mix(in oklab, var(--warn) 7%, var(--bg));
-  padding: 10px 12px; margin-bottom: var(--s-5);
+  padding: var(--s-2-5) var(--s-3); margin-bottom: var(--s-5);
   font-size: var(--fs-footnote); line-height: 1.5; color: var(--fg-dim);
 }
-.fowe b { color: var(--warn); font-weight: 600; }
+.fowe b { color: var(--warn-ink); font-weight: 600; }
 
 /* ── narrow ──────────────────────────────────────────────────────────────────
    One column. The card leads, because it is still the subject, but it stops
@@ -445,35 +450,29 @@ html:not([data-theme="liquid"]) body.acct .topbar {
   .acct-cardhost { max-width: 340px; margin-inline: auto; }
   .acct-nav {
     position: sticky; top: var(--topbar-h, 56px); z-index: 20;
-    flex-direction: row; gap: 4px; overflow-x: auto; scrollbar-width: none;
+    flex-direction: row; gap: var(--s-1); overflow-x: auto; scrollbar-width: none;
     padding: var(--s-3) 0; margin: 0 calc(var(--s-4) * -1); padding-inline: var(--s-4);
     background: var(--bg); border-bottom: 1px solid var(--line);
   }
   .acct-nav::-webkit-scrollbar { display: none; }
-  .acct-nav a { flex: 0 0 auto; }
-  .acct-nav .nav-n { margin-left: 6px; }
+  .acct-nav a { flex: 1 1 auto; justify-content: center; padding-inline: var(--s-2-5); }
+  .acct-nav .nav-n { margin-left: var(--s-1-5); }
   .asec-h { font-size: var(--fs-title); }
   body.acct:has(#secForm:not([hidden])) .acct-cardhost { display: none; }
   /* iOS zooms any control under 16px on focus, and the zoom does not come back. */
   .arow input, .fq input[type="text"], .fq textarea { font-size: var(--fs-body); }
 }
 
-/* Every reveal on this page is an entrance on already-visible content: the
-   sections ship unhidden and animate in, never the reverse, so a headless render
-   or a background tab still paints the whole page. */
-@keyframes acct-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.asec { animation: acct-in 240ms var(--e-out-quint) both; }
-.asec:nth-child(2) { animation-delay: 40ms; }
-.asec:nth-child(3) { animation-delay: 80ms; }
-.asec:nth-child(4) { animation-delay: 120ms; }
-.asec:nth-child(5) { animation-delay: 160ms; }
-@media (prefers-reduced-motion: reduce) { .asec { animation: none; } }
+/* no per-section entrance: the page loads into a task (DESIGN.md Motion) */
 
 /* The roster picker, Hub only (account.js paintWho): a full-width button over the
    card. Its menu is the theme picker's (.theme-picker-menu), opened left-aligned. */
 .acct-aside .acct-who { display: flex; margin-bottom: var(--s-3); }   /* .acct-aside: theme-switch.js injects .theme-picker{inline-flex} after this sheet */
 .acct-who[hidden] { display: none; }
-.acct-who .acct-who-btn { flex: 1; justify-content: flex-start; gap: var(--s-2); height: 40px; padding: 0 14px; font-size: var(--fs-subhead); text-transform: none; letter-spacing: 0; }
+/* baseline with a 38px line box (the 40px button minus its border): "viewing", the name and the
+   11px caret share one baseline and still sit centred; centring the boxes put the caret 2px off
+   (hub_align_check, 2026-12-12) */
+.acct-who .acct-who-btn { flex: 1; justify-content: flex-start; align-items: baseline; gap: var(--s-2); height: 40px; line-height: 38px; padding: 0 var(--s-4); font-size: var(--fs-subhead); text-transform: none; letter-spacing: 0; }
 .acct-who .acct-who-k { color: var(--fg-dim); }
 .acct-who-btn .theme-picker-optname { flex: 1; text-align: left; font-weight: 600; }
 .acct-who .theme-picker-opt .theme-picker-optname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -499,14 +498,14 @@ html:not([data-theme="liquid"]) body.acct .topbar {
 
 /* the nav: one floating glass slab, vibrant rows */
 [data-theme="liquid"] body.acct .acct-nav {
-  gap: 2px; padding: 8px; border-radius: 26px;
+  gap: var(--s-0-5); padding: var(--s-2); border-radius: var(--r-5, 26px);
   background: var(--lg-thick-fill);
   -webkit-backdrop-filter: blur(24px) saturate(200%);
   backdrop-filter: blur(var(--lg-thick-blur)) saturate(var(--lg-thick-sat));
   box-shadow: var(--lg-thick-rim), var(--lq-slab-shade);
 }
 [data-theme="liquid"] body.acct .acct-nav a {
-  align-items: center; min-height: 40px; padding: 0 14px; border: 0; border-radius: 999px;
+  align-items: center; min-height: 40px; padding: 0 var(--s-4); border: 0; border-radius: 999px;
   font-size: var(--fs-subhead); color: var(--fg);
 }
 [data-theme="liquid"] body.acct .acct-nav a:hover { background: var(--lq-fill); }
@@ -514,36 +513,125 @@ html:not([data-theme="liquid"]) body.acct .topbar {
 [data-theme="liquid"] body.acct .acct-nav a.on .nav-n { color: var(--fg-dim); }
 
 /* content: inset-grouped sections */
-[data-theme="liquid"] body.acct :is(.ladder, #tripsBody, .pblock, .fsec) {
-  border: 0; border-radius: 26px; background: var(--lq-card); box-shadow: var(--lq-slab-shade);
+/* #tripsBody stays out of :is(): an id inside it lifts .pblock to id weight and buries .pblock.stale. */
+[data-theme="liquid"] body.acct :is(.ladder, .pblock, .fsec), [data-theme="liquid"] body.acct #tripsBody {
+  border: 0; border-radius: var(--r-5, 26px); background: var(--lq-card); box-shadow: var(--lq-card-sh);
   overflow: hidden;
 }
 [data-theme="liquid"] body.acct #tripsBody:empty { display: none; }
 [data-theme="liquid"] body.acct :is(.lrung, .trip) {
-  min-height: 52px; padding: 10px 18px; border: 0; background: var(--lq-hair);
+  min-height: 52px; padding: var(--s-2-5) var(--s-5); border: 0; background: var(--lq-hair);
 }
 [data-theme="liquid"] body.acct :is(.lrung, .trip):first-child,
 [data-theme="liquid"] body.acct :is(.lrung, .trip):last-child { border: 0; }
 [data-theme="liquid"] body.acct :is(.lrung, .trip):first-child { background: none; }
-[data-theme="liquid"] body.acct .trip { align-items: center; transition: background 140ms var(--e-out-quart); }
+/* baseline: the crew count shares the trip name's first line, not the centre of a two-line block
+   (it sat 10-20px under the name; hub_align_check, 2026-12-12) */
+[data-theme="liquid"] body.acct .trip { align-items: baseline; transition: background 140ms var(--e-out-quart); }
 [data-theme="liquid"] body.acct .trip:hover { background-color: var(--lq-fill); }
 [data-theme="liquid"] body.acct .pblock + .pblock { margin-top: var(--s-5); }
-[data-theme="liquid"] body.acct .pblock-h { padding: 14px 18px; border: 0; background: var(--lq-hair-b); }
+[data-theme="liquid"] body.acct .pblock-h { padding: var(--s-4) var(--s-5); border: 0; background: var(--lq-hair-b); }
 [data-theme="liquid"] body.acct .pblock-t { font-size: var(--fs-body); }
-[data-theme="liquid"] body.acct .pblock-body { padding: 14px 18px 18px; }
+[data-theme="liquid"] body.acct .pblock-body { padding: var(--s-4) var(--s-5) var(--s-5); }
 [data-theme="liquid"] body.acct .pblock-owed { border-top: 0; }
-[data-theme="liquid"] body.acct .pblock.stale { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--warn) 45%, transparent), var(--lq-slab-shade); }
+[data-theme="liquid"] body.acct .pblock.stale { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--warn) 45%, transparent), var(--lq-card-sh); }
 [data-theme="liquid"] body.acct .rate { border-bottom-color: var(--line-soft); }
-[data-theme="liquid"] body.acct .fsec { padding: 18px; }
+[data-theme="liquid"] body.acct .fsec { padding: var(--s-5); }
 [data-theme="liquid"] body.acct .fsec-h { font-size: var(--fs-body); font-weight: 600; color: var(--fg); text-transform: none; letter-spacing: 0; }
 
 /* in-content buttons: solid filled capsules, no outlines */
 [data-theme="liquid"] body.acct :is(.abtn, .lrung-go) {
   border: 0; border-radius: 999px; background: var(--lq-fill); color: var(--fg);
-  font-weight: 600; padding: 7px 14px;
+  font-weight: 600; padding: var(--s-2) var(--s-4);
 }
 [data-theme="liquid"] body.acct :is(.abtn, .lrung-go):hover:not(:disabled) { background: var(--lq-fill-hover); color: var(--fg); }
 [data-theme="liquid"] body.acct .abtn-accent { background: var(--accent); color: var(--on-accent); }
 [data-theme="liquid"] body.acct .abtn-accent:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); color: var(--on-accent); }
-[data-theme="liquid"] body.acct :is(.arow input, .fq input[type="text"], .fq textarea) { border: 0; border-radius: 12px; background: var(--lq-tile); }
+[data-theme="liquid"] body.acct :is(.arow input, .fq input[type="text"], .fq textarea) { border: 0; border-radius: var(--r-3, 12px); background: var(--lq-tile); }
 [data-theme="liquid"] body.acct .arow input:focus { box-shadow: 0 0 0 2px var(--accent); }
+
+/* The form's insets mixed into --bg, which on liquid dark is near-black, so every
+   grid row, the two notes and the save bar read as black boxes on the glass
+   (Sam 2026-12-15 marks 145414 #1 "black why", #2 "black box??"). Tiles and
+   tints sit on the card instead, and the save bar is a floating glass slab with a
+   full-width save, like the nav. */
+[data-theme="liquid"] body.acct .fgrid-row { background: var(--lq-tile); border-radius: var(--r-3, 12px); }
+[data-theme="liquid"] body.acct .fgrid-row.owe { background: color-mix(in oklab, var(--warn) 16%, transparent); }
+[data-theme="liquid"] body.acct .fstanding { border: 0; border-radius: var(--r-4, 20px); background: color-mix(in oklab, var(--accent) 14%, transparent); }
+[data-theme="liquid"] body.acct .fowe { border: 0; border-radius: var(--r-4, 20px); background: color-mix(in oklab, var(--warn) 12%, transparent); }
+[data-theme="liquid"] body.acct .aform-save {
+  bottom: var(--s-4); margin-top: var(--s-5); padding: var(--s-2); border-radius: 999px;
+  background: var(--lg-thick-fill);
+  -webkit-backdrop-filter: blur(24px) saturate(200%);
+  backdrop-filter: blur(var(--lg-thick-blur)) saturate(var(--lg-thick-sat));
+  box-shadow: var(--lg-thick-rim), var(--lq-slab-shade);
+}
+[data-theme="liquid"] body.acct .aform-save .abtn-accent { flex: 1; min-height: 44px; }
+[data-theme="liquid"] body.acct .aform-save .anote { flex: none; padding-right: var(--s-3); }
+[data-theme="liquid"] body.acct .aform-save .anote:empty { display: none; }
+
+/* the odd-one-out table: his side tinted, as the cards did */
+.outs-list { width: 100%; margin-top: var(--s-4); }
+.out-keener .out-r { color: var(--good-ink); }
+.out-cooler .out-r { color: var(--warn-ink); }
+/* phone: the liquid tab pills share the width three ways instead of running off it */
+@media (max-width: 900px) { [data-theme="liquid"] body.acct .acct-nav a { padding: 0 var(--s-2-5); } }
+
+/* The odd-one-out list is a card like the two preference blocks above it, not a bare table with a
+   filled header band (Sam 2026-12-11 mark 174143:4, "card, and no boxy elements"): the same
+   26px card wash, its title as a card head over the divider, the column labels as a dim caption
+   row, and inset hairlines between rows as the trips list draws them. */
+[data-theme="liquid"] body.acct .outs {
+  margin-top: var(--s-5); border-radius: var(--r-5, 26px); background: var(--lq-card);
+  box-shadow: var(--lq-card-sh); overflow: hidden;
+}
+[data-theme="liquid"] body.acct .outs-h {
+  margin: 0; padding: var(--s-4) var(--s-5); background: var(--lq-hair-b);
+  font-size: var(--fs-body); font-weight: 600;
+}
+[data-theme="liquid"] body.acct .outs-list { margin-top: 0; border-collapse: collapse; }
+[data-theme="liquid"] body.acct .outs-list :is(th, td) { padding-inline: var(--s-5) 0; }
+[data-theme="liquid"] body.acct .outs-list :is(th, td):last-child { padding-right: var(--s-5); }
+[data-theme="liquid"] body.acct .outs-list thead th {
+  padding-block: var(--s-3) var(--s-1); background: none; box-shadow: none;
+  font-size: var(--fs-footnote); font-weight: 500; color: var(--fg-dim);
+}
+[data-theme="liquid"] body.acct .outs-list tbody tr { background: var(--lq-hair); }
+[data-theme="liquid"] body.acct .outs-list tbody td { padding-block: var(--s-2-5); box-shadow: none; }
+[data-theme="liquid"] body.acct .outs-list tbody tr:last-child td { padding-bottom: var(--s-4); }
+
+/* Section titles draw what Home's module heads draw (Sam 2026-12-11 mark 174143:5, "use home for
+   reference on how to do card title headers", then "thats not how we do it on home hub" on a colour
+   tile copied from day.css, which panels.css overrides on the live page): an 18px plain glyph in the
+   label colour, no tile, 12px gap, 22px semibold title. Copied, not shared: Home's rules are scoped
+   to .lh-main .lh-three .lp. */
+[data-theme="liquid"] body.acct .asec-h {
+  display: flex; align-items: baseline; gap: var(--s-3);
+  width: max-content; max-width: 100%; font-weight: 600; letter-spacing: normal;
+}
+[data-theme="liquid"] body.acct .asec-h::before {
+  content: ""; flex: none; align-self: center; width: 18px; height: 18px; background: var(--fg-dim);
+  -webkit-mask: var(--gl-ico) center / contain no-repeat; mask: var(--gl-ico) center / contain no-repeat;
+}
+[data-theme="liquid"] body.acct #sec-you { --gl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21a8 8 0 0 1 16 0'/%3E%3C/svg%3E"); }
+[data-theme="liquid"] body.acct #sec-details { --gl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2'/%3E%3Ccircle cx='9' cy='11' r='2'/%3E%3Cpath d='M14 10h4M14 14h4M6 17c0-1.7 1.3-3 3-3s3 1.3 3 3'/%3E%3C/svg%3E"); }
+[data-theme="liquid"] body.acct #sec-prefs { --gl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h8M16 6h4M4 12h2M10 12h10M4 18h10M18 18h2'/%3E%3Ccircle cx='14' cy='6' r='2'/%3E%3Ccircle cx='8' cy='12' r='2'/%3E%3Ccircle cx='16' cy='18' r='2'/%3E%3C/svg%3E"); }
+[data-theme="liquid"] body.acct #sec-trips { --gl-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z'/%3E%3C/svg%3E"); }
+
+/* ── the passport host ───────────────────────────────────────────────────────
+   passport.css styles the booklet inside; this is only its slot above the two columns. */
+.acct-ticket-host { box-sizing: border-box; width: 100%; max-width: 720px; margin: 0 auto; padding: var(--s-6) var(--s-5) 0; }
+/* the passport says what the gate strip and the ladder say, so on this page it is the one place */
+body.tk-on .acct-gate, body.tk-on #sec-you, body.tk-on .acct-nav a[data-sec="you"] { display: none; }
+@media (max-width: 700px) {
+  .acct-ticket-host { padding: var(--s-5) var(--s-4) 0; }
+}
+
+/* ── the crew card's empty pills slot (mark 2026-12-11, "card insides dont match") ──
+   On the board every card floors its pills block at two rows so a fact reads across
+   the grid. This page draws exactly one card, so with nobody's interests to show the
+   floor was an 82px void between the read and the first row. Gone when empty; the
+   read then carries the pad the pills block gave the first row. The same goes for a
+   person with no read written: no slot, the rows start under the name. */
+.acct-cardhost .ccard :is(.ccard-pills, .cread):empty { display: none; }
+[data-theme="liquid"] .acct-cardhost .ccard .cread:has(+ .ccard-pills:empty) { padding-bottom: var(--s-4); }

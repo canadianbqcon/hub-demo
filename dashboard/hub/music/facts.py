@@ -190,7 +190,7 @@ def _store(con, uri, version, status, reason=None, ident=None, r=None):
         for k in FLAGS:
             row[k] = _bit(row[k])
         cols = ", ".join(row)
-        con.execute(f"INSERT INTO fact_sections (sheet_id, {cols}) VALUES (?{', ?' * len(row)})", (sid, *row.values()))
+        con.execute(f"INSERT INTO fact_sections (sheet_id, {cols}) VALUES (?{', ?' * len(row)})", (sid, *row.values()))  # noqa: S608  # column names come from REQUIRED, values bound
     return sid
 
 

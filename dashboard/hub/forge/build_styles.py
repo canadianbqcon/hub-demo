@@ -24,10 +24,11 @@ BURN = {6653, 2503, 3118}           # Liandry's, Blackfire Torch, Malignance
 BRUISER_NO_HP = {6333, 6692}        # Death's Dance, Eclipse
 
 
-def item_styles(item: dict) -> set[str]:
-    """Styles one catalog item ({id, g, t, st}) counts toward; components and boots none."""
+def item_styles(item: dict, completed: bool = False) -> set[str]:
+    """Styles one catalog item ({id, g, t, st}) counts toward; components and boots none.
+    `completed` skips the 2,000 gold gate for an item with nothing built from it (Mejai's)."""
     tags, iid = set(item.get("t") or []), int(item["id"])
-    if "Boots" in tags or (item.get("g") or 0) < 2000:
+    if "Boots" in tags or ((item.get("g") or 0) < 2000 and not (completed and not item.get("to"))):
         return set()
     stats = {s.split(" ", 1)[1] for s in item.get("st") or [] if " " in s}
     ad, ap, hp = "Attack Damage" in stats, "Ability Power" in stats, "Health" in stats
@@ -96,8 +97,9 @@ def all_styles(lola: dict, catalog: dict, archetypes: dict | None = None) -> dic
 # the build engine scores them. A name that leaves the shop fails `check_counters`.
 COUNTERS = {
     "anti-crit": ("Randuin's Omen",),
-    "anti-auto": ("Plated Steelcaps", "Armored Advance", "Thornmail", "Frozen Heart", "Randuin's Omen",
+    "anti-auto": ("Plated Steelcaps", "Armored Advance", "Thornmail", "Frozen Heart",
                   "Warden's Mail", "Bramble Vest"),
+    "spell shield": ("Edge of Night", "Banshee's Veil"),
     "anti-attack-speed": ("Frozen Heart",),
     "anti-burst": ("Kaenic Rookern", "Death's Dance", "Guardian Angel", "Maw of Malmortius", "Zhonya's Hourglass",
                    "Sterak's Gage", "Immortal Shieldbow", "Protoplasm Harness", "Chainlaced Crushers",
@@ -276,6 +278,18 @@ def demo():
     assert threats([{"name": "X"}], [])["tenacity"][1].startswith("the CC split")  # unbaked reads as unscored
     assert check_counters({"Thornmail"}) and "Thornmail" not in check_counters({"Thornmail"})
     print("build_styles ok")
+
+
+NOT_COMPLETED_TAGS = {"Trinket", "Consumable", "Jungle"}
+
+
+def finished(c: dict) -> bool:
+    """A completed item: builds into nothing (support quest items and Umbral Glaive carry Vision and
+    still count), or any boots past the plain 300 gold pair (tier 2 boots build into tier 3)."""
+    t = set(c.get("t") or [])
+    if "Boots" in t:
+        return (c.get("g") or 0) > 300
+    return not c.get("to") and not NOT_COMPLETED_TAGS & t
 
 
 if __name__ == "__main__":

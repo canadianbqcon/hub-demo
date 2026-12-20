@@ -15,7 +15,7 @@
   --font-display:"Archivo Black","Space Grotesk",system-ui,sans-serif;
   --font-body:"Space Grotesk",system-ui,sans-serif;                     /* clean geometric grotesque — reads well at dashboard density */
   --r:0; --r-card:0; --r-pill:0;                                        /* square everything — the core brutalist tell (vesper uses 2/4/999) */
-  --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:20px; --s-6:24px; --s-7:32px;
+  --s-0-5:2px; --s-1:4px; --s-1-5:6px; --s-2:8px; --s-2-5:10px; --s-3:12px; --s-4:16px; --s-5:20px; --s-6:24px; --s-7:32px;
   --status-h:36px;
   /* grotesques have no Fraunces opsz/SOFT axes — neutralize the optical tokens in both modes */
   --feat-display:normal; --feat-text:normal; --feat-meta:normal;
@@ -136,7 +136,7 @@
 }
 
 /* launcher tiles + popovers get the same hard drop in the accent */
-[data-theme="cobalt"] .launch-tile { border:2px solid var(--line); transition:box-shadow 80ms ease-out, background 120ms ease-out, transform 80ms ease-out; }
+[data-theme="cobalt"] .launch-tile { border:2px solid var(--line); transition:box-shadow 80ms ease-out, background var(--dur-fast, 120ms) ease-out, transform 80ms ease-out; }
 /* brutalist hard-stop gradient on hover */
 [data-theme="cobalt"] .launch-tile:hover {
   box-shadow: 6px 6px 0 0 var(--accent);

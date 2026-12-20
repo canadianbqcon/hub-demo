@@ -15,6 +15,7 @@ import re
 import shutil
 import sqlite3
 import tarfile
+from collections.abc import Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -97,18 +98,20 @@ def extract(data: bytes, dest: Path) -> str:
                     continue
                 if not m.isfile():
                     raise Rejected(f"link or special member {m.name!r}")
+                fh = t.extractfile(m)
+                assert fh is not None  # isfile() was checked above
                 if m.name == "package/package.json":
-                    meta = json.loads(t.extractfile(m).read())
+                    meta = json.loads(fh.read())
                 elif m.name == "package/CHANGELOG.md":
-                    changelog = t.extractfile(m).read().decode("utf-8", "replace")
+                    changelog = fh.read().decode("utf-8", "replace")
                 elif parts[1:3] == ("data", "home") and m.name.endswith(".json"):
                     out = dest / "home" / Path(*parts[3:])
                     out.parent.mkdir(parents=True, exist_ok=True)
-                    out.write_bytes(t.extractfile(m).read())
+                    out.write_bytes(fh.read())
     except Rejected:
         raise
     except (tarfile.TarError, EOFError, OSError, ValueError) as e:
-        raise Rejected(f"package does not unpack: {e}")
+        raise Rejected(f"package does not unpack: {e}") from e
     version = meta.get("version") if isinstance(meta, dict) else None
     if not isinstance(version, str) or not _semver(version):
         raise Rejected(f"package version {version!r} is not a stable release")
@@ -123,7 +126,7 @@ def _stored_ids() -> set[int]:
     with db.conn() as c:
         for t in ("structure", "upgrade"):
             try:
-                ids |= {r[0] for r in c.execute(f"SELECT DISTINCT data_id FROM {t}")}
+                ids |= {r[0] for r in c.execute(f"SELECT DISTINCT data_id FROM {t}")}  # noqa: S608  # literal table names or ? placeholders
             except sqlite3.OperationalError:
                 pass
     return ids
@@ -140,11 +143,12 @@ def validate(home: Path, stored: set[int]) -> None:
         if not any((home / cat).glob("*.json")):
             raise Rejected(f"category {cat} missing")
     seen: set[int] = set()
+    geared: set[int] = set()  # gamedata._geared makes these at load time, so a stored geared copy resolves through them
     for f in sorted(home.rglob("*.json")):
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
         except ValueError as e:
-            raise Rejected(f"{f.name} is not JSON: {e}")
+            raise Rejected(f"{f.name} is not JSON: {e}") from e
         if not isinstance(d, dict):
             continue
         for e in [*gamedata._modules(d), *([d] if d.get("dataId") is not None else [])]:
@@ -153,6 +157,8 @@ def validate(home: Path, stored: set[int]) -> None:
             if e["dataId"] in seen:
                 raise Rejected(f"duplicate data id {e['dataId']} ({f.name})")
             seen.add(e["dataId"])
+        if isinstance(d.get("gearUp"), dict) and isinstance(d.get("dataId"), int):
+            geared.add(gamedata.GEARED + d["dataId"])
         pre = COSTED.get(f.parent.name)
         if pre is None or d.get("dataId") is None:
             continue
@@ -168,7 +174,7 @@ def validate(home: Path, stored: set[int]) -> None:
             t = lv[f"{pre}Time"]
             if not _num(lv[f"{pre}Cost"], 10**9) or not isinstance(t, dict) or not all(_num(x, 10**6) for x in t.values()):
                 raise Rejected(f"{f.name} level {lv['level']}: cost or time out of range")
-    lost = sorted(stored - seen)
+    lost = sorted(stored - seen - geared)
     if lost:
         raise Rejected(f"new package lacks stored data_ids {lost}")
 
@@ -196,8 +202,8 @@ def diff(old_root: Path, new_root: Path) -> list[dict]:
     frm, to = _ver(old_root), _ver(new_root)
     rows = []
     for i in sorted(old.keys() | new.keys()):
-        ol = {l["level"]: _vals(l) for l in (old.get(i) or {}).get("levels", [])}
-        nl = {l["level"]: _vals(l) for l in (new.get(i) or {}).get("levels", [])}
+        ol = {lvl["level"]: _vals(lvl) for lvl in (old.get(i) or {}).get("levels", [])}
+        nl = {lvl["level"]: _vals(lvl) for lvl in (new.get(i) or {}).get("levels", [])}
         e = new.get(i) or old[i]
         for lv in sorted(ol.keys() | nl.keys()):
             o, n = ol.get(lv), nl.get(lv)
@@ -231,7 +237,7 @@ def from_release_notes(c, now: str) -> int:
     """Unconfirmed rows for a unit and level a classified post names that the current package lacks.
     Returns rows added; a name and level already stored is left alone."""
     idx = gamedata._index()
-    by_name = {e["name"].lower(): {l["level"] for l in e.get("levels", [])} for e in idx.values()}
+    by_name = {e["name"].lower(): {lvl["level"] for lvl in e.get("levels", [])} for e in idx.values()}
     ver = gamedata.version().split()[0]
     added = 0
     for r in c.execute("SELECT unit, text FROM patch_change ORDER BY slug, pos").fetchall():
@@ -253,7 +259,7 @@ def from_release_notes(c, now: str) -> int:
     return added
 
 
-def _store_rows(c, rows: list[dict], now: str) -> None:
+def _store_rows(c, rows: Sequence[dict], now: str) -> None:
     for r in rows:
         c.execute("DELETE FROM gamedata_change WHERE source='release-notes' AND name=? COLLATE NOCASE AND level=?",
                   (r["name"], r["level"]))
@@ -264,7 +270,7 @@ def _store_rows(c, rows: list[dict], now: str) -> None:
                    r["from_version"], r["to_version"], r["source"], r["confirmed"], now))
 
 
-def activate(stage: Path, version: str, now: str, rows: list[dict] = ()) -> None:
+def activate(stage: Path, version: str, now: str, rows: Sequence[dict] = ()) -> None:
     """Switch the staged folder in and move the pointer, with its change rows, in one SQLite commit; any failure
     leaves the old generation current and removes the new folder. Caller holds lock()."""
     final = gamedata.GAMEDATA.parent / f"{gamedata.GAMEDATA.name}.{version}"
@@ -288,7 +294,7 @@ def activate(stage: Path, version: str, now: str, rows: list[dict] = ()) -> None
     gamedata.reload()
     keep = _kept()
     with db.conn() as c:
-        olds = [r[0] for r in c.execute("SELECT path FROM gamedata_generation WHERE path NOT IN (%s)" % ",".join("?" * len(keep)), keep)]
+        olds = [r[0] for r in c.execute("SELECT path FROM gamedata_generation WHERE path NOT IN (%s)" % ",".join("?" * len(keep)), keep)]  # noqa: S608  # literal table names or ? placeholders
     for p in olds:
         shutil.rmtree(gamedata.GAMEDATA.parent / p, ignore_errors=True)
 
@@ -357,6 +363,7 @@ def check(get_json, get_bytes, now: str) -> dict:
         _record_check(now)
         if found is None:
             return {"status": "current", "version": installed}
+        assert data is not None  # found is set, so get_bytes ran
         ver, dist = found
         try:
             install(data, now, dist.get("integrity"), ver)
@@ -381,7 +388,7 @@ def cut_running(now: str) -> list[dict]:
     with db.conn() as c:
         for u in c.execute("SELECT id, tag, data_id, from_level, finishes_at FROM upgrade").fetchall():
             try:
-                lv = next(l for l in gamedata.entity(u["data_id"])["levels"] if l["level"] == u["from_level"] + 1)
+                lv = next(lvl for lvl in gamedata.entity(u["data_id"])["levels"] if lvl["level"] == u["from_level"] + 1)
             except (KeyError, StopIteration):
                 continue
             new = lv["buildTime"]

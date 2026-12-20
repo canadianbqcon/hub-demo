@@ -111,8 +111,16 @@ def read_skill(path: str) -> tuple[str, str]:
                     else:
                         break
                 desc = " ".join(w for w in block if w)
+            elif len(first) > 1 and first[0] == first[-1] == '"':
+                # YAML double-quoted: \" and \\ are escapes, not text (sweep 2026-12-07, C11: `\"/finance\"` on screen)
+                try:
+                    desc = json.loads(first)
+                except ValueError:
+                    desc = first[1:-1]
+            elif len(first) > 1 and first[0] == first[-1] == "'":
+                desc = first[1:-1].replace("''", "'")  # YAML single-quoted: '' is a literal '
             else:
-                desc = first.strip('"').strip("'")
+                desc = first
     except OSError:
         pass
     return name, desc

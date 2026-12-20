@@ -1,5 +1,5 @@
 /* ============================================================
-   hub · purchases — the decision board.
+   hub · purchases, the decision board.
 
    Rebuilt 2026-08-28. The page answers one question per decision:
    what am I buying, and is the case for it finished. Everything on
@@ -8,7 +8,7 @@
 
    THEME-AGNOSTIC: every colour, radius and space reads a shared hub
    token (vesper/cobalt/glass own them). No hardcoded colours, and no
-   module-local alias vocabulary — the previous file aliased --surface/
+   module-local alias vocabulary, the previous file aliased --surface/
    --text/--border onto hub tokens and then grew two more layers on top,
    which is why nothing on the page lined up with anything else.
    ============================================================ */
@@ -18,7 +18,7 @@
   /* The page's ONE horizontal inset. Every block inside a tab is either
      inset by this (heads, fieldsets, grids) or full-bleed by design (a
      row list whose own hairline IS the divider). Those were five
-     different numbers before — 14, 15, 16, 22, and 2 — which read as
+     different numbers before, 14, 15, 16, 22, and 2, which read as
      drift even when each block was individually fine. */
   --pane-gutter: var(--s-5);
   /* Page-level motion, not palette: the theme files are frozen and these
@@ -37,9 +37,8 @@
 /* The ONE micro-label. These were three sizes (9/10/11) and four trackings
    across the page; 9px is under the legibility floor. Every tracked caps
    label reads this, and a rule below adds only what differs (weight, fill). */
-.pmoney-l, .pfact-l, .pe-stage-label, .pe-field-label, .reflect-k,
-.dim-label, .con-group-head, table.specs th, .form-field label {
-  font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-mute);
+.pfact-l, .pe-stage-label, .pe-field-label, .reflect-k, .dim-label, table.specs th, .form-field label {
+  font-size: var(--fs-caption); color: var(--fg-mute);
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -50,8 +49,8 @@ body {
   background: var(--bg);
   color: var(--fg);
   /* 15/1.5, matching the rest of the hub. The old 16/1.6 was set for
-     prose and made every dense surface here — the score grid, the
-     candidate list, the spec contract — read loose. */
+     prose and made every dense surface here, the score grid, the
+     candidate list, the spec contract, read loose. */
   font-size: var(--fs-subhead);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -66,7 +65,7 @@ a:hover { text-decoration: underline; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: var(--r-pill); }
 
-/* ═══ SHELL — rail | working pane ═════════════════════════════════════════
+/* ═══ SHELL, rail | working pane ═════════════════════════════════════════
    Two columns, not three. The spec contract used to be a permanent 340px
    third column: on the compare tab that starved an eight-candidate scoring
    grid until its last column fell off the page, and on the need tab it was
@@ -75,22 +74,7 @@ a:hover { text-decoration: underline; }
    made when its fixed 372px rail gave a fare table and a card grid the
    same width. */
 
-.hub-shell.pe-shell {
-  /* topbar · mode strip · body · status. The mode strip is the one piece of
-     page-level navigation: the pipeline and the orders it produced. */
-  grid-template-rows: auto auto 1fr var(--status-h);
-  height: 100dvh;
-  background: var(--bg);
-  color: var(--fg);
-}
-.pe-body {
-  display: grid;
-  grid-template-columns: var(--rail-w) minmax(0, 1fr);
-  min-height: 0;
-  overflow: hidden;
-}
-
-/* ═══ RAIL — the decision list ════════════════════════════════════════════ */
+/* ═══ RAIL, the decision list ════════════════════════════════════════════ */
 
 .pe-rail {
   position: relative;
@@ -100,26 +84,8 @@ a:hover { text-decoration: underline; }
   border-right: 1px solid var(--line);
   overflow: hidden;
 }
-/* a collapsed rail is 0 wide, so its edge handle would be clipped with it */
-.pe-rail.collapsed .pe-rail-edge { display: none; }
-.pe-rail.collapsed { width: 0; min-width: 0; border-right: 0; }
-/* the rail's grid track is fixed at --rail-w, so a 0-wide rail alone left a
-   244px hole; the track has to go with it */
-.pe-body:has(.pe-rail.collapsed) { grid-template-columns: 0 minmax(0, 1fr); }
-/* Pour: the rail glides shut and open (Workbench pick 2026-10-15) */
-.pe-body { transition: grid-template-columns 420ms cubic-bezier(.16,1,.3,1); }
-@media (prefers-reduced-motion: reduce) { .pe-body { transition: none; } }
 
-.pe-rail-head {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--s-2);
-  padding: var(--s-3) var(--s-4);
-  border-bottom: 1px solid var(--line);
-  flex-shrink: 0;
-}
-.pe-rail-title {
-  font-size: var(--fs-caption); font-weight: 600; letter-spacing: 0.14em;
-  text-transform: uppercase; color: var(--fg-mute);
-}
+.pe-rail.collapsed { width: 0; min-width: 0; border-right: 0; }
 
 .pe-rail-summary {
   display: flex; flex-direction: column; gap: var(--s-3);
@@ -127,32 +93,6 @@ a:hover { text-decoration: underline; }
   border-bottom: 1px solid var(--line);
   flex-shrink: 0;
 }
-
-/* Open budget is not a filter and stopped pretending to be one. It reads as a
-   labelled line under the two cells that ARE buttons — the shape now matches
-   what the thing does, which is the whole reason the third cell moved. */
-.pe-budline {
-  display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2);
-  padding-top: var(--s-3); border-top: 1px solid var(--line-soft);
-}
-.pe-budline-l { font-size: var(--fs-caption); color: var(--fg-mute); }
-.pe-budline-n {
-  font-family: var(--font-display); font-feature-settings: var(--feat-display);
-  font-size: var(--fs-body); color: var(--fg); font-variant-numeric: tabular-nums lining-nums;
-}
-
-/* Collapse sits on the border it drags, not in a header row — the header is
-   gone, and an edge handle is where the hand goes for one anyway. */
-.pe-rail-edge {
-  position: absolute; top: 50%; right: 0; transform: translateY(-50%);
-  z-index: 1;
-  width: 13px; height: 38px; padding: 0;
-  display: grid; place-items: center;
-  background: var(--bg-elev); border: 1px solid var(--line); border-right: 0;
-  color: var(--fg-mute); font-size: var(--fs-caption); line-height: 1; cursor: pointer;
-  transition: color var(--t), border-color var(--t);
-}
-.pe-rail-edge:hover { color: var(--accent); border-color: var(--accent); }
 
 /* The list carries the state, so no row repeats a word its neighbours said.
    Sticky, because the heading is the only thing telling you which bucket you
@@ -162,25 +102,13 @@ a:hover { text-decoration: underline; }
   display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2);
   padding: var(--s-1) var(--s-4);
   background: var(--bg-elev); border-bottom: 1px solid var(--line);
-  font-size: var(--fs-caption); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-mute);
+  font-size: var(--fs-caption); color: var(--fg-mute);
 }
 .pe-group-n {
   font-family: var(--font-display); font-feature-settings: var(--feat-display);
   font-size: var(--fs-footnote); letter-spacing: 0; color: var(--fg-dim);
   font-variant-numeric: tabular-nums lining-nums;
 }
-
-/* The create button over the foot of the list, no bordered strip. The negative
-   margin pulls it back over the last rows and the fade says the list continues
-   underneath, which a hard border denied. */
-.pe-rail-newfloat {
-  position: relative; flex-shrink: 0;
-  margin-top: calc(-1 * var(--s-7) - var(--s-4));
-  padding: var(--s-3) var(--s-4);
-  pointer-events: none;
-  background: linear-gradient(to top, var(--bg) 58%, transparent);
-}
-.pe-rail-newfloat .sidebar-btn { pointer-events: auto; }
 
 .pe-rail-list { flex: 1; overflow-y: auto; min-height: 0; }
 
@@ -192,7 +120,7 @@ a:hover { text-decoration: underline; }
    same accent fill for "this is what I'm looking at". */
 .pe-proj-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline; gap: 2px var(--s-2);
+  align-items: baseline; gap: var(--s-0-5) var(--s-2);
   width: 100%; text-align: left;
   padding: var(--s-2) var(--s-4);
   border-bottom: 1px solid var(--line-soft);
@@ -213,54 +141,26 @@ a:hover { text-decoration: underline; }
   font-size: var(--fs-caption); color: var(--fg-mute);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.pe-proj-stage { letter-spacing: 0.04em; }
-.pe-proj-row.is-decided .pe-proj-stage { color: var(--good); }
+
 .pe-proj-budget {
-  grid-row: 1 / 3; grid-column: 2; align-self: center;
+  grid-row: 1; grid-column: 2; align-self: baseline;
   font-family: var(--font-display); font-size: var(--fs-subhead); color: var(--fg-dim);
   font-variant-numeric: tabular-nums lining-nums;
 }
-
-/* The number the whole page resolves to, pinned to the foot of the rail.
-   A purchase decision exists to answer "what is this going to cost me", and
-   until now that figure appeared nowhere in the chrome — you had to open the
-   compare tab and read a price column. Budget is the ceiling you set; ask is
-   the leading candidate's actual price, so the pair reads as "what I allowed"
-   over "what it costs". The 2px accent rule marks the block: not a new colour,
-   the accent already in the palette spent where it means something. */
-.pe-rail-money {
-  display: flex; flex-direction: column; gap: var(--s-3);
-  padding: var(--s-3) var(--s-4);
-  border-top: 2px solid var(--accent);
-  flex-shrink: 0;
-}
-.pmoney { display: flex; flex-direction: column; gap: 3px; line-height: 1.15; }
-.pmoney-n {
-  font-family: var(--font-display); font-feature-settings: var(--feat-display);
-  font-size: var(--fs-title); color: var(--fg);
-  font-variant-numeric: tabular-nums lining-nums;
-}
-.pmoney.is-sub .pmoney-n { font-size: var(--fs-body); color: var(--fg-dim); }
-.pmoney.is-over .pmoney-n { color: var(--warn); }
 
 .pe-rail-actions { padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); flex-shrink: 0; }
 
 /* One filled action per view: the create button. Everything else on the page
    is a utility and stays outlined, so the fill is what says "this is the
    thing you came here to do". */
-.sidebar-btn {
-  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: var(--ctl-h); padding: 0 10px; line-height: 1; white-space: nowrap; border: 0; border-radius: var(--r-card); background: var(--bg-elev-2, var(--bg-elev));
-  width: 100%; text-align: center;
-  color: var(--fg); font-size: var(--fs-footnote); font-weight: 500; letter-spacing: 0.02em;
-  transition: background var(--t);
-}
-.sidebar-btn:hover { background: var(--bg-hover); }
-.sidebar-btn.primary { background: var(--accent); color: var(--on-accent, var(--bg)); font-weight: 600; }
-.sidebar-btn.primary:hover { background: var(--accent-dim); }
+.sidebar-btn { width: 100%; }
 
-/* ═══ ARENA — head, then a per-tab split ══════════════════════════════════ */
+/* ═══ ARENA, head, then a per-tab split ══════════════════════════════════ */
 
 .pe-arena { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+/* the pane kept no right edge: slabs, cards and table ran to the window's last pixel (Finances keeps one) */
+#pPane { padding-inline: var(--s-3); }
+@media (min-width: 701px) { #pPane { padding-inline: 0 var(--s-4); } }
 
 .pe-focus-head {
   padding: var(--s-4) var(--pane-gutter) 0;
@@ -272,22 +172,15 @@ a:hover { text-decoration: underline; }
 .pe-focus-title {
   font-family: var(--font-display); font-feature-settings: var(--feat-display);
   font-size: var(--fs-title); font-weight: 500; letter-spacing: 0.01em;
-  text-transform: lowercase; color: var(--fg);
+  color: var(--fg);
   flex: 1; min-width: 0; line-height: 1.15;
 }
 .pe-focus-title .editable-value { font-size: var(--fs-title); }
 .pe-focus-title .editable-input { font-size: var(--fs-title); width: 100%; }
 
-.focus-action {
-  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: var(--ctl-h); padding: 0 10px; line-height: 1; white-space: nowrap; border: 0; border-radius: var(--r-card); background: var(--bg-elev-2, var(--bg-elev));
-  font-size: var(--fs-footnote); font-weight: 500; color: var(--fg-mute);
-  transition: color var(--t), background var(--t);
-}
-.focus-action:hover { color: var(--fg); background: var(--bg-hover); }
-.focus-action.alert:hover { color: var(--alert); background: color-mix(in oklab, var(--alert) 22%, var(--bg-elev)); }
 
-/* The facts row. The header carried the decision's name and nothing else —
-   no count, no budget, no price range, no leader — so the one surface you
+/* The facts row. The header carried the decision's name and nothing else , 
+   no count, no budget, no price range, no leader, so the one surface you
    always see said the least. Same idiom the trips landing card uses under
    its own rule: a tabular number and a tracked micro-label, read as a
    sentence rather than as tiles. */
@@ -308,11 +201,11 @@ a:hover { text-decoration: underline; }
 .pe-stage-control { display: inline-flex; align-items: baseline; gap: var(--s-2); margin-left: auto; }
 
 /* Seven tabs is a lot of header, and every one of them used to carry a
-   two-line label plus an italic gloss — fourteen lines of type above the
+   two-line label plus an italic gloss, fourteen lines of type above the
    content. The gloss belongs to the tab you are on, so only that one shows
    it; the rest are one word each. */
 .hub-tabs.surface-tabs {
-  align-items: flex-end; gap: 2px;
+  align-items: flex-end; gap: var(--s-0-5);
   margin: var(--s-3) calc(-1 * var(--pane-gutter)) -1px;
   padding: 0 var(--pane-gutter);
   overflow-x: auto; scrollbar-width: none;
@@ -321,12 +214,11 @@ a:hover { text-decoration: underline; }
 .hub-tab.surface-tab {
   flex: 0 0 auto; align-items: baseline; gap: var(--s-1);
   padding: var(--s-2) var(--s-3);
-  font-size: var(--fs-footnote); letter-spacing: 0.04em; text-transform: lowercase;
+  font-size: var(--fs-footnote);
 }
 .hub-tab.surface-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
-.surface-tab .stub { font-style: italic; font-size: var(--fs-caption); color: var(--fg-faint); }
 
-/* ── THE SPLIT — tab content | side pane, sized per tab ───────────────────
+/* ── THE SPLIT, tab content | side pane, sized per tab ───────────────────
    Every tab here wants a different share of the row. compare is an
    n-candidate scoring grid and takes the whole pane; need is a form and
    reads better at a fixed measure than stretched; candidates puts the
@@ -337,45 +229,35 @@ a:hover { text-decoration: underline; }
   grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
 }
 .pe-split[data-split="compare"] { grid-template-columns: minmax(0, 1fr); }
-.pe-split[data-split="candidates"] { grid-template-columns: minmax(0, 1.7fr) minmax(360px, 1fr); }
-.pe-split[data-split="verdict"] { grid-template-columns: minmax(0, 2.2fr) minmax(300px, 1fr); }
 
 .pe-focus-body { overflow-y: auto; overflow-x: hidden; min-height: 0; min-width: 0; }
-/* One inset for the whole tab. Row lists are the exception — a row's own
-   hairline IS the divider, so it has to run edge to edge — and they pull
+/* One inset for the whole tab. Row lists are the exception, a row's own
+   hairline IS the divider, so it has to run edge to edge, and they pull
    back out with .pe-bleed rather than each block inventing its own padding.
    That was the drift: five insets across the page, none of them wrong on
    their own, none of them agreeing. */
 .pe-tab { padding: var(--s-4) var(--pane-gutter) 64px; }
-.pe-bleed { margin-left: calc(-1 * var(--pane-gutter)); margin-right: calc(-1 * var(--pane-gutter)); }
 
-/* need is a form, so it wants a measure rather than the full window. The side
-   pane gives it one without leaving a void where a hard cap would. */
-.pe-split[data-split="need"] { grid-template-columns: minmax(0, 1.9fr) minmax(320px, 1fr); }
+/* Brief: the need fields are the working column, so they get the wider share; the must-haves table keeps a 380px floor
+   (at 1:2 it was a 230px column wrapping every row to six lines; at 1:1.2 the short table left half the pane empty, mark 173634:6) */
+.pe-split[data-split="brief"] { grid-template-columns: minmax(0, 1.4fr) minmax(380px, 1fr); }
 
 .pe-section-head {
   display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3);
   padding-bottom: var(--s-2); margin-bottom: var(--s-3);
   border-bottom: 1px solid var(--line-strong);
 }
-/* a second (or later) section on the same tab, spaced off the one above it —
+/* a second (or later) section on the same tab, spaced off the one above it , 
    this was an inline marginTop in four JSX files, at two different values */
 .pe-section-head.is-second { margin-top: var(--s-7); }
 .section-title {
   font-family: var(--font-display); font-feature-settings: var(--feat-display), var(--feat-tnum);
   font-size: var(--fs-body); font-weight: 500; letter-spacing: 0.01em;
-  text-transform: lowercase; color: var(--violet-label);
+  color: var(--violet-label);
 }
 .section-meta { font-size: var(--fs-caption); letter-spacing: 0.04em; color: var(--fg-mute); }
-.section-add {
-  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: var(--ctl-h); padding: 0 10px; line-height: 1; white-space: nowrap; border: 0; border-radius: var(--r-card); background: var(--bg-elev-2, var(--bg-elev));
-  font-size: var(--fs-footnote); font-weight: 500; color: var(--fg-mute);
-  transition: color var(--t), background var(--t);
-}
-.section-add:hover:not(:disabled) { color: var(--accent); background: var(--bg-hover); }
-.section-add:disabled { opacity: 0.4; cursor: default; }
 
-/* ═══ SIDE PANE — the spec contract, or the open candidate ════════════════ */
+/* ═══ SIDE PANE, the spec contract, or the open candidate ════════════════ */
 
 .pe-context {
   display: flex; flex-direction: column;
@@ -393,14 +275,14 @@ a:hover { text-decoration: underline; }
 .panel-title {
   font-family: var(--font-display); font-feature-settings: var(--feat-display);
   font-size: var(--fs-body); font-weight: 500; letter-spacing: 0.01em;
-  text-transform: lowercase; color: var(--violet-label);
+  color: var(--violet-label);
   white-space: nowrap; line-height: 1;
 }
 .panel-meta { font-style: italic; font-size: var(--fs-footnote); color: var(--fg-dim); white-space: nowrap; }
 .panel-body { padding: 0; }
 .panel-pad { padding: var(--s-3) var(--s-4) var(--s-4); }
 
-/* ═══ NEED — the decision's scope ═════════════════════════════════════════ */
+/* ═══ NEED, the decision's scope ═════════════════════════════════════════ */
 
 .pe-meta-strip {
   display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5);
@@ -413,80 +295,23 @@ a:hover { text-decoration: underline; }
 .pe-field-label { padding-top: var(--s-1); }
 .pe-field-value { min-width: 0; font-size: var(--fs-subhead); }
 
-/* ═══ CANDIDATES — a ranked list, not a card grid ═════════════════════════
-   Eight products in eight identically-framed boxes is the card grid the hub
-   bans by name, and it could not do the one thing this list is for: read
-   two prices or two scores against each other. Ragged too — a candidate
-   with a second price point grew its box and knocked the row out of
-   alignment. As rows, price and score are columns you can run your eye
-   down, and the rank is the sort. */
-.crow-list { margin-left: calc(-1 * var(--pane-gutter)); margin-right: calc(-1 * var(--pane-gutter)); }
-.crow {
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto auto;
-  align-items: center; gap: var(--s-3);
-  width: 100%; text-align: left;
-  padding: var(--s-3) var(--pane-gutter);
-  border-bottom: 1px solid var(--line-soft);
-  transition: background var(--t);
-}
-.crow:hover { background: var(--bg-elev); }
-/* selection is the same accent fill the rail and the totals use; chosen is
-   the same good tint the verdict list uses, and the rank glyph turns with it */
-.crow.selected { background: color-mix(in oklab, var(--accent) 14%, var(--bg-elev)); }
-.crow.is-chosen { background: color-mix(in srgb, var(--good) 7%, transparent); }
-.crow.is-chosen .crow-rank { color: var(--good); }
-.crow.is-rejected { opacity: 0.55; }
-.crow.is-rejected:hover { opacity: 1; }
-.crow-rank {
-  font-family: var(--font-display); font-size: var(--fs-subhead); color: var(--fg-faint);
-  font-variant-numeric: tabular-nums lining-nums; text-align: right;
-}
-.crow.is-lead .crow-rank { color: var(--accent); }
-.crow-meat { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.crow-name {
-  font-size: var(--fs-subhead); font-weight: 500; color: var(--fg); line-height: 1.3;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.crow.is-rejected .crow-name { text-decoration: line-through; text-decoration-color: var(--line-strong); }
-.crow-sub {
-  display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2);
-  font-size: var(--fs-caption); color: var(--fg-mute); min-width: 0;
-}
-.crow-price {
-  font-family: var(--font-display); font-size: var(--fs-body); color: var(--fg);
-  font-variant-numeric: tabular-nums lining-nums; text-align: right;
-}
-.crow-score {
-  min-width: 46px; text-align: right;
-  font-family: var(--font-display); font-size: var(--fs-body); color: var(--fg-dim);
-  font-variant-numeric: tabular-nums lining-nums;
-}
-.crow.is-lead .crow-score { color: var(--accent); }
-.crow-score.empty { font-family: var(--font-body); font-size: var(--fs-caption); font-style: italic; color: var(--fg-faint); }
-
-/* constraint fail flags — full border chip, never a side-stripe */
+/* constraint fail flags, full border chip, never a side-stripe */
 .fail-flag {
   font-size: var(--fs-caption); letter-spacing: 0.03em; color: var(--alert);
   border: 1px solid var(--alert); border-radius: var(--r); padding: 0 var(--s-1);
   white-space: nowrap;
 }
 
-/* ── the open candidate, in the side pane ─────────────────────────────── */
-.cand-deepdive { padding: 0; }
-
 /* ── pros/cons as dot + text (semantic colour via the dot, no fill) ────── */
 .procon { display: inline-flex; align-items: baseline; gap: var(--s-1); font-size: var(--fs-footnote); color: var(--fg-dim); line-height: 1.4; max-width: 100%; }
 .procon-col { display: flex; flex-direction: column; gap: var(--s-2); }
 .procon-dot { font-weight: 700; font-size: var(--fs-footnote); line-height: 1; flex-shrink: 0; width: 10px; text-align: center; }
-.procon-pro .procon-dot { color: var(--good); }
+.procon-pro .procon-dot { color: var(--good-ink); }
 .procon-con .procon-dot { color: var(--alert); }
 .procon-failure_mode .procon-dot { color: var(--alert); }
-.procon-regret .procon-dot { color: var(--warn); }
-.pill-row { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin: 2px 0; }
-.pill-row .procon { padding: 0; }
+.procon-regret .procon-dot { color: var(--warn-ink); }
 
-/* ═══ COMPARE — the weighted scoring grid ═════════════════════════════════
+/* ═══ COMPARE, the weighted scoring grid ═════════════════════════════════
    This is the widest thing on the page and now the only thing in the pane. */
 .score-grid th, .score-grid td { border-bottom: 1px solid var(--line); padding: var(--s-2) var(--s-3); text-align: center; }
 .score-grid thead th { border-bottom: 1px solid var(--line-strong); vertical-align: bottom; }
@@ -496,10 +321,10 @@ a:hover { text-decoration: underline; }
 .score-grid .sg-corner, .score-grid .sg-crit { text-align: left; color: var(--fg-dim); white-space: nowrap; }
 .sg-cand {
   font-family: var(--font-display); font-weight: 500; color: var(--fg);
-  text-transform: lowercase; min-width: 90px; max-width: 130px;
+  min-width: 90px; max-width: 130px;
   white-space: normal; line-height: 1.2;
 }
-/* the chip sits under the name, not beside it — inline it ran past the edge of
+/* the chip sits under the name, not beside it, inline it ran past the edge of
    the last column and got clipped by the wrap's overflow */
 .sg-cand .fail-flag { display: block; margin: var(--s-1) 0 0; white-space: normal; text-align: center; }
 .sg-w { color: var(--fg-dim); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
@@ -537,31 +362,11 @@ a:hover { text-decoration: underline; }
 .crit-dot.prio-must-have { background: var(--accent); }
 .crit-dot.prio-nice-to-have { background: var(--fg-faint); }
 
-/* ═══ VERDICT — the pick and the reflection ═══════════════════════════════ */
+/* ═══ VERDICT, the pick and the reflection ═══════════════════════════════ */
 
-.verdict-tag { font-size: var(--fs-caption); color: var(--good); white-space: nowrap; }
-.verdict-table td, .verdict-table th { white-space: nowrap; }
-/* sub scores read as a block of narrow columns: vertical headers keep nine
-   criteria near 30px each, so the end columns stay on screen at a half-snapped
-   1280. The name column stays pinned while the rest scrolls. */
-.verdict-table .vt-name { white-space: normal; min-width: 140px; max-width: 170px; color: var(--fg);
-  position: sticky; left: 0; z-index: 1; }
-/* the pane's own fill, so scrolled scores pass under the name, not through it;
-   doubled class beats liquid's `.hub-table :is(th, td) { background: none }` */
-.verdict-table.verdict-table :is(th, td).vt-name { background: var(--bg-elev); }
-.verdict-table th.vt-subh { vertical-align: bottom; padding-inline: 4px; }
-.verdict-table th.vt-subh > span { writing-mode: vertical-rl; transform: rotate(180deg); }
-.verdict-table td.vt-sub { padding-inline: 4px; text-align: center; }
-.verdict-table .vt-sub { color: var(--fg-dim); }
-.verdict-table .vt-end { font-weight: 600; color: var(--fg); border-left: 1px solid var(--line); }
-.verdict-table .vt-step { color: var(--fg-dim); }
-.verdict-table .vt-verdict { font-size: var(--fs-caption); color: var(--fg-dim); }
-.verdict-table .ladder-no { color: var(--fg-faint); }
-.verdict-table tr.is-lead .vt-verdict { color: var(--good); }
-.verdict-table tr.chosen { background: color-mix(in srgb, var(--good) 7%, transparent); }
 .verdict-reason { margin-top: var(--s-3); font-size: var(--fs-footnote); color: var(--fg-dim); font-style: italic; }
 
-/* ═══ THE ITEM — the winner as an object, in transit then owned ═══════════
+/* ═══ THE ITEM, the winner as an object, in transit then owned ═══════════
    One row, not a card: a shot, the product line, and the tracking strip the
    need tab already established as the vocabulary for "facts about this
    decision". The shot is fixed-box and object-fit contain, so a tall vendor
@@ -581,18 +386,18 @@ a:hover { text-decoration: underline; }
 .owned-name { font-family: var(--font-display); font-size: var(--fs-body); color: var(--fg); line-height: 1.2; }
 .owned-sub { display: flex; flex-wrap: wrap; gap: var(--s-2); font-size: var(--fs-footnote); color: var(--fg-mute); margin-top: var(--s-1); }
 .owned-paid { color: var(--fg-dim); font-variant-numeric: tabular-nums lining-nums; }
-.owned-why { font-size: var(--fs-footnote); color: var(--fg-dim); font-style: italic; margin-top: var(--s-2); max-width: 72ch; white-space: pre-line; }
+.owned-why { font-size: var(--fs-footnote); color: var(--fg-dim); margin-top: var(--s-2); max-width: 72ch; white-space: pre-line; }
 a.icon-btn { text-decoration: none; }
 .owned-tracking { margin-top: var(--s-4); }
 
 /* The one place a status earns colour: delivered is done, returned/cancelled
    is the decision coming undone, everything else is still in motion. */
 .ship-chip {
-  font-size: var(--fs-caption); letter-spacing: 0.04em; padding: 2px var(--s-2);
+  font-size: var(--fs-caption); letter-spacing: 0.04em; padding: var(--s-0-5) var(--s-2);
   border: 1px solid var(--line-strong); border-radius: var(--r-pill);
   color: var(--fg-dim); white-space: nowrap;
 }
-.ship-chip.is-delivered { color: var(--good); border-color: color-mix(in srgb, var(--good) 55%, transparent); }
+.ship-chip.is-delivered { color: var(--good-ink); border-color: color-mix(in srgb, var(--good) 55%, transparent); }
 .ship-chip.is-shipped, .ship-chip.is-out-for-delivery { color: var(--accent); border-color: var(--accent-dim); }
 .ship-chip.is-returned, .ship-chip.is-cancelled { color: var(--alert); border-color: color-mix(in srgb, var(--alert) 55%, transparent); }
 
@@ -600,7 +405,7 @@ a.icon-btn { text-decoration: none; }
   .owned { grid-template-columns: 1fr; }
 }
 
-/* ═══ RESEARCH TABS — landscape / priorities / market ═════════════════════ */
+/* ═══ RESEARCH TABS, landscape / priorities / market ═════════════════════ */
 
 .research-null { padding: var(--s-6) 0; }
 .research-null-what { font-size: var(--fs-footnote); font-weight: 600; color: var(--fg); }
@@ -618,17 +423,17 @@ a.icon-btn { text-decoration: none; }
 .dim-explainer { font-size: var(--fs-footnote); color: var(--fg-mute); margin-top: var(--s-1); max-width: 72ch; }
 .dim-why { font-size: var(--fs-footnote); color: var(--fg); margin-top: var(--s-2); max-width: 72ch; }
 .dim-block { margin-top: var(--s-2); }
-.dim-block .dim-explainer, .dim-block .dim-why { margin-top: 3px; }
+.dim-block .dim-explainer, .dim-block .dim-why { margin-top: var(--s-1); }
 .dim-opts { display: flex; flex-direction: column; gap: var(--s-1); margin-top: var(--s-1); }
 .dim-opt { display: flex; gap: var(--s-3); font-size: var(--fs-footnote); align-items: baseline; }
 .dim-opt-label { flex: 0 0 160px; font-weight: 600; color: var(--fg); }
 .dim-opt-note { flex: 1; color: var(--fg-mute); max-width: 60ch; }
-.dim-foryou { font-size: var(--fs-footnote); margin-top: 3px; }
+.dim-foryou { font-size: var(--fs-footnote); margin-top: var(--s-1); }
 .dim-foryou-v { font-weight: 600; color: var(--accent); }
 .dim-caret-btn { color: var(--fg-mute); padding: 0 var(--s-1); }
 .dim-caret-btn:hover { color: var(--fg); }
 .dim-add-opt {
-  align-self: flex-start; margin-top: 2px; padding: 2px var(--s-2);
+  align-self: flex-start; margin-top: var(--s-0-5); padding: var(--s-0-5) var(--s-2);
   border: 1px dashed var(--line); border-radius: var(--r-card);
   color: var(--fg-mute); font-size: var(--fs-caption);
 }
@@ -640,41 +445,24 @@ a.icon-btn { text-decoration: none; }
 .evidence-grade {
   display: inline-block; margin-right: var(--s-2); padding: 0 var(--s-1);
   border: 1px solid var(--line); border-radius: var(--r);
-  font-size: var(--fs-caption); text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-mute);
+  font-size: var(--fs-caption); letter-spacing: 0.06em; color: var(--fg-mute);
 }
-.eg-holds { border-color: var(--good); color: var(--good); }
-.eg-weak { border-color: var(--warn); color: var(--warn); }
+.eg-holds { border-color: var(--good); color: var(--good-ink); }
+.eg-weak { border-color: var(--warn); color: var(--warn-ink); }
 .eg-refuted { border-color: var(--alert); color: var(--alert); }
 .evidence-claim { color: var(--fg); }
 .evidence-src { color: var(--fg-mute); margin-left: var(--s-2); }
-.evidence-why { color: var(--fg-mute); margin: 2px 0 0 26px; max-width: 70ch; }
-
-.topfive-row {
-  border-bottom: 1px solid var(--line-soft);
-  margin-left: calc(-1 * var(--pane-gutter)); margin-right: calc(-1 * var(--pane-gutter));
-}
-.topfive-head { display: flex; align-items: baseline; gap: var(--s-3); padding: var(--s-3) var(--pane-gutter); cursor: pointer; }
-.topfive-rank { font-family: var(--font-display); font-size: var(--fs-footnote); color: var(--fg-faint); font-variant-numeric: tabular-nums; }
-.topfive-name { font-weight: 600; font-size: var(--fs-subhead); color: var(--fg); flex: 1; }
-.topfive-score { font-family: var(--font-display); font-size: var(--fs-subhead); color: var(--fg-dim); font-variant-numeric: tabular-nums; }
-.topfive-assessment { font-size: var(--fs-footnote); color: var(--fg); padding: 0 var(--pane-gutter) var(--s-3); max-width: 72ch; white-space: pre-wrap; }
+.evidence-why { color: var(--fg-mute); margin: var(--s-0-5) 0 0 var(--s-6); max-width: 70ch; }
 
 .price-steps td { font-variant-numeric: tabular-nums; }
-.knee-flag { font-size: var(--fs-caption); color: var(--warn); border: 1px solid currentColor; border-radius: var(--r); padding: 0 var(--s-1); }
+.knee-flag { font-size: var(--fs-caption); color: var(--warn-ink); border: 1px solid currentColor; border-radius: var(--r); padding: 0 var(--s-1); }
 
 .checkpoint-btn { margin-top: var(--s-4); width: 100%; }
 .checkpoint-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.checkpoint-done { margin-top: var(--s-4); font-size: var(--fs-footnote); color: var(--good); }
+.checkpoint-done { margin-top: var(--s-4); font-size: var(--fs-footnote); color: var(--good-ink); }
 
-/* ═══ SPEC CONTRACT — the side pane's constraint sheet ════════════════════ */
+/* ═══ SPEC CONTRACT, the side pane's constraint sheet ════════════════════ */
 
-.con-group { margin-bottom: var(--s-4); }
-.con-group:last-child { margin-bottom: 0; }
-.con-group-head {
-  padding-bottom: var(--s-1); border-bottom: 1px solid var(--line); margin-bottom: var(--s-2);
-}
-.con-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: var(--s-2); align-items: start; padding: var(--s-2) 0; }
-.con-row + .con-row { border-top: 1px solid var(--line-soft); }
 .con-lock {
   box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
   width: 28px; height: var(--ctl-h); padding: 0; line-height: 1; border: 0; border-radius: var(--r-card);
@@ -686,16 +474,12 @@ a.icon-btn { text-decoration: none; }
 .con-lock.on { color: var(--accent); }
 .con-lock:hover, .con-lock:focus-visible { background: var(--bg-hover); color: var(--fg); }
 .con-lock.on:hover, .con-lock.on:focus-visible { color: var(--accent); }
-.con-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+
 .con-name { font-size: var(--fs-footnote); font-weight: 600; color: var(--fg); }
 .con-req { font-size: var(--fs-footnote); color: var(--fg-dim); }
 .con-origin { font-size: var(--fs-caption); color: var(--fg-faint); }
 .con-fails { font-size: var(--fs-caption); color: var(--fg-mute); font-variant-numeric: tabular-nums; }
 .con-fails.some { color: var(--alert); }
-/* A locked constraint is the contract; a proposed one is a suggestion. The
-   weight difference is the whole point of the two groups. */
-.con-row.locked .con-name { color: var(--fg); }
-.con-row:not(.locked) .con-name { color: var(--fg-dim); font-weight: 500; }
 
 /* ═══ SHARED PRIMITIVES ═══════════════════════════════════════════════════ */
 
@@ -707,11 +491,11 @@ a.icon-btn { text-decoration: none; }
 }
 .empty-state-glyph { font-size: var(--fs-large-title); margin-bottom: var(--s-3); opacity: 0.5; }
 .bullet-list { margin: 0; padding-left: var(--s-4); }
-.bullet-list li { margin-bottom: 2px; }
+.bullet-list li { margin-bottom: var(--s-0-5); }
 .dim { color: var(--fg-mute); }
 
 .editable-value {
-  cursor: text; border-radius: var(--r); padding: 1px 4px; margin: -1px -4px;
+  cursor: text; border-radius: var(--r); padding: 1px var(--s-1); margin: -1px -4px;
   word-break: break-word; white-space: pre-wrap;
   transition: background var(--t);
 }
@@ -722,24 +506,19 @@ a.icon-btn { text-decoration: none; }
   padding: var(--s-1) var(--s-2); font-size: inherit; font-weight: inherit; color: var(--fg); resize: vertical;
 }
 textarea.editable-input { display: block; min-height: 52px; }
-.editable-select { padding: 2px var(--s-1); resize: none; }
+.editable-select { padding: var(--s-0-5) var(--s-1); resize: none; }
 
 .inline-select {
   background: transparent; color: var(--fg-dim);
   border: 1px solid var(--line); border-radius: var(--r-card);
-  padding: 2px var(--s-2); font-size: var(--fs-caption);
+  padding: var(--s-0-5) var(--s-2); font-size: var(--fs-caption);
   transition: color var(--t), border-color var(--t);
 }
 .inline-select:hover { color: var(--fg); border-color: var(--line-strong); }
 .inline-select:focus { border-color: var(--accent-dim); }
 
-.icon-btn {
-  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: var(--ctl-h); padding: 0 10px; line-height: 1; white-space: nowrap; border: 0; border-radius: var(--r-card); background: var(--bg-elev-2, var(--bg-elev));
-  min-width: var(--ctl-h); font-size: var(--fs-footnote); color: var(--fg-mute);
-  transition: color var(--t), background var(--t);
-}
-.icon-btn:hover { color: var(--fg); background: var(--bg-hover); }
-.icon-btn.danger:hover { color: var(--alert); background: color-mix(in oklab, var(--alert) 22%, var(--bg-elev)); }
+/* look comes from hub-btn; this only sets the square glyph width */
+.icon-btn { min-width: var(--ctl-h); }
 
 table.specs { width: 100%; border-collapse: collapse; font-size: var(--fs-footnote); margin: var(--s-3) 0; }
 table.specs th, table.specs td {
@@ -758,24 +537,15 @@ table.specs .editable-value { white-space: nowrap; word-break: normal; }
   padding: var(--s-3) var(--s-4); font-size: var(--fs-subhead);
 }
 .card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s-2); margin-bottom: var(--s-2); }
-.card-headline { display: flex; align-items: flex-start; gap: var(--s-2); min-width: 0; }
+
 .card-title { font-weight: 600; font-size: var(--fs-subhead); color: var(--fg); }
 .card-meta { font-size: var(--fs-footnote); color: var(--fg-mute); margin-bottom: var(--s-1); }
 /* the review's takeaway is the finding, so it reads in full text colour */
 .card-takeaway { color: var(--fg); }
-.card-num { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; }
-/* Price is a fact, not an action — the accent it used to carry made every
-   candidate box shout the one thing it shared with every other box. */
-.card-price {
-  font-family: var(--font-display); font-size: var(--fs-body); color: var(--fg);
-  font-variant-numeric: tabular-nums lining-nums;
-}
-.card-score { font-variant-numeric: tabular-nums; font-size: var(--fs-footnote); color: var(--fg-dim); }
-.card-score.empty { font-size: var(--fs-caption); font-style: italic; color: var(--fg-faint); }
-.card-score-cov { color: var(--fg-faint); font-size: var(--fs-caption); }
+
 .card-actions { display: flex; gap: var(--s-2); margin-top: var(--s-2); flex-wrap: wrap; }
 /* source-quality caveat on a review: why to trust it less. Set apart from
-   the takeaway so it reads as a flag on the evidence, not as findings — a
+   the takeaway so it reads as a flag on the evidence, not as findings, a
    tint, not the side-stripe DESIGN.md bans. */
 .card-caveat {
   font-size: var(--fs-footnote); color: var(--fg-mute);
@@ -791,16 +561,8 @@ table.specs .editable-value { white-space: nowrap; word-break: normal; }
 }
 .rank-badge.lead { color: var(--accent); border-color: var(--accent); }
 
-/* tab status glyphs — awaiting-you is the only accent state */
-.section-glyph { display: inline-block; font-size: var(--fs-caption); color: var(--fg-faint); }
-.sg-awaiting-you { color: var(--accent); font-weight: 700; }
-.sg-done { color: var(--good); }
-.sg-stale { color: var(--warn); }
-.sg-error { color: var(--alert); font-weight: 700; }
-.sg-skipped, .sg-pending { opacity: 0.5; }
-
 .sentiment { font-size: var(--fs-caption); padding: 1px var(--s-2); border-radius: var(--r-pill); }
-.sentiment-positive { color: var(--good); border: 1px solid var(--good-dim, var(--good)); }
+.sentiment-positive { color: var(--good-ink); border: 1px solid var(--good-dim, var(--good)); }
 .sentiment-negative { color: var(--alert); border: 1px solid var(--alert); }
 .sentiment-mixed { color: var(--fg-mute); border: 1px solid var(--line); }
 
@@ -849,24 +611,13 @@ textarea.form-input { resize: vertical; min-height: 52px; }
 .pe-crash { padding: var(--s-7); color: var(--fg); }
 .pe-crash pre { white-space: pre-wrap; color: var(--fg-mute); margin-top: var(--s-3); }
 
-.btn {
-  padding: var(--s-2) var(--s-4); border-radius: var(--r-card);
-  font-size: var(--fs-subhead); white-space: nowrap;
-  border: 1px solid transparent; transition: background var(--t), border-color var(--t), color var(--t);
-}
-.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent, var(--bg)); font-weight: 600; }
-.btn-primary:hover { background: var(--accent-dim); border-color: var(--accent-dim); }
-.btn-primary:disabled { opacity: 0.6; cursor: default; }
-.btn-ghost { color: var(--fg-mute); border-color: var(--line); }
-.btn-ghost:hover { border-color: var(--fg-mute); color: var(--fg); }
-
 #toast {
   position: fixed; bottom: calc(var(--status-h) + var(--s-4)); right: var(--s-6);
   background: var(--bg-elev-2); border: 1px solid var(--line-strong); border-radius: var(--r-card);
   padding: var(--s-2) var(--s-4); font-size: var(--fs-footnote); box-shadow: var(--modal-shadow); z-index: var(--z-toast);
 }
 #toast.pending { border-color: var(--accent); color: var(--accent); }
-#toast.ok { border-color: var(--good); color: var(--good); }
+#toast.ok { border-color: var(--good); color: var(--good-ink); }
 #toast.err { border-color: var(--alert); color: var(--alert); }
 
 /* ═══ MOTION ══════════════════════════════════════════════════════════════
@@ -877,7 +628,6 @@ textarea.form-input { resize: vertical; min-height: 52px; }
 @keyframes p-toast-in { from { opacity: 0; transform: translateY(8px); } }
 #toast.show { animation: p-toast-in 200ms var(--e-out-quint) both; }
 @keyframes sg-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
-.sg-researching { animation: sg-pulse 1.6s ease-out infinite; }
 
 /* Loading: switching decisions used to leave the previous decision on screen
    until the new one landed, so for a beat the head said one name and the
@@ -886,13 +636,13 @@ textarea.form-input { resize: vertical; min-height: 52px; }
 .pe-skel-line { height: 14px; width: 60%; border-radius: var(--r); background: var(--bg-elev-2); animation: sg-pulse 1.6s ease-out infinite; }
 .pe-skel-line.is-title { height: 28px; width: 40%; margin-bottom: var(--s-3); }
 
-.sidebar-btn:active, .btn:active, .section-add:active { transform: scale(0.98); }
+.sidebar-btn:active { transform: scale(0.98); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 1ms !important; }
-  .sg-researching, #toast.show, .pe-skel-line { animation: none; }
-  .sg-researching, .pe-skel-line { opacity: 0.7; }
-  .sidebar-btn:active, .btn:active, .section-add:active { transform: none; }
+  #toast.show, .pe-skel-line { animation: none; }
+  .pe-skel-line { opacity: 0.7; }
+  .sidebar-btn:active { transform: none; }
 }
 
 /* ═══ NARROW ══════════════════════════════════════════════════════════════
@@ -907,7 +657,7 @@ textarea.form-input { resize: vertical; min-height: 52px; }
      contract follows it. */
   /* flex column, not a two-row grid: .pe-split has a FIXED height (it is the
      flex:1 child of .pe-arena), and a fixed-height grid compresses its `auto`
-     rows to fit rather than letting them overflow — the list and the contract
+     rows to fit rather than letting them overflow, the list and the contract
      rendered on top of each other. flex:0 0 auto children size to content and
      the container scrolls. */
   .pe-split, .pe-split[data-split] { display: flex; flex-direction: column; overflow-y: auto; }
@@ -916,27 +666,8 @@ textarea.form-input { resize: vertical; min-height: 52px; }
 }
 
 @media (max-width: 768px) {
-  /* .pe-shell/.pe-body both have a fixed cross size on desktop, and a
-     fixed-size grid compresses "auto" rows to fit rather than letting them
-     overflow. Let both size to their content and scroll the page instead. */
-  body:has(.pe-shell) { overflow-y: auto; overflow-x: hidden; }
-  .hub-shell.pe-shell {
-    height: auto; min-height: 100vh;
-    /* body is the scroller here and drops its own bottom padding, so the shell clears the phone dock itself */
-    padding-bottom: var(--dock-h, 0px);
-    grid-template-rows: auto auto auto;
-    /* minmax(0, 1fr), not a bare 1fr — a bare track still carries an
-       automatic minimum equal to its content's min-content width, so one
-       unwrapped row stretched every row above and below it. */
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .pe-body {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    overflow: visible;
-  }
-  /* 60vh, not 44. The rail is five stacked blocks — head, the totals and
-     search, the list, the money foot, the actions — and at 44vh the last two
+  /* 60vh, not 44. The rail is five stacked blocks, head, the totals and
+     search, the list, the money foot, the actions, and at 44vh the last two
      were pushed straight out of an overflow:hidden band: on a phone there was
      no way to add an order or start an email scan at all. 60vh leaves the
      list about three rows with its own scroll, which is what the band is for,
@@ -949,14 +680,13 @@ textarea.form-input { resize: vertical; min-height: 52px; }
      size, only the hit area grows. */
   .icon-btn { min-width: 44px; min-height: 44px; }
   /* the lock grows to a 44px tap target, so its grid column has to grow with
-     it — left at 24px the button overlapped the constraint name beside it */
+     it, left at 24px the button overlapped the constraint name beside it */
   .con-lock { width: 44px; height: 44px; }
-  .con-row { grid-template-columns: 44px minmax(0, 1fr) auto; }
+
   /* No viewport floor on the list. A 40vh floor inside a 60vh band is what
      starved the foot; flex:1 against a taller band gives it the remainder,
      which is the same thing the floor was trying to buy. */
   .pe-rail-list { min-height: 0; }
-  .section-add { min-height: 44px; padding: 0 var(--s-3); }
   .score-cell { min-width: 44px; min-height: 44px; }
 }
 
@@ -974,131 +704,56 @@ textarea.form-input { resize: vertical; min-height: 52px; }
   .pe-field { grid-template-columns: minmax(0, 1fr); gap: var(--s-1); }
 }
 
-
 /* ═══ MODE STRIP + ORDERS ═════════════════════════════════════════════════
    The page has two halves. "decisions" is the research pipeline that ends in a
    pick; "orders" is every pick that turned into a parcel, plus everything bought
    without a decision behind it at all. Same tab vocabulary as the arena's, one
-   level up — a second visual language for the same gesture is how a page starts
+   level up, a second visual language for the same gesture is how a page starts
    reading like two pages stapled together. */
 
-/* Three classes: at two it tied `.hub-tabs.surface-tabs`, and the restyle block further
-   down (same two classes, later) put its -20px bleed back on the page-level strip,
-   overflowing the body 20px each side (nightly halfwidth test, 2026-11-15). */
-.hub-tabs.surface-tabs.pe-modes {
-  margin: 0; padding: 0 var(--s-5);
-  background: var(--bg);
-}
-.pe-modes .surface-tab { font-size: var(--fs-subhead); padding: var(--s-2) var(--s-3) var(--s-3); }
-
-/* ═══ ORDERS — the three panes ════════════════════════════════════════════
-   The rail, the cards and the side strip all borrow the decisions half's
-   chassis (.pe-rail, .pe-split, .panel), so what follows is only what an
-   order needs on top of it. The old full-width six-column .ord-row grid is
-   gone with the single-pane layout it belonged to. */
-
-/* The middle wants more of the row than a decision tab does: an order's cards
-   are dense two-column field lists, and the side strip carries a map that
-   stops being a map much under 300px. */
-.pe-split[data-split="orders"] { grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); }
-
-/* Settled orders step back in the rail: they are reference, not the reason you
-   opened this. The name still reads — it is what you pick by. */
-.ord-rail-row.is-delivered .pe-proj-name,
-.ord-rail-row.is-returned .pe-proj-name,
-.ord-rail-row.is-cancelled .pe-proj-name { color: var(--fg-dim); }
-.ord-rail-row.is-cancelled .pe-proj-name { text-decoration: line-through; }
-
-.ord-rail-vendor { color: var(--fg-faint); }
-.ord-rail-vendor::before { content: "·"; margin-right: var(--s-1); color: var(--fg-ghost); }
-
-/* The cards. Actual cards — a bordered surface each, not four flat sections
-   separated by a hairline, because the middle pane holds four unrelated reads
-   (parcel, money, return, origin) and a rule between them says "next heading",
-   not "different object".
-
-   Two up while the pane is wide enough: a card's fields are a 96px key column
-   and a short value, so one card per row left half the pane empty. auto-fit at
-   a 320px floor drops to one column on its own when the pane narrows. */
-.ord-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-             gap: var(--s-4); align-items: start; }
-.ord-cards .panel {
-  border: 1px solid var(--line); border-radius: var(--r-card);
-  background: var(--bg-elev);
-}
-/* origin carries the two full-measure fields (product URL, notes), so it takes
-   the whole row rather than wrapping a URL inside half a pane. */
-.ord-cards .panel.is-wide { grid-column: 1 / -1; }
+/* ═══ ORDERS, open cards and the finished table ════════════════════════════════════════════
+   Open orders are cards riding the shared OrderTrack; finished orders are a
+   table. What follows is only what an order needs on top of the shared parts. */
 
 /* A card's fields: key left at a fixed measure, value right, so every card's
    keys line up down the pane and the eye reads one column of labels. */
 .ord-fields { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--s-2) var(--s-3); align-items: baseline; }
 .ord-field { display: contents; }
-.ord-field-k { font-size: var(--fs-caption); letter-spacing: 0.04em; text-transform: lowercase; color: var(--fg-mute); }
+.ord-field-k { font-size: var(--fs-footnote); color: var(--fg-mute); }
 .ord-field-v { font-size: var(--fs-footnote); color: var(--fg); }
-/* A wide field's value gets the whole row under its key — a returns policy and
+/* A wide field's value gets the whole row under its key, a returns policy and
    a URL both run past the value column and wrap into an unreadable ribbon. */
 .ord-field.is-wide { display: block; grid-column: 1 / -1; }
-.ord-field.is-wide .ord-field-k { display: block; margin-bottom: 2px; }
+.ord-field.is-wide .ord-field-k { display: block; margin-bottom: var(--s-0-5); }
 /* A parcel with no tracking number is the blank this tab exists to get filled,
    so it is drawn as a prompt, not as an empty cell. */
 .ord-field.is-missing .editable-value { color: var(--accent); }
 
 /* The click-through to the carrier's own page. It rides .icon-btn so it is a
-   pill you can see rather than a run of small text in the panel head — it was
+   pill you can see rather than a run of small text in the panel head, it was
    the latter, and a link nobody notices is a link that is not there. */
 .ord-track-link { color: var(--accent); text-decoration: none; white-space: nowrap; }
 .ord-track-link:hover { color: var(--fg); }
 
-/* ── the side strip ── */
-.ord-side { display: flex; flex-direction: column; gap: var(--s-4); padding: var(--s-4) var(--s-4) 64px; overflow-y: auto; }
-
-/* The journey. A rail of dots joined by the line behind them: the line is drawn
-   on the list, not per step, so it cannot fall out of register with the dots. */
-.ord-prog { position: relative; display: flex; flex-direction: column; gap: var(--s-3); list-style: none; }
-.ord-prog::before {
-  content: ""; position: absolute; left: 4px; top: 6px; bottom: 6px;
-  width: 1px; background: var(--line);
-}
-.ord-prog-step { position: relative; display: flex; align-items: center; gap: var(--s-3); font-size: var(--fs-footnote); color: var(--fg-faint); }
-.ord-prog-dot {
-  width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
-  background: var(--bg); border: 1px solid var(--line);
-}
-.ord-prog-step.is-done { color: var(--fg-dim); }
-.ord-prog-step.is-done .ord-prog-dot { background: var(--fg-dim); border-color: var(--fg-dim); }
-/* Where it actually is now is the one thing on this list you are reading for. */
-.ord-prog-step.is-now { color: var(--fg); font-weight: 600; }
-.ord-prog-step.is-now .ord-prog-dot { background: var(--accent); border-color: var(--accent); }
-.ord-prog-exit {
-  margin-top: var(--s-3); font-size: var(--fs-caption); letter-spacing: 0.06em; text-transform: uppercase;
-  color: var(--alert);
-}
-
 /* The return line is the only thing here that can expire, so it is the only
    thing that changes colour as it does. */
-.ord-return { font-size: var(--fs-caption); margin-top: 2px; grid-column: 1 / -1; }
-.ord-return.tone-open { color: var(--good); }
+.ord-return { font-size: var(--fs-caption); margin-top: var(--s-0-5); grid-column: 1 / -1; }
+.ord-return.tone-open { color: var(--good-ink); }
 .ord-return.tone-urgent { color: var(--alert); font-weight: 600; }
 .ord-return.tone-closed, .ord-return.tone-none, .ord-return.tone-done { color: var(--fg-faint); }
-.ord-side .sidebar-btn { grid-column: 1 / -1; margin-top: var(--s-2); }
 
 .ord-map { height: 190px; }
 .ord-map-null { font-size: var(--fs-footnote); color: var(--fg-mute); line-height: 1.5; }
-.ord-map-addr { font-size: var(--fs-footnote); color: var(--fg-dim); padding-top: var(--s-2); }
 
 .owned-returns { margin-top: var(--s-2); }
 .pe-meta-cell.is-missing { color: var(--accent); }
 
 /* Under 900px the three panes cannot all be columns. The rail collapses to a
-   band across the top and the side strip drops under the cards — the reading
+   band across the top and the side strip drops under the cards, the reading
    order stays pick, read, then the supplementary. */
 @media (max-width: 900px) {
-  .pe-split[data-split="orders"] { grid-template-columns: minmax(0, 1fr); }
-  .ord-side { padding-top: 0; }
   .ord-fields { grid-template-columns: 88px minmax(0, 1fr); }
 }
-
 
 /* ═══ LIQUID ══════════════════════════════════════════════════════════════
    The page was built flat: three panes edge to edge, split by hairlines, every
@@ -1107,85 +762,44 @@ textarea.form-input { resize: vertical; min-height: 52px; }
    home, trips and finances, which float rounded slabs apart on a gap. This
    block brings purchases onto that vocabulary (liquid.css sets 1-15): the rail
    is a thick-glass slab like the nav rail, the head, tab body and side pane are
-   solid --bg-elev slabs, controls are gray capsules, labels are sentence case
+   --lq-card slabs, controls are gray capsules, labels are sentence case
    with no rules under heads, rows divide on an inset hairline.
 
    Selectors climb to (0,3,0) where they meet liquid.css, which loads after this
    file: its section 15 clears .pe-rail/.pe-context and its .hub-tabs track is
    (0,3,0), so an equal-weight rule here would lose on order. */
 
-[data-theme="liquid"] .pe-shell {
-  /* the cut labels: live/decided/cancelled cells, "search", sort segments.
-     Liquid's 36px capsules need ~300px where the flat rail fitted 244: the
-     sort track scrolled "updated" off and the search placeholder was cut. */
-  --rail-w: 300px;
-  --lq-pane-r: 26px;    /* the nav rail's slab radius (liquid.css set 14) */
-  --lq-gap: 10px;       /* set 14 shell gutter */
-}
-
-/* shell: slabs on a gutter, wallpaper between them */
-[data-theme="liquid"] .hub-shell.pe-shell { background: transparent; }
-[data-theme="liquid"] .pe-body { column-gap: var(--lq-gap); padding: 0 var(--lq-gap) var(--lq-gap); }
-[data-theme="liquid"] .pe-shell .hub-tabs.surface-tabs.pe-modes { margin: 2px var(--lq-gap) var(--lq-gap); padding: 3px; background: var(--lq-tile); }
-
-/* rail: one thick-glass slab, rows as rounded selections */
-[data-theme="liquid"] .pe-body > .pe-rail {
-  border: 0; border-radius: var(--lq-pane-r);
-  background: var(--lg-thick-fill);
-  -webkit-backdrop-filter: blur(24px) saturate(200%);
-  backdrop-filter: blur(var(--lg-thick-blur)) saturate(var(--lg-thick-sat));
-  box-shadow: var(--lg-thick-rim), inset -1px -1px 0 rgba(0,0,0,var(--lg-rim-in-a)), var(--lq-slab-shade);
-}
-[data-theme="liquid"] .pe-body > .pe-rail.collapsed { box-shadow: none; }
 /* search takes its own row so the placeholder reads whole; the sort labels fit
    the track without scrolling */
 [data-theme="liquid"] .pe-rail .hub-lf-bar { flex-wrap: wrap; }
 [data-theme="liquid"] .pe-rail .hub-lf-search { flex: 1 1 100%; min-width: 0; }
 [data-theme="liquid"] .pe-rail .hub-lf-fold { flex: 1 1 auto; justify-content: center; }
-[data-theme="liquid"] .pe-rail .hub-lf-sort-opt { padding: 0 5px; }
-[data-theme="liquid"] .pe-rail :is(.pe-rail-head, .pe-rail-summary) { border-bottom: 0; }
+[data-theme="liquid"] .pe-rail .hub-lf-sort-opt { padding: 0 var(--s-1-5); }
+[data-theme="liquid"] .pe-rail :is(.pe-rail-summary) { border-bottom: 0; }
 [data-theme="liquid"] .pe-rail .pe-rail-actions { display: flex; flex-direction: column; gap: var(--s-2); border-top: 0; }
-[data-theme="liquid"] .pe-rail-title { font: 600 var(--fs-subhead)/1.25 var(--font); letter-spacing: 0; text-transform: none; color: var(--fg); }
-[data-theme="liquid"] .pe-rail .pe-budline { border-top: 0; padding-top: 0; }
-[data-theme="liquid"] .pe-rail .pe-budline-l { font-size: var(--fs-footnote); color: var(--fg-dim); }
+
 /* right padding clears the collapse handle that sits over the rows' edge */
-[data-theme="liquid"] .pe-rail .pe-rail-list { padding: 2px 18px var(--s-2) var(--s-2); }
-/* the group head sticks over rows; it frosts them instead of painting a bar
-   across a glass slab. The rail is the backdrop root, so it blurs only rows. */
+[data-theme="liquid"] .pe-rail .pe-rail-list { padding: var(--s-0-5) var(--s-4) var(--s-2) var(--s-2); }
+/* the group head is static (card pass below), so it carries no fill and no frost:
+   a blur on the phone drawer's glass card painted a band across it */
 [data-theme="liquid"] .pe-rail .pe-group-head {
-  margin: 0 -18px 0 calc(-1 * var(--s-2)); padding: 6px 30px 4px 20px;
+  margin: 0 -18px 0 calc(-1 * var(--s-2)); padding: var(--s-1-5) var(--s-7) var(--s-1) var(--s-5);
   border-bottom: 0; background: transparent;
-  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
   font-size: var(--fs-footnote); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--fg-dim);
 }
 [data-theme="liquid"] .pe-rail .pe-group-n { font-family: var(--font); font-size: var(--fs-footnote); color: var(--fg-faint); }
-[data-theme="liquid"] .pe-rail .pe-proj-row { padding: 8px 12px; border-bottom: 0; border-radius: 14px; }
+[data-theme="liquid"] .pe-rail .pe-proj-row { padding: var(--s-2) var(--s-3); border-bottom: 0; border-radius: var(--r-3, 14px); }
 [data-theme="liquid"] .pe-rail .pe-proj-row:hover { background: var(--lg-vib); }
 [data-theme="liquid"] .pe-rail .pe-proj-row.active { background: var(--lg-row-on); }
-[data-theme="liquid"] .pe-rail :is(.pe-proj-budget, .pmoney-n, .pe-budline-n) { font-family: var(--font); }
+[data-theme="liquid"] .pe-rail :is(.pe-proj-budget) { font-family: var(--font); }
 [data-theme="liquid"] .pe-rail .pe-proj-sub { font-size: var(--fs-footnote); color: var(--fg-dim); }
-/* the create button no longer sits on a --bg fade over the last rows: on
-   liquid that fade was a black band hiding a decision */
-[data-theme="liquid"] .pe-rail .pe-rail-newfloat { margin-top: 0; padding: var(--s-2) var(--s-3); background: none; }
-/* the money foot: a grouped tile, not a 2px accent rule */
-[data-theme="liquid"] .pe-rail .pe-rail-money {
-  margin: 0 var(--s-2) var(--s-2); padding: 12px 14px;
-  border: 0; border-radius: 18px; background: var(--lq-tile);
-}
-[data-theme="liquid"] .pe-rail .pmoney-n { font-weight: 700; font-size: var(--fs-title); letter-spacing: -.01em; }
-[data-theme="liquid"] .pe-rail .pmoney.is-sub .pmoney-n { font-weight: 600; font-size: var(--fs-body); }
-[data-theme="liquid"] .pe-rail .pe-rail-edge {
-  right: 3px; width: 14px; height: 36px;
-  border: 0; border-radius: 999px; background: var(--lq-fill); color: var(--fg-dim);
-}
-[data-theme="liquid"] .pe-rail .pe-rail-edge:hover { background: var(--lq-fill-hover); color: var(--fg); }
 
-/* arena: the head and each split column are solid slabs */
+/* arena: the head and each split column are panes (fill and shadow from liquid.css section 16) */
 [data-theme="liquid"] .pe-arena { gap: var(--lq-gap); overflow: visible; }
 [data-theme="liquid"] .pe-arena > .pe-focus-head,
 [data-theme="liquid"] .pe-split > .pe-focus-body,
 [data-theme="liquid"] .pe-split > .pe-context {
-  border: 0; border-radius: var(--lq-pane-r); background: var(--bg-elev); box-shadow: var(--lq-slab-shade);
+  border: 0; border-radius: var(--lq-pane-r);
 }
 [data-theme="liquid"] .pe-arena > .pe-focus-head { padding-bottom: var(--s-3); }
 [data-theme="liquid"] .pe-arena > .pe-split { column-gap: var(--lq-gap); }
@@ -1193,8 +807,6 @@ textarea.form-input { resize: vertical; min-height: 52px; }
 /* orders: the middle holds cards, so the cards are the slabs and the column
    stays clear; a card inside a slab is the nested card DESIGN.md bans */
 [data-theme="liquid"] .pe-split[data-split="orders"] > .pe-focus-body { background: transparent; box-shadow: none; border-radius: 0; }
-[data-theme="liquid"] .pe-split[data-split="orders"] .ord-cards { padding: 0 0 64px; gap: var(--lq-gap); }
-[data-theme="liquid"] .ord-cards .panel { border: 0; border-radius: var(--lq-pane-r); background: var(--bg-elev); box-shadow: var(--lq-slab-shade); }
 
 [data-theme="liquid"] .pe-focus-title,
 [data-theme="liquid"] .pe-focus-title :is(.editable-value, .editable-input) {
@@ -1206,11 +818,9 @@ textarea.form-input { resize: vertical; min-height: 52px; }
    edge; as a capsule that left it hanging 20px past the slab */
 [data-theme="liquid"] .pe-focus-head .hub-tabs.surface-tabs { margin: var(--s-3) 0 0; }
 [data-theme="liquid"] .hub-tab.surface-tab.active { border-bottom-color: transparent; }
-[data-theme="liquid"] .surface-tab .stub { font-style: normal; font-size: var(--fs-footnote); font-weight: 400; color: var(--fg-dim); }
 
 /* sentence case, size and weight carry rank, no rules under heads (set 4) */
-[data-theme="liquid"] :is(.pmoney-l, .pfact-l, .pe-stage-label, .pe-field-label, .reflect-k,
-  .dim-label, .con-group-head, .form-field label) {
+[data-theme="liquid"] :is(.pfact-l, .pe-stage-label, .pe-field-label, .reflect-k, .dim-label, .form-field label) {
   font-size: var(--fs-footnote); letter-spacing: 0; text-transform: none; color: var(--fg-dim);
 }
 [data-theme="liquid"] table.specs th { font-size: var(--fs-footnote); letter-spacing: 0; text-transform: none; color: var(--fg-dim); font-weight: 500; background: none; }
@@ -1218,44 +828,34 @@ textarea.form-input { resize: vertical; min-height: 52px; }
   font: 600 var(--fs-body)/1.25 var(--font); letter-spacing: 0; text-transform: none; color: var(--fg);
 }
 [data-theme="liquid"] .panel-meta { font-style: normal; font-size: var(--fs-footnote); }
-[data-theme="liquid"] :is(.pe-section-head, .panel-head, .con-group-head) { border-bottom: 0; }
+[data-theme="liquid"] :is(.pe-section-head, .panel-head) { border-bottom: 0; }
 [data-theme="liquid"] .pe-context .panel { border-bottom: 0; }
 /* the candidate deep-dive title ran past the 360px pane and scrolled it sideways */
-[data-theme="liquid"] .pe-context .panel-head { min-width: 0; }
 [data-theme="liquid"] .pe-context .panel-title { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 [data-theme="liquid"] .pe-context .panel + .panel { box-shadow: inset 0 1px var(--line-soft); }
 [data-theme="liquid"] .pe-meta-strip { border-bottom: 0; }
-[data-theme="liquid"] :is(.crow-rank, .crow-price, .crow-score, .topfive-rank, .topfive-score,
-  .sg-cand, .sg-weighted, .card-price, .owned-name, .pe-budline-n, .pe-group-n) { font-family: var(--font); }
+[data-theme="liquid"] :is(.sg-cand, .sg-weighted, .owned-name, .pe-group-n) { font-family: var(--font); }
 
 /* rows: an inset hairline (Sam's 2026-10-12 mark on liquid cards: a divider
    run to the slab edge reads as a rule across it); hover and selection are the
    neutral vibrancy fills, since --bg-elev is the slab itself and vanished */
-[data-theme="liquid"] :is(.crow, .dim-row, .topfive-row) {
+[data-theme="liquid"] :is(.dim-row) {
   border-bottom: 0;
   background-image: linear-gradient(var(--line-soft), var(--line-soft));
   background-size: calc(100% - 2 * var(--pane-gutter)) 1px;
   background-position: var(--pane-gutter) 100%;
   background-repeat: no-repeat;
 }
-[data-theme="liquid"] :is(.crow, .dim-row, .topfive-row):hover { background-color: var(--lg-vib); }
-[data-theme="liquid"] .crow.selected { background-color: var(--lg-row-on); }
-[data-theme="liquid"] :is(.crow.is-chosen, .verdict-table tr.chosen) { background-color: color-mix(in srgb, var(--good) 12%, transparent); }
+[data-theme="liquid"] :is(.dim-row):hover { background-color: var(--lg-vib); }
 
-/* controls: gray capsules (set 1); the primary keeps its accent fill */
-[data-theme="liquid"] :is(.sidebar-btn, .focus-action, .section-add, .icon-btn) {
-  border-radius: 999px; background: var(--lq-fill); color: var(--fg); font-size: var(--fs-footnote); font-weight: 600; letter-spacing: 0;
-}
-[data-theme="liquid"] :is(.sidebar-btn, .focus-action, .section-add, .icon-btn):hover:not(:disabled) { background: var(--lq-fill-hover); color: var(--fg); }
-[data-theme="liquid"] .sidebar-btn.primary { background: var(--accent); color: var(--on-accent); }
-[data-theme="liquid"] .sidebar-btn.primary:hover { background: var(--accent); filter: brightness(1.1); }
-[data-theme="liquid"] :is(.focus-action.alert, .icon-btn.danger) { color: var(--alert); }
-[data-theme="liquid"] :is(.focus-action.alert, .icon-btn.danger):hover { color: var(--alert); background: var(--lq-fill-hover); }
 [data-theme="liquid"] .ord-track-link { color: var(--accent); }
-[data-theme="liquid"] .con-lock { width: 28px; height: 28px; border-radius: 50%; background: var(--lq-fill); }
+/* The confirm dot and the delete button share a row: one 36px circle each (44px on touch). */
+[data-theme="liquid"] .con-lock, [data-theme="liquid"] .mh-table .hub-btn.icon-btn { width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 50%; }
+[data-theme="liquid"] .con-lock { background: var(--lq-fill); }
+@media (max-width: 768px) { [data-theme="liquid"] .con-lock, [data-theme="liquid"] .mh-table .hub-btn.icon-btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; } }
 [data-theme="liquid"] .con-lock:hover, [data-theme="liquid"] .con-lock:focus-visible { background: var(--lq-fill-hover); }
 [data-theme="liquid"] .inline-select {
-  height: 30px; padding: 0 28px 0 12px; border: 0; border-radius: 999px;
+  height: 30px; padding: 0 var(--s-7) 0 var(--s-3); border: 0; border-radius: 999px;
   background-color: var(--lq-fill); color: var(--fg); font-size: var(--fs-footnote); font-weight: 500;
 }
 [data-theme="liquid"] .inline-select:hover { background-color: var(--lq-fill-hover); }
@@ -1263,7 +863,7 @@ textarea.form-input { resize: vertical; min-height: 52px; }
 
 /* fields: tiles with an inset focus ring (set 2), not a 1px frame */
 [data-theme="liquid"] :is(.form-input, .editable-input, .score-cell-input) {
-  border: 0; border-radius: 12px; background: var(--lq-tile); box-shadow: inset 0 0 0 2px var(--accent);
+  border: 0; border-radius: var(--r-3, 12px); background: var(--lq-tile); box-shadow: inset 0 0 0 2px var(--accent);
 }
 [data-theme="liquid"] .form-input { box-shadow: none; }
 [data-theme="liquid"] .form-input:focus { box-shadow: inset 0 0 0 2px var(--accent); }
@@ -1271,30 +871,29 @@ textarea.form-input { resize: vertical; min-height: 52px; }
    stays flat or the ring doubles */
 [data-theme="liquid"] .form-field .form-input,
 [data-theme="liquid"] .form-field .form-input:focus { background: transparent; box-shadow: none; }
-[data-theme="liquid"] .editable-value { border-radius: 8px; }
+[data-theme="liquid"] .editable-value { border-radius: var(--r-2, 8px); }
 [data-theme="liquid"] .editable-value:hover { background: var(--lg-vib); }
-[data-theme="liquid"] .score-cell { border-radius: 10px; }
+[data-theme="liquid"] .score-cell { border-radius: var(--r-3, 10px); }
 [data-theme="liquid"] .score-cell:hover { border-color: transparent; background: var(--lg-vib); }
 
 /* chips: symbol-first gray capsules (set 3); the tone stays in the text */
 [data-theme="liquid"] :is(.fail-flag, .evidence-grade, .knee-flag, .sentiment, .rank-badge, .ship-chip) {
-  padding: 1px 8px; border: 0; border-radius: 999px; background: var(--lq-tile);
+  padding: 1px var(--s-2); border: 0; border-radius: 999px; background: var(--lq-tile);
   font-size: var(--fs-caption); font-weight: 600; letter-spacing: 0; text-transform: none;
 }
 [data-theme="liquid"] .dim-add-opt { border-radius: 999px; }
 
 /* tiles inside a slab are fills, not a second bordered card */
-[data-theme="liquid"] .card { border: 0; border-radius: 18px; background: var(--lg-vib); }
-[data-theme="liquid"] .card-caveat { border-radius: 10px; }
-[data-theme="liquid"] .owned-shot { border: 0; border-radius: 18px; background: var(--lq-tile); }
-[data-theme="liquid"] .ord-prog-dot { background: var(--bg-elev); border-color: var(--line-strong); }
+[data-theme="liquid"] .card { border: 0; border-radius: var(--r-4, 18px); background: var(--lg-vib); }
+[data-theme="liquid"] .card-caveat { border-radius: var(--r-3, 10px); }
+[data-theme="liquid"] .owned-shot { border: 0; border-radius: var(--r-4, 18px); background: var(--lq-tile); }
 
 [data-theme="liquid"] #toast {
-  border: 0; border-radius: 999px; padding: 8px 16px;
+  border: 0; border-radius: 999px; padding: var(--s-2) var(--s-4);
   background: var(--bg-elev-2); color: var(--fg); font-weight: 600; box-shadow: var(--modal-shadow);
 }
 [data-theme="liquid"] #toast.pending { color: var(--accent); }
-[data-theme="liquid"] #toast.ok { color: var(--good); }
+[data-theme="liquid"] #toast.ok { color: var(--good-ink); }
 [data-theme="liquid"] #toast.err { color: var(--alert); }
 
 @media (max-width: 1100px) {
@@ -1302,14 +901,8 @@ textarea.form-input { resize: vertical; min-height: 52px; }
   [data-theme="liquid"] .pe-split > .pe-context { border-top: 0; }
 }
 @media (max-width: 768px) {
-  [data-theme="liquid"] .pe-body { row-gap: var(--lq-gap); padding: 0 8px 8px; }
-  [data-theme="liquid"] .pe-body > .pe-rail { border-bottom: 0; }
+
   [data-theme="liquid"] .con-lock { width: 44px; height: 44px; }
-  /* the flat 60vh cap clipped the rail's foot and squeezed the list to 10px;
-     the page scrolls as one document, so the rail takes its height and the
-     list keeps its own bounded scroll */
-  [data-theme="liquid"] .pe-body > .pe-rail:not(.collapsed) { max-height: none; overflow: visible; }
-  [data-theme="liquid"] .pe-rail .pe-rail-list { flex: 0 0 auto; min-height: 120px; max-height: 280px; }
 }
 
 /* ═══ CARD PASS (marks 2026-11-13-032313 #1-#5) ═══════════════════════════
@@ -1318,18 +911,16 @@ textarea.form-input { resize: vertical; min-height: 52px; }
    spec contract all sit in the same fill instead of floating on the pane. */
 .pe-rail { padding: var(--s-2); gap: var(--s-2); }
 .pe-rail-summary { padding: var(--s-2) var(--s-2) var(--s-3); border-bottom: 0; gap: var(--s-2); }
-.pe-budline { padding: 0 var(--s-3); }
-.pe-rail-list { display: flex; flex-direction: column; gap: 2px; padding: 0 var(--s-1); }
+
+.pe-rail-list { display: flex; flex-direction: column; gap: var(--s-0-5); padding: 0 var(--s-1); }
 .pe-group-head { position: static; padding: var(--s-2) var(--s-3); background: none; border: 0; }
 .pe-proj-row {
-  padding: 10px var(--s-3); border-bottom: 0; border-radius: 12px;
-  min-height: 40px; align-items: center;
+  padding: var(--s-2-5) var(--s-3); border-bottom: 0; border-radius: var(--r-3, 12px);
+  min-height: 40px; align-items: baseline; align-content: center;
 }
 .pe-proj-name { font-size: var(--fs-footnote); line-height: 1.3; }
 .pe-proj-budget { font-size: var(--fs-footnote); }
 .pe-proj-sub { font-size: var(--fs-caption); }
-.pe-rail-newfloat { padding: var(--s-2); }
-.pe-rail-money { margin: 0 var(--s-1) var(--s-1); padding: var(--s-3); border-top: 0; border-radius: 12px; background: var(--lq-fill, var(--bg-elev)); }
 
 .pe-focus-head { padding: var(--s-4) var(--s-5) 0; border-bottom: 0; }
 .pe-focus-top { align-items: center; }
@@ -1337,24 +928,26 @@ textarea.form-input { resize: vertical; min-height: 52px; }
 .pe-facts { margin-top: var(--s-3); padding-top: 0; border-top: 0; gap: var(--s-2) var(--s-5); }
 .pfact-n { font-size: var(--fs-subhead); }
 .pfact > span:not(.pfact-n) { font-size: var(--fs-caption); color: var(--fg-mute); }
-.hub-tabs.surface-tabs { margin: var(--s-3) calc(-1 * var(--s-5)) 0; padding: 0 var(--s-5) var(--s-3); gap: 4px; }
-.hub-tab.surface-tab { padding: 6px 12px; font-size: var(--fs-footnote); border-radius: 999px; border-bottom: 0; }
+.hub-tabs.surface-tabs { margin: var(--s-3) calc(-1 * var(--s-5)) 0; padding: 0 var(--s-5) var(--s-3); gap: var(--s-1); }
+.hub-tab.surface-tab { padding: var(--s-1-5) var(--s-3); font-size: var(--fs-footnote); border-radius: 999px; border-bottom: 0; }
 .hub-tab.surface-tab.active { border-bottom: 0; background: var(--lq-fill, var(--bg-elev-2)); }
 
 .pe-tab { padding: var(--s-4) var(--s-4) 64px; }
+/* decided view stacks the owned item and "Candidates considered" as two tabs: the 64px dock clearance belongs to the last one only */
+.pe-tab:has(+ .pe-tab) { padding-bottom: var(--s-6); }
 .pe-meta-strip { gap: var(--s-2); padding-bottom: 0; margin-bottom: var(--s-3); border-bottom: 0; }
-.pe-meta-cell { padding: 6px 12px; border-radius: 999px; background: var(--lq-fill, var(--bg-elev)); font-size: var(--fs-caption); }
+.pe-meta-cell { padding: var(--s-1-5) var(--s-3); border-radius: 999px; background: var(--lq-fill, var(--bg-elev)); font-size: var(--fs-caption); }
 .pe-fieldset { gap: var(--s-2); }
 .pe-field {
   grid-template-columns: 1fr; gap: var(--s-1);
-  padding: 12px 16px; border-radius: 12px; background: var(--lq-fill, var(--bg-elev));
+  padding: var(--s-3) var(--s-4); border-radius: var(--r-3, 12px); background: var(--lq-fill, var(--bg-elev));
 }
 .pe-field-label { padding-top: 0; font-size: var(--fs-caption); letter-spacing: 0.04em; color: var(--fg-mute); }
 .pe-field-value { font-size: var(--fs-footnote); line-height: 1.45; }
 
 /* function map: each dimension is a card, no negative-margin hairline rows */
 .dim-row {
-  margin: 0 0 var(--s-2); padding: 12px 16px; border: 0; border-radius: 12px;
+  margin: 0 0 var(--s-2); padding: var(--s-3) var(--s-4); border: 0; border-radius: var(--r-3, 12px);
   background: var(--lq-fill, var(--bg-elev));
 }
 .dim-name { font-size: var(--fs-subhead); }
@@ -1365,6 +958,389 @@ textarea.form-input { resize: vertical; min-height: 52px; }
 /* side pane: one full-height card, so nothing grey shows under the contract */
 .pe-context { padding: var(--s-2); gap: var(--s-2); background: transparent; border-left: 0; }
 .pe-context .panel { border-bottom: 0; }
-:root[data-theme="liquid"] body .pe-context { background: var(--lq-card); box-shadow: var(--lq-slab-shade); }
+:root[data-theme="liquid"] body .pe-context { background: var(--lq-card); box-shadow: var(--lq-card-sh); }
 :root[data-theme="liquid"] body .pe-context .panel { background: none; box-shadow: none; }
-.con-row { padding: 10px 12px; border-radius: 12px; background: var(--lq-fill, var(--bg-elev)); margin-bottom: var(--s-2); }
+
+/* ═══ TABBED 3-PANE SHELL (Task 9) ═════════════════════════════════════════
+   The static shell in purchases.html (.purchases-shell, body > .hub-t3p) holds
+   the rail (#pRail) and the pane (#pPane); React portals into them. */
+[data-theme="liquid"] .purchases-shell { --lq-pane-r: 26px; --lq-gap: 12px; }
+/* Done 2 (cards built like Finances): Finances draws its cards at 20px (surfaces) or 26px (panels), its
+   slabs on the card gradient, 12px apart. The shared liquid plate card is 30px and the order card sat on
+   the flat vibrancy fill, so both are brought onto the Finances values here. */
+[data-theme="liquid"] .purchases-shell .hub-plate-card { border-radius: var(--lq-pane-r); }
+[data-theme="liquid"] .purchases-shell .ord-card { background: var(--lq-card); }
+.purchases-shell .hub-t3p-rail > .pe-rail { flex: 1; width: auto; border-right: 0; background: none; padding: var(--s-2); }
+.purchases-shell .hub-t3p-pane > .pe-arena { flex: 1; min-height: 0; }
+
+/* half switch: one segmented pair at the rail's top */
+.pe-half { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-0-5); padding: var(--s-0-5); margin: 0 var(--s-1) var(--s-1); border-radius: var(--r-pill); background: var(--lq-tile, var(--bg-elev-2)); flex-shrink: 0; }
+.pe-half-btn { height: var(--ctl-h); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--fg-dim); font-size: var(--fs-footnote); font-weight: 500; }
+[data-surface="light"] .pe-half-btn { color: var(--fg-mute); } /* fg-dim read 3.4:1 on the light glass */
+.pe-half-btn:hover { color: var(--fg); }
+.pe-half-btn.active { background: var(--bg-elev); color: var(--fg); font-weight: 600; box-shadow: 0 0 0 1px var(--line-soft); }
+
+/* rail row markers */
+.pr-mark { color: var(--fg-faint); }
+.pr-mark.is-stale { color: var(--warn-ink); }
+.pr-mark + .pr-mark::before { content: "·"; margin-right: var(--s-2); color: var(--fg-faint); }
+
+/* reader header: budget delta rides the title row, then the seven stage dots */
+.pe-focus-top > .hub-delta { align-self: center; justify-self: auto; flex: none; }
+.pe-dots { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); margin: var(--s-3) 0 0; padding: 0; list-style: none; }
+.pe-dot { display: inline-flex; align-items: center; gap: var(--s-1-5); font-size: var(--fs-caption); color: var(--fg-faint); }
+.pe-dot-i { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--line-strong); box-sizing: border-box; }
+.pe-dot.is-done { color: var(--fg-dim); }
+.pe-dot.is-done .pe-dot-i { background: var(--good); border-color: var(--good); }
+.pe-dot.is-stale { color: var(--warn-ink); }
+.pe-dot.is-stale .pe-dot-i { background: var(--warn); border-color: var(--warn); }
+.pe-dot.is-wait { color: var(--fg); }
+.pe-dot.is-wait .pe-dot-i { background: var(--accent); border-color: var(--accent); }
+.pe-seg-dot { width: 6px; height: 6px; margin-left: var(--s-1-5); border-radius: 50%; background: var(--accent); align-self: center; }
+
+/* research jump list */
+/* frosted, not filled: a solid --bg-elev strip stacked on the liquid slab drew a white bar */
+.pe-jump { position: sticky; top: 0; z-index: 2; display: flex; gap: var(--s-2); padding: var(--s-2) var(--pane-gutter); background: transparent; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line-soft); }
+.pe-jump-btn { font-size: var(--fs-footnote); }
+.pe-jump-btn:hover { color: var(--fg); }
+
+/* the floating status island owns the foot on liquid: the button and the panes clear it */
+.purchases-shell .pe-rail-actions { margin-bottom: var(--dock-clear, 0px); }
+[data-theme] .purchases-shell .hub-t3p-rail .pe-rail-list { padding-bottom: var(--s-2); }
+[data-theme] .purchases-shell :is(.pe-focus-body, .pe-context) { padding-bottom: var(--dock-clear, 0px); }
+
+/* rail filter: search and its one fold button share a line; sort and filters open behind that button */
+.purchases-shell .hub-lf:has(.hub-lf-fold[aria-expanded="false"]) .hub-lf-sort { display: none; }
+[data-theme] .purchases-shell .hub-lf:has(.hub-lf-fold[aria-expanded="false"]) .hub-lf-bar { flex-wrap: nowrap; }
+[data-theme] .purchases-shell .hub-lf:has(.hub-lf-fold[aria-expanded="false"]) .hub-lf-search { flex: 1 1 auto; }
+[data-theme] .purchases-shell .hub-lf:has(.hub-lf-fold[aria-expanded="false"]) .hub-lf-fold { flex: 0 0 auto; }
+
+/* ═══ TASK 12: ORDERS HALF ═════════════════════════════════════════════════
+   Open orders are cards on the parcel track (HubCharts.OrderTrack), finished
+   ones a table (hub-rank). The state filters are rail rows (pe-proj-row). */
+.pe-split[data-split="orders"] { grid-template-columns: minmax(0, 1fr); }
+.ord-cap { display: flex; align-items: baseline; gap: var(--s-2); margin: var(--s-5) 0 var(--s-2); font-size: var(--fs-subhead); font-weight: 600; color: var(--fg); }
+.ord-cap:first-child { margin-top: 0; }
+.ord-cap b { font-size: var(--fs-footnote); font-weight: 400; color: var(--fg-dim); }
+.ord-lanes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: var(--s-3); }
+.ord-card { display: grid; gap: var(--s-3); align-content: start; padding: var(--s-4); font-size: var(--fs-footnote); }
+.ord-card.is-open { grid-column: 1 / -1; box-shadow: inset 0 0 0 1px var(--accent); }
+/* the bell's trouble line on the card (Orders.jsx alarms): what went wrong, then what it means */
+.ord-alarm { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--r-2, 8px); background: color-mix(in oklab, var(--alert) 12%, transparent); font-size: var(--fs-caption); color: var(--fg-mute); }
+.ord-alarm-text { display: grid; gap: var(--s-0-5); min-width: 0; }
+.ord-alarm-text > b { font-size: var(--fs-footnote); font-weight: 600; color: var(--alert); }
+.ord-alarm > .hub-btn { flex: none; }
+/* while a card balloons open or shut (Orders.jsx toggle): keep it over the cards sliding under it, hold the
+   copies of its old look (absolute, so .ord-lanes is their box), and keep the wide box from flashing a sideways
+   scroll bar. No overflow clip on the card: clip-path does the clipping, and an overflow clip would let the
+   grid shrink its row to the animated lanes height and throw the neighbours' slide off. */
+.ord-lanes.is-morphing { position: relative; overflow-x: clip; align-items: start; align-content: start; }
+.ord-lanes.is-morphing > .ord-card.is-sizing { position: relative; z-index: 1; }
+.ord-card-main { display: grid; gap: var(--s-2); cursor: pointer; }
+.ord-card-main:focus-visible, .ord-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the item name takes its own line (up to two) at every width: sharing a row with seller, total and the
+   track link cut "Signature Italian Rustico Suit Pant" to "Signa..." (mark 2026-12-09-143921 #1) */
+.ord-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); min-width: 0; }
+.ord-item { flex: 1 1 100%; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-subhead); font-weight: 600; line-height: 1.3; color: var(--fg); }
+.ord-seller { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-mute); }
+.ord-paid { flex: none; font-size: var(--fs-subhead); font-weight: 600; color: var(--fg); }
+.ord-paid.is-nopaid, .ord-table .c-paid.is-nopaid { font-size: var(--fs-footnote); font-weight: 400; color: var(--fg-dim); }
+.ord-track { flex: none; color: var(--accent); text-decoration: none; white-space: nowrap; }
+.ord-track:hover { color: var(--fg); }
+.ord-head { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; margin-top: var(--s-1); color: var(--fg-mute); }
+.ord-head.is-quiet { color: var(--fg-dim); }
+.ord-big { font-family: var(--font-display, inherit); font-size: var(--fs-large-title); font-weight: 600; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.ord-head.is-late .ord-big, .ord-head.is-late > span { color: var(--alert); }
+.ord-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.ord-step { --tone: var(--fg-faint); display: flex; align-items: center; gap: var(--s-1-5); min-width: 0; padding-top: var(--s-1-5); border-top: 3px solid color-mix(in oklab, var(--tone) 60%, transparent); font-size: var(--fs-caption); line-height: 1.25; color: var(--fg-dim); }  /* labels wrap: four equal columns on a 340px card cut 'Out for delivery' */
+.ord-step i { align-self: flex-start; margin-top: 0.2em; }
+.ord-carrier { margin-top: var(--s-2); font-size: var(--fs-caption); color: var(--fg-mute); }
+.ord-step i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); }
+.ord-step.is-done { --tone: var(--good); color: var(--fg-mute); }
+.ord-step.is-next { --tone: var(--accent); color: var(--fg); font-weight: 600; }
+.ord-step.is-next.is-late { --tone: var(--alert); color: var(--alert); }
+.ord-step.is-todo i { background: none; box-shadow: inset 0 0 0 1.5px var(--fg-faint); }
+/* no delivery word well past due (marks 095430 #3, #4): ask on the card instead of saying late forever */
+.ord-ask { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding-top: var(--s-2); border-top: 1px solid var(--line); font-size: var(--fs-caption); color: var(--fg-mute); }
+.ord-ask { flex-wrap: wrap; }
+.ord-ask > span:first-child { flex: 1 1 160px; min-width: 0; }
+.ord-ask-go { flex: none; margin-left: auto; display: flex; align-items: center; gap: var(--s-2); }
+/* finished table */
+/* Three shapes by the table's own width (the rail takes a share of the window): seven columns from 1180px,
+   the seller under the item below that, and stacked two-column rows below 820px. */
+.ord-table { container: ordt / inline-size; }
+.ord-table > .hub-rank-head, .ord-table .ord-row { grid-template-columns: 22px minmax(0, 1.9fr) minmax(0, 0.95fr) minmax(0, 0.8fr) minmax(0, 1.05fr) 84px minmax(0, 1.6fr); }
+@container ordt (max-width: 1179px) {
+  .ord-table > .hub-rank-head, .ord-table .ord-row { grid-template-columns: 22px minmax(0, 1.9fr) minmax(0, 0.8fr) minmax(0, 1.05fr) 84px minmax(0, 1.6fr); row-gap: 0; }
+  .ord-table > .hub-rank-head > span:nth-child(3) { display: none; }
+  .ord-table .ord-row > * { grid-row: 1 / span 2; }
+  .ord-table .ord-row > .c-item { grid-column: 2; grid-row: 1; align-self: end; }
+  .ord-table .ord-row > .c-sel { grid-column: 2; grid-row: 2; align-self: start; font-size: var(--fs-caption); }
+}
+@container ordt (max-width: 819px) {
+  .ord-table > .hub-rank-head { display: none; }
+  .ord-table .ord-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--s-1) var(--s-3); padding-block: var(--s-2); }
+  .ord-table .ord-row > .c-item { grid-column: 1; grid-row: 1; align-self: center; }
+  .ord-table .ord-row > .c-paid { grid-column: 2; grid-row: 1; }
+  .ord-table .ord-row > .c-sel { grid-column: 1; grid-row: 2; align-self: center; font-size: inherit; }
+  .ord-table .ord-row > .ord-ch { grid-column: 2; grid-row: 2; justify-self: end; max-width: 100%; }
+  .ord-table .ord-row > .c-when { grid-column: 1; grid-row: 3; }
+  .ord-table .ord-row > .ord-ret { grid-column: 2; grid-row: 3; justify-self: end; }
+  .ord-table .ord-row > .ord-icon { display: none; }
+}
+/* phone: the short values (paid, date, return) take only their width on the right, so item, seller and card name get the rest */
+@container ordt (max-width: 519px) {
+  .ord-table .ord-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .ord-table .ord-row > .c-when { grid-column: 2; grid-row: 2; justify-self: end; }
+  .ord-table .ord-row > .ord-ch { grid-column: 1; grid-row: 3; justify-self: start; }
+}
+.ord-table > .hub-rank-head > span:has(.hub-num), .ord-table .c-paid { text-align: right; }
+.ord-rowwrap { display: grid; gap: var(--s-1); }
+.ord-row { cursor: pointer; }
+.ord-nw { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord-table .c-item { font-size: var(--fs-subhead); font-weight: 500; color: var(--fg); }
+.ord-table :is(.c-sel, .c-when, .c-ret, .c-ch) { color: var(--fg-mute); }
+.ord-table :is(.c-when, .c-ret, .c-ch, .c-sel).is-quiet { color: var(--fg-dim); }
+.ord-table .c-paid { font-size: var(--fs-subhead); font-weight: 600; color: var(--fg); }
+.ord-table .c-ret.is-soon { color: var(--warn-ink); font-weight: 600; }
+.ord-ret, .ord-ch { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.ord-meter { flex: none; width: 44px; height: 6px; }
+.ord-icon, .ord-mark { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; }
+.ord-icon svg, .ord-mark svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.ord-icon.is-done, .ord-mark.is-ok { color: var(--good-ink); background: color-mix(in oklab, var(--good) 18%, transparent); }
+.ord-icon.is-off, .ord-mark.is-off { color: var(--fg-dim); background: color-mix(in oklab, var(--fg) 8%, transparent); }
+.ord-mark.is-warn { color: var(--warn-ink); background: color-mix(in oklab, var(--warn) 18%, transparent); }
+.ord-mark.is-bad { color: var(--alert); background: color-mix(in oklab, var(--alert) 18%, transparent); }
+/* an opened order */
+.ord-open { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--s-3); align-items: stretch; padding: var(--s-1) var(--s-3) var(--s-3); }
+.ord-card > .ord-open { padding: 0; }
+.ord-open .panel { margin: 0; }
+.ord-field.is-late .editable-value { color: var(--alert); }
+.ord-charge .ord-fields { gap: var(--s-2) var(--s-3); }
+.ord-mark-btn { grid-column: 1 / -1; justify-self: start; margin-top: var(--s-2); }
+.ord-refund { margin-top: var(--s-2); font-size: var(--fs-footnote); font-weight: 600; color: var(--good-ink); }
+.ord-charge-note { margin-top: var(--s-2); font-size: var(--fs-caption); color: var(--fg-dim); }
+.ord-charge-state { display: flex; align-items: flex-start; gap: var(--s-2); font-size: var(--fs-footnote); color: var(--fg-mute); }
+.ord-charge-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3); }
+.ord-pick { margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--line-soft); }
+.ord-pick-list { display: grid; gap: var(--s-1); max-height: 220px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.ord-pick-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: baseline; gap: var(--s-2); width: 100%; padding: var(--s-1-5) var(--s-2); border: 0; border-radius: var(--r-3, 10px); background: color-mix(in oklab, var(--fg) 4%, transparent); color: var(--fg-mute); font-size: var(--fs-footnote); text-align: left; }
+.ord-pick-row:hover { background: color-mix(in oklab, var(--fg) 8%, transparent); color: var(--fg); }
+.ord-pick-row.is-current { box-shadow: inset 0 0 0 1px var(--accent); color: var(--fg); }
+.ord-pick-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 700px) {
+  .ord-step i { display: none; }
+}
+
+@media (max-width: 900px) {
+  .purchases-shell .hub-t3p-rail > .pe-rail { max-height: none; height: 100%; }
+  /* the drawer is the whole list: the old in-page rail's 280px cap showed 6 of 8 rows */
+  [data-theme] .purchases-shell .hub-t3p-rail .pe-rail-list { flex: 1 1 auto; min-height: 0; max-height: none; }
+  /* orders draws no slab of its own, so its cards need the gutter the reader slabs have */
+  [data-theme] .purchases-shell .pe-split[data-split="orders"] > .pe-focus-body { padding-inline: var(--s-2); }
+  /* the owned item's specs: long values (URLs) wrap instead of pushing the table past the screen */
+  .purchases-shell table.owned-specs { width: 100%; min-width: 0; table-layout: fixed; }
+  .purchases-shell table.owned-specs td { overflow-wrap: anywhere; }
+  .purchases-shell table.owned-specs td:first-child { width: 34%; }
+}
+/* phone: price steps and priorities stack each row (five columns shredded every cell to a word per line).
+   Price steps: rung and price, then spec, per unit and note. Priorities: criterion and weight, dimension and priority, then notes. */
+@media (max-width: 700px) {
+  .purchases-shell :is(table.price-steps, table.prio-table) { display: block; min-width: 0; }
+  .purchases-shell :is(table.price-steps, table.prio-table) thead { display: none; }
+  .purchases-shell :is(table.price-steps, table.prio-table) tbody { display: block; }
+  .purchases-shell :is(table.price-steps, table.prio-table) tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; border-bottom: 1px solid var(--line-soft); }
+  .purchases-shell :is(table.price-steps, table.prio-table) tr:last-child { border-bottom: 0; }
+  .purchases-shell .pr-sec :is(table.price-steps, table.prio-table) td { display: block; width: auto; padding: 0; border: 0; box-shadow: none; white-space: normal; text-align: left; grid-column: 1 / -1; }
+  .purchases-shell .pr-steps table.price-steps { padding: 0 var(--s-3) var(--s-2); }
+  .purchases-shell .pr-sec :is(table.price-steps, table.prio-table) td:empty { display: none; }
+  .purchases-shell .pr-sec :is(table.price-steps, table.prio-table) tr:last-child td { padding: 0; }
+  .purchases-shell .pr-sec :is(table.price-steps, table.prio-table) td:nth-child(1) { grid-column: 1; grid-row: 1; font-weight: 600; }
+  .purchases-shell .pr-sec table.price-steps td:nth-child(3) { grid-column: 2; grid-row: 1; text-align: right; white-space: nowrap; }
+  .purchases-shell .pr-sec table.prio-table td:nth-child(4) { grid-column: 2; grid-row: 1; text-align: right; }
+  .purchases-shell .pr-sec table.prio-table td:nth-child(2) { grid-column: 1; grid-row: 2; }
+  .purchases-shell .pr-sec table.prio-table td:nth-child(3) { grid-column: 2; grid-row: 2; text-align: right; }
+  /* Landscape: spec name and the open toggle, then target, then why (four columns broke 'alignment' mid-word at 390) */
+  .purchases-shell .dim-table, .purchases-shell .dim-table tbody { display: block; }
+  .purchases-shell .dim-table thead { display: none; }
+  .purchases-shell .dim-table tr.dim-tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; border-bottom: 1px solid var(--line-soft); }
+  .purchases-shell .dim-table tr.dim-tr.is-open { border-bottom: 0; }
+  .purchases-shell .dim-table tr.dim-tr-body { display: block; border-bottom: 1px solid var(--line-soft); }
+  .purchases-shell .dim-table tr:last-child { border-bottom: 0; }
+  .purchases-shell .dim-table tr.dim-tr > td { display: block; width: auto; padding: 0; border: 0; box-shadow: none; overflow-wrap: normal; grid-column: 1 / -1; }
+  .purchases-shell .dim-table tr.dim-tr > td:empty { display: none; }
+  .purchases-shell .dim-table tr.dim-tr > .dim-c-name { grid-column: 1; grid-row: 1; }
+  .purchases-shell .dim-table tr.dim-tr > .dim-c-act { grid-column: 2; grid-row: 1; }
+  .purchases-shell .dim-table tr.dim-tr-body > td { display: block; }
+  /* the three section jumps share the row (Priorities ran 16px past the slab at 390) */
+  .pe-jump-btn { flex: 1 1 0; min-width: 0; padding-inline: var(--s-2); }
+}
+
+/* ═══ Task 10: Brief must-haves table and Research cards ═══ */
+.mh-card { margin: var(--s-3); }
+.mh-table th, .mh-table td { padding: var(--s-2) var(--s-2); text-align: left; vertical-align: top; border-bottom: 1px solid var(--line-soft); }
+.mh-table th { font-size: var(--fs-caption); font-weight: 500; color: var(--fg-mute); letter-spacing: 0; text-transform: none; background: none; white-space: nowrap; }
+[data-theme] :is(.mh-table, .hub-table.specs) :is(thead, tr, th) { background: transparent; }
+.mh-card .hub-section-head-sum { white-space: nowrap; }
+.mh-card .hub-section-head-t { white-space: nowrap; }
+.mh-table thead, .mh-table thead tr { background: none; }
+.mh-card .hub-section-head-act { white-space: nowrap; flex: none; }
+.mh-table .mh-n { text-align: right; white-space: nowrap; background: none; }
+.mh-table tr:last-child td { border-bottom: 0; }
+.mh-table :is(th, td):nth-child(n+2) { width: 1%; white-space: nowrap; }
+.mh-card .mh-table { width: calc(100% - var(--s-6)); margin-inline: var(--s-3); }
+.mh-req { display: flex; flex-direction: column; gap: var(--s-0-5); min-width: 0; }
+.mh-table tr:not(.locked) .con-name { color: var(--fg-dim); font-weight: 500; }
+.mh-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.mh-empty { padding: var(--s-3); }
+.pr-sec { padding-bottom: var(--s-4); }
+.pr-sec .section-title { text-transform: none; }
+.pr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: var(--s-3); align-items: start; }
+.pr-null { padding: var(--s-2) 0; }
+/* price steps: one full-width plate per dimension; in the 400px card grid the price column wrapped one digit per line */
+.pr-stack { display: flex; flex-direction: column; gap: var(--s-3); }
+.pr-steps .price-steps th, .pr-steps .price-steps td { white-space: normal; }
+.pr-steps .price-steps td:nth-child(1) { width: 22%; }
+.pr-steps .price-steps td:nth-child(2) { width: 18%; }
+.pr-steps .price-steps :is(td, th).numeric { width: 1%; white-space: nowrap; text-align: right; }
+/* the note column holds the step's verdict lines (newline separated); nowrap here stretched the table to 1600px at 1280 */
+.pr-steps .price-steps td:last-child { white-space: pre-line; }
+/* every figure on the page lines up in columns (spec Check 10) */
+.purchases-shell { font-variant-numeric: tabular-nums; }
+.dim-table .dim-label { letter-spacing: 0; text-transform: none; font-size: var(--fs-footnote); }
+.dim-table .dim-foryou-v { color: var(--fg); }
+.pr-dims { padding: var(--s-1) var(--s-3); }
+.dim-table { width: 100%; table-layout: fixed; }
+.dim-table th:nth-child(1) { width: 28%; }
+.dim-table th:nth-child(2) { width: 26%; }
+.dim-table th:nth-child(4) { width: 56px; }
+.dim-table td { vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+.dim-table .dim-c-name { font-weight: 600; color: var(--fg); }
+.dim-table .dim-c-name .editable-value { white-space: normal; }
+/* the opened spec's free text sits inside table.specs, whose nowrap printed each note as one 1700px line cut by the collapse */
+.dim-table .dim-body .editable-value { white-space: pre-wrap; overflow-wrap: break-word; }
+.dim-table .dim-c-target { color: var(--fg); }
+.dim-table .dim-c-why { color: var(--fg-dim); font-size: var(--fs-footnote); }
+.dim-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.dim-table .dim-c-act { text-align: right; white-space: nowrap; }
+.dim-table tr.dim-tr-body > td { padding: 0; border-bottom: 0; }
+.dim-table tr.dim-tr.is-open > td { border-bottom: 0; }
+.dim-body { padding: var(--s-2) var(--s-3) var(--s-3); }
+.pr-steps .hub-section-head-t { letter-spacing: 0; text-transform: none; font-size: var(--fs-subhead); }
+.pr-steps table.specs { margin: 0; }
+.pr-steps table.specs th { text-transform: none; letter-spacing: 0; }
+.pr-brands { margin-top: var(--s-3); }
+.pr-brands-t { font-weight: 600; font-size: var(--fs-subhead); }
+.pr-brands-n { font-size: var(--fs-footnote); color: var(--fg-mute); font-variant-numeric: tabular-nums; }
+.pr-brands-body { padding: 0 var(--s-3) var(--s-2); }
+.hub-table.specs { margin: var(--s-2) 0; }
+@media (max-width: 900px) { .mh-card { margin: var(--s-3) var(--pane-gutter); } .hub-table.specs { min-width: 0; } .pr-steps table.specs { min-width: 0; } }
+
+/* ═══ Task 11: Decide ═══ */
+.dc-decide { padding-top: var(--s-2); }
+.dc-dim { color: var(--fg-dim); }
+.dc-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); padding: 0 0 var(--s-3); font-size: var(--fs-footnote); }
+.dc-box { container: dcr / inline-size; min-width: 0; }
+.dc-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+@container dcr (min-width: 700px) { .dc-cols { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } }
+/* plate */
+.dc-plate { display: flex; flex-direction: column; min-width: 0; }
+.dc-plate .hub-section-head-t { min-width: 0; font-size: var(--fs-headline); letter-spacing: 0; text-transform: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-plate > .hub-section-head { flex-wrap: nowrap; justify-content: space-between; }
+.dc-plate .hub-section-head-sum { flex: none; text-align: right; }
+.dc-plate-b { display: grid; gap: var(--s-4); padding: var(--s-3) var(--s-4) var(--s-4); }
+.dc-figs { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-5); }
+.dc-fig { display: grid; gap: var(--s-1); align-content: start; min-width: 0; }
+.dc-fig-l { font-size: var(--fs-footnote); color: var(--fg-dim); }
+.dc-fig-n { font: 600 var(--fs-title)/1.1 var(--font); font-variant-numeric: tabular-nums lining-nums; }
+.dc-fig-s { font-size: var(--fs-footnote); color: var(--fg-dim); }
+.dc-fig-bar { width: 96px; }
+.dc-fig-n.is-over, .dc-fig-s.is-over, .dc-allin.is-over { color: var(--warn-ink); }
+/* light: #ff9500 on the plate reads 2:1; darkened toward fg to clear 4.5:1 */
+[data-surface="light"] :is(.dc-fig-n, .dc-fig-s, .dc-allin).is-over { color: color-mix(in oklab, var(--warn) 60%, var(--fg)); }
+.dc-strip-box { display: grid; gap: var(--s-1-5); }
+.dc-strip-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-1) var(--s-3); font-size: var(--fs-caption); color: var(--fg-dim); }
+.dc-strip-h > span:first-child { font-weight: 600; color: var(--fg-mute); }
+.dc-prs { display: grid; gap: var(--s-1-5); }
+.dc-pr { display: grid; grid-template-columns: minmax(8rem, 11.5rem) minmax(0, 1fr) 2em 4.5em; align-items: center; gap: var(--s-3); font-size: var(--fs-footnote); }
+.dc-pr-k { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.dc-pr-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-sw { flex: none; display: block; width: 8px; height: 8px; border-radius: var(--r-1, 2px); background: color-mix(in oklab, var(--accent) calc(var(--o, 1) * 100%), transparent); }
+.dc-sw.is-off { background: none; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.dc-pr-s { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dc-pr-pts { text-align: right; color: var(--fg-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dc-plate-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); font-size: var(--fs-footnote); }
+.dc-pick { min-width: 64px; }
+/* ranked rows */
+.dc-rows { min-width: 0; }
+.dc-row-g { grid-template-columns: 20px minmax(0, 1fr) minmax(0, 7rem) 5rem; gap: var(--s-2); padding-inline: var(--s-2-5); }
+.dc-row { width: 100%; box-sizing: border-box; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; min-height: 54px; }
+.dc-row.is-rejected { opacity: 0.55; }
+.dc-row.is-rejected:hover { opacity: 1; }
+.dc-r { text-align: right; }
+.dc-row-g.hub-rank-row { align-items: baseline; align-content: center; } /* rank, bar and price sit on the name's line */
+.dc-match { display: grid; grid-template-columns: minmax(0, 1fr) 3.2em; align-items: baseline; gap: var(--s-2); min-width: 0; }
+.dc-match > .hub-track { align-self: center; }
+.dc-match > b { text-align: right; font-size: var(--fs-footnote); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dc-allin { text-align: right; font-size: var(--fs-subhead); font-weight: 600; font-variant-numeric: tabular-nums lining-nums; }
+@container dcr (max-width: 520px) {
+  .dc-rows > .hub-rank-head { display: none; }
+  .dc-row-g.hub-rank-row { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2) var(--s-3); padding-block: var(--s-2-5); }
+  .dc-row > .hub-rank-n { display: none; }
+  .dc-row > .hub-rank-label { grid-column: 1; grid-row: 1; }
+  .dc-row > .dc-allin { grid-column: 2; grid-row: 1; }
+  .dc-row > .dc-match { grid-column: 1 / -1; grid-row: 2; }
+  .dc-pr { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 2em; }
+  .dc-pr-pts { display: none; }
+  .dc-fig-n { font-size: var(--fs-headline); }
+}
+/* detail */
+.dc-detail { container: dcd / inline-size; display: grid; gap: var(--s-2); margin-top: var(--s-5); padding: var(--s-4); border-radius: var(--r-card); background: var(--lq-card, var(--bg-elev)); }
+.dc-dh { min-height: 36px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); margin-top: var(--s-3); }
+.dc-dh.is-top { margin-top: 0; }
+.dc-dt { margin: 0; font-size: var(--fs-subhead); font-weight: 600; }
+.dc-dt.is-big { font-size: var(--fs-headline); min-width: 0; overflow-wrap: anywhere; }
+.dc-assess { margin: 0; max-width: 58ch; font-size: var(--fs-subhead); line-height: 1.5; color: var(--fg); white-space: pre-line; }
+.dc-dgrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--s-5); align-items: start; }
+@container dcd (min-width: 680px) { .dc-dgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.dc-table { width: 100%; }
+.dc-table td:first-child { white-space: nowrap; padding-right: var(--s-3); }
+.dc-table td, .dc-table th { vertical-align: top; }
+.dc-why { color: var(--fg-dim); font-size: var(--fs-footnote); }
+.dc-fails { display: grid; gap: var(--s-1-5); margin: 0; padding: 0; list-style: none; }
+.dc-fails li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2); }
+.dc-reviews { display: grid; gap: var(--s-2); }
+.dc-fold > summary { cursor: pointer; padding: var(--s-2) 0 var(--s-3); font-size: var(--fs-subhead); font-weight: 600; }
+.dc-edit .dc-tools { padding-top: 0; }
+@media (max-width: 900px) { .dc-plate-b { padding: var(--s-3); } .dc-detail { padding: var(--s-3); } }
+
+/* Owned item facts and the Brief facts: label over value in a grid, not a row of pills. */
+.pe-meta-strip:is(.owned-tracking, .owned-returns) { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--s-3) var(--s-5); }
+.pe-meta-strip.pe-brief-facts {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--s-3) var(--s-5);
+  margin-bottom: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-3, 12px); background: var(--lq-fill, var(--bg-elev));
+}
+.pe-brief-facts .pe-meta-cell.is-wide { grid-column: 1 / -1; }
+:is(.owned-tracking, .owned-returns, .pe-brief-facts) .pe-meta-cell { display: grid; align-content: start; gap: var(--s-0-5); padding: 0; border-radius: 0; background: none; font-size: var(--fs-footnote); color: var(--fg); }
+
+/* The pane carries the tabbed-3-pane chassis classes (head, split, list-col, list, side, context) so origin
+   changes reach it; the purchases split keeps its own layout, so the origin rules it would pick up are handed
+   back: the 901-1199 two-row grid and list-col hairline, the phone side-first order, the liquid split dock pad. */
+@media (min-width: 901px) and (max-width: 1199px) {
+  .purchases-shell .hub-t3p-split { grid-template-rows: none; }
+  .purchases-shell .hub-t3p-list-col { border-bottom: 0; }
+}
+@media (max-width: 900px) { .purchases-shell .hub-t3p-side { order: 0; } }
+[data-theme] .purchases-shell .pe-split.hub-t3p-split { padding-bottom: 0; }
+
+/* ═══ UI-rules sweep (2026-12-07) ═══ */
+/* nested cards: the pane or context already carries the wash, so a card inside it is cleared (inner tiles stay solid) */
+:root[data-theme="liquid"] body :is(.pe-focus-body, .pe-context) :is(.hub-plate-card, .dc-detail) { background: none; box-shadow: none; }
+/* budget delta: alert ink on a neutral tile, readable in dark */
+.pe-focus-top > .hub-delta.is-alert { color: var(--alert); background: var(--lq-tile, var(--bg-elev-2)); }
+/* review card: the sentiment chip and the delete share the head */
+.card-header .hub-btn-row { flex: none; align-items: center; flex-wrap: nowrap; }
+.card-header:has(.sentiment) { align-items: baseline; }   /* the sentiment tag sits on the source name line */
+/* ponytail: -4px is the drop the 30px button row's baseline put on the name; it lifts the row so the name keeps the card's top padding. Re-measure if the button size changes. */
+.card-header:has(.sentiment) > .hub-btn-row { margin-top: -4px; }
+.dim-table .dim-opt-del { margin-left: auto; }

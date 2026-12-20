@@ -22,9 +22,11 @@ window.ForgeUI = window.ForgeUI || {};
   const nth = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
   const safeUrl = u => /^https:\/\//.test(u || '') ? u : null;
 
+  // a malformed escape in the URL (/forge/c/%E0%A4%A) made decodeURIComponent throw and blanked the page: keep it raw
+  const dec = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
   const seg = location.pathname.match(/\/c\/([^/]+)(?:\/([^/]+))?\/?$/);
-  const asked = seg ? decodeURIComponent(seg[1]) : '';
-  const WANTED = decodeURIComponent(location.hash.slice(1));
+  const asked = seg ? dec(seg[1]) : '';
+  const WANTED = dec(location.hash.slice(1));
   const ARCH0 = new URLSearchParams(location.search).get('arch');  // the draft seat's archetype
   const TAB0 = new URLSearchParams(location.search).get('tab');
 
@@ -197,7 +199,7 @@ window.ForgeUI = window.ForgeUI || {};
   }
 
   function CalcLine({ slot, rows, ctx }) {
-    if (slot === 'I') return <p className="cp-calc none">The calculator does not read the innate; it covers Q, W, E and R.</p>;
+    if (slot === 'I') return <p className="cp-calc none">Innate not in the calculator</p>;
     if (!rows?.length) return <p className="cp-calc none">No calculator row for this slot.</p>;
     const notes = [...new Set(rows.flatMap(r => (r.effects || []).filter(e => e.trigger === 'note').map(e => e.name)))];
     const unk = [...new Set(rows.flatMap(r => [...(r.unknown || []), ...(r.unread || [])]))];
@@ -313,7 +315,7 @@ window.ForgeUI = window.ForgeUI || {};
       .sort((x, y) => ORDER[x.slot] - ORDER[y.slot]);
     return (
       <>
-        <Head id="abilities" t="Abilities" sub="wiki text, calculator numbers beside it" />
+        <Head id="abilities" t="Abilities" sub="wiki · calculator" />
         {list.map(a => <Ability a={a} key={`${a.slot}-${a.form}`} icon={iconOf(a.slot)}
           rows={calc?.byRank?.[a.slot]} ctx={calc?.context}
           evolved={isEvo(a) ? [] : ab.filter(e => e.slot === a.slot && isEvo(e))} evoIcon={evoIcon} />)}
@@ -322,7 +324,7 @@ window.ForgeUI = window.ForgeUI || {};
   }
 
   function Play({ name, i, quote, ver, spikes }) {
-    const q = quote && quote.quote ? quote : null;
+    const q = quote?.quote ? quote : null;
     const ally = i?.allyTips || [], enemy = i?.enemyTips || [];
     return (
       <>
@@ -331,15 +333,15 @@ window.ForgeUI = window.ForgeUI || {};
           <blockquote className="cp-q">{`"${q.quote}"`}
             <cite>{safeUrl(q.url) ? <a href={q.url} target="_blank" rel="noopener">{q.title || 'Video'}</a> : q.title}
               {q.uploaded ? `, uploaded ${q.uploaded}` : ''}</cite>
-          </blockquote>) : <p className="cp-note">No guide quote read for this champion.</p>}
+          </blockquote>) : <p className="cp-note">No guide quote</p>}
         {ally.length || enemy.length ? (
           <>
             <div className="cp-tips">
-              <div><h4>{`Playing ${name}`}</h4><ul>{ally.map((t, n) => <li key={n}>{t}</li>)}</ul></div>
-              <div><h4>{`Against ${name}`}</h4><ul>{enemy.map((t, n) => <li key={n}>{t}</li>)}</ul></div>
+              <div><h4>Play</h4><ul>{ally.map((t, n) => <li key={n}>{t}</li>)}</ul></div>
+              <div><h4>Against</h4><ul>{enemy.map((t, n) => <li key={n}>{t}</li>)}</ul></div>
             </div>
-            <p className="cp-note">{`Riot's tips, patch ${ver}.`}</p>
-          </>) : <p className="cp-note">{`Riot publishes no tips for ${name}.`}</p>}
+            <p className="cp-note">{`Riot, patch ${ver}`}</p>
+          </>) : <p className="cp-note">{`No Riot tips for ${name}`}</p>}
         <Spikes name={name} s={spikes} />
       </>);
   }
@@ -355,11 +357,11 @@ window.ForgeUI = window.ForgeUI || {};
       <>
       <div className="cp-tips">
         {s.rows.map((r, n) => (
-          <div key={n}><h4>{many || r.label !== name ? `Power spikes: ${r.label}` : 'Power spikes'}</h4><ul>
-            {r.items ? <li>{`Items: ${r.items}`}</li> : null}
-            {r.levels ? <li>{`Levels: ${r.levels}`}</li> : null}
-            {r.tips ? <li>{`Fighting ${name}:`}<ul>{sentences(r.tips).map((t, k) => <li key={k}>{t}</li>)}</ul></li> : null}
-          </ul></div>))}
+          <div key={n} className="cp-spk"><h4>{many || r.label !== name ? `Power spikes: ${r.label}` : 'Power spikes'}</h4>
+            {r.items ? <p><span>Items</span>{r.items}</p> : null}
+            {r.levels ? <p><span>Levels</span>{r.levels}</p> : null}
+            {r.tips ? <div><span>Fighting</span><ul>{sentences(r.tips).map((t, k) => <li key={k}>{t}</li>)}</ul></div> : null}
+          </div>))}
       </div>
         {s.rows.some(r => r.authored) ? (
           <p className="cp-note">{`Written by Claude on 2026-11-04 (this champion is newer than the community sheet), from the wiki kit text and the current lolalytics builds`}
@@ -381,11 +383,11 @@ window.ForgeUI = window.ForgeUI || {};
         <Head id="traits" t="What the calculators read" sub={core} />
         <Traits arch={arch} list={TR} />
         {r?.basis ? (
-          <p className="cp-note">{`${r.source === 'estimate' ? 'Estimate' : 'Computed'}: ${r.basis}.`}
-            {est ? ' A ~ number rides on estimated stacks; its low-to-high range sits under it when the fight reads one, else it says estimate.' : ''}
-            {est && r.source !== 'estimate' && estBases.length ? ` Estimate: ${estBases.join('; ')}.` : ''}
-            {r.excluded?.length ? ` Left out: ${r.excluded.join(', ')}.` : ''}
-            {' A lone fight on a target that never hits back, for comparing champions, not a real trade.'}</p>) : null}
+          <p className="cp-note" title={[`${r.source === 'estimate' ? 'Estimate' : 'Computed'}: ${r.basis}`,
+            est ? 'A ~ number rides on estimated stacks' : '',
+            est && r.source !== 'estimate' && estBases.length ? `Estimate: ${estBases.join('; ')}` : ''].filter(Boolean).join('. ')}>
+            {`${r.source === 'estimate' ? 'Estimate' : 'Computed'} · lone fight`}{est ? ' · ~ = estimated stacks' : ''}
+            {r.excluded?.length ? ` · left out: ${r.excluded.join(', ')}` : ''}</p>) : null}
       </>);
   }
 
@@ -409,7 +411,7 @@ window.ForgeUI = window.ForgeUI || {};
     };
     return (
       <>
-        <Head id="stats" t="Base stats" sub="the calculators' inputs, wiki beside them; colour is the place among every champion, red low to green high" />
+        <Head id="stats" t="Base stats" sub="colour = rank among champions" />
         <table className="cp-stats">
           <thead><tr><th>Stat</th><th>Base</th><th>Per level</th><th>Against wiki</th></tr></thead>
           <tbody>{STATS.map(([k, label]) => {
@@ -545,7 +547,7 @@ window.ForgeUI = window.ForgeUI || {};
   function ChampionPage() {
     const [data, setData] = useState(null);
     const [sets, setSets] = useState([]);
-    const [role, setRoleState] = useState(seg?.[2] ? decodeURIComponent(seg[2]) : '');
+    const [role, setRoleState] = useState(seg?.[2] ? dec(seg[2]) : '');
     const [idx, setIdxState] = useState(-1);  // -1: the URL's archetype, else the first
     // ?tab=build links straight to the build; a draft seat link (?arch=) lands there too
     const [tab, setTabState] = useState(TAB0 === 'build' || ARCH0 ? 'build' : 'read');

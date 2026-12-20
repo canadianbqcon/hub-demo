@@ -79,7 +79,7 @@ def _move(conn, rid, rev, allowed, state=None, fields=None, old_rev=None):
                     return {"conflict": "replaced rule changed"}
                 conn.execute("UPDATE rule SET state='off', rev=rev+1, decided_at=?, updated_at=?"
                              " WHERE id=?", (now, now, old["id"]))
-            conn.execute(f"UPDATE rule SET {', '.join(k + '=?' for k in sets)} WHERE id=?",
+            conn.execute(f"UPDATE rule SET {', '.join(k + '=?' for k in sets)} WHERE id=?",  # noqa: S608  # column names allowlisted (EDITABLE) or literal, values bound
                          (*sets.values(), rid))
             conn.commit()
         except Exception as e:
@@ -149,12 +149,12 @@ def confirmed(conn, lane, key):
     rows first, then domain|*, then *|kind (that kind from any sender), then files_without_asking
     rows keyed by the bare domain; within a group by kind_of_rule. Finance key is the payee id."""
     if lane != "gmail":
-        return conn.execute(f"SELECT * FROM rule WHERE lane=? AND state='confirmed' AND rule_key=?"
+        return conn.execute(f"SELECT * FROM rule WHERE lane=? AND state='confirmed' AND rule_key=?"  # noqa: S608  # column names allowlisted (EDITABLE) or literal, values bound
                             f" ORDER BY {_KIND_RANK}, id", (lane, str(key))).fetchall()
     domain, kind = key
     keys = (f"{domain}|{kind}", f"{domain}|*", f"*|{kind}", domain)
     return conn.execute(
-        f"SELECT * FROM rule WHERE lane='gmail' AND state='confirmed' AND rule_key IN (?,?,?,?)"
+        f"SELECT * FROM rule WHERE lane='gmail' AND state='confirmed' AND rule_key IN (?,?,?,?)"  # noqa: S608  # column names allowlisted (EDITABLE) or literal, values bound
         f" ORDER BY CASE rule_key WHEN ? THEN 0 WHEN ? THEN 1 WHEN ? THEN 2 ELSE 3 END, {_KIND_RANK}, id",
         (*keys, *keys[:3])).fetchall()
 
@@ -196,12 +196,13 @@ def _ts(v):
 
 
 def _gate(conn, lane, source, key):
-    """(skip, since, suffix) for a key: skip when a proposed or confirmed rule exists; after a
-    rejected or off newest rule, only answers after its decided_at count and the new row's
-    source_ref carries @decided_at so it is a fresh identity."""
+    """(skip, since, suffix) for a key: skip when a proposed or confirmed rule exists, or a sender
+    rule was ever rejected. Otherwise after a rejected or off newest rule, only answers after its
+    decided_at count and the new row's source_ref carries @decided_at so it is a fresh identity."""
     rows = conn.execute("SELECT state, decided_at FROM rule WHERE lane=? AND source=? AND rule_key=?"
                         " ORDER BY id DESC", (lane, source, key)).fetchall()
-    if any(r["state"] in ("proposed", "confirmed") for r in rows):
+    final = ("proposed", "confirmed", "rejected") if source == "approved_sender" else ("proposed", "confirmed")
+    if any(r["state"] in final for r in rows):
         return True, None, ""
     if rows and rows[0]["decided_at"]:
         return False, _ts(rows[0]["decided_at"]), "@" + rows[0]["decided_at"]
@@ -214,8 +215,8 @@ def _exists(conn, lane, source, ref):
 
 
 def sender_answers(conn, domain, rows):
-    """(rows, source_ref) the /gmail KEEP promotion may count for a domain, or (None, None) while a
-    proposed or confirmed sender rule exists. After an off or rejected one, only answers after its
+    """(rows, source_ref) the /email KEEP promotion may count for a domain, or (None, None) while a
+    proposed, confirmed or rejected sender rule exists. After an off one, only answers after its
     decided_at count, under a fresh @decided_at ref, so the rule can come back."""
     skip, since, suffix = _gate(conn, "gmail", "approved_sender", domain)
     if skip:
@@ -242,8 +243,13 @@ def _streak_proposal(conn, mod, key, rows, min_senders=1):
         return None
     action = answer.upper().replace(" ", "_")
     action = {"UNSUB": "UNSUBSCRIBE"}.get(action, action)
+    target = label if action == "MOVE" else None
+    # a rejected suggestion (same key, action and folder) is never made again
+    if conn.execute("SELECT 1 FROM rule WHERE lane='gmail' AND source='streak' AND state='rejected'"
+                    " AND rule_key=? AND action=? AND target IS ?", (key, action, target)).fetchone():
+        return None
     return dict(lane="gmail", rule_key=key, kind_of_rule="fixed_action", source="streak",
-                source_ref=key + suffix, action=action, target=label if action == "MOVE" else None,
+                source_ref=key + suffix, action=action, target=target,
                 evidence=[{"date": r["date"], "ts": r.get("ts"), "confirmed": r["confirmed"],
                            "sender": mod.norm_domain(r["sender_domain"])} for r in agree])
 
@@ -272,7 +278,8 @@ def _streak_candidates(conn):
     for domain, kind in sorted({(mod.norm_domain(r["sender_domain"]), r["kind"]) for r in allrows
                                 if r["kind"] in SENDER_SCOPED}):
         c = _streak_proposal(conn, mod, f"{domain}|{kind}", mod.rows_for(allrows, domain, kind))
-        if c:
+        # a security DELETE is already his standing rule (gmail_lane.expire_security, a day then trash)
+        if c and c["action"] != "DELETE":
             out.append(c)
     return out
 
@@ -355,7 +362,12 @@ _RECENT_SQL = "SELECT DISTINCT payee_id FROM txn WHERE deleted = 0 AND payee_id 
 def _payee_candidates(conn, bc):
     since90 = (date.today() - timedelta(days=ACTIVE_DAYS)).isoformat()
     active = {r[0] for r in bc.execute(_RECENT_SQL, (since90,))}
-    auto = {r[0] for r in conn.execute("SELECT ref FROM decision WHERE lane=? AND made_by='auto'", (FIN,))}
+    # a uid is the lane's own only while its newest decision is auto (pending counts: in flight) (his later fix counts)
+    latest = {}
+    for ref, by_ in conn.execute("SELECT ref, made_by FROM decision WHERE lane=? AND state IN ('applied','pending')"
+                                 " ORDER BY made_at, id", (FIN,)):
+        latest[ref] = by_
+    auto = {u for u, m in latest.items() if m == "auto"}
     by = defaultdict(list)
     for r in bc.execute(_ANSWERS_SQL):
         if r[1] not in auto:
@@ -429,13 +441,13 @@ def _payee_old_bar(conn, bc):
 
 
 def _sender_candidates():
-    """approved-senders.txt domains without an `unsubscribed` mark. Parsed here, not through
+    """approved-senders.txt domains with no unsubscribe note (done, attempted or failed). Parsed here, not through
     gmail_lane.approved_domains(), which reads confirmed rules once the lane is cut over."""
     from . import gmail_lane
     p = gmail_lane._approved_path()
     lines = p.read_text().splitlines() if p.exists() else []
     doms = {ln.split("#")[0].strip().lower() for ln in lines
-            if ln.split("#")[0].strip() and "unsubscribed" not in ln.lower()}
+            if ln.split("#")[0].strip() and "unsubscrib" not in ln.lower()}  # any unsubscribe note, failed ones too
     return [dict(lane="gmail", rule_key=d, kind_of_rule="files_without_asking",
                  source="approved_sender", source_ref=d) for d in sorted(doms)]
 

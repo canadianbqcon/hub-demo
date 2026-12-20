@@ -35,6 +35,7 @@ from datetime import datetime
 from pathlib import Path
 
 import geocode
+import sqlite_helpers
 from vault_path import vault_root
 
 HOME_LINES = ["F", "G", "4", "5"]
@@ -130,7 +131,7 @@ def origin(today: str = "") -> dict:
     today = today or datetime.now().strftime("%Y-%m-%d")
     row = None
     try:
-        con = sqlite3.connect(f"file:{TRIPS_DB}?mode=ro", uri=True)
+        con = sqlite3.connect(f"file:{sqlite_helpers.resolve(TRIPS_DB)}?mode=ro", uri=True)
         con.row_factory = sqlite3.Row
         row = con.execute(
             "SELECT h.name, h.address, h.lat, h.lng, t.name AS trip FROM housing h "

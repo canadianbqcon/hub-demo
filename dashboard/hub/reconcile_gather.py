@@ -69,7 +69,7 @@ _HOLD_KEY_RE = re.compile(r"^\s*([a-z0-9]+(?:-[a-z0-9]+)*-[0-9a-f]{4})\s*$", re.
 # ---------------------------------------------------------------------------
 
 def _count_files() -> int:
-    """Loose PC files /file-sort would act on (placed by a rule or left unsure)."""
+    """Loose PC files /files would act on (placed by a rule or left unsure)."""
     from automations import file_sort
     return len(file_sort.plan())
 
@@ -149,7 +149,7 @@ def _gmail_service():
 
 
 def _known_inbox_ids() -> set:
-    """Message ids `/gmail` has already processed, from its known-inbox ledger.
+    """Message ids `/email` has already processed, from its known-inbox ledger.
 
     A KEEP decision deliberately leaves the message in the inbox, so total inbox
     size is not "pending" — an email Sam parked on purpose would count as a
@@ -157,7 +157,7 @@ def _known_inbox_ids() -> set:
     keyed there has been triaged. Missing/corrupt ledger degrades to an empty set
     (count everything) rather than silently reporting zero pending.
     """
-    ledger = (Path(vault_root()) / ".claude" / "skills" / "gmail" / "known-inbox.json")
+    ledger = (Path(vault_root()) / ".claude" / "skills" / "email" / "known-inbox.json")
     try:
         data = json.loads(ledger.read_text(encoding="utf-8"))
     except Exception:
@@ -172,7 +172,7 @@ def _known_inbox_ids() -> set:
 def _count_gmail() -> int:
     """Untriaged inbox messages via the read-only Gmail token.
 
-    Inbox messages minus the ones `/gmail` already processed (see
+    Inbox messages minus the ones `/email` already processed (see
     _known_inbox_ids) — so deliberate KEEPs do not read as pending work.
 
     Raises RuntimeError("token pending") if the token file is absent so the

@@ -51,6 +51,11 @@
   const initials = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
   const people = () => (S.codes ? S.codes.people : []);
   const personFor = (key) => people().filter((p) => p.contact_slug === key)[0];
+  // an account he made for someone who only reads: on no trip, sees every trip he is on
+  const ME = "sam-rivera";
+  const isViewer = (r) => /^viewer:/.test((r && r.contact_slug) || "");
+  // whose trips a code opens: a view-only account reads through Sam's own entry
+  const opensAs = (r) => personFor(isViewer(r) ? ME : r.contact_slug);
   const setNote = (key, text, err) => { S.note = { key: key, text: text, err: !!err }; rerender(); };
 
   function split() {
@@ -64,6 +69,7 @@
 
   function codeById(id) { return (S.codes ? S.codes.requests : []).filter((r) => String(r.id) === id)[0]; }
   function itemFor(key) {
+    if (key === "new") return { kind: "new" };
     const m = /^(c|i):(\d+)$/.exec(key || "");
     if (!m) return null;
     if (m[1] === "i") { const i = S.intakes.filter((x) => String(x.id) === m[2])[0]; return i ? { kind: "intake", i: i } : null; }
@@ -199,7 +205,7 @@
     const q = S.q.trim().toLowerCase();
     const hit = (...xs) => !q || xs.join(" ").toLowerCase().includes(q);
     const rowText = (r) => {
-      const p = personFor(r.contact_slug);
+      const p = opensAs(r);
       return [nameOf(r), r.phone, r.email, p ? tripNames(p.trip_ids) : ""];
     };
     const intakes = S.intakes.filter((i) => hit(i.trip_name, i.guest_key));
@@ -220,13 +226,17 @@
         out.push(<Entry key={`c:${r.id}`} k={`c:${r.id}`} dot t={nameOf(r)} s={`code request, ${ago(r.created_at)}`} />);
       });
     }
-    out.push(<Group key="gm" label="Members" n={members.length} />);
+    out.push(
+      <Group key="gm" label="Members" n={members.length}>
+        <button type="button" className="hub-btn crew-fold" aria-expanded={S.sel === "new"} onClick={() => { select("new", true); }}>add view-only</button>
+      </Group>,
+    );
     if (!members.length) out.push(<div key="me" className="crew-empty">{q ? "no member matches" : "no one holds a code yet"}</div>);
     members.forEach((r) => {
-      const p = personFor(r.contact_slug);
+      const p = opensAs(r);
       keys.push(`c:${r.id}`);
       out.push(<Entry key={`c:${r.id}`} k={`c:${r.id}`} t={nameOf(r)} v={p ? p.trip_ids.length : 0}
-        s={`${p ? tripNames(p.trip_ids) : "opens nothing"} · ${r.last_seen ? ago(r.last_seen) : "never signed in"}`} />);
+        s={`${isViewer(r) ? "view only, all your trips" : p ? tripNames(p.trip_ids) : "opens nothing"} · ${r.last_seen ? ago(r.last_seen) : "never signed in"}`} />);
     });
     // Denied rows are kept so a denied code cannot be instantly resubmitted, but they are
     // history: folded unless opened or a search reaches into them.
@@ -311,12 +321,13 @@
   /* The code as the keypad's four digits. Typing a digit moves on; leaving the four commits.
      Checked here because a bad code is a typo the server would answer the same way a round
      trip later; everything else is validated where it is stored. */
-  function Keys({ r }) {
+  function Keys({ r, onCode }) {
     const refs = [useRef(null), useRef(null), useRef(null), useRef(null)];
     const was = useRef(r.code || "");
     const reset = () => { refs.forEach((x, i) => { x.current.value = was.current[i] || ""; }); };
     function commit() {
       const next = refs.map((x) => x.current.value).join("");
+      if (onCode) { onCode(next); return; }  // a new account: nothing to save yet
       if (next === was.current) return;
       if (!/^\d{4}$/.test(next)) { reset(); setNote(`c:${r.id}`, "a code is four digits", true); return; }
       patch(r.id, { code: next }).then((res) => {
@@ -346,6 +357,34 @@
     );
   }
 
+  /* A view-only account: a name and the four digits he passes on. The server checks both. */
+  function NewViewer() {
+    const first = useRef(null), last = useRef(null), code = useRef("");
+    function save() {
+      call("/trips/api/guest-codes", "POST", { first_name: first.current.value.trim(), last_name: last.current.value.trim(), code: code.current }).then((res) => {
+        if (!res.ok) { setNote("new", res.j.error || "couldn't save that", true); return; }
+        S.note = null;
+        toast(`${nameOf(res.j)} can sign in with ${res.j.code}`);
+        select(`c:${res.j.id}`, true);
+        load();
+      });
+    }
+    return (
+      <Card title="name and code" sum="">
+        <div className="crew-new">
+          <p className="crew-dim">They enter the code and see every trip you are on. They cannot change anything.</p>
+          <div className="crew-fields">
+            <label className="crew-lab">First name<input ref={first} className="hub-input" maxLength={40} autoComplete="off" /></label>
+            <label className="crew-lab">Last name, optional<input ref={last} className="hub-input" maxLength={40} autoComplete="off" /></label>
+          </div>
+          <div className="crew-lab">Code<Keys r={{ code: "" }} onCode={(c) => { code.current = c; }} /></div>
+          <div className="hub-btn-row"><button type="button" className="hub-btn hub-btn--accent" onClick={save}>save account</button></div>
+          <Note k="new" />
+        </div>
+      </Card>
+    );
+  }
+
   function Revoke({ r }) {
     const [armed, setArmed] = useState(false);
     const timer = useRef(null);
@@ -371,7 +410,7 @@
   }
 
   function MemberCards({ r, claimed }) {
-    const p = personFor(r.contact_slug), k = `c:${r.id}`;
+    const viewer = isViewer(r), p = opensAs(r), k = `c:${r.id}`;
     return (
       <React.Fragment>
         <Card title="identity" sum={[r.phone, r.email].filter(Boolean).join(" · ")}>
@@ -380,28 +419,33 @@
             <div className="crew-fields">
               <Field r={r} k="first_name" label="first name" max={40} />
               <Field r={r} k="last_name" label="last name" max={40} />
-              <Field r={r} k="phone" label="phone" type="tel" max={30} />
-              <Field r={r} k="email" label="email" type="email" max={120} />
-              <Field r={r} k="address" label="address" max={200} addr />
+              {viewer ? null : (
+                <React.Fragment>
+                  <Field r={r} k="phone" label="phone" type="tel" max={30} />
+                  <Field r={r} k="email" label="email" type="email" max={120} />
+                  <Field r={r} k="address" label="address" max={200} addr />
+                </React.Fragment>
+              )}
             </div>
           </div>
           <Keys r={r} />
-          <p className="crew-dim">Tap the digits to set a new code.</p>
+          <p className="crew-dim">code</p>
           <Note k={k} />
         </Card>
-        <Card title="access" sum={p ? plural(p.trip_ids.length, "trip") : "opens nothing"}>
+        <Card title="access" sum={viewer ? "view only" : p ? plural(p.trip_ids.length, "trip") : "opens nothing"}>
           {/* linked to someone on no trip: looks like working access until they try it */}
-          {p ? <p>Their code opens <b>{plural(p.trip_ids.length, "trip")}</b>, the ones they are on.</p>
+          {viewer ? <p>Sees every trip you are on, and cannot change anything.</p>
+            : p ? <p>opens <b>{plural(p.trip_ids.length, "trip")}</b></p>
             : <div className="hub-callout-warn">Linked to <b>{(r.contact_slug || "").replace(/^name:/, "")}</b>, who is on no trip. The code opens nothing.</div>}
           {p && p.trip_ids.length ? <div className="hub-tags">{p.trip_ids.map((id) => <span key={id} className="hub-tag is-on">{S.names[id] || `#${id}`}</span>)}</div> : null}
           {/* saves on change: a wrong pick is undone by picking again, so a confirm only adds a click */}
-          <label className="crew-lab">Linked to<Who value={r.contact_slug} claimed={claimed} onChange={(v) => { relink(r, v, "access re-linked"); }} /></label>
+          {viewer ? null : <label className="crew-lab">Linked to<Who value={r.contact_slug} claimed={claimed} onChange={(v) => { relink(r, v, "access re-linked"); }} /></label>}
           <p className="crew-dim">{r.last_seen ? `Last in ${ago(r.last_seen)}.` : "Never signed in."}</p>
         </Card>
-        <Card title="history" sum="from three dates">
+        <Card title="history" sum={viewer ? "from two dates" : "from three dates"}>
           <ol className="crew-hist">
-            <li><b>Asked for a code</b><span className="crew-dim">{when(r.created_at)}</span></li>
-            <li><b>{`Approved, linked to ${p ? p.name : (r.contact_slug || "").replace(/^name:/, "")}`}</b><span className="crew-dim">{when(r.decided_at)}</span></li>
+            <li><b>{viewer ? "Account made" : "Asked for a code"}</b><span className="crew-dim">{when(r.created_at)}</span></li>
+            {viewer ? null : <li><b>{`Approved, linked to ${p ? p.name : (r.contact_slug || "").replace(/^name:/, "")}`}</b><span className="crew-dim">{when(r.decided_at)}</span></li>}
             <li><b>{r.last_seen ? "Last in" : "Never signed in"}</b><span className="crew-dim">{when(r.last_seen)}</span></li>
           </ol>
         </Card>
@@ -498,7 +542,10 @@
   /* The person's lifecycle as the origin's stage track: asked, approved, signed in, with
      denied set apart. Display only, so the stages are spans, not tabs to press. */
   function Track({ r }) {
-    const st = [
+    const st = isViewer(r) ? [
+      { l: "made", s: ago(r.created_at), done: true },
+      { l: "signed in", s: r.last_seen ? ago(r.last_seen) : "", done: !!r.last_seen, now: !r.last_seen },
+    ] : [
       { l: "asked", s: ago(r.created_at), done: true },
       { l: "approved", s: r.status === "approved" ? ago(r.decided_at) : "", done: r.status === "approved", now: r.status === "pending" },
       { l: "signed in", s: r.last_seen ? ago(r.last_seen) : "", done: !!r.last_seen, now: r.status === "approved" && !r.last_seen },
@@ -524,6 +571,88 @@
     }).catch(() => { toast("couldn't read the share link"); });
   }
 
+  /* The share card: a switch in the head, a code to scan in the body. The phase comes from the
+     endpoint's answer, never from the click. Shared needs the outside check and the safety scan to
+     both pass; a link that opened but is not answering keeps the switch on so it can be closed. */
+  const SHARE_STEP_MS = 15000, SHARE_STEPS = 6;   // re-ask ?check=1 every 15 s, up to 90 s
+  function ShareCard() {
+    const [ph, setPh] = useState("read");   // read | off | on | wait | stall | scan | unk
+    const [url, setUrl] = useState(null);
+    const [note, setNote] = useState("");
+    const timer = useRef(null);
+    const alive = useRef(true);
+    useEffect(() => { alive.current = true; read(true); return () => { alive.current = false; clearTimeout(timer.current); }; }, []);
+
+    function show(state, u) {
+      clearTimeout(timer.current);
+      setUrl(u || null);
+      setPh(state === "on" ? "on" : state === "off" ? "off" : "unk");
+    }
+    // outside check only, re-asked until it answers or the 90 s are up
+    function poll(u, n) {
+      clearTimeout(timer.current);
+      setUrl(u); setPh("wait");
+      fetch("/trips/api/share-url?check=1").then((r) => r.json()).then((d) => {
+        if (!alive.current) return;
+        if (d.state !== "on") { show(d.state, null); return; }
+        if (d.reachable) { show("on", d.url || u); return; }
+        if (n >= SHARE_STEPS) { setPh("stall"); return; }
+        timer.current = setTimeout(() => poll(u, n + 1), SHARE_STEP_MS);
+      }).catch(() => { if (alive.current) setPh("unk"); });
+    }
+    function read(first) {
+      fetch("/trips/api/share-url").then((r) => r.json()).then((d) => {
+        if (!alive.current) return;
+        if (d.state === "on" && d.url) poll(d.url, 0); else show(d.state, null);
+      }).catch(() => { if (alive.current) setPh("unk"); });
+    }
+    function flip() {
+      if (ph === "wait" || ph === "read") return;
+      if (ph === "unk") { setNote(""); read(); return; }
+      const want = ph === "off", prev = ph;
+      clearTimeout(timer.current);
+      setNote(""); setPh("wait");
+      call("/trips/api/share-url", "POST", { on: want }).then((res) => {
+        if (!alive.current) return;
+        const j = res.j || {};
+        if (!res.ok) { setNote(j.error || "couldn't change the share link"); setPh(prev); return; }
+        setNote(j.warning || "");
+        if (want && j.state === "on") {
+          if (j.reachable && j.preflight) show("on", j.url);
+          else if (j.reachable) { setUrl(null); setPh("scan"); }
+          else poll(j.url, 1);
+        } else if (!want && j.state === "off") show("off", null);
+        else read();   // the answer is not the state he asked for: show what is true now
+      });
+    }
+
+    const wait = ph === "wait" || ph === "read", on = ph === "on" || ph === "stall" || ph === "scan" || wait && url;
+    const qr = (u) => ({ __html: window.QR ? window.QR.svg(u, { quiet: 3, label: "share link QR code" }) : "" });
+    const box = (t) => <div className="sh-qr"><div className="sh-qr-off">{t}</div></div>;
+    let body, line;
+    if (ph === "on") { body = <div className="sh-qr" dangerouslySetInnerHTML={qr(url)} />; line = "scan from your screen, or"; }
+    else if (wait) {
+      body = <div className="sh-qr is-wait"><div className="sh-qr-wrap">{url ? <span dangerouslySetInnerHTML={qr(url)} /> : <div className="sh-qr-off" />}
+        <div className="sh-qr-msg"><span><span className="sh-spin" />checking</span></div></div></div>;
+      line = ph === "read" ? "reading the share state" : "testing the link from outside";
+    }
+    else if (ph === "stall") { body = box("opened, but not answering from outside yet"); line = "switch off to close the link"; }
+    else if (ph === "scan") { body = box("opened, but the safety scan failed"); line = "switch off to close the link"; }
+    else if (ph === "unk") { body = box("couldn't read the share state"); line = "tap the switch to try again"; }
+    else { body = box("no code while the link is off"); line = "switch on to show the code"; }
+    return (
+      <section className="hub-detail-card">
+        <div className="hub-detail-card-head sh-head"><span>share link</span>
+          <button type="button" role="switch" aria-checked={!!on} aria-label="share the public link" disabled={wait}
+            className={`ssw${ph === "wait" || ph === "read" ? " is-wait" : on ? " is-on" : ""}`} onClick={flip} /></div>
+        {body}
+        <p className="crew-dim sh-line">{line}</p>
+        {note ? <p className="crew-dim sh-note">{note}</p> : null}
+        {ph === "on" ? <div className="hub-btn-row crew-gap"><button type="button" className="hub-btn sh-copy" onClick={copyShare}>copy link</button></div> : null}
+      </section>
+    );
+  }
+
   function Rail({ s }) {
     const st = (S.codes && S.codes.stats) || {};
     const never = s.members.filter((r) => !r.last_seen).length;
@@ -540,13 +669,9 @@
           {st.frozen_until ? <div className="hub-btn-row crew-gap"><button type="button" className="hub-btn" onClick={() => {
             call("/trips/api/gate-freeze", "DELETE").then(() => { toast("keypad reopened"); load(); });
           }}>reopen</button></div> : null}
-          <p className="crew-dim">{st.fails ? `${plural(st.fails, "wrong code")}, last on ${when(st.last_fail_at)}.` : "No wrong codes yet."} It pauses itself after a burst and locks after the fifth strike.</p>
+          <p className="crew-dim">{st.fails ? `${st.fails} wrong · last ${when(st.last_fail_at)}` : "no wrong codes"}</p>
         </section>
-        <section className="hub-detail-card">
-          <div className="hub-detail-card-head">share link</div>
-          <p className="crew-dim">The public planner, for anyone with a code.</p>
-          <div className="hub-btn-row crew-gap"><button type="button" className="hub-btn" onClick={copyShare}>copy link</button></div>
-        </section>
+        <ShareCard />
         <section className="hub-detail-card">
           <div className="hub-detail-card-head">access</div>
           <div className="hub-kv-row"><span>Members</span><b>{s.members.length}</b></div>
@@ -604,6 +729,7 @@
     const i = S.visible.indexOf(S.sel);
     const r = it && it.r;
     const head = !it ? { sub: "crew", t: S.codes ? "pick someone" : "loading…" }
+      : it.kind === "new" ? { sub: "view only", t: "new account" }
       : it.kind === "intake" ? { sub: "trip submission", t: `${it.i.trip_name || `#${it.i.trip_id}`} changes` }
       : { sub: it.kind === "request" ? "code request" : it.kind, t: nameOf(r) };
 
@@ -641,6 +767,7 @@
 
               <div className="hub-e3p-cards" id="cards">
                 {!it ? null
+                  : it.kind === "new" ? <NewViewer key="new" />
                   : it.kind === "intake" ? <IntakeCards key={S.sel} i={it.i} />
                   : it.kind === "member" ? <MemberCards key={S.sel} r={r} claimed={s.claimed} />
                   : it.kind === "request" ? <RequestCards key={S.sel} r={r} claimed={s.claimed} />

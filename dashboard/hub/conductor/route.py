@@ -24,7 +24,7 @@ from . import budget, owners, store
 
 log = logging.getLogger("conductor")
 
-CTX_DIR = Path("/tmp")
+CTX_DIR = Path("/tmp")  # noqa: S108  # reads the statusline's ctx files, which live in /tmp; overridable in config
 CTX_LIMIT = 260000
 CLOSE_AFTER_S = 120  # his 2026-11-16: 10 min left finished tabs cluttering his terminals
 OPEN_DEADLINE_S = 600  # a tab still starting after this is closed and its item parked (F8)
@@ -181,6 +181,19 @@ class _Tick:
     def title(self, p):
         return p.get("terminal_title_stripped") or p.get("pane_id")
 
+    def folder_tab(self, item):
+        """The oldest tab this conductor opened for an earlier item of this marks folder that herdr still
+        lists. Its /marks run claims every free mark when it starts and re-lists before each turn ends,
+        so a mark drawn while it starts or works is its own, not a new tab (2026-11-22: seven marks
+        drawn over 90 s, each before the first tab had claimed, gave four items and four tabs)."""
+        # wb: keys carry a decision id, not the slug, so only wb-answers: slots match a wb item by prefix
+        pre = f"mark:{item.slug}:" if item.source == "mark" else f"wb-answers:{item.slug}:"
+        for (pid,) in self.conn.execute("SELECT pane_id FROM slots WHERE pane_id IS NOT NULL "
+                                        "AND substr(item_key, 1, ?) = ? ORDER BY since", (len(pre), pre)):
+            if p := self.pane(pid):
+                return p
+        return None
+
     # -- one prompt into one pane
     def send(self, r, pane_id, text):
         cur = self.row(r["key"])
@@ -192,8 +205,10 @@ class _Tick:
         if not fresh or fresh.get("agent") != "claude":
             return self.wait(r, "tab is not ready")
         st = fresh.get("agent_status")
-        if (fresh.get("focused") and not self.herdr.box_empty(pane_id)) or st in ("blocked", "unknown"):
-            return self.wait(r, f"tab {self.title(fresh)} is in use or blocked", notify=True)
+        if st in ("blocked", "unknown"):
+            return self.wait(r, f"tab {self.title(fresh)} is {st}", notify=True)
+        if fresh.get("focused") and not self.herdr.box_empty(pane_id):
+            return self.wait(r, f"tab {self.title(fresh)} has text in its box", notify=True)
         if st not in ("idle", "done"):
             return self.wait(r, "tab is working")
         self.busy.add(pane_id)
@@ -303,7 +318,11 @@ class _Tick:
             self.conn.commit()
         # a burn job runs inside its own worktree (item.file); every other item opens at the vault
         cwd = item.file if item.source == "burn" else self.vault
-        res = self.herdr.tab_create(cwd, {"CONDUCTOR_ITEM": token})
+        env = {"CONDUCTOR_ITEM": token}
+        # Code Mode for unattended work: a burn job, or a `relay.py start --code` chain's legs
+        if item.source == "burn" or (chain and self.code_chain(chain)):
+            env["HERDR_TAB"] = "codemode"
+        res = self.herdr.tab_create(cwd, env)
         pid = ((res or {}).get("root_pane") or {}).get("pane_id")
         if not pid:
             store.set_state(self.conn, r["key"], "uncertain", tries=r["tries"] + 1, reason="tab create not confirmed")
@@ -317,6 +336,13 @@ class _Tick:
         store.set_state(self.conn, r["key"], "queued", pane_id=pid, reason="tab is starting", prompt=self.text(item))
         self.ev(r, "open", pane=pid)
         self.opening(self.row(r["key"]), pid, new=True)
+
+    def code_chain(self, chain):
+        row = self.conn.execute("SELECT tracker_path FROM chains WHERE name=?", (chain,)).fetchone()
+        try:
+            return bool(row and json.loads(Path(row[0]).read_text()).get("code"))
+        except (OSError, ValueError):
+            return False
 
     def text(self, item):
         if item.kind in ("handoff", "chain", "burn"):
@@ -336,18 +362,27 @@ class _Tick:
         if item.owner_pid:  # a mark sent back while the tab working it lives: that tab is the owner
             x = self.pane(owners.pane_of(item.owner_pid))
             how = "owner" if x and x.get("agent") == "claude" else "none"
+            if how == "none" and item.source == "close":  # only the tab showing the stale line needs it
+                return self.wait(r, "the tab that walked it is gone", state="done")
+        elif item.source in ("mark", "wb") and (x := self.folder_tab(item)):
+            if x.get("agent") != "claude":
+                return self.wait(r, "a tab for this folder is starting")
+            how = "owner"
         else:
             how, x = self.resolve(item.slug, self.panes)
         if how == "ambiguous":
             return self.wait(r, f"owner is ambiguous: {x}", notify=True)
         if how == "owner":
+            assert isinstance(x, dict)  # every path that answers "owner" holds a herdr pane dict
             st = x.get("agent_status")
-            # a focused owner is held only while something is typed in its box; an empty box is delivered to
-            if (x.get("focused") and not (st in ("idle", "done") and self.herdr.box_empty(x["pane_id"]))) \
-                    or st in ("blocked", "unknown") or st not in ("idle", "done", "working"):
-                return self.wait(r, f"owner tab {self.title(x)} is in use or blocked", notify=True)
+            # each hold names the check that failed, so a stuck click on /conductor says why (2026-11-23)
+            if st not in ("idle", "done", "working"):
+                return self.wait(r, f"owner tab {self.title(x)} is {st or 'unreadable'}", notify=True)
             if st == "working":
                 return self.wait(r, "owner is working")
+            # a focused owner is held only while something is typed in its box; an empty box is delivered to
+            if x.get("focused") and not self.herdr.box_empty(x["pane_id"]):
+                return self.wait(r, f"owner tab {self.title(x)} has text in its box", notify=True)
             if not self.over(x):
                 stop = int(store.get_setting(self.conn, "quota_stop", 80))
                 if kind != "click" and (self.quota["state"] in ("expired", "missing") or (self.quota["pct"] or 0) > stop):
@@ -428,7 +463,7 @@ def advance_chains(conn, herdr, panes, now):
     for r in conn.execute("SELECT * FROM items WHERE source='chain' AND state='delivered'").fetchall():
         _, name, seq = r["key"].split(":")
         t = _tracker(conn, name)
-        legs = {l["seq"]: l for l in (t or {}).get("legs", [])}
+        legs = {lg["seq"]: lg for lg in (t or {}).get("legs", [])}
         leg, prev = legs.get(int(seq)), legs.get(int(seq) - 1) or {}
         if not t or not leg or not leg.get("pid") or leg.get("state") not in ("working", "handed", "done"):
             continue  # not claimed yet: the old tab stays (a short leg may claim and end the chain in one tick)

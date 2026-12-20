@@ -60,6 +60,7 @@ import re
 import sys
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vault_path import vault_root  # noqa: E402
@@ -619,7 +620,7 @@ def _add(a, b):
     if isinstance(a, dict) or isinstance(b, dict):
         la = a["byLevel"] if isinstance(a, dict) else [a] * 18
         lb = b["byLevel"] if isinstance(b, dict) else [b] * 18
-        return {"byLevel": [x + y for x, y in zip(la, lb)]}
+        return {"byLevel": [x + y for x, y in zip(la, lb, strict=False)]}
     return a + b
 
 
@@ -726,12 +727,13 @@ def _quantity(content: str, it: Item):
     for nm in names:
         sc = get(it.scalc, nm)
         if sc is not None:         # Riot's melee/ranged string pair, percents when the text says %
-            pair = [_placeholder_value(it, PH.search(sc.get(k) or "").group(1))
-                    if PH.search(sc.get(k) or "") else None for k in ("MeleeResult", "RangedResult")]
-            if None in pair:
+            pair = [_placeholder_value(it, mm.group(1)) if (mm := PH.search(sc.get(k) or "")) else None
+                    for k in ("MeleeResult", "RangedResult")]
+            melee, ranged = pair
+            if melee is None or ranged is None:
                 return None
             k = 0.01 if f"@{nm}@%" in content else 1
-            return _merge({"melee": {"base": pair[0] * k}, "ranged": {"base": pair[1] * k}})
+            return _merge({"melee": {"base": melee * k}, "ranged": {"base": ranged * k}})
         v = _placeholder_value(it, nm)
         if v is not None:
             vals.append({"melee": {"base": v}, "ranged": {"base": v}})
@@ -812,7 +814,7 @@ def _timing(name: str, body: str, it: Item, every) -> dict | None:
         return None if gate is None else {"trigger": "on-hit", "on": "both", "below": 1 - gate, "cooldown": cd}
     for pattern, fields in TIMING:
         if re.search(pattern, t, re.I if pattern == "next Attack" else 0):
-            out = {**fields}
+            out: dict[str, Any] = {**fields}
             if cd is not None:
                 out.setdefault("cooldown", cd)
             periodic = re.match(r"Every @(\w+)@ seconds", t)
@@ -881,6 +883,7 @@ def _block_effects(name: str, body: str, it: Item, src: str) -> list[dict]:
                 e["cooldown"] = max(it.value(over.group(1)) or 0, e.get("cooldown") or 0)
             effs.append(e)
     if effs:
+        assert when is not None  # effs only grow past the `when is None` return
         if when.get("cooldown") == ONCE:
             effs.append({"trigger": "note", "name": f"{name}: cadence not read, counted once", "source": src})
         if "additional time" in _text(body):

@@ -39,6 +39,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from urllib.parse import quote
 
@@ -304,6 +305,15 @@ def _pool_roles(card: dict, picked: dict) -> list:
     return built or ([card["lead"]] if card["lead"] else [])
 
 
+def _pool_lanes() -> dict:
+    """{champion: [lane, ...]} for every pool champion, as the landing rail reads it."""
+    sets = _sets().get("sets", [])
+    picked = _read(_POOL_ROLES, {})
+    picked = picked if isinstance(picked, dict) else {}
+    return {name: _pool_roles(_card(name, champ, {}, sets), picked)
+            for name, champ in (_read(_STATS, {}).get("champions") or {}).items()}
+
+
 @bp.route("/api/pool-roles", methods=["POST"])
 def api_pool_roles():
     """{champion, role, on}: put a pool champion in or out of his pool for a lane."""
@@ -315,6 +325,7 @@ def api_pool_roles():
     with _SAVE_LOCK:
         picked = _read(_POOL_ROLES, {})
         picked = picked if isinstance(picked, dict) else {}
+        assert isinstance(champ, str)  # checked against the pool above
         if champ not in picked:  # first pick starts from what the rail already showed
             sets = _sets().get("sets", [])
             card = _card(champ, stats["champions"][champ], {}, sets)
@@ -344,7 +355,7 @@ def api_landing():
 
     sets = _sets().get("sets", [])
     styles = _styles()
-    cards = [dict(_card(name, champ, portraits, sets), styles=styles.get(name) or [])
+    cards: list[dict[str, Any]] = [dict(_card(name, champ, portraits, sets), styles=styles.get(name) or [])
              for name, champ in sorted(stats.get("champions", {}).items())]
     picked = _read(_POOL_ROLES, {})
     picked = picked if isinstance(picked, dict) else {}
@@ -745,6 +756,36 @@ def api_delete_set(set_id: str):
     return jsonify({"deleted": set_id})
 
 
+def _take_this(champ, role, live, bodies, catalog) -> dict:
+    """Take-this lines for the lolalytics bodies, plus outcome notes. Asks go to one
+    planner task per champion-role-patch, never repeated while it is open."""
+    from . import take_this
+    his = [s for s in (_read(_SETS, {}) or {}).get("sets") or [] if s.get("auto") is not True]
+    got = take_this.lines(champ, role, live, bodies, his, catalog)
+    notes = []
+    if got["error"]:
+        notes.append({"source": "take-this", "key": "take-this", "state": "not written",
+                      "why": f"Take-this lines not written: {got['error']}"})
+    if got["ask"]:
+        names = ", ".join((catalog.get(i) or {}).get("n", i) for i in got["ask"])
+        notes.append({"source": "take-this", "key": "take-this-ask", "state": "asked",
+                      "why": f"ask Sam: {names}"})
+        title = f"Forge: say when {champ} {role} takes these items ({live})"
+        try:
+            import tasks
+            desc = (f"Autobuild could not settle a Take-this line for: {names}. "
+                    "Write when you take each one in your own set, or tell Claude.")
+            open_ = next((t for t in tasks.list_active() if t.get("name") == title.lower()), None)  # rows lowercase the title
+            if open_ is None:
+                tasks.add(title, section="general", source="forge-autobuild", description=desc)
+            elif open_.get("description") != desc:  # a later press settled some: list what is still open
+                tasks.update(open_["id"], description=desc)
+        except Exception as exc:  # the planner is a side channel; the sets still save
+            notes.append({"source": "take-this", "key": "take-this-task", "state": "not filed",
+                          "why": f"planner task not added: {exc}"})
+    return {"lines": got["lines"], "notes": notes}
+
+
 @bp.route("/api/autobuild", methods=["POST"])
 def api_autobuild():
     from . import autobuild
@@ -757,9 +798,15 @@ def api_autobuild():
     if role not in ROLES.values():
         return jsonify({"error": "role must be top, jungle, mid, bot or support"}), 400
 
+    assert isinstance(champ, str) and isinstance(role, str)  # validated above
     live = ".".join(_catalog()["ver"].split(".")[:2])
-    gen = autobuild.generate(champ, role, _advice_stores(), POOL, live)  # outside the lock
-    outcomes = gen["outcomes"]
+    st = _advice_stores()
+    gen = autobuild.generate(champ, role, st, POOL, live)  # outside the lock
+    lola = [b for b in gen["bodies"] if str(b.get("autoKey")).startswith("lola:")]
+    extra = _take_this(champ, role, live, lola, st["catalog"]) if lola else {"lines": {}, "notes": []}
+    if extra["lines"]:  # second pass only places the lines; same stores, same blocks
+        gen = autobuild.generate(champ, role, st, POOL, live, lines=extra["lines"])
+    outcomes = gen["outcomes"] + extra["notes"]
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     saved: list = []
     with _SAVE_LOCK:
@@ -858,8 +905,10 @@ def _match_icons(matches: list) -> dict:
     items = {str(i["id"]): {"n": i.get("n"), "u": i.get("u")} for i in cat.get("items", [])}
     runes = _read(_RUNES_JSON, {})
     ver = runes.get("version") or cat.get("ver")
-    used = lambda key: {str(x) for g in matches for x in (g.get(key) or []) if x}
-    one = lambda key: {str(g.get(key)) for g in matches if g.get(key)}
+    def used(key):
+        return {str(x) for g in matches for x in (g.get(key) or []) if x}
+    def one(key):
+        return {str(g.get(key)) for g in matches if g.get(key)}
     return {
         "items": {i: items[i] for i in used("items") if i in items},
         "spells": {s: {"n": _SPELLS[int(s)][8:], "u": f"https://ddragon.leagueoflegends.com/cdn/{ver}/img/spell/{_SPELLS[int(s)]}.png"}
@@ -979,8 +1028,8 @@ def _remember_build(draft, now, game_key=None):
     if not me.get("championId"):
         return
     advice = _draft_advice(draft, draft_feed.picks())
-    build = advice.get("build") or {}
-    rows = sorted([*(build.get("items") or []), *([build["boots"]] if build.get("boots") else [])],
+    build: dict[str, Any] = advice.get("build") or {}
+    rows: list[dict[str, Any]] = sorted([*(build.get("items") or []), *([build["boots"]] if build.get("boots") else [])],
                   key=lambda x: x.get("slot") or 0)
     if build.get("champ") and rows:
         draft_feed.set_last_build(build["champ"], [x["itemId"] for x in rows], now, game_key)
@@ -1144,7 +1193,8 @@ def api_draft_history():
         return jsonify({"error": f"{type(e).__name__}: {e}"}), 502
 
     keys = {c["n"].lower(): c["k"] for c in _catalog().get("champs", [])}
-    key = lambda n: keys.get((n or "").lower())
+    def key(n):
+        return keys.get((n or "").lower())
     return jsonify({"win": lb["win"],
                     "me": {"k": key(lb["me"]["champion"]), "role": lb["me"]["role"]},
                     "allies": [{"k": key(a["champion"]), "role": a["role"]} for a in lb["allies"]],
@@ -1152,10 +1202,10 @@ def api_draft_history():
                     "bans": [k for k in map(key, lb["bans"]) if k is not None]})
 
 
-_ADVICE_FILES = ("forge-traits.json", "forge-matchups.json", "forge-draft.json", "forge-me.json",
+_ADVICE_FILES = ("forge-traits.json", "forge-matchups.json", "forge-pool-roles.json", "forge-me.json",
                  "forge-stats.json", "forge-lolalytics.json", "forge-mino.json", "forge-item-traits.json",
                  "forge-archetypes.json", "forge-identity.json", "forge-stats-roster.json", "forge-spikes.json",
-                 "forge-sets.json", "forge-mayhem.json")
+                 "forge-sets.json", "forge-mayhem.json", "forge-draft-pool.json")
 _advice_cache: dict = {}
 _pages_cache: dict = {}
 
@@ -1190,11 +1240,20 @@ def _advice_stores() -> dict:
                 stores[k] = json.loads(f.read_text(encoding="utf-8")) if f.exists() else empty
             except ValueError:
                 stores[k] = empty
+        # Draft's pool is the Forge pool's jungle lane, the same lanes the landing rail
+        # draws, so a pool change lands on both (Sam, 2026-11-24).
+        # Draft-only edits on top, {"add": [...], "remove": [...]}, so a draft change
+        # leaves the Forge pool alone (Sam, 2026-12-03).
+        edits = _read(data / "forge-draft-pool.json", {})
+        edits = edits if isinstance(edits, dict) else {}
+        drop = set(edits.get("remove") or [])
+        pool = [n for n, lanes in _pool_lanes().items() if "jungle" in lanes and n not in drop]
+        stores["pool"] = pool + [n for n in edits.get("add") or [] if n not in pool and n not in drop]
         _advice_cache.update(key=key, stores=stores)
     return _advice_cache["stores"]
 
 
-def _draft_advice(draft, picks=None, players=None) -> dict:
+def _draft_advice(draft, picks=None, players=None) -> dict[str, Any]:
     """Engine output for the page: pick lists and traits while picking, plus the
     build once he locks. `picks` is his archetype choices, `players` the in-game
     reads (live only; mock passes neither). A failure is a short code, never a 500
@@ -1255,7 +1314,7 @@ def _ingame_matches(draft: dict, stores: dict, players) -> dict:
     return out
 
 
-def _coachless(roster, champ: str, role: str, arch: dict) -> dict:
+def _coachless(roster, champ: str, role: str | None, arch: dict) -> dict:
     """WPA beside the lolalytics win rate, with what each reading is conditioned on.
     A keystone reading is never core-specific; None is a reading coachless does not
     have (the page strikes it); `state` keeps an API miss apart from a real absence."""

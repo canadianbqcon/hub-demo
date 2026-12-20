@@ -4,6 +4,7 @@ Same shape as relay.herdr(): JSON `result` or None, never raises. RUN is the
 injectable runner; tests replace it.
 """
 import json
+import re
 import subprocess
 
 RUN = subprocess.run
@@ -60,34 +61,73 @@ def prompt(pane_id, text):
     return "timeout" if code == "timeout" else "rejected"
 
 
+_CTRL = re.compile(r"[\x00-\x1f\x7f]")  # an escape or bare CR typed into the box would drive the terminal
+
+CHUNK = 200  # ponytail: one send-text stays under Claude Code's paste collapse (a 390-char send wrapped, 2026-12-20)
+
+
+def submit(pane_id, text):
+    """Type text into the pane as one message, no wait. {'ok', 'status', 'error'}.
+
+    Typed, not pasted: each line goes in CHUNK-sized send-text calls with shift+enter between lines, then
+    enter. One `agent prompt` or send-text of a long message arrives as a paste, which Claude Code collapses
+    into a <pasted_content> block, so a strip answer would no longer start with "Report decisions"."""
+    lines = [_CTRL.sub(" ", ln) for ln in text.replace("\r\n", "\n").replace("\t", "    ").split("\n")]  # a typed tab is dropped by Claude Code
+    steps = []
+    for i, line in enumerate(lines):
+        if i:
+            steps.append(["pane", "send-keys", pane_id, "shift+enter"])
+        steps += [["pane", "send-text", pane_id, line[j:j + CHUNK]] for j in range(0, len(line), CHUNK)]
+    steps.append(["pane", "send-keys", pane_id, "enter"])
+    for i, args in enumerate(steps):
+        status, out = _exec(args, 10)
+        if status != "ok":
+            # after any step landed, part of the message may sit in the box: say so, send no keys to clear it
+            # (a timed-out step may still land, and esc stops a running turn or opens the rewind menu)
+            code = "sent_partly" if i else (_json(out).get("error") or {}).get("code", status)
+            return {"ok": False, "status": status, "error": code}
+    return {"ok": True, "status": "ok", "error": ""}
+
+
+def send_keys(pane_id, *keys):
+    """Key presses into the pane (herdr names, e.g. 'esc'). True on success."""
+    return _exec(["pane", "send-keys", pane_id, *keys], 10)[0] == "ok"
+
+
 def read(pane_id):
     """Recent terminal text of the pane ('' on any failure). herdr prints plain text here, not JSON."""
     status, out = _exec(["agent", "read", pane_id], 10)
     return out if status == "ok" else ""
 
 
+DIM_RUN = re.compile(r"\x1b\[2m.*?(?=\x1b\[(?:0|22)?m|$)")
+SGR = re.compile(r"\x1b\[[0-9;]*m")
+
+
 def box_empty(pane_id):
     """True only when the pane's prompt box shows a bare prompt glyph and nothing typed (any failure or
-    doubt is False, so the caller keeps its hold)."""
-    status, out = _exec(["pane", "read", pane_id, "--source", "detection", "--lines", "12"], 10)
+    doubt is False, so the caller keeps its hold). Read with colour so the dim ghost text Claude Code
+    draws in an empty box (the `Try "..."` placeholder, a prompt suggestion after a turn) is dropped:
+    the plain read shows it as typed text, which held a Workbench click for 5 min (2026-11-23)."""
+    status, out = _exec(["pane", "read", pane_id, "--source", "recent", "--format", "ansi", "--lines", "12"], 10)
     if status != "ok":
         return False
-    lines = out.splitlines()
-    at = [i for i, l in enumerate(lines) if l.startswith("\u276f")]
+    lines = [SGR.sub("", DIM_RUN.sub("", ln)).replace("\r", "") for ln in out.splitlines()]
+    at = [i for i, ln in enumerate(lines) if ln.startswith("\u276f")]
     if not at:
         return False
     box = []
-    for l in lines[at[-1]:]:
-        if l.lstrip().startswith("\u2500"):  # the rule under the box ends it
+    for ln in lines[at[-1]:]:
+        if ln.lstrip().startswith("\u2500"):  # the rule under the box ends it
             break
-        box.append(l.replace("\u276f", "", 1).replace("\xa0", " ").strip())
+        box.append(ln.replace("\u276f", "", 1).replace("\xa0", " ").strip())
     return not any(box)
 
 
 def tab_create(cwd, env):
     """New unfocused Claude tab. Returns herdr's result (root_pane, tab) or None."""
-    args = ["tab", "create", "--cwd", cwd, "--env", "HERDR_TAB=claude"]
-    for k, v in (env or {}).items():
+    args = ["tab", "create", "--cwd", cwd, "--no-focus"]  # herdr's default focus is undocumented
+    for k, v in {"HERDR_TAB": "claude", **(env or {})}.items():  # env may pick HERDR_TAB=codemode
         args += ["--env", f"{k}={v}"]
     return call(*args)
 
@@ -98,5 +138,5 @@ def tab_close(tab_id):
 
 def shell_tab(cmd, label):
     """New unfocused tab running `cmd` in bash (herdr-tab's HERDR_TAB_CMD), not Claude. herdr's result or None."""
-    return call("tab", "create", "--cwd", "/tmp", "--label", label, "--no-focus", "--env", f"HERDR_TAB_CMD={cmd}")
+    return call("tab", "create", "--cwd", "/tmp", "--label", label, "--no-focus", "--env", f"HERDR_TAB_CMD={cmd}")  # noqa: S108  # neutral cwd for the new tab, no file is created there
 

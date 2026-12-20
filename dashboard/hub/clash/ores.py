@@ -112,7 +112,8 @@ def days(remaining: dict, s: dict, d: dict) -> dict:
 
 
 def gold_pass(c, tag: str) -> bool:
-    return c.execute("SELECT 1 FROM modifier WHERE tag=? AND tier > 0", (tag,)).fetchone() is not None
+    from .modifiers import THIS_SEASON  # ponytail: local import, modifiers is not otherwise needed here
+    return c.execute(f"SELECT 1 FROM modifier WHERE tag=? AND tier > 0 AND {THIS_SEASON}", (tag,)).fetchone() is not None  # noqa: S608  # SAMPLE keys or THIS_SEASON constant, values bound
 
 
 def settings(c, tag: str) -> dict:
@@ -145,7 +146,7 @@ def save(c, tag: str, body: dict) -> dict:
     if cur["war_win_pct"] + cur["war_tie_pct"] > 100:
         raise ValueError("win and tie add up to more than 100%")
     cols = list(SAMPLE)
-    c.execute(f"INSERT OR REPLACE INTO ore_setting (tag, {', '.join(cols)}) VALUES (?{', ?' * len(cols)})",
+    c.execute(f"INSERT OR REPLACE INTO ore_setting (tag, {', '.join(cols)}) VALUES (?{', ?' * len(cols)})",  # noqa: S608  # SAMPLE keys or THIS_SEASON constant, values bound
               [tag] + [cur[k] for k in cols])
     return dict(cur, unconfirmed=False)
 
@@ -171,10 +172,10 @@ def remaining(c, tag: str) -> dict:
         frm = 1 if lvl is None else lvl
         cost = _zero()
         if state != "above cap":
-            for l in d["levels"]:
-                if frm < l["level"] <= cap:
+            for lrow in d["levels"]:
+                if frm < lrow["level"] <= cap:
                     for k in ORES:
-                        cost[k] += l.get(_GD[k], 0)
+                        cost[k] += lrow.get(_GD[k], 0)
         for k in ORES:
             totals[k] += cost[k]
         pieces.append({"data_id": did, "name": d["name"], "hero": d.get("hero"), "hero_name": heroes.get(d.get("hero")), "rarity": d.get("rarity"),

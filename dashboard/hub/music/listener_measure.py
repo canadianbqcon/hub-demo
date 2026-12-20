@@ -130,10 +130,10 @@ def tempo_intervals(beats_a, beats_b, sections, duration):
             if lo + MIN_SPLIT_BEATS <= k <= hi - MIN_SPLIT_BEATS and all(abs(k - c) >= MIN_SPLIT_BEATS for c in cuts):
                 cuts.append(k)
         bounds = [lo] + sorted(set(cuts)) + [hi]
-        pieces += [(a, b) for a, b in zip(bounds, bounds[1:]) if b > a]
+        pieces += [(a, b) for a, b in zip(bounds, bounds[1:], strict=False) if b > a]
     gap_edges = {g["start"] for g in gaps} | {g["end"] for g in gaps}
     intervals = []
-    for n, (a, b) in enumerate(pieces):
+    for _n, (a, b) in enumerate(pieces):
         start = 0.0 if a == 0 and beats[0] < GAP_S else float(beats[a])
         end = float(duration) if b == len(beats) - 1 and float(duration) not in gap_edges else float(beats[b])
         raw = _bpm(beats[a:b + 1])
@@ -340,7 +340,7 @@ def _sections(y, duration):
     k = int(min(30, max(6, round(duration / SECTION_S))))
     t = [float(v) for v in librosa.frames_to_time(librosa.segment.agglomerative(feats, k), sr=SR, hop_length=512)]
     t = sorted(set([0.0] + t[1:])) + [float(duration)]
-    return [(a, b, f"part {n + 1}") for n, (a, b) in enumerate(zip(t, t[1:])) if b > a]
+    return [(a, b, f"part {n + 1}") for n, (a, b) in enumerate(zip(t, t[1:], strict=False)) if b > a]
 
 
 def _section_energy(y, sections):
@@ -370,7 +370,7 @@ def _stems(path, offset, duration):
     if y2.ndim == 1:
         y2 = np.stack([y2, y2])
     with torch.no_grad():
-        out = apply_model(m, torch.tensor(y2, dtype=torch.float32)[None], device="cpu")[0].numpy()
+        out = apply_model(m, torch.tensor(y2, dtype=torch.float32)[None], device="cpu")[0].numpy()  # pyright: ignore[reportAttributeAccessIssue]  (torch is only in the listener venv)
     return {name: out[k].mean(0) for k, name in enumerate(m.sources)}
 
 
@@ -378,7 +378,7 @@ def _embedding(y, w0, w1):
     """Discogs-EffNet embedding averaged over the window. The style head is never loaded."""
     import os
     import librosa
-    from essentia.standard import TensorflowPredictEffnetDiscogs
+    from essentia.standard import TensorflowPredictEffnetDiscogs  # pyright: ignore[reportAttributeAccessIssue]  (essentia is only in the listener venv)
     a = librosa.resample(y[int(w0 * SR):int(w1 * SR)], orig_sr=SR, target_sr=16000).astype(np.float32)
     e = TensorflowPredictEffnetDiscogs(graphFilename=os.path.expanduser(EFFNET), output="PartitionedCall:1")(a)
     return [round(float(v), 6) for v in np.asarray(e).mean(0)]
@@ -386,7 +386,7 @@ def _embedding(y, w0, w1):
 
 def search(query):
     """YouTube Music songs-filter results, the fields identity needs."""
-    from ytmusicapi import YTMusic
+    from ytmusicapi import YTMusic  # pyright: ignore[reportAttributeAccessIssue]  (ytmusicapi is only in the listener venv)
     return [{"videoId": r.get("videoId"), "title": r.get("title"), "resultType": r.get("resultType"),
              "artists": [a.get("name") for a in r.get("artists") or []],
              "duration_seconds": r.get("duration_seconds")}

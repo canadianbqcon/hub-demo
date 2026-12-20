@@ -46,6 +46,7 @@ OWNED = [
 ]
 
 TREE = Path(__file__).with_name("tree.json")
+DIVS = Path(__file__).with_name("divinities.json")
 _COLS = ("id", "phase", "section", "name", "wiki_cost", "effect", "requires_raw", "requires_json", "requires_all",
          "requires_flag", "reset", "astral_locked", "gate", "grade", "why", "gx", "gy", "sprite")
 
@@ -97,7 +98,7 @@ def run(db_path, tree_path=TREE, note_path=None):
     with db.conn(write=True) as c:
         if c.execute("SELECT 1 FROM owned LIMIT 1").fetchone():
             raise SeedError("db already has owned rows; refusing to seed over it")
-        c.executemany(f"INSERT OR IGNORE INTO node ({', '.join(_COLS)}) VALUES ({ph})", [[r[k] for k in _COLS] for r in rows])
+        c.executemany(f"INSERT OR IGNORE INTO node ({', '.join(_COLS)}) VALUES ({ph})", [[r[k] for k in _COLS] for r in rows])  # noqa: S608  # column names are a constant tuple, values bound
         c.execute("UPDATE node SET cost_override=? WHERE id='base:portals'", (PORTALS_COST,))
         now = db.now()
         c.executemany("INSERT INTO owned (node_id, ua_no, bought_at, source) VALUES (?, 0, ?, 'note-import')", [(i, now) for i in OWNED])
@@ -116,13 +117,27 @@ def refresh_tree(db_path, tree_path=TREE):
     with db.conn(write=True) as c:
         have = {r[0] for r in c.execute("SELECT id FROM node")}
         new = [r for r in rows if r["id"] not in have]
-        c.executemany(f"INSERT INTO node ({', '.join(_COLS)}) VALUES ({ph})", [[r[k] for k in _COLS] for r in new])
+        c.executemany(f"INSERT INTO node ({', '.join(_COLS)}) VALUES ({ph})", [[r[k] for k in _COLS] for r in new])  # noqa: S608  # column names are a constant tuple, values bound
         for r in rows:
             if r["id"] in have:
                 c.execute("UPDATE node SET name=?, section=?, wiki_cost=?, effect=?, requires_raw=?, reset=?, astral_locked=?, gate=?, gx=?, gy=?, sprite=? WHERE id=?",
                           (r["name"], r["section"], r["wiki_cost"], r["effect"], r["requires_raw"], r["reset"], r["astral_locked"], r["gate"], r["gx"], r["gy"], r["sprite"], r["id"]))
                 c.execute("UPDATE node SET grade=?, why=? WHERE id=? AND grade_edited=0", (r["grade"], r["why"], r["id"]))
     return {"added": len(new), "total": len(rows)}
+
+
+def seed_divinities(db_path, path=DIVS):
+    """Upsert the Divinity list. Never touches div_owned or div_event, so a reseed keeps what he owns."""
+    cols = ("id", "name", "cost", "effect", "tier", "tier_rank", "note", "sprite")
+    rows = [{k: d.get(k) for k in cols} for d in json.loads(Path(path).read_text())]
+    for r in rows:
+        r["effect"], r["note"] = r["effect"] or "", r["note"] or ""
+    db.init(db_path)
+    sets = ", ".join(f"{k}=excluded.{k}" for k in cols[1:])
+    with db.conn(write=True) as c:
+        c.executemany(f"INSERT INTO divinity ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))}) ON CONFLICT(id) DO UPDATE SET {sets}",  # noqa: S608  # column names are a constant tuple, values bound
+                      [[r[k] for k in cols] for r in rows])
+    return {"upserted": len(rows)}
 
 
 def main(argv=None):
@@ -133,7 +148,9 @@ def main(argv=None):
     if not path.exists():
         sys.exit(f"{path} missing: run python3 db/migrate.py up idleslayer from the repo root first")
     try:
-        if "--refresh-tree" in (argv or sys.argv[1:]):
+        if "--divinities" in (argv or sys.argv[1:]):
+            print(seed_divinities(path))
+        elif "--refresh-tree" in (argv or sys.argv[1:]):
             print(refresh_tree(path))
         else:
             print(run(path, TREE, vault / "wiki/notes/idle-slayer-ascension-guide.md"))

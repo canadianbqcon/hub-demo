@@ -51,7 +51,12 @@ HEADERS = {
 POOL = {"Viego": 234, "Shyvana": 102, "Master Yi": 11,
         "Akali": 84, "Yone": 777, "Pyke": 555,
         "Caitlyn": 51, "Lucian": 236, "Sett": 875,
-        "Shen": 98, "Kha'Zix": 121}  # Lee Sin dropped 2026-11-05 (Sam)
+        "Shen": 98, "Dr. Mundo": 36, "Kha'Zix": 121,
+        "Diana": 131}  # Lee Sin dropped 2026-11-05; Diana added 2026-12-03 (Sam)
+
+# Lanes he plays a pool champion in, where coachless would bake more. Unlisted = every
+# lane with enough games. Mundo mid dropped 2026-11-24 (Sam).
+POOL_LANES = {"Dr. Mundo": {"top", "jungle"}, "Diana": {"jungle"}}
 
 ROLES = {0: "top", 1: "jungle", 2: "mid", 3: "bot", 4: "support"}
 TREES = {8000: "Precision", 8100: "Domination", 8200: "Sorcery",
@@ -80,7 +85,7 @@ def call(endpoint: str, body: dict | None) -> tuple[int, Any]:
             return resp.status, json.loads(resp.read().decode())
     except urllib.error.HTTPError as exc:
         wait = exc.headers.get("Retry-After") if exc.headers else None
-        if exc.code == 429 and str(wait).isdigit():
+        if exc.code == 429 and wait is not None and wait.isdigit():
             _retry_after[:] = [int(wait)]
         return exc.code, None
     except Exception as exc:  # network, JSON, timeout
@@ -588,6 +593,9 @@ def main() -> int:
         print(f"\n{name} ({cid})")
         roles: dict[str, dict] = {}
         for role_id, role_name in ROLES.items():
+            if role_name not in POOL_LANES.get(name, ROLES.values()):
+                print(f"  {role_name:8} — not in his pool")
+                continue
             items = items_for(cid, role_id, patch)
             played = sum(i["n"] or 0 for i in items)
             if not items or played < MIN_OCCURRENCE:

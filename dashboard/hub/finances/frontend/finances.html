@@ -4,27 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" type="image/png" href="/static/assets/favicon.png">
-<script>
-  (function () {
-    var r = document.documentElement;
-    try {
-      var t = localStorage.getItem("hub.theme");
-      if (t === "glass") t = "liquid";
-      r.setAttribute("data-theme", (["cobalt","liquid"].indexOf(t) >= 0) ? t : "liquid");
-      if (t === "liquid") r.setAttribute("data-glass", localStorage.getItem("hub.glass") === "solid" ? "solid" : "frost");
-      var SK = "hub.surface"; /* unified key across every hub page */
-      var s = localStorage.getItem(SK);
-      if (s !== "light" && s !== "dark") {
-        var old = localStorage.getItem("hub:surface"); /* migrate legacy colon key once */
-        if (old === "light" || old === "dark") { s = old; try { localStorage.setItem(SK, s); } catch (e) {} }
-      }
-      if (s !== "light" && s !== "dark") {
-        s = (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
-      }
-      r.setAttribute("data-surface", s);
-    } catch (e) { r.setAttribute("data-theme", "liquid"); r.setAttribute("data-surface", "dark"); }
-  })();
-</script>
+<script src="/static/js/hub-boot.js?v=1"></script>
 <title>HUB · finances</title>
 <!-- webfonts: one same-origin, render-blocking stylesheet carrying BOTH themes'
      faces. Replaces the Google Fonts <link> this head used to inject from JS:
@@ -56,39 +36,53 @@
   })();
 </script>
 <!-- cobalt theme fonts (brutalist grotesque pairing); inert unless data-theme="cobalt" -->
-<link rel="stylesheet" href="/finances/static/finances.css?v=14">
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
+<link rel="stylesheet" href="/static/css/origins/tabbed-3-pane.css?v=3">
+<link rel="stylesheet" href="/static/css/origins/tabbed-hero-3-pane.css?v=3">
+<link rel="stylesheet" href="/finances/static/finances.css?v=58">
 <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
-<link rel="stylesheet" href="/static/css/themes/liquid.css?v=10">
-<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=42"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
+<link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
+<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 </head>
 <body class="finances">
 
-<div class="hub-shell shell">
+<div class="hub-shell hub-t3p finances shell">
 
   <!-- ============== TOPBAR ============== -->
     <header class="topbar">
     <!-- the bar itself (back, brand, toggle, theme, sign-out, modules) is drawn by
          topbar.jsx; only this page's extras live here, placed by data-slot -->
+    <button data-slot="lead" type="button" class="nav-toggle hub-t3p-nav-toggle" aria-expanded="false" aria-controls="finRail" aria-label="sections">
+      <svg class="nav-toggle-g hub-t3p-nav-toggle-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.2 H20 M4 12 H20 M4 16.8 H20"/></svg>
+    </button>
     <span data-slot="crumb" class="crumb">finances</span>
   </header>
 
   <!-- ============== BODY ============== -->
-  <main class="body finances-body" id="body">
-  </main>
+  <div class="body hub-t3p-body">
+    <section class="col hub-t3p-col funnel hub-t3p-rail" id="finRail"><nav class="hub-nav-rail"></nav></section>
+    <section class="col hub-t3p-col hub-t3p-pane hub-th3p-pane">
+      <main class="hub-th3p-in finances-body" id="body"></main>
+    </section>
+  </div>
 
-  <footer class="status">
+  <div class="funnel-scrim hub-t3p-scrim" id="funnelScrim" hidden></div>
+
+  <footer class="status hub-t3p-status">
     <span class="src"><span class="ok">●</span> earnings.db<span class="sep">·</span><span class="ok">●</span> cards.db<span class="sep">·</span><span class="ok">●</span> book.db<span class="sep">·</span><span class="ok">●</span> owed.db<span class="sep">·</span><span class="ok">●</span> stocks.db<span class="sep">·</span><span class="ok">●</span> vault</span>
   </footer>
 </div>
 
 <script>const PAYEE_SHORT = {{ payee_short | tojson }};</script>
-<script defer src="/jsx/finances/frontend/static/finances-core.jsx?v=1"></script>
-<script defer src="/jsx/finances/frontend/static/finances-transactions.jsx?v=1"></script>
-<script defer src="/jsx/finances/frontend/static/finances-panels.jsx?v=4"></script>
-<script defer src="/jsx/finances/frontend/static/finances-editors.jsx?v=1"></script>
-<script defer src="/jsx/finances/frontend/static/finances.jsx?v=1"></script>
+<script defer src="/jsx/static/js/charts.jsx"></script>
+<script defer src="/jsx/finances/frontend/static/finances-core.jsx?v=20"></script>
+<script defer src="/jsx/finances/frontend/static/finances-transactions.jsx?v=9"></script>
+<script defer src="/jsx/finances/frontend/static/finances-panels.jsx?v=12"></script>
+<script defer src="/jsx/finances/frontend/static/finances-editors.jsx?v=2"></script>
+<script defer src="/jsx/finances/frontend/static/finances-hero.jsx?v=5"></script>
+<script defer src="/jsx/finances/frontend/static/finances-plan.jsx?v=10"></script>
+<script defer src="/jsx/finances/frontend/static/finances.jsx?v=4"></script>
 <script>
   /* inline fallback: if the React body never mounted, say so instead of leaving a blank page */
   window.addEventListener("load", function () {

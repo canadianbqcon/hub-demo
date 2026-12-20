@@ -142,41 +142,66 @@ def repost_open(conn) -> int:
     return sum(scheduled(r) for r in rows)
 
 
-def _hr_key(tag, data_id) -> str:
-    return f"clash:hr:{tag}:{data_id}"
+WARN_AHEAD = 24 * 3600  # 2026-11-24, his ask: the wasted-boost warning lands a day before that boost starts
+
+
+def _hr_key(tag, data_id, upgrade_id, last_at, wasted) -> str:
+    """One key per outcome: plan (helper + upgrade), when the last boost starts, and whether it wastes time. A fired
+    row keeps its time (notify/db.py), so a potion that moves the last boost or makes it wasteful after an earlier
+    warning fired needs a new key to push again (2026-11-24: the Wall Breaker Squad warning never re-pushed)."""
+    return f"clash:hr:{tag}:{data_id}:{upgrade_id}:{last_at}:{'waste' if wasted else 'ok'}"
+
+
+def _cancel_plans(n, tag, data_id):
+    """Cancel every not-yet-due warning for this helper, the pre-2026-11-23 per-helper key too."""
+    n.cancel(f"clash:hr:{tag}:{data_id}")
+    n.cancel(prefix=f"clash:hr:{tag}:{data_id}:")
 
 
 def helper_recur(tag, data_id, plan) -> bool:
-    """Mark 2026-11-11-043645 #1: when a recurring helper starts its second-last hour, say so and whether
-    the last one will be partly wasted. Re-posting the same key moves it; skipped while unchanged."""
-    memo = (plan["upgrade_id"], plan["second_last_at"], plan["waste_secs"] // 600)
-    if _posted.get(_hr_key(tag, data_id)) == memo:
+    """Mark 2026-11-11-043645 #1, retimed 2026-11-24. The game re-assigns a recurring helper by itself the moment
+    it is ready, so a warning at the boost's own start comes too late (the Wall Breaker Squad one pushed 3 s after
+    the wasted boost began). A last boost that wastes time warns 24 hours before it starts, or at once when that
+    is already past (a potion pulled the finish in, or the plan was set inside the day). A fully used last boost
+    keeps the plain note at the second-last boost. Re-run each poll, so a potion recomputes it; skipped while unchanged."""
+    w, last_at = plan["waste_secs"], plan.get("last_at")
+    wasted = bool(last_at) and w >= 60
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if wasted:
+        ahead = datetime.fromisoformat(last_at.replace("Z", "+00:00")).timestamp() - WARN_AHEAD
+        at = max(now, datetime.fromtimestamp(ahead, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    else:
+        at = plan["second_last_at"]
+    key = at and _hr_key(tag, data_id, plan["upgrade_id"], last_at, wasted)
+    # ponytail: a warning time already past is "due" in the memo, else an immediate warning rewrites the row every poll
+    memo = (key, at and (at if at > now else "due"), w // 600)
+    mk = ("hr", tag, data_id)
+    if _posted.get(mk) == memo:
         return True
     try:
         n = _notify()
         if n is None:
             return False
-        if not plan["second_last_at"]:
-            n.cancel(_hr_key(tag, data_id))
-        else:
-            w = plan["waste_secs"]
-            tail = f", the last one wastes {w // 3600}h {w % 3600 // 60}m" if w >= 60 else ", the last one is fully used"
-            due = datetime.fromisoformat(plan["second_last_at"].replace("Z", "+00:00"))
-            n.post("clash", f"Helper: second-last boost on {plan['name']}{tail}", _acct(tag),
-                   url="/clash/?tag=" + quote(tag, safe=""), push=True, due_at=due, key=_hr_key(tag, data_id))
-        _posted[_hr_key(tag, data_id)] = memo
+        _cancel_plans(n, tag, data_id)
+        if at:
+            spent = f"{w // 3600}h {w % 3600 // 60}m"
+            title = (f"Helper: last boost on {plan['name']} wastes {spent}, move it to a longer build before it starts"
+                     if wasted else f"Helper: second-last boost on {plan['name']}, the last one is fully used")
+            due = datetime.fromisoformat(at.replace("Z", "+00:00"))
+            n.post("clash", title, _acct(tag), url="/clash/?tag=" + quote(tag, safe=""), push=True, due_at=due, key=key)
+        _posted[mk] = memo
         return True
     except Exception:
         return False
 
 
 def helper_unrecur(tag, data_id) -> bool:
-    _posted.pop(_hr_key(tag, data_id), None)
+    _posted.pop(("hr", tag, data_id), None)
     try:
         n = _notify()
         if n is None:
             return False
-        n.cancel(_hr_key(tag, data_id))
+        _cancel_plans(n, tag, data_id)
         return True
     except Exception:
         return False

@@ -1,7 +1,7 @@
 /* ZapQuake engine: a port of clashify.app/zapquake's calculator (zapquake-core, saved in
    Downloads/clash-hub-sources/clashify-zapquake/). Numbers come from window.ZD (Hub gamedata);
    the rules and the battle modifier table are Clashify's. Clashify names in comments. */
-(function (root) {
+((root) => {
   const MAX_SPELLS = 15; // vg
   // Oa: Normal, Legend III, II, I, Esports
   const MODS = [

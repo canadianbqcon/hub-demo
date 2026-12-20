@@ -167,7 +167,8 @@ CREATE TABLE IF NOT EXISTS earnings_ui_claim (
     days_per_week    INTEGER NOT NULL DEFAULT 4,
     max_payable      REAL NOT NULL,
     withholding_rate REAL,
-    notes            TEXT NOT NULL DEFAULT ''
+    notes            TEXT NOT NULL DEFAULT '',
+    stopped_on       TEXT    -- first benefit week (Sunday) not certified; NULL = claiming
 ) STRICT;
 
 -- Pricing model (migration 005). Tip-pool points by role, assessed PER HOUR:
@@ -373,6 +374,15 @@ def list_earnings() -> list[dict]:
             "SELECT * FROM earnings ORDER BY period_end DESC, id DESC").fetchall())
 
 
+def shifts_by_earning() -> dict[int, list[dict]]:
+    with _conn() as conn:
+        out: dict[int, list[dict]] = {}
+        for s in _rows(conn.execute(
+                "SELECT * FROM earnings_shifts ORDER BY shift_date, clock_in, id").fetchall()):
+            out.setdefault(s["earnings_id"], []).append(s)
+        return out
+
+
 def get_earning(earning_id: int) -> dict | None:
     with _conn() as conn:
         parent = _row(conn.execute(
@@ -537,9 +547,10 @@ def ui_forecast(today: str | None = None, assume_shifts: int = 0,
             shift_total = round(assume_shifts * (base.get("avg_shift_total") or 0.0), 2)
         else:
             hours, shifts, shift_total = 0.0, 0, 0.0
-        # Past the benefit year or past the money ceiling, the week still exists
-        # (he still works it) -- it just pays nothing.
-        if wk <= bye and days_left > 0:
+        # Past the benefit year, the money ceiling, or the week he stopped
+        # certifying, the week still exists (he still works it) -- it just pays nothing.
+        stopped = claim.get("stopped_on")
+        if wk <= bye and days_left > 0 and not (stopped and wk >= stopped):
             earned = claim["days_per_week"] - work_days_for_hours(hours)
             paid_days = min(earned, days_left)
             days_left -= paid_days

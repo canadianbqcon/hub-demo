@@ -1,5 +1,5 @@
 /* mail page mods: only mx-* classes; an origin or shared class is touched only under body.mail.
-   Layout pick: Workbench set mail-layout, 2026-10-20, "One line per sender, opens in place". */
+   List views: Newest and Focus, flat newest-first rows (By sender removed 2026-12-07, docs/specs/2026-12-05-mail-focus-tab-design.md). */
 body.mail { font-family: var(--font-body); }
 .mx-ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .mx-dim { color: var(--fg-dim); font-size: var(--fs-footnote); }
@@ -17,18 +17,18 @@ body.mail .hub-t3p-tab { justify-content: space-between; }
    its partner's, the pair reading as one rounded tile. A pair's first tab follows the search box or a divider */
 .mx-rail-div { margin: 0; border: 0; height: 0; }
 body.mail #mxNav > * { flex-shrink: 0; }  /* the phone drawer squeezed the tabs to 18px */
-body.mail #mxNav > :is(.mx-search, .mx-rail-div) + .hub-t3p-tab { border-radius: 14px 14px 0 0; }
-body.mail #mxNav > .hub-t3p-tab + .hub-t3p-tab { border-radius: 0 0 14px 14px; }
+body.mail #mxNav > :is(.mx-search, .mx-rail-div) + .hub-t3p-tab { border-radius: var(--r-3, 14px) var(--r-3, 14px) 0 0; }
+body.mail #mxNav > .hub-t3p-tab + .hub-t3p-tab { border-radius: 0 0 var(--r-3, 14px) var(--r-3, 14px); }
 [data-theme] body.mail #mxNav > :is(.mx-search, .mx-rail-div) + .hub-t3p-tab:is(.active, :hover) + .hub-t3p-tab:not(.active, :hover),
-[data-theme] body.mail #mxNav > :is(.mx-search, .mx-rail-div) + .hub-t3p-tab:not(.active, :hover):has(+ .hub-t3p-tab:is(.active, :hover)) { background: rgba(0, 0, 0, var(--mx-cookie, .28)); }
-[data-surface="light"] body.mail #mxNav { --mx-cookie: .09; --mx-rest: .04; }
+[data-theme] body.mail #mxNav > :is(.mx-search, .mx-rail-div) + .hub-t3p-tab:not(.active, :hover):has(+ .hub-t3p-tab:is(.active, :hover)) { background: color-mix(in oklab, var(--mx-shade, var(--bg)) calc(var(--mx-cookie, .28) * 100%), transparent); }
+[data-surface="light"] body.mail #mxNav { --mx-cookie: .09; --mx-rest: .04; --mx-shade: var(--fg); }
 /* send-back: "remove the gap between pairs. make all the pairs visible": a pair's halves touch (the nav's 2px gap is
    cancelled), and every pair shows its tile at rest in a faint dark fill; hover or open still lights one half */
 body.mail #mxNav > .hub-t3p-tab + .hub-t3p-tab { margin-top: -2px; }
-[data-theme] body.mail #mxNav > .hub-t3p-tab:not(.active, :hover) { background: rgba(0, 0, 0, var(--mx-rest, .16)); }
+[data-theme] body.mail #mxNav > .hub-t3p-tab:not(.active, :hover) { background: color-mix(in oklab, var(--mx-shade, var(--bg)) calc(var(--mx-rest, .16) * 100%), transparent); }
 .mx-rail-h { padding: var(--s-4) var(--s-3) var(--s-1); font-size: var(--fs-caption); font-weight: 600; color: var(--fg-dim); letter-spacing: 0.04em; }
 body.mail .hub-nav-item.mx-lab.is-folded .hub-nav-label::after { content: " ›"; color: var(--fg-dim); }
-body.mail .hub-nav-item.mx-lab { justify-content: space-between; min-height: 34px; padding-top: 6px; padding-bottom: 6px; font-size: var(--fs-footnote); padding-left: calc(var(--s-3) + 4px + var(--mx-depth, 0) * 14px); }
+body.mail .hub-nav-item.mx-lab { justify-content: space-between; min-height: 34px; padding-top: var(--s-1-5); padding-bottom: var(--s-1-5); font-size: var(--fs-footnote); padding-left: calc(var(--s-3) + 4px + var(--mx-depth, 0) * 14px); }
 
 /* list | thread: the reader split now lives in the tabbed-3-pane origin (.hub-t3p-split.is-reader, promoted
    2026-11-07); the thread head, stack and floating bar are its .hub-t3p-read-* pieces (2026-11-07) */
@@ -41,8 +41,8 @@ body.mail .hub-nav-item.mx-lab { justify-content: space-between; min-height: 34p
    Marks 103701 #1 and #2, 2026-10-20: "this should sit on a large black card", then "not black ... make it dark,
    same as email list" (picked: both dark gray) */
 @media (min-width: 901px) {
-  [data-theme="liquid"] body.mail .mx-split > :is(.hub-t3p-list-col, .hub-t3p-side) { margin: 22px 0 10px 10px; border: 0; border-radius: 26px; background: var(--lq-card, var(--bg-elev)); box-shadow: inset 0 0 0 1px var(--line-soft), var(--lq-slab-shade); overflow: clip; }   /* liquid.css section 16 card rule */
-  [data-theme="liquid"] body.mail .mx-split > .hub-t3p-side { margin-right: 10px; }
+  [data-theme="liquid"] body.mail .mx-split > :is(.hub-t3p-list-col, .hub-t3p-side) { margin: var(--s-6) 0 var(--s-2-5) var(--s-2-5); border: 0; border-radius: var(--r-5, 26px); background: var(--lq-card, var(--bg-elev)); box-shadow: inset 0 0 0 1px var(--line-soft), var(--lq-card-sh); overflow: clip; }   /* liquid.css section 16 card rule */
+  [data-theme="liquid"] body.mail .mx-split > .hub-t3p-side { margin-right: var(--s-2-5); }
   /* the cards already end above the status island, so the scrollers inside drop its 56px clearance
      (mark 161115 #1, "why is there a gap on bottom") */
   [data-theme="liquid"] body.mail .mx-split :is(.hub-t3p-list, .hub-detail-rail) { padding-bottom: 0; }
@@ -54,7 +54,8 @@ body.mail .mx-list-h { display: flex; flex-direction: row; align-items: center; 
    than the whole column ellipsizes (mark 221413 #2, "cut off") */
 body.mail .mx-list-h > b { font-weight: 650; flex: none; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.mail .mx-list-h > .mx-dim { flex: none; white-space: nowrap; }
-body.mail .mx-refresh { flex: none; display: inline-grid; place-items: center; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 999px; }
+/* 38px = the Newest / Focus strip beside it (30px tabs + 4px track padding), parity rule 2026-12-10 */
+body.mail .mx-refresh { flex: none; display: inline-grid; place-items: center; width: 38px; height: 38px; min-height: 0; padding: 0; border-radius: 999px; }
 body.mail .mx-refresh .mx-ic { width: 18px; height: 18px; }
 body.mail .mx-refresh.is-busy .mx-ic { animation: mx-spin 900ms linear infinite; }
 @keyframes mx-spin { to { transform: rotate(360deg); } }
@@ -62,46 +63,25 @@ body.mail .mx-refresh.is-busy .mx-ic { animation: mx-spin 900ms linear infinite;
 /* the switch and refresh wrap as one group, so refresh never lands on a line alone */
 body.mail .mx-list-ctl { display: flex; align-items: center; gap: var(--s-3); margin-left: auto; }
 body.mail .mx-seg { border-bottom: 0; }
-body.mail .mx-seg .hub-tab { font-size: var(--fs-footnote); padding: 4px 12px; min-height: 30px; }
+/* the strip shares its row with refresh, so it keeps its label width; the liquid phone rule
+   (width:100% for a strip alone on its row) pushed refresh off a 390 screen */
+body.mail .mx-seg.hub-tabs { width: fit-content; }
+body.mail .mx-seg .hub-tab { font-size: var(--fs-footnote); padding: var(--s-1) var(--s-3); min-height: 30px; }
 .mx-list { flex: 1 1 0; overflow-y: auto; min-height: 0; }
-.mx-groups { padding: 0 var(--s-2) var(--s-3); }
 
-/* one line per sender: a hub-collapsible-group whose summary carries the facts.
-   overflow: clip (not hidden) rounds the opened card without making a scroller, so the sticky summary still sticks */
-.mx-acc { border-bottom: 1px solid var(--line-soft); overflow: clip; }
-.mx-acc[open] { background: var(--bg-elev); border: 1px solid var(--line-soft); border-radius: 12px; margin: var(--s-2) 0; }
-body.mail .mx-head { flex-wrap: nowrap; align-items: center; gap: var(--s-2); padding: 10px var(--s-3); border-bottom: 0; font-size: var(--fs-footnote); background: transparent; }
-body.mail .mx-acc[open] > .mx-head { background: var(--bg-elev); }
-/* liquid paints every summary as a solid sticky bar; a closed sender line has nothing to stick over, so it stays glass */
-body.mail .mx-acc:not([open]) > .mx-head { background: transparent; box-shadow: none; }
-.mx-who { flex: 0 1 auto; min-width: 4em; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--fg-dim); }
-.mx-head.is-unread .mx-who { color: var(--fg); font-weight: 650; }
-.mx-last { flex: 1; min-width: 0; color: var(--fg-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mx-head .mx-row-time { margin-left: auto; }
-.mx-head .mx-last + .mx-row-time, .mx-head .hub-pill + .mx-row-time { margin-left: 0; }
-.mx-sub { display: flex; align-items: center; gap: var(--s-2); padding: 8px var(--s-4); border-top: 1px solid var(--line-soft); font-size: var(--fs-footnote); cursor: pointer; }
-.mx-sub:hover { background: var(--bg-hover); }
-.mx-sub.active, .mx-row.active { background: color-mix(in oklab, var(--accent) 16%, var(--bg-elev)); }
+.mx-row.active { background: color-mix(in oklab, var(--accent) 16%, var(--bg-elev)); }
 /* liquid: never a standalone gray fill. The open row is a dark card; hover is only a light shade laid over dark.
    Send-back 074930 #1, 2026-10-20: "only as a light shade on top of dark, do a dark card" */
-[data-theme="liquid"] body.mail :is(.mx-row, .mx-sub):hover { background: var(--lg-vib); }
+[data-theme="liquid"] body.mail .mx-row:hover { background: var(--lg-vib); }
 [data-theme="liquid"] body.mail .mx-row.active { background: var(--bg-elev); box-shadow: inset 0 1px 0 var(--line-soft), inset 0 -1px 0 var(--line-soft); }
 [data-theme="liquid"] body.mail .mx-row.active:hover { background: linear-gradient(var(--lg-vib), var(--lg-vib)), var(--bg-elev); }
-[data-theme="liquid"] body.mail .mx-sub.active { background: var(--lg-vib); }
-.mx-sub-subj { flex: 1; min-width: 0; color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mx-sub-subj i, .mx-row-from i { font-style: normal; color: var(--fg-faint); }
-.mx-sub.is-unread .mx-sub-subj { color: var(--fg); font-weight: 650; }
-/* a company is a heading with its total; its senders sit under it as cards.
-   Pick: Workbench set mail-company-group, 2026-10-20, "Company as a heading" + cards */
-.mx-co-sec { margin: var(--s-2) 0 var(--s-1); }
-.mx-co-h { display: flex; align-items: baseline; gap: var(--s-2); padding: var(--s-3) var(--s-3) 4px; font-size: var(--fs-caption); letter-spacing: .04em; text-transform: uppercase; color: var(--fg-dim); }
-.mx-co-h b { font-weight: 650; color: var(--fg); }
-.mx-co-sec .mx-acc { background: var(--bg-elev); border: 1px solid var(--line-soft); border-radius: 12px; margin: 0 0 6px; }
+.mx-row-from i { font-style: normal; color: var(--fg-faint); }
 
 /* flat newest-first rows: no dividers, a rounded fill on hover and on the open one */
 /* a row runs edge to edge with square corners, so the selected one is a straight band, not a card inside the
    list card (mark 221413 #3, "remove the inside card keep straight lines") */
-.mx-row { display: grid; gap: 2px; padding: 10px calc(var(--s-2) + var(--s-3)); cursor: pointer; }
+/* minmax(0, 1fr): an auto track never shrinks below its widest nowrap line, so a long sender pushed the time off a 390 screen */
+.mx-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-0-5); padding: var(--s-2-5) calc(var(--s-2) + var(--s-3)); cursor: pointer; }
 .mx-row:hover { background: var(--bg-hover); }
 /* centered, not baseline: the smaller time sat 1px under the sender and the dot (mark 161115 #3 send-back,
    "the pip and the time and the sender"); measured ink centers now match */
@@ -109,24 +89,20 @@ body.mail .mx-acc:not([open]) > .mx-head { background: transparent; box-shadow: 
 .mx-row-from { flex: 1; min-width: 0; font-size: var(--fs-footnote); font-weight: 500; color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mx-row-time { flex: none; font-size: var(--fs-caption); color: var(--fg-dim); font-variant-numeric: tabular-nums; }
 .mx-row-subj { min-width: 0; font-size: var(--fs-footnote); color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mx-row-snip { font-size: var(--fs-caption); color: var(--fg-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx-row-snip { font-size: var(--fs-footnote); color: var(--fg-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mx-row.is-unread .mx-row-from, .mx-row.is-unread .mx-row-subj { color: var(--fg); font-weight: 650; }
 .mx-pip { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 .mx-pip.is-none { visibility: hidden; }
 /* one trailing column set on every row: pip slot, time right-aligned in a fixed width, chevron slot.
-   Rows without a chevron (sub rows, Newest) hold an empty slot the same width. Send-back 073045 #3, 2026-10-20:
+   Rows hold no chevron slot. Send-back 073045 #3, 2026-10-20:
    "standardize the column position for the pip and time"
-   ponytail: min-width fits "12:59 PM" and "Oct 19"; a past-year date ("Oct 16, 2025") still pushes left */
-body.mail .mx-row-time { min-width: 4.6em; text-align: right; }
-body.mail .mx-acc > summary.mx-head { gap: var(--s-2); padding-right: var(--s-3); }
-body.mail .mx-acc > summary.mx-head::after { flex: none; width: 1em; text-align: center; }
+   ponytail: min-width fits "12:59 PM" (52px at 11px) and "Oct 19"; a past-year date ("Oct 16, 2025") still pushes left */
+body.mail .mx-row-time { min-width: 5em; text-align: right; }
 /* Newest rows have no chevron, so no empty slot: pip and time sit at the right edge, 6px apart.
    Mark 140045 #6, 2026-10-20: "pip and time can be closer to right side, and tighter" */
-.mx-sub::after { content: ""; flex: none; width: 1em; }
-.mx-row-top { gap: 6px; }
-.mx-sub { padding-right: var(--s-3); }
+.mx-row-top { gap: var(--s-1-5); }
 .mx-chip { flex: none; font-size: var(--fs-caption); color: var(--accent); background: var(--accent-faint); }
-.mx-chip.is-low { color: var(--warn); background: color-mix(in oklab, var(--warn) 16%, transparent); }
+.mx-chip.is-low { color: var(--warn-ink); background: color-mix(in oklab, var(--warn) 16%, transparent); }
 
 /* thread panel: head, claude cards, then the stacked messages */
 .mx-empty { flex: 1; min-height: 320px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2); padding: var(--s-6) var(--s-5); text-align: center; }
@@ -136,7 +112,7 @@ body.mail .mx-acc > summary.mx-head::after { flex: none; width: 1em; text-align:
 .mx-addr > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* liquid draws a field as one tile; its textarea keeps the input fill, a dark box inside it */
 [data-theme="liquid"] body.mail .mx-card .hub-field textarea.hub-input { background: none; border: 0; box-shadow: none; padding: 0; color: var(--fg); }
-.mx-acts { flex-wrap: wrap; margin-top: 4px; }
+.mx-acts { flex-wrap: wrap; margin-top: var(--s-1); }
 body.mail .mx-card .hub-field .hub-input, body.mail .mx-card .hub-input { font-family: var(--font-body); line-height: 1.4; font-size: var(--fs-footnote); font-weight: 400; width: 100%; min-width: 0; box-sizing: border-box; }
 .mx-card .hub-field label { font-size: var(--fs-caption); }
 .mx-dec { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); }
@@ -148,13 +124,13 @@ body.mail .mx-card .hub-field .hub-input, body.mail .mx-card .hub-input { font-f
 .mx-noterow { display: flex; gap: var(--s-2); }
 .mx-noterow input { flex: 1; width: auto; min-width: 0; }
 .mx-noterow .hub-btn { flex: none; }
-.mx-bul { margin: 0; padding-left: 1.1em; font-size: var(--fs-footnote); line-height: 1.5; display: grid; gap: 3px; }
+.mx-bul { margin: 0; padding-left: 1.1em; font-size: var(--fs-footnote); line-height: 1.5; display: grid; gap: var(--s-1); }
 .mx-need { margin: 0; font-size: var(--fs-footnote); line-height: 1.45; color: var(--fg); }
 .mx-cost { margin: 0; font-size: var(--fs-caption); color: var(--fg-faint); }
-.mx-ta { width: 100%; height: auto; min-height: 58px; padding: 8px 10px; resize: vertical; font: inherit; font-size: var(--fs-footnote); }
+.mx-ta { width: 100%; height: auto; min-height: 58px; padding: var(--s-2) var(--s-2-5); resize: vertical; font: inherit; font-size: var(--fs-footnote); }
 .mx-ta-body { min-height: 150px; }
 /* the sort decision floats at the foot of the thread as a glass bar; it scrolls inside itself past 45% */
-/* stuck mid-scroll it sits the stack's own bottom pad (--s-5) off the edge, the same gap it has resting at
+/* stuck mid-scroll it sits the stack's own bottom pad (--card-pad since mark 051525 #2) off the edge, the same gap it has resting at
    the end of the thread; --s-2 here made it tighter while scrolling (mark 093936 #1, 2026-10-22) */
 /* the bar itself is the origin's .hub-t3p-read-float (promoted 2026-11-07); mail keeps only its row layout */
 /* fewer, wider rows: title, chip and pick share a line, the reason runs inline, and the folder picker sits
@@ -165,8 +141,8 @@ body.mail .mx-card .hub-field .hub-input, body.mail .mx-card .hub-input { font-f
 .mx-msg { min-width: 0; }
 /* Load images / Hide are capsule buttons, the segmented control's size (mark 140045 #2, 2026-10-20: "buttons") */
 body.mail .mx-msg .hub-section-head { align-items: center; }
-body.mail .mx-head-btn { flex: none; min-height: 30px; height: 30px; padding: 0 12px; font-size: var(--fs-footnote); }
-.mx-msg-snip { padding: var(--s-2) var(--s-4) var(--s-3); font-size: var(--fs-caption); color: var(--fg-dim); overflow-wrap: anywhere; }
+body.mail .mx-head-btn { flex: none; min-height: 30px; height: 30px; padding: 0 var(--s-3); font-size: var(--fs-footnote); }
+.mx-msg-snip { padding: var(--s-2) var(--s-4) var(--s-3); font-size: var(--fs-footnote); color: var(--fg-dim); overflow-wrap: anywhere; }
 .mx-msg-snip { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mx-msg-text { padding: var(--s-2) var(--s-4) var(--s-3); font-size: var(--fs-footnote); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mx-frame { display: block; width: 100%; height: 420px; border: 0; background: #fff; }
@@ -181,67 +157,63 @@ body.mail .mx-head-btn { flex: none; min-height: 30px; height: 30px; padding: 0 
    (mark 221413 #4: "what is this white strip", then "screw it remove the top one too"); a plain-text
    email gets the summary card's grey so it still reads as a card */
 [data-theme="liquid"] body.mail .mx-msg { background: none; }
-[data-theme="liquid"] body.mail .mx-msg .mx-body { background: var(--lg-vib); border-radius: 20px; clip-path: var(--lg-corner-20); }
+[data-theme="liquid"] body.mail .mx-msg .mx-body { background: var(--lg-vib); border-radius: var(--r-4, 20px); clip-path: var(--lg-corner-20); }
 [data-theme="liquid"] body.mail .mx-msg .mx-body::after { content: none; }
 /* the snippet starts under the sender name (the head's 18px inset) and sits on the head's 12px foot
    (mark 161115 #2, "fix spacing"); the address line it shared this with is gone (mark 223943 #1, "remove") */
-[data-theme="liquid"] body.mail .mx-msg .mx-msg-snip { padding: 0 18px 12px; }
+[data-theme="liquid"] body.mail .mx-msg .mx-msg-snip { padding: 0 var(--s-5) var(--s-3); }
 .mx-atts { display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-2) var(--s-4) var(--s-3); }
 
 /* status bar: the synced-ago line goes red when the mirror is stale */
 body.mail #statusMeta.is-stale { color: var(--alert); }
 
 @media (max-width: 900px) {
-  .mx-last { display: none; }
-  /* with the subject hidden, the count pushes the pill and time to the right edge */
-  .mx-head .mx-count { margin-right: auto; }
   body.mail .mx-list-h > .mx-dim { display: none; }
-  .mx-sub { min-height: 44px; }
   body.mail .mx-list { overflow: visible; flex: none; }
 }
 
 /* sender suggestions under the search box, and the From chip once one is picked (mark 221739 #3) */
-.mx-sugg { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none;
-  background: var(--bg-elev-2); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 28px rgba(0, 0, 0, .3); }
-.mx-sugg li { font-size: var(--fs-footnote); line-height: 1.3; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-2); padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+.mx-sugg { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: var(--s-1); list-style: none;
+  background: var(--bg-elev-2); border: 1px solid var(--line); border-radius: var(--r-3, 12px); box-shadow: var(--lq-menu-shade); }
+.mx-sugg li { font-size: var(--fs-footnote); line-height: 1.3; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-2); padding: var(--s-1-5) var(--s-2-5); border-radius: var(--r-2, 8px); cursor: pointer; }
 .mx-sugg li.active { background: var(--bg-hover); }
-.mx-sugg li.mx-sugg-h { display: block; cursor: default; padding: 4px 10px 2px; font-size: var(--fs-caption); color: var(--fg-faint); }
+.mx-sugg li.mx-sugg-h { display: block; cursor: default; padding: var(--s-1) var(--s-2-5) var(--s-0-5); font-size: var(--fs-caption); color: var(--fg-faint); }
 .mx-sugg li.is-op { align-items: center; }
 .mx-sugg li.is-op > span { grid-column: 2; grid-row: 1; }
 /* from: and in: as chips, in the menu and sitting in the box ahead of the typed text */
-.mx-sugg .mx-op-chip, .mx-op-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; font-size: var(--fs-caption); font-weight: 600; color: var(--fg); overflow: visible; }
+.mx-sugg .mx-op-chip, .mx-op-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 var(--s-2-5); font-size: var(--fs-caption); font-weight: 600; color: var(--fg); overflow: visible; }
 .mx-op-in { position: absolute; left: 32px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .mx-from { display: flex; flex-wrap: wrap; gap: var(--s-1); }
 .mx-sugg b { font-size: inherit; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
 .mx-sugg span { grid-column: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-caption); color: var(--fg-dim); }
 .mx-sugg i { grid-column: 2; grid-row: 1; font-style: normal; font-size: var(--fs-caption); color: var(--fg-faint); }
 .mx-from { margin: 0 0 var(--s-2); min-width: 0; }
-.mx-from-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.mx-from-chip { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; }
 .mx-from-chip > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* the rail is already a glass layer, so a nested blur has nothing behind it to soften and a see-through
    fill shows the tabs under it: opaque raised surface, with the theme picker menu's rim and shade */
-[data-theme="liquid"] body.mail .mx-sugg { border: 0; border-radius: 16px; background: var(--bg-elev-2); box-shadow: var(--lg-ov-rim), var(--lq-menu-shade); }
+[data-theme="liquid"] body.mail .mx-sugg { border: 0; border-radius: var(--r-4, 16px); background: var(--bg-elev-2); box-shadow: var(--lg-ov-rim), var(--lq-menu-shade); }
 
 /* the open newest message: Hide floats over the email's top right as a glass pill (mark 222722 #1) */
-.mx-msg-main { position: relative; }
-.mx-float-acts { position: absolute; top: 10px; right: 10px; z-index: 2; display: flex; gap: var(--s-2); }
-body.mail .mx-hide { box-shadow: 0 4px 14px rgba(0, 0, 0, .25); }
-[data-theme="liquid"] body.mail .mx-hide { border: 0; background: var(--lg-thick-fill); -webkit-backdrop-filter: blur(24px) saturate(200%); backdrop-filter: blur(var(--lg-thick-blur)) saturate(var(--lg-thick-sat)); box-shadow: var(--lg-thick-rim), 0 0 0 .5px var(--lg-edge), 0 6px 18px rgba(0, 0, 0, .3); }
+.mx-msg-main { display: flex; flex-direction: column; }
+.mx-float-acts { order: -1; display: flex; justify-content: flex-end; gap: var(--s-2); padding: 0 var(--s-2-5) var(--s-2); }  /* its own strip above the email: floated over the top right it covered the email's "View in browser" */
+body.mail .mx-hide { box-shadow: var(--lq-bar-shade); }
+[data-theme="liquid"] body.mail .mx-hide { border: 0; background: var(--lg-thick-fill); -webkit-backdrop-filter: blur(24px) saturate(200%); backdrop-filter: blur(var(--lg-thick-blur)) saturate(var(--lg-thick-sat)); box-shadow: var(--lg-thick-rim), 0 0 0 .5px var(--lg-edge), var(--lq-bar-shade); }
 
-/* English under a translated message (mark 095433 #2) */
-.mx-tr { border-top: 1px solid var(--line-soft); padding: var(--s-3) var(--s-4); }
-.mx-tr-text { font-size: var(--fs-footnote); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* a failed translation; the English itself replaces the email's text in place (mark 051525 #1) */
+.mx-tr { margin: 0; padding: var(--s-3) var(--s-4); }
 
 /* Brief tab: picked layout "Headlines that open in place" (Workbench set mail-brief-layout, 2026-11-09) */
-.bx-col { max-width: 760px; margin: 0 auto; padding: var(--s-2) var(--s-4) var(--s-6); display: grid; gap: var(--s-3); }
-.bx-day { padding: var(--s-4) 14px 0; font-size: var(--fs-caption); font-weight: 600; letter-spacing: .04em; color: var(--fg-dim); }
-.bx-pts { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; font-size: var(--fs-subhead); line-height: 1.5; color: var(--fg); max-width: 68ch; }
+.bx-col { max-width: 760px; margin: 0; padding: var(--s-2) var(--s-1) var(--s-6);  /* with the row's own 16px this lands titles on the header's 20px edge */ display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
+.bx-day { padding: var(--s-4) var(--s-4) 0; font-size: var(--fs-caption); font-weight: 600; letter-spacing: .04em; color: var(--fg-dim); }
+.bx-pts { margin: 0; padding-left: 1.1em; display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: var(--s-1-5); font-size: var(--fs-subhead); line-height: 1.5; color: var(--fg); max-width: 68ch; }
 .bx-pts li::marker { color: var(--fg-faint); }
 .bx-fb, .bx-none { margin: 0; font-size: var(--fs-footnote); font-style: italic; color: var(--fg-dim); }
 .bx-links { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.bx-link { gap: 6px; max-width: 100%; }
+.bx-link { gap: var(--s-1-5); max-width: 100%; overflow: hidden; }
+.bx-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }  /* a long label truncates inside the pill instead of widening the card past a phone screen */
 a.bx-link, a.bx-link * { text-decoration: none; }
-.bx-host { font-size: var(--fs-caption); color: var(--fg-dim); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bx-host { flex: none; font-size: var(--fs-caption); color: var(--fg-dim); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bx-pick { flex: 1 1 320px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); min-width: 0; }
 .bx-pick-l { font-size: var(--fs-footnote); color: var(--fg-dim); min-width: 0; overflow-wrap: anywhere; }
 .bx-pick-l b { color: var(--fg); font-weight: 600; }
@@ -250,12 +222,12 @@ body.mail .bx-pick .mx-seg .hub-tab.is-unsub.active {  /* body.mail beats liquid
 .bx-trashline { margin: 0; padding: var(--s-2) calc(var(--s-2) + var(--s-3)); font-size: var(--fs-footnote); color: var(--fg-dim); border-bottom: 1px solid var(--line-soft); }
 .bx-card-f { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--line-soft); }
 .bx-card-f > .hub-btn { margin-left: auto; }
-.bx-acc { border-radius: 16px; }
+.bx-acc { border-radius: var(--r-4, 16px); }
 .bx-acc[open] { background: var(--lg-vib, var(--bg-elev-2)); }
-.bx-acc-s { list-style: none; display: flex; align-items: center; gap: var(--s-3); padding: 10px 14px; border-radius: 16px; cursor: pointer; }
+.bx-acc-s { list-style: none; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2-5) var(--s-4); border-radius: var(--r-4, 16px); cursor: pointer; }
 .bx-acc-s::-webkit-details-marker { display: none; }
 .bx-acc:not([open]) > .bx-acc-s:hover { background: var(--lg-vib, var(--bg-hover)); }
-.bx-acc-t { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.bx-acc-t { flex: 1; min-width: 0; display: grid; gap: var(--s-0-5); }
 .bx-acc-t b { font-size: var(--fs-subhead); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bx-acc-t i { font-style: normal; font-size: var(--fs-footnote); color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bx-acc[open] .bx-acc-t i { display: none; }
@@ -264,10 +236,10 @@ body.mail .bx-pick .mx-seg .hub-tab.is-unsub.active {  /* body.mail beats liquid
 .bx-from { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bx-acc-s::after { content: "\203A"; flex: none; align-self: center; color: var(--fg-faint); transition: transform .15s; }
 .bx-acc[open] > .bx-acc-s::after { transform: rotate(90deg); }
-.bx-acc-b { display: grid; gap: var(--s-3); padding: 0 14px 14px; }
+.bx-acc-b { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); padding: 0 var(--s-4) var(--s-4); }
 @media (max-width: 900px) {
-  .bx-col { padding: var(--s-1) var(--s-3) var(--s-6); }
-  .bx-acc-m .mx-row-time { display: none; }
+  .bx-col { padding: var(--s-1) var(--s-1) var(--s-6); }
+  .bx-acc-m .mx-row-time, .bx-from { display: none; }  /* the headline gets the width; the sender is in the opened card */
   .bx-acc-s { align-items: flex-start; }
   .bx-acc-b .hub-btn { min-height: 44px; }
   body.mail .bx-pick .mx-seg .hub-tab { min-height: 40px; }

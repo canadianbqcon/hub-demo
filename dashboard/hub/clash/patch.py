@@ -20,14 +20,32 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like
       "Chrome/124.0.0.0 Safari/537.36")
 BLOG = "https://supercell.com/en/games/clashofclans/blog/"
 LEAKS = "https://www.reddit.com/svc/shreddit/community-more-posts/new/?name=ClashOfClansLeaks"
+# Arctic Shift mirrors Reddit posts within minutes; scores and comment counts are frozen when it captures them.
+# It refuses Python's default User-Agent, so it goes through http_get's browser UA.
+ARCTIC = "https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=ClashOfClansLeaks&limit=100&sort=desc"
+ARCTIC_PAGE = 100
+MAX_ARCTIC_PAGES = 10
 MAX_NEW_PAGES = 3
 MAX_BACKFILL_PAGES = 3
+RATE_HEADERS = ("x-ratelimit-used", "x-ratelimit-remaining", "x-ratelimit-reset", "x-ratelimit-reset-at",
+                "retry-after")
 
 
-def http_get(url: str) -> str:
+def http_get(url: str, meta: dict | None = None) -> str:
+    """meta, when given, gets the response status and its rate-limit headers, on an HTTP error too."""
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        return r.read().decode("utf-8", "replace")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            _meta(meta, r.status, r.headers)
+            return r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        _meta(meta, e.code, e.headers)
+        raise
+
+
+def _meta(meta, status, headers):
+    if meta is not None:
+        meta.update(status=status, rate={h: headers[h] for h in RATE_HEADERS if headers and headers.get(h) is not None})
 
 
 MAX_BYTES = 50 * 1024 * 1024  # the npm package is ~2 MB; anything near this is wrong
@@ -84,17 +102,34 @@ def parse_leaks(html: str):
         title = a.get("post-title")
         if not title:
             continue
-        m = re.match(r"\s*\[([^\]]*)\]\s*", title)
-        img = a.get("content-href") or ""
         if not a.get("id") or not a.get("created-timestamp"):  # a promoted or removed card: nothing to key or date
             continue
-        posts.append({
-            "id": a.get("id"), "title": title, "credit": (m.group(1).strip() or None) if m else None,
-            "author": a.get("author"), "score": int(a.get("score") or 0),
-            "comments": int(a.get("comment-count") or 0), "posted_at": _utc(a["created-timestamp"]),
-            "url": "https://www.reddit.com" + (a.get("permalink") or ""),
-            "image_url": img if a.get("post-type") == "image" and img.startswith("https://i.redd.it/") else None})
+        posts.append(_leak(a["id"], title, a.get("author"), a.get("score"), a.get("comment-count"),
+                           _utc(a["created-timestamp"]), a.get("permalink"),
+                           a.get("content-href") if a.get("post-type") == "image" else None))
     return posts, cursor
+
+
+def parse_arctic(body: str) -> list[dict]:
+    """Arctic Shift's search JSON: Reddit's own post fields, id without the t3_ prefix, created_utc in epoch seconds."""
+    out = []
+    for d in json.loads(body)["data"]:
+        if not d.get("id") or not d.get("title") or not d.get("created_utc"):
+            continue
+        out.append(_leak("t3_" + d["id"], d["title"], d.get("author"), d.get("score"), d.get("num_comments"),
+                         datetime.fromtimestamp(d["created_utc"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                         d.get("permalink"), d.get("url") if d.get("post_hint") == "image" else None))
+    return out
+
+
+def _leak(id_, title, author, score, comments, posted_at, permalink, img):
+    """One leak_post row from either source; ids are Reddit's t3_ fullnames so the two lanes merge."""
+    m = re.match(r"\s*\[([^\]]*)\]\s*", title)
+    img = img or ""
+    return {"id": id_, "title": title, "credit": (m.group(1).strip() or None) if m else None, "author": author,
+            "score": int(score or 0), "comments": int(comments or 0), "posted_at": posted_at,
+            "url": "https://www.reddit.com" + (permalink or ""),
+            "image_url": img if img.startswith("https://i.redd.it/") else None}
 
 
 def _utc(ts: str) -> str:
@@ -127,7 +162,7 @@ def _index(get, n):
 
 
 def fetch_blog(conn, get, now: str) -> dict:
-    res = {"new": 0, "backfilled": 0}
+    res: dict = {"new": 0, "backfilled": 0}
     # backfill starts past the new-post walk; NULL means the archive is complete
     conn.execute("INSERT OR IGNORE INTO patch_fetch (source, backfill_page) VALUES ('blog', ?)", (MAX_NEW_PAGES + 1,))
     conn.commit()
@@ -186,33 +221,96 @@ def _insert_blog(conn, posts, now):
             [(p["slug"], p["title"], p["posted_on"], p["url"], now) for p in posts])
 
 
-def fetch_leaks(conn, get, now: str) -> dict:
-    res = {"new": 0}
-    try:
-        seen = {r[0] for r in conn.execute("SELECT id FROM leak_post")}
-        posts, cursor = parse_leaks(get(LEAKS))
-        if not posts:
+def _until_seen(posts, seen):
+    stop = next((i for i, p in enumerate(posts) if p["id"] in seen), None)
+    return posts[:stop]
+
+
+def _lane_reddit(get, seen):
+    posts, cursor = parse_leaks(get(LEAKS))
+    if not posts:
+        raise ValueError("no posts parsed")
+    out = _until_seen(posts, seen)
+    if len(out) == len(posts) and cursor:
+        more, _ = parse_leaks(get(f"{LEAKS}&after={cursor}"))
+        out += _until_seen(more, seen)
+    return out
+
+
+def _lane_arctic(get, seen, after):
+    """Newest first, a page of 100 at a time, until a stored post or a short page; capped at MAX_ARCTIC_PAGES.
+
+    Every query is bounded by after (epoch seconds): an unbounded search times out on Arctic Shift's side and comes
+    back 422 "Timeout. Maybe slow down a bit" (seen 2026-11-26), while bounded ones answer 200.
+    """
+    base = f"{ARCTIC}&after={after}"
+    out, url = [], base
+    for n in range(MAX_ARCTIC_PAGES):
+        posts = parse_arctic(get(url))
+        if not posts and n == 0:
             raise ValueError("no posts parsed")
-        batch = []
-        stop = next((i for i, p in enumerate(posts) if p["id"] in seen), None)
-        batch += posts[:stop]
-        if stop is None and cursor:
-            more, _ = parse_leaks(get(f"{LEAKS}&after={cursor}"))
-            stop = next((i for i, p in enumerate(more) if p["id"] in seen), None)
-            batch += more[:stop]
+        new = _until_seen(posts, seen)
+        out += new
+        if len(new) < len(posts) or len(posts) < ARCTIC_PAGE:
+            break
+        # before is exclusive; +1 keeps posts sharing the oldest second, the id merge drops the repeat
+        oldest = datetime.strptime(posts[-1]["posted_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        url = f"{base}&before={int(oldest.timestamp()) + 1}"
+    return out
+
+
+def _arctic_after(conn, now):
+    """A day before the newest stored post (late-captured posts land inside it), or 30 days back on an empty store."""
+    newest = conn.execute("SELECT max(posted_at) FROM leak_post").fetchone()[0]
+    at = datetime.strptime(newest or now, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return int(at.timestamp()) - (86400 if newest else 30 * 86400)
+
+
+def fetch_leaks(conn, get, now: str) -> dict:
+    """Both lanes every run (Reddit and Arctic Shift), merged by post id; one failing still stores the other's.
+
+    Every request lands in leak_fetch_log with its status and rate headers, so each source's real limit is
+    measured from live runs. Reddit's copy of a post wins the merge: its score and comment count are live.
+    """
+    res: dict = {"new": 0}
+    lanes, log = {}, []
+    seen = {r[0] for r in conn.execute("SELECT id FROM leak_post")}
+    after = _arctic_after(conn, now)
+    for lane, walk in (("arctic", lambda g, s: _lane_arctic(g, s, after)), ("reddit", _lane_reddit)):
+        def logged(url, lane=lane):
+            meta = {}
+            try:
+                return get(url, meta=meta)
+            finally:
+                log.append((now, lane, url, meta.get("status"), json.dumps(meta.get("rate", {}))))
+        try:
+            lanes[lane] = walk(logged, seen)
+            res[lane] = {"new": len(lanes[lane])}
+        except Exception as e:
+            res[lane] = {"error": str(e) or type(e).__name__}
+    batch = {p["id"]: p for lane in ("arctic", "reddit") for p in lanes.get(lane, [])}
+    errors = "; ".join(f"{lane}: {res[lane]['error']}" for lane in ("reddit", "arctic") if "error" in res[lane])
+    try:
         with conn:
+            conn.executemany("INSERT INTO leak_fetch_log (at, lane, url, status, rate) VALUES (?, ?, ?, ?, ?)", log)
             conn.executemany(
                 "INSERT OR IGNORE INTO leak_post (id, title, credit, author, score, comments, posted_at, url, "
                 "image_url, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [(p["id"], p["title"], p["credit"], p["author"], p["score"], p["comments"], p["posted_at"],
-                  p["url"], p["image_url"], now) for p in batch])
-        res["new"] = len(batch)
+                  p["url"], p["image_url"], now) for p in batch.values()])
     except Exception as e:
-        conn.rollback()
         _record(conn, "leaks", now, error=str(e) or type(e).__name__)
         res["error"] = str(e)
         return res
+    res["new"] = len(batch)
+    if not lanes:
+        _record(conn, "leaks", now, error=errors)
+        res["error"] = errors
+        return res
     _record(conn, "leaks", now)
+    if errors:  # one lane down: the tab is current, the status line still names the lane that failed
+        conn.execute("UPDATE patch_fetch SET last_error=? WHERE source='leaks'", (errors,))
+        conn.commit()
     return res
 
 
@@ -390,6 +488,26 @@ def icon_for(unit: str, of_name: str | None) -> str | None:
             return hit
     return None
 
+
+# A report or release-notes name is often an ability, spell, spawned troop or group of something that has art:
+# show that thing. Equipment groups show the Blacksmith, where equipment is upgraded.
+_NAMED = {"Golemite": "Golem", "Guardian Logger": "Logger", "MeleeGuardianOnHomeDeath": "Smasher",
+          "Defensive Super Minion": "Super Minion", "Multi-Inferno Tower": "Inferno Tower",
+          "Common and Epic Equipment": "Blacksmith", "Common and Epic Hero Equipment": "Blacksmith",
+          "Hero Equipment": "Blacksmith"}
+_TAIL = re.compile(r"\s+(?:ability|aura|hit spell|spell)$", re.I)
+
+
+def named_icon(name: str, level: int | None = None) -> str | None:
+    """Art for a name with no game-data id: alias, ability/spell tail and "Builder Base " cut, then that
+    level's art, the plain art, the singular ("Walls"), and level-1 art (crafted towers have only per-level art)."""
+    n = _NAMED.get(name) or re.sub(r"^Builder Base ", "", _TAIL.sub("", name or ""))
+    for c in dict.fromkeys((n, re.sub(r"s$", "", n))):
+        for v in ([f"{c} {level}"] if level is not None else []) + [c, f"{c} 1"]:
+            hit = icon_for(v, None)
+            if hit:
+                return hit
+    return None
 
 def _prompt(title, bl):
     lines, size = [], 0

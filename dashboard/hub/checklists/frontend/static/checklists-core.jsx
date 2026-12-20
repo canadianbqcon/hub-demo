@@ -90,17 +90,21 @@ window.ChecklistsUI = window.ChecklistsUI || {};
     const t = document.getElementById("cl-toast");
     t.innerHTML = esc(msg);
     t.hidden = false;
+    if (window.hubPlace) window.hubPlace(t, null);  // back to its bottom spot if an undo toast moved it
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
   }
   // same as toast() but with an inline action button, held open longer
-  function toastAction(msg, label, fn) {
-    const t = document.getElementById("cl-toast");
+  // anchor (hubAnchor, taken in the click handler): the toast opens at the click, else at the bottom
+  function toastAction(msg, label, fn, anchor) {
+    const t = document.getElementById("cl-toast"), t0 = Date.now();
     t.innerHTML = `${esc(msg)} <button class="hub-btn cl-toast-undo" id="cl-toast-action">${esc(label)}</button>`;
     t.hidden = false;
+    if (window.hubPlace) window.hubPlace(t, anchor || null);
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.hidden = true; }, 5000);
     document.getElementById("cl-toast-action").onclick = () => {
+      if (Date.now() - t0 < 350) return;  // the tail of a double-click on the delete
       clearTimeout(toastTimer);
       t.hidden = true;
       fn();

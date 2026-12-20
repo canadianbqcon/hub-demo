@@ -98,7 +98,7 @@ def change_kind(line: str) -> str:
 
 
 def bullets(body: str):
-    return [l[2:].strip() for l in body.splitlines() if l.startswith(("- ", "* "))]
+    return [ln[2:].strip() for ln in body.splitlines() if ln.startswith(("- ", "* "))]
 
 
 def chip(label, kind=""):
@@ -271,8 +271,8 @@ def hunk(t, open_):
     stat = diffstat(c) if any(c.values()) else '<span class="dve-plain">no file changes</span>'
     lines = "".join(f'<div class="dve-l is-{k}"><span>{GLYPH[k]}</span><code>{e(p)}</code></div>' for k, p in t["files"])
     steps = "".join(
-        f'<details class="dvx-step"><summary><span class="dvx-sn">{i + 1}</span><b>{e(l or f"Step {i + 1}")}</b><span class="dvx-sg">{e(g)}</span></summary>'
-        f'<div class="dvx-sb wb-doc">{md(r)}</div></details>' for i, (l, g, r) in enumerate(t["steps"]))
+        f'<details class="dvx-step"><summary><span class="dvx-sn">{i + 1}</span><b>{e(ln or f"Step {i + 1}")}</b><span class="dvx-sg">{e(g)}</span></summary>'
+        f'<div class="dvx-sb wb-doc">{md(r)}</div></details>' for i, (ln, g, r) in enumerate(t["steps"]))
     prose = wb(md(t["prose"])) if t["prose"] else ""
     size = f'  ~{t["k"]}k' if t["k"] else ""
     how = f'<span class="dvx-how">{e(t["how"])}</span>' if t["how"] else ""
@@ -307,7 +307,7 @@ def render_plan(text: str) -> str | None:
             steps, prose = task_steps(b)
             # no Summary line: prose that isn't just the Interfaces block, else the step labels
             how = summary or (gist(prose, 170) if plain(prose) and not prose.lstrip().startswith("**Interfaces") else
-                              " · ".join(l for l, _, _ in steps if l))
+                              " · ".join(ln for ln, _, _ in steps if ln))
             tasks.append(dict(n=int(m.group(1)), name=m.group(2).strip(), k=int(m.group(3) or 0),
                               files=files, steps=steps, prose=prose, how=how))
     if not tasks:

@@ -1,0 +1,49 @@
+{
+ "id": "giant-wizard-squad",
+ "dataId": 4000196,
+ "name": "Giant Wizard Squad",
+ "base": "home",
+ "category": "troop",
+ "provisional": "cdn",
+ "levels": [
+  {
+   "level": 1,
+   "researchCost": 0,
+   "researchCostResource": "Elixir",
+   "researchTime": {
+    "days": 0,
+    "hours": 0,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "squadBarracksLevelRequired": 2,
+   "townHallRequired": 9
+  },
+  {
+   "level": 2,
+   "researchCost": 25000000,
+   "researchCostResource": "Elixir",
+   "researchTime": {
+    "days": 12,
+    "hours": 0,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "laboratoryRequired": 17,
+   "townHallRequired": 19
+  },
+  {
+   "level": 3,
+   "researchCost": 32500000,
+   "researchCostResource": "Elixir",
+   "researchTime": {
+    "days": 16,
+    "hours": 0,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "laboratoryRequired": 17,
+   "townHallRequired": 19
+  }
+ ]
+}

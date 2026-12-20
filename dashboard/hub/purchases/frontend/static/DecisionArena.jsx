@@ -1,32 +1,16 @@
-/* DecisionArena.jsx — middle pane, jobs-focus parity. A ruled focus-head (title +
-   delete + stage picker) carries a surface-tab strip for the seven-stage pipeline:
-   need / landscape / priorities / market / candidates / compare / verdict (see
-   ARENA_TABS below). Each tab is a flat hairline-ruled surface, no box-in-box.
-   The compare tab is the match scoring grid (candidates × criteria → weighted
-   score + rank), powered by candidate_scores. Inline edits call
-   onPatchDecision(field, nv) — one hydrated field — per the GET invariant. */
+/* DecisionArena.jsx: the Brief need fields (DefineTab), the Decide segment
+   (CandidatesSection: lead plate, ranked rows, detail, score editor) and the
+   owned item once decided (VerdictTab). purchases.jsx mounts each in its
+   segment. Inline edits call onPatchDecision(field, nv), one hydrated field. */
+(() => {
+const U = window.PurchasesUI;
+const { papi, fmtMoney, bulletList, Editable, EditableSelect, failsFor, ReviewCard } = U;
+
 
 const { useState: aUseState } = React;
 
-const ARENA_TABS = [
-  { key: "need",       label: "need",       stub: "the problem" },
-  { key: "landscape",  label: "landscape",  stub: "what exists" },
-  { key: "priorities", label: "priorities", stub: "what matters" },
-  { key: "market",     label: "market",     stub: "price curves" },
-  { key: "candidates", label: "candidates", stub: "options" },
-  { key: "compare",    label: "compare",    stub: "score · top 5" },
-  { key: "verdict",    label: "verdict",    stub: "pick · outcome" },
-];
-
-/* Which tabs get a side pane, and what goes in it. Only compare goes without:
-   it is an n-candidate scoring grid and the whole pane is the content. On need
-   the contract earns its place twice over — that tab's "hard constraints" is
-   the prose version of the same thing, and reading the two side by side is how
-   you notice the contract has drifted from what you actually wrote down. */
-const NO_SIDE = ["compare"];
-
 /* The price a candidate actually carries: newest price point, else its base.
-   Used by the header's range and by the candidate rows, so the two agree. */
+   Used by the plate, the rows and the owned item, so they agree. */
 function candPrice(d, c) {
   const pp = (d.price_points || []).filter(p => p.candidate_id === c.id);
   return {
@@ -37,184 +21,40 @@ function candPrice(d, c) {
   };
 }
 
-/* The header's facts row. The head used to carry the decision's name and
-   nothing else, so the one surface always on screen said the least about
-   where the decision stood. Only facts that exist are rendered — a decision
-   with no candidates does not get a "0 candidates" cell it can do nothing
-   about, it gets a shorter row. */
-function decisionFacts(d) {
-  const out = [];
-  const cands = d.candidates || [];
-  if (cands.length) out.push({ n: cands.length, l: "candidates" });
-  if ((d.constraints || []).length) {
-    const locked = d.constraints.filter(c => c.status === "locked").length;
-    out.push({ n: locked || d.constraints.length, l: locked ? "locked specs" : "proposed specs" });
-  }
-  const prices = cands.map(c => candPrice(d, c).price).filter(p => p != null && p > 0);
-  if (prices.length) {
-    const lo = Math.min(...prices), hi = Math.max(...prices);
-    out.push({
-      n: lo === hi ? fmtMoney(lo, d.currency) : `${fmtMoney(lo, d.currency)}–${fmtMoney(hi, d.currency)}`,
-      l: prices.length > 1 ? "price range" : "price",
-    });
-  }
-  const lead = (d.candidates_ranked || []).map(id => cands.find(c => c.id === id)).find(Boolean);
-  if (lead && lead.match_score != null) {
-    // the name would truncate mid-word at this size, and the #1 row directly
-    // below already says which candidate it is
-    out.push({ n: lead.match_score, l: "best match /100", lead: true });
-  }
-  return out;
-}
-
-/* ResearchNull — teaching empty state for research tabs; also the pre-redesign
-   decision banner (no landscape data exists for decisions made before 006). */
-// biome-ignore lint/correctness/noUnusedVariables: classic script global — read by a sibling file loaded after this one (see file header); biome lints each file in isolation and can't see the cross-file read.
-function ResearchNull({ what }) {
-  return (
-    <div className="research-null">
-      <div className="research-null-what">no {what} yet</div>
-      <div className="research-null-how">run <code>/purchase</code> in Claude to research this stage — results land here.</div>
-    </div>
-  );
-}
-
-function DecisionArena({ decision, loading, selectedCandidateId, onPatchDecision, onSelectCandidate, refresh, setModal }) {
-  const [tab, setTab] = aUseState(null);
-  // A decision is on its way: three pulsing lines, not the previous decision
-  // wearing the wrong name. Tab state survives, since this is the same
-  // component instance returning a different tree.
-  if (loading) {
-    return <main className="pe-arena"><div className="pe-skel" role="status" aria-busy="true" aria-label="loading decision">
-      <div className="pe-skel-line is-title" /><div className="pe-skel-line" /><div className="pe-skel-line" />
-    </div></main>;
-  }
-  if (!decision) {
-    return <main className="pe-arena"><div className="empty-state-main"><div>
-      <div className="empty-state-glyph" aria-hidden="true">◆</div>
-      <div>Select a decision, or create one.</div>
-    </div></div></main>;
-  }
-  const d = decision;
-  const sectionState = d.section_state || {};
-  const activeTab = tab || (PIPELINE_STAGES.includes(d.stage) ? d.stage
-    : d.stage === "decided" ? "verdict" : "candidates");
-  const deleteDecision = () => {
-    setModal({
-      type: "confirm", title: "Delete this decision?",
-      body: "This removes the decision and everything under it — candidates, scores, evidence, constraints. This cannot be undone.",
-      confirmLabel: "Delete decision",
-      onConfirm: async () => {
-        await papi("DELETE", `/api/decisions/${d.id}`);
-        if (d.project_id) await papi("DELETE", `/api/projects/${d.project_id}`).catch(() => {});
-        await refresh();
-      },
-    });
-  };
-
-  const facts = decisionFacts(d);
-  // On candidates the side pane is the open candidate — it used to stack
-  // BELOW the card grid, which is why that tab ran a screen and a half tall
-  // and ended in dead space no matter how few candidates there were.
-  const openCand = activeTab === "candidates" && selectedCandidateId
-    ? d.candidates.find(x => x.id === selectedCandidateId) : null;
-  const showSide = !NO_SIDE.includes(activeTab);
-
-  return (
-    <main className="pe-arena">
-      <div className="pe-focus-head">
-        <div className="pe-focus-top">
-          <h2 className="pe-focus-title">
-            <Editable value={d.name} onSave={(nv) => onPatchDecision("name", nv)} />
-          </h2>
-          {/* single pipeline navigator: the tabs below switch the view; stage-setting
-              is demoted to this compact dropdown override (was a second full row of
-              the same 7 words — the P1 "two stacked navigators" finding). */}
-          {/* biome-ignore lint/a11y/noLabelWithoutControl: StatusSelect renders a native <select> as its root element, so wrapping it gives an implicit label association — biome can't see through the component boundary. */}
-          <label className="pe-stage-control">
-            <span className="pe-stage-label">stage</span>
-            <StatusSelect value={d.stage} options={STAGES} onChange={(nv) => onPatchDecision("stage", nv)} />
-          </label>
-          <button type="button" className="focus-action alert" onClick={deleteDecision}>delete</button>
-        </div>
-
-        {facts.length > 0 && (
-          <div className="pe-facts">
-            {facts.map(f => (
-              <span key={f.l} className={`pfact${f.lead ? " is-lead" : ""}${f.n === 0 ? " is-zero" : ""}`}>
-                <span className="pfact-n">{f.n}</span>
-                <span className="pfact-l">{f.l}</span>
-              </span>
-            ))}
-          </div>
-        )}
-
-        {/* Seven tabs each carrying a two-line label plus an italic gloss was
-            fourteen lines of type above the content. The gloss belongs to the
-            tab you are on; the rest are one word each. */}
-        <div className="hub-tabs surface-tabs">
-          {ARENA_TABS.map(t => (
-            <button type="button" key={t.key} className={`hub-tab surface-tab${activeTab === t.key ? " active" : ""}`}
-              title={t.stub} onClick={() => setTab(t.key)}>
-              <SectionGlyph status={sectionState[t.key]} />
-              {t.label}
-              {activeTab === t.key ? <span className="stub">{t.stub}</span> : null}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="pe-split" data-split={activeTab}>
-        <div className="pe-focus-body">
-          {activeTab === "need" && <DefineTab d={d} onPatchDecision={onPatchDecision} />}
-          {activeTab === "landscape" && <LandscapeTab d={d} refresh={refresh} setModal={setModal} />}
-          {activeTab === "priorities" && <PrioritiesTab d={d} refresh={refresh} setModal={setModal} />}
-          {activeTab === "market" && <MarketTab d={d} refresh={refresh} setModal={setModal} />}
-          {activeTab === "candidates" && <CandidatesSection d={d} selectedCandidateId={selectedCandidateId}
-            onSelectCandidate={onSelectCandidate} refresh={refresh} setModal={setModal} />}
-          {activeTab === "compare" && <CompareTab d={d} refresh={refresh} setModal={setModal} />}
-          {activeTab === "verdict" && <VerdictTab d={d} onPatchDecision={onPatchDecision} refresh={refresh} setModal={setModal} />}
-        </div>
-        {showSide && (
-          <aside className="pe-context">
-            {openCand
-              ? <CandidateDeepDive d={d} c={openCand} refresh={refresh} setModal={setModal} />
-              : <SpecContract decision={d} refresh={refresh} setModal={setModal} />}
-          </aside>
-        )}
-      </div>
-    </main>
-  );
+/* ResearchNull: one line naming the missing step ("No landscape yet: /purchase Wallet"). */
+function ResearchNull({ what, name }) {
+  return <div className="empty-hint pr-null">No {what} yet: /purchase {name}</div>;
 }
 
 /* ── define: the decision scope (intake) ─────────────────────────────────────── */
 
 function DefineTab({ d, onPatchDecision }) {
-  // Each cell carries its key. Unlabelled, the strip read as a row of five
-  // bare values — and an unset budget rendered the word "budget", which looks
-  // like a value rather than a blank.
+  // A label-over-value fact card, not a row of pills (his mark 173634:8, "a sea
+  // of chips"). Time horizon is a sentence, so it takes the card's full width.
   const meta = [
-    { field: "category", k: "category", display: v => v || "—" },
-    { field: "purchase_type", k: "type", select: ["one-time-product", "recurring-service", "saas", "service-contract"] },
-    { field: "budget_max", k: "budget", number: true, display: v => v != null ? `≤ ${fmtMoney(v, d.currency)}` : "—" },
-    { field: "time_horizon", k: "horizon", display: v => v || "—" },
-    { field: "depth", k: "depth", select: ["triage", "standard", "deep-dive"] },
+    { field: "category", k: "Category", display: v => v ? v[0].toUpperCase() + v.slice(1) : "Not set" },
+    { field: "budget_max", k: "Budget", number: true, display: v => v != null ? `≤ ${fmtMoney(v, d.currency)}` : "Not set" },
+    { field: "purchase_type", k: "Type", select: ["one-time-product", "recurring-service", "saas", "service-contract"], labels: { "one-time-product": "One-time", "recurring-service": "Recurring", saas: "SaaS", "service-contract": "Contract" } },
+    { field: "depth", k: "Depth", select: ["triage", "standard", "deep-dive"] },
+    { field: "time_horizon", k: "Time horizon", wide: true, display: v => v || "Not set" },
   ];
+  // Hard constraints is the free-text intake; once the must-haves table holds
+  // rows it says the same thing, so the field shows only while that is empty.
   const fields = [
     { label: "Use case", field: "use_context", multiline: true },
     { label: "Pain point", field: "pain_point", multiline: true, bullets: true },
-    { label: "Hard constraints", field: "hard_constraints", multiline: true, bullets: true },
+    ...((d.constraints || []).length ? [] : [{ label: "Hard constraints", field: "hard_constraints", multiline: true, bullets: true }]),
     { label: "Soft preferences", field: "soft_preferences", multiline: true, bullets: true },
-    { label: "Notes", field: "notes", multiline: true },
+    { label: "Notes", field: "notes", multiline: true, bullets: true },
   ];
   return (
     <div className="pe-tab">
-      <div className="pe-meta-strip">
+      <div className="pe-meta-strip pe-brief-facts">
         {meta.map(m => (
-          <span key={m.field} className="pe-meta-cell">
+          <span key={m.field} className={`pe-meta-cell${m.wide ? " is-wide" : ""}`}>
             <span className="reflect-k">{m.k}</span>
             {m.select
-              ? <EditableSelect value={d[m.field]} options={m.select} onSave={nv => onPatchDecision(m.field, nv)} />
+              ? <EditableSelect value={d[m.field]} options={m.select} labels={m.labels} onSave={nv => onPatchDecision(m.field, nv)} />
               : <Editable value={d[m.field]} number={m.number} displayFn={m.display}
                   onSave={nv => onPatchDecision(m.field, nv)} />}
           </span>
@@ -236,130 +76,327 @@ function DefineTab({ d, onPatchDecision }) {
   );
 }
 
-/* ── candidates: the options, now carrying match score + rank ─────────────── */
+/* ── decide: the picked plate beside the other candidates ─────────────────────
+   The lead candidate gets a plate: match, all-in and must-haves as figures, one
+   strip splitting the match number into a piece per priority, then every
+   priority with the points it adds. The others are ranked rows beside it and a
+   tap makes one the lead. Pick lives on the plate only. The lead's detail
+   (assessment, sub-scores, failed must-haves, prices, pros and cons, reviews)
+   sits under the pair, and Edit scores swaps the whole block for the score grid.
+   The lead is local state, so the side pane in purchases.jsx stays closed. */
 
-/* A ranked list, not a card grid. Eight products in eight identically-framed
-   boxes is the card grid the hub bans by name, and it could not do the one
-   thing this list is for — reading two prices or two scores against each
-   other. It was ragged too: a candidate with a second price point grew its
-   box and knocked the whole row out of alignment. As rows, price and score
-   are columns you run your eye down, rank is the sort, and the open
-   candidate's detail goes in the side pane instead of below the fold. */
-function CandidatesSection({ d, selectedCandidateId, onSelectCandidate, setModal }) {
-  const ranked = d.candidates_ranked || [];
-  const rankOf = (cid) => {
-    const i = ranked.indexOf(cid);
-    const c = d.candidates.find(x => x.id === cid);
-    return (i >= 0 && c && c.match_score != null) ? i + 1 : null;
-  };
-  // scored candidates in rank order first, then the unscored in their own
-  // order — an unranked row floating between #2 and #3 breaks the column.
-  const rows = d.candidates.slice().sort((a, b) => {
-    const ra = rankOf(a.id), rb = rankOf(b.id);
+const pts1 = (n) => (Math.round(n * 10) / 10).toFixed(1);
+const shortCrit = (s) => String(s || "").replace(/\s*\(.*\)\s*$/, "");
+
+/* The priorities that make the match, heaviest first, each with the points it
+   adds: weight x score over the sum of weight x 10, which is how match_score is
+   built, so the pieces add up to the match number. */
+function matchParts(d, c) {
+  const crit = (d.criteria || []).filter(k => k.in_match)
+    .sort((a, b) => (Number(b.weight) || 0) - (Number(a.weight) || 0));
+  // a cleared weight counts 0, as the server's _attach_scores does
+  const whole = crit.reduce((s, k) => s + (Number(k.weight) || 0) * 10, 0);
+  return crit.map(k => {
+    const row = (d.candidate_scores || []).find(x => x.candidate_id === c.id && x.criterion_id === k.id);
+    const s = row ? row.score : null;
+    return { k, s, note: row?.notes, pts: s != null && whole > 0 ? (Number(k.weight) || 0) * s / whole * 100 : null };
+  });
+}
+
+function mustStats(d, c) {
+  const by = {};
+  (d.candidate_constraints || []).filter(x => x.candidate_id === c.id).forEach(x => { by[x.constraint_id] = x.status; });
+  const cons = d.constraints || [];
+  let fail = 0, unk = 0;
+  cons.forEach(k => { if (by[k.id] === "fail") fail++; else if (by[k.id] !== "pass") unk++; });
+  return { n: cons.length, fail, unk, met: cons.length - fail - unk };
+}
+
+/* Rank among the scored candidates, 1-based; null when unscored. */
+function rankOf(d, cid) {
+  const i = (d.candidates_ranked || []).indexOf(cid);
+  const c = d.candidates.find(x => x.id === cid);
+  return (i >= 0 && c && c.match_score != null) ? i + 1 : null;
+}
+
+const overBudget = (d, c) => d.budget_max != null && c.all_in_price != null && c.all_in_price > d.budget_max;
+
+function DecidePlate({ d, c, rank, setModal }) {
+  const { BarTrack, ShareStrip } = window.HubCharts;
+  const money = (v) => fmtMoney(v, d.currency);
+  const parts = matchParts(d, c);
+  const lit = parts.filter(p => p.pts > 0);
+  const m = mustStats(d, c);
+  const over = overBudget(d, c);
+  const chosen = d.verdict_candidate_id === c.id;
+  const tag = chosen ? "Chosen" : c.id === d.ladder_pick ? "Ladder pick" : rank ? `Rank ${rank}` : "Unscored";
+  const { vendor } = candPrice(d, c);
+  return (
+    <div className="hub-plate-card dc-plate">
+      <div className="hub-section-head">
+        <span className="hub-section-head-t" title={c.name}>{c.name}</span>
+        <span className="hub-section-head-sum">{tag}</span>
+      </div>
+      <div className="dc-plate-b">
+        <div className="dc-figs">
+          <div className="dc-fig">
+            <span className="dc-fig-l">Match</span>
+            <b className="dc-fig-n">{c.match_score != null ? pts1(c.match_score) : "n/a"}</b>
+            {c.match_score != null ? <BarTrack value={c.match_score} max={100} decorative className="dc-fig-bar" /> : <span className="dc-fig-s">Not scored</span>}
+          </div>
+          <div className="dc-fig">
+            <span className="dc-fig-l">All-in</span>
+            <b className={`dc-fig-n${over ? " is-over" : ""}`}>{c.all_in_price != null ? money(c.all_in_price) : "n/a"}</b>
+            {d.budget_max != null && c.all_in_price != null
+              ? <span className={`dc-fig-s${over ? " is-over" : ""}`}>{money(Math.abs(c.all_in_price - d.budget_max))}{over ? " over budget" : " under budget"}</span>
+              : null}
+          </div>
+          <div className="dc-fig">
+            <span className="dc-fig-l">Must-haves</span>
+            <b className={`dc-fig-n${m.fail ? " is-over" : ""}`}>{m.n ? `${m.met} of ${m.n}` : "None"}</b>
+            <span className="dc-fig-s">{!m.n ? "None set" : m.fail ? `${m.fail} failed` : m.unk ? `${m.unk} unknown` : "All met"}</span>
+          </div>
+        </div>
+        {c.match_score != null ? (
+          <div className="dc-strip-box">
+            <div className="dc-strip-h">
+              <span>Where the {pts1(c.match_score)} comes from</span>
+              <span>{pts1(100 - c.match_score)} points short of 100</span>
+            </div>
+            <ShareStrip max={100} className="dc-strip"
+              parts={lit.map(p => ({ label: shortCrit(p.k.name), value: Math.round(p.pts * 100) / 100 }))} />
+          </div>
+        ) : null}
+        <div className="dc-prs">
+          {parts.map(p => {
+            const i = lit.indexOf(p);
+            return (
+              <div key={p.k.id} className="dc-pr">
+                <span className="dc-pr-k" title={p.k.name}>
+                  <i className={`dc-sw${i < 0 ? " is-off" : ""}`} style={i < 0 ? undefined : { "--o": Math.max(0.25, 1 - i * 0.11).toFixed(2) }} />
+                  <span className="dc-pr-n">{shortCrit(p.k.name)}</span>
+                </span>
+                <BarTrack value={(p.s || 0) * 10} max={100} decorative />
+                <b className="dc-pr-s">{p.s != null ? p.s : "·"}</b>
+                <span className="dc-pr-pts">{p.pts != null ? `+${pts1(p.pts)} pts` : "No score"}</span>
+              </div>
+            );
+          })}
+        </div>
+        <div className="dc-plate-foot">
+          <span className="dc-dim">{vendor || "No vendor"} · {c.status}</span>
+          <span className="hub-btn-row">
+            <a className="hub-btn" href={`https://www.google.com/search?udm=28&q=${encodeURIComponent(c.name)}`}
+              target="_blank" rel="noopener">Google Shopping</a>
+            {chosen
+              ? <span className="hub-pill is-good">Chosen</span>
+              : <button type="button" className="hub-btn hub-btn--accent dc-pick"
+                  onClick={() => setModal({ type: "verdict-reason", candidateId: c.id, currentReason: d.verdict_reason })}>Pick</button>}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DecideRows({ d, rows, rankOf, onLead }) {
+  const { BarTrack } = window.HubCharts;
+  return (
+    <div className="hub-rank dc-rows">
+      <div className="hub-rank-head dc-row-g">
+        <span>#</span>
+        <span>{`Other candidates · ${rows.length}`}</span>
+        <span>Match</span>
+        <span className="dc-r">All-in</span>
+      </div>
+      {rows.map(x => {
+        const { vendor } = candPrice(d, x);
+        return (
+          <button type="button" key={x.id} className={`hub-rank-row dc-row-g dc-row${x.status === "rejected" ? " is-rejected" : ""}`}
+            aria-label={`Lead with ${x.name}`} onClick={() => onLead(x.id)}>
+            <span className="hub-rank-n">{rankOf(x.id) || "·"}</span>
+            <span className="hub-rank-label"><b title={x.name}>{x.name}</b><small>{vendor || "No vendor"} · {x.status}</small></span>
+            <span className="dc-match">
+              {x.match_score != null ? <BarTrack value={x.match_score} max={100} decorative /> : <span />}
+              <b>{x.match_score != null ? pts1(x.match_score) : "n/a"}</b>
+            </span>
+            <span className={`dc-allin${overBudget(d, x) ? " is-over" : ""}`}>{x.all_in_price != null ? fmtMoney(x.all_in_price, d.currency) : "n/a"}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function DecideDetail({ d, c, refresh, setModal }) {
+  const pc = (d.pros_cons || []).filter(p => p.candidate_id === c.id);
+  const prices = (d.price_points || []).filter(p => p.candidate_id === c.id);
+  const reviews = (d.reviews || []).filter(r => r.candidate_id === c.id);
+  const fails = failsFor(d, c.id);
+  const parts = matchParts(d, c);
+  const delCand = () => setModal({
+    type: "confirm", title: "Delete this candidate?",
+    body: "This removes the candidate along with its scores, prices, specs, and reviews.",
+    onConfirm: async () => { await papi("DELETE", `/api/decisions/${d.id}/candidates/${c.id}`); await refresh(); },
+  });
+  const delReview = async (rid) => { await papi("DELETE", `/api/decisions/${d.id}/reviews/${rid}`); await refresh(); };
+  const head = (title, action) => (
+    <div className="dc-dh"><h3 className="dc-dt">{title}</h3>{action}</div>
+  );
+  return (
+    <section className="dc-detail" aria-label={`Details for ${c.name}`}>
+      <div className="dc-dh is-top">
+        <h3 className="dc-dt is-big">{c.name}</h3>
+        <span className="hub-btn-row">
+          {c.url ? <a className="hub-btn" href={c.url} target="_blank" rel="noopener">Open link</a> : null}
+          <button type="button" className="hub-btn" onClick={() => setModal({ type: "edit-candidate", candidate: c })}>Edit candidate</button>
+          <button type="button" className="hub-btn hub-btn--danger" onClick={delCand}>Delete candidate</button>
+        </span>
+      </div>
+      {head("Assessment")}
+      <p className="dc-assess">{c.assessment || "No assessment yet"}</p>
+      <div className="dc-dgrid">
+        <div>
+          {parts.some(p => p.note) ? <>
+            {head("Score notes", <span className="dc-dim">{c.score_coverage ? `${c.score_coverage} scored` : ""}</span>)}
+            <table className="hub-table specs dc-table"><tbody>
+              {parts.filter(p => p.note).map(p => (
+                <tr key={p.k.id}><td>{shortCrit(p.k.name)}</td><td className="dc-why">{p.note}</td></tr>
+              ))}
+            </tbody></table>
+          </> : null}
+          {head("Failed must-haves")}
+          {fails.length === 0 ? <div className="empty-hint">None failed</div>
+            : <ul className="dc-fails">{fails.map(f => (
+                <li key={f.name}><span className="fail-flag">{f.name}</span><span className="dc-why">{f.req}{f.note ? `: ${f.note}` : ""}</span></li>
+              ))}</ul>}
+        </div>
+        <div>
+          {head("Price points", <button type="button" className="hub-btn" onClick={() => setModal({ type: "price", cid: c.id })}>Add price</button>)}
+          {prices.length === 0 ? <div className="empty-hint">None yet</div>
+            : <table className="hub-table specs dc-table">
+                <thead><tr><th>Vendor</th><th className="numeric">Price</th><th>Notes</th></tr></thead>
+                <tbody>{prices.map(p => (
+                  <tr key={p.id}><td>{p.vendor || "No vendor"}</td><td className="numeric">{fmtMoney(p.price, p.currency) || "No price"}</td><td className="dc-why">{p.channel_notes || p.notes || ""}</td></tr>
+                ))}</tbody>
+              </table>}
+          {head("Pros and cons", <button type="button" className="hub-btn" onClick={() => setModal({ type: "proscon", cid: c.id })}>Add pro or con</button>)}
+          {pc.length === 0 ? <div className="empty-hint">None yet</div>
+            : <div className="procon-col">{pc.map(p => <ProConPill key={p.id} p={p} />)}</div>}
+        </div>
+      </div>
+      {reviews.length > 0 ? (
+        <>
+          {head("Reviews", <span className="dc-dim">{reviews.length}</span>)}
+          <div className="dc-reviews">{reviews.map(r => <ReviewCard key={r.id} r={r} onDelete={() => delReview(r.id)} />)}</div>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+function CandidatesSection({ d, refresh, setModal }) {
+  const [sel, setSel] = aUseState({ did: null, id: null });
+  const [editFor, setEditFor] = aUseState(null);
+  const rank = (cid) => rankOf(d, cid);
+  // scored candidates in rank order first, then the unscored in their own order
+  const order = d.candidates.slice().sort((a, b) => {
+    const ra = rank(a.id), rb = rank(b.id);
     if (ra && rb) return ra - rb;
     if (ra) return -1;
     if (rb) return 1;
     return 0;
   });
-  return (
-    <div className="pe-tab">
-      <div className="pe-section-head">
-        <h2 className="section-title">candidates</h2>
-        <button type="button" className="section-add" onClick={() => setModal({ type: "new-candidate" })}>+ add candidate</button>
+  const winner = d.verdict_candidate_id ? d.candidates.find(c => c.id === d.verdict_candidate_id) : null;
+  const picked = sel.did === d.id ? d.candidates.find(c => c.id === sel.id) : null;
+  const lead = picked || winner || d.candidates.find(c => c.id === d.ladder_pick) || order[0] || null;
+  const onLead = (id) => setSel({ did: d.id, id });
+
+  if (editFor === d.id) {
+    return (
+      <div className="pe-tab dc-edit">
+        <div className="dc-tools">
+          <span className="dc-dim">Edit scores</span>
+          <button type="button" className="hub-btn" onClick={() => setEditFor(null)}>Back to candidates</button>
+        </div>
+        <ScoreEditor d={d} refresh={refresh} setModal={setModal} />
       </div>
-      {d.candidates.length === 0
-        ? <div className="empty-hint">No candidates yet. Add the products or services you're weighing.</div>
-        : <div className="crow-list">{rows.map(c => {
-          const { price, ccy, vendor, count } = candPrice(d, c);
-          const rank = rankOf(c.id);
-          const fails = failsFor(d, c.id);
-          return (
-            <button key={c.id} type="button"
-              className={"crow"
-                + (c.id === selectedCandidateId ? " selected" : "")
-                + (rank === 1 ? " is-lead" : "")
-                + (c.status === "chosen" || c.status === "purchased" ? " is-chosen" : "")
-                + (c.status === "rejected" ? " is-rejected" : "")}
-              aria-pressed={c.id === selectedCandidateId}
-              onClick={() => onSelectCandidate(c.id === selectedCandidateId ? null : c.id)}>
-              <span className="crow-rank">{rank ? `#${rank}` : "·"}</span>
-              <span className="crow-meat">
-                <span className="crow-name">{c.name}</span>
-                <span className="crow-sub">
-                  <span>{vendor || "—"}</span>
-                  <span>·</span>
-                  <span>{c.status}</span>
-                  {count > 1 ? <><span>·</span><span>{count} prices</span></> : null}
-                  {fails.map(f => (
-                    <span key={f.name} className="fail-flag" title={f.note || f.req}>fails: {f.name}</span>
-                  ))}
-                </span>
-              </span>
-              <span className="crow-price">{fmtMoney(price, ccy)}</span>
-              {c.match_score != null
-                ? <span className="crow-score" title={`match score out of 100, price left out · ${c.score_coverage} criteria scored`}>{c.match_score}</span>
-                : <span className="crow-score empty" title="not scored — rate it in compare">unscored</span>}
-            </button>
-          );
-        })}</div>}
+    );
+  }
+
+  const critN = (d.criteria || []).filter(k => k.in_match).length;
+  const body = !lead
+    ? <div className="empty-hint">No candidates yet</div>
+    : (
+      <>
+        <div className="dc-box">
+          <div className="dc-cols">
+            <DecidePlate d={d} c={lead} rank={rank(lead.id)} setModal={setModal} />
+            {order.length > 1 ? <DecideRows d={d} rows={order.filter(x => x.id !== lead.id)} rankOf={rank} onLead={onLead} /> : null}
+          </div>
+        </div>
+        <DecideDetail d={d} c={lead} refresh={refresh} setModal={setModal} />
+      </>
+    );
+  const tools = (
+    <div className="dc-tools">
+      <span className="dc-dim">{d.candidates.length} {d.candidates.length === 1 ? "candidate" : "candidates"}, ranked by match · {critN} {critN === 1 ? "priority" : "priorities"}</span>
+      <span className="hub-btn-row">
+        <button type="button" className="hub-btn" onClick={() => setModal({ type: "new-candidate" })}>Add candidate</button>
+        <button type="button" className="hub-btn" disabled={!d.candidates.length} onClick={() => setEditFor(d.id)}>Edit scores</button>
+      </span>
+    </div>
+  );
+  return (
+    <div className="pe-tab dc-decide">
+      {winner ? (
+        <details className="dc-fold">
+          <summary>Candidates considered ({d.candidates.length})</summary>
+          {tools}{body}
+        </details>
+      ) : <>{tools}{body}</>}
     </div>
   );
 }
 
 /* pros/cons as jobs-style dot + text (semantic green/red kept via the dot, fill
    dropped) instead of a filled pill. */
-function ProConPill({ p, truncated }) {
+function ProConPill({ p }) {
   const sym = { pro: "+", con: "−", failure_mode: "!", regret: "~" }[p.kind] || "·";
-  const text = truncated ? truncate(p.text, 40) : p.text;
   return <span className={`procon procon-${p.kind}`} title={p.text}>
-    <span className="procon-dot">{sym}</span>{text}</span>;
+    <span className="procon-dot">{sym}</span>{p.text}</span>;
 }
 
 /* ── compare: the match scoring grid + specs matrix ──────────────────────────── */
 
-function CompareTab({ d, refresh, setModal }) {
+function ScoreEditor({ d, refresh, setModal }) {
   if (!d.candidates.length || !d.criteria.length) {
-    return <div className="pe-tab"><div className="empty-hint">
-      Add at least one candidate and one criterion, then score each candidate per
-      criterion here to rank them.</div></div>;
+    return <div className="pe-tab"><div className="empty-hint">Needs a candidate and a priority</div></div>;
   }
-  const noteFor = (cid, crid) => {
-    const s = (d.candidate_scores || []).find(x => x.candidate_id === cid && x.criterion_id === crid);
-    return (s?.notes) ? s.notes : null;
-  };
-  const scoreFor = (cid, crid) => {
-    const s = (d.candidate_scores || []).find(x => x.candidate_id === cid && x.criterion_id === crid);
-    return s ? s.score : null;
-  };
+  const cellFor = (cid, crid) => (d.candidate_scores || []).find(x => x.candidate_id === cid && x.criterion_id === crid) || {};
   const setScore = async (cid, crid, val) => {
     if (val == null) await papi("DELETE", `/api/candidates/${cid}/scores/${crid}`).catch(() => {});
     else await papi("POST", `/api/candidates/${cid}/scores`, { criterion_id: crid, score: val });
     await refresh();
   };
-  const ranked = d.candidates_ranked || [];
-  const rankOf = (cid) => {
-    const c = d.candidates.find(x => x.id === cid);
-    const i = ranked.indexOf(cid);
-    return (i >= 0 && c && c.match_score != null) ? i + 1 : null;
-  };
   return (
     <div className="pe-tab">
       <div className="pe-section-head">
-        <h2 className="section-title">compare — match score</h2>
-        <div className="section-meta">score each cell 0–10 · weighted by criterion · price left out, the verdict ladder judges it</div>
+        <h2 className="section-title">Score grid</h2>
+        <div className="section-meta">0 to 10 per cell, weighted by priority</div>
       </div>
       <div className="hub-scroll-table">
         <table className="hub-table score-grid">
           <thead>
             <tr>
-              <th className="sg-corner">criterion <span className="sg-w">·w</span></th>
+              <th className="sg-corner">Priority <span className="sg-w">· weight</span></th>
               {d.candidates.map(c => (
                 <th key={c.id} className="sg-cand">
                   {c.name}
                   {/* name only: in a 130px column head the "fails:" prefix
                       pushed the chip past the last column's edge, and the red
                       border already says which way it failed. */}
-                  {failsFor(d, c.id).map(f => <span key={f.name} className="fail-flag" title={`fails: ${f.req || f.name}${f.note ? ` — ${f.note}` : ""}`}>{f.name}</span>)}
+                  {failsFor(d, c.id).map(f => <span key={f.name} className="fail-flag" title={`fails: ${f.req || f.name}${f.note ? `: ${f.note}` : ""}`}>{f.name}</span>)}
                 </th>
               ))}
             </tr>
@@ -373,8 +410,8 @@ function CompareTab({ d, refresh, setModal }) {
                 </td>
                 {d.candidates.map(c => (
                   <td key={c.id} className="sg-cell">
-                    <ScoreCell value={scoreFor(c.id, cr.id)} onSave={v => setScore(c.id, cr.id, v)}
-                      cand={c.name} crit={cr.name} note={noteFor(c.id, cr.id)} />
+                    <ScoreCell value={cellFor(c.id, cr.id).score ?? null} onSave={v => setScore(c.id, cr.id, v)}
+                      cand={c.name} crit={cr.name} note={cellFor(c.id, cr.id).notes || null} />
                   </td>
                 ))}
               </tr>
@@ -382,21 +419,21 @@ function CompareTab({ d, refresh, setModal }) {
           </tbody>
           <tfoot>
             <tr className="sg-foot-score">
-              <td className="sg-crit">match /100</td>
+              <td className="sg-crit">Match out of 100</td>
               {/* Only the winning column is accent. Every total used to be,
                   which made the row a band of blue with no leader in it. */}
               {d.candidates.map(c => (
                 <td key={c.id} className="sg-cell">
                   {c.match_score != null
-                    ? <span className={`sg-weighted${rankOf(c.id) === 1 ? " is-lead" : ""}`}>{c.match_score}</span>
-                    : <span className="sg-weighted empty">—</span>}
+                    ? <span className={`sg-weighted${rankOf(d, c.id) === 1 ? " is-lead" : ""}`}>{c.match_score}</span>
+                    : <span className="sg-weighted empty">Unscored</span>}
                 </td>
               ))}
             </tr>
             <tr className="sg-foot-rank">
-              <td className="sg-crit">rank · coverage</td>
+              <td className="sg-crit">Rank and scored</td>
               {d.candidates.map(c => {
-                const r = rankOf(c.id);
+                const r = rankOf(d, c.id);
                 return <td key={c.id} className="sg-cell">
                   {r ? <span className={`rank-badge${r === 1 ? " lead" : ""}`}>#{r}</span> : null}
                   <span className="sg-cov"> {c.score_coverage}</span>
@@ -408,52 +445,26 @@ function CompareTab({ d, refresh, setModal }) {
       </div>
 
       <div className="pe-section-head is-second">
-        <h2 className="section-title">specs</h2>
-        <button type="button" className="section-add" disabled={!d.candidates.length}
+        <h2 className="section-title">Specs</h2>
+        <button type="button" className="hub-btn" disabled={!d.candidates.length}
           title={!d.candidates.length ? "Add a candidate first" : ""}
-          onClick={() => setModal({ type: "spec" })}>+ add spec</button>
+          onClick={() => setModal({ type: "spec" })}>Add spec</button>
       </div>
       <SpecsMatrix d={d} />
 
-      <div className="pe-section-head is-second">
-        <h2 className="section-title">top 5 — graded, reasoning in full</h2>
-      </div>
-      {(d.candidates_ranked || []).slice(0, 5).map((cid, i) => {
-        const c = d.candidates.find(x => x.id === cid);
-        if (!c) return null;
-        return <TopFiveRow key={cid} d={d} c={c} rank={i + 1} />;
-      })}
     </div>
   );
 }
 
-function TopFiveRow({ d, c, rank }) {
-  const [open, setOpen] = aUseState(rank === 1);
-  return (
-    <div className="topfive-row">
-      <div className="topfive-head" role="button" tabIndex={0} aria-expanded={open}
-        onClick={() => setOpen(o => !o)}
-        onKeyDown={e => { if (e.key === "Enter") setOpen(o => !o); else if (e.key === " ") { e.preventDefault(); setOpen(o => !o); } }}>
-        <span className="topfive-rank">#{rank}</span>
-        <span className="topfive-name">{c.name}</span>
-        <span className="topfive-score">{c.match_score != null ? `${c.match_score} (${c.score_coverage})` : "unscored"}</span>
-        {failsFor(d, c.id).map(f => <span key={f.name} className="fail-flag">fails: {f.name}</span>)}
-        <span className="dim-caret">{open ? "▾" : "▸"}</span>
-      </div>
-      <HubCollapse open={open}><div className="topfive-assessment">{c.assessment || <span className="dim">no assessment written yet — /purchase fills this at the compare stage.</span>}</div></HubCollapse>
-    </div>
-  );
-}
-
-/* ScoreCell — click-to-edit 0–10 score. Empty input clears the score (delete).
+/* ScoreCell: click-to-edit 0–10 score. Empty input clears the score (delete).
    aria-label carries the candidate/criterion pair + current value since the
-   visible glyph is just a number or "·" — meaningless read out of context. */
+   visible glyph is just a number or "·", meaningless read out of context. */
 function ScoreCell({ value, onSave, cand, crit, note }) {
   const [editing, setEditing] = aUseState(false);
   const label = `score ${cand} on ${crit}` + (value == null ? ", not scored" : `, currently ${value}`)
     + (note ? `. Rationale: ${note}` : "");
   if (!editing) {
-    // ponytail: native title tooltip carries the rationale — 241 of these exist and had no
+    // ponytail: native title tooltip carries the rationale, 241 of these exist and had no
     // render path at all. A popover would need positioning, focus and dismiss logic for zero gain.
     return <button type="button" className={`score-cell${value == null ? " empty" : ""}${note ? " has-note" : ""}`}
       aria-label={label} title={note || undefined}
@@ -478,15 +489,15 @@ function SpecsMatrix({ d }) {
   const keys = [...new Set(d.specs.map(s => s.key))];
   if (keys.length === 0) return <div className="empty-hint">No specs yet.</div>;
   return (
-    <table className="specs">
-      <thead><tr><th>spec</th>{d.candidates.map(c => <th key={c.id}>{c.name}</th>)}</tr></thead>
+    <div className="hub-scroll-table"><table className="specs">
+      <thead><tr><th>Spec</th>{d.candidates.map(c => <th key={c.id}>{c.name}</th>)}</tr></thead>
       <tbody>{keys.map(k => (
         <tr key={k}><td>{k}</td>{d.candidates.map(c => {
           const s = d.specs.find(x => x.candidate_id === c.id && x.key === k);
-          return <td key={c.id} className="numeric">{s?.value || "—"}</td>;
+          return <td key={c.id} className="numeric">{s?.value || "Not recorded"}</td>;
         })}</tr>
       ))}</tbody>
-    </table>
+    </table></div>
   );
 }
 
@@ -495,12 +506,12 @@ function SpecsMatrix({ d }) {
    object in transit, then an object you own. This block is that object: the
    product itself, where the parcel is, and the specs it shipped with. Tracking
    lives on the decision (one decision buys one thing), specs on the winning
-   candidate — so nothing here is re-entered, it is the research row surfacing
+   candidate, so nothing here is re-entered, it is the research row surfacing
    as the receipt. */
 
 /* Carrier → tracking URL. A plain string join, not an API: the point is one
    click to the carrier's own page, and every carrier below takes the number as
-   a query param. Amazon is deliberately absent — its tracking needs an order id
+   a query param. Amazon is deliberately absent, its tracking needs an order id
    plus a shipment index, so an Amazon order shows its number as text. */
 const CARRIERS = {
   ups: "https://www.ups.com/track?tracknum=",
@@ -513,12 +524,12 @@ const CARRIERS = {
 const CARRIER_OPTIONS = ["", "ups", "fedex", "usps", "dhl", "ontrac", "canada post", "amazon", "freight", "pickup"];
 
 /* A tracking number he typed in himself arrives with no carrier beside it, and
-   without a carrier there is nothing to link to — which is the whole reason a
+   without a carrier there is nothing to link to, which is the whole reason a
    number could sit on a row with no way to click through to the carrier's own
    page. These shapes are self-identifying, so the carrier does not have to be
    asked for. Only unambiguous ones are here: a bare 10- or 20-digit number is
    several carriers at once, so it stays unguessed rather than linking wrong.
-   Order matters — a USPS number is 20 digits and so is one FedEx format. */
+   Order matters, a USPS number is 20 digits and so is one FedEx format. */
 const TRACK_SHAPES = [
   ["ups", /^1Z[0-9A-Z]{16}$/i],
   ["usps", /^9[2345]\d{20}$/],
@@ -545,14 +556,15 @@ function trackingUrl(carrier, number) {
    hover over first. */
 function trackingLabel(carrier, number) {
   const c = (carrier || "").trim().toLowerCase() || carrierFor(number);
-  return c ? `track on ${c} ↗` : "track ↗";
+  const name = { ups: "UPS", usps: "USPS", dhl: "DHL", fedex: "FedEx", ontrac: "OnTrac" }[c] || (c && c[0].toUpperCase() + c.slice(1));
+  return c ? `Track on ${name} ↗` : "Track ↗";
 }
-Object.assign(window, { trackingUrl, trackingLabel, carrierFor, CARRIERS, CARRIER_OPTIONS });
+Object.assign(window, { trackingUrl, trackingLabel, CARRIER_OPTIONS });
 
 function OwnedItem({ d, winner, refresh, setModal }) {
   const specs = (d.specs || []).filter(s => s.candidate_id === winner.id);
   const { price, ccy, vendor } = candPrice(d, winner);
-  // The parcel's facts live on the decision's order row, not on the decision —
+  // The parcel's facts live on the decision's order row, not on the decision , 
   // one store, so this block and the orders tab can never disagree about where
   // the thing is. Migration 007 moved them; the old decision columns are dead.
   const o = d.order;
@@ -569,7 +581,7 @@ function OwnedItem({ d, winner, refresh, setModal }) {
     });
     await refresh();
   };
-  // Warranty and returns are prose here, not values — a paragraph of Trustpilot
+  // Warranty and returns are prose here, not values, a paragraph of Trustpilot
   // caveat in the identity line pushed the vendor and the price off their own
   // row. They are facts about the object, so they go in the fact table.
   const rows = [
@@ -579,17 +591,17 @@ function OwnedItem({ d, winner, refresh, setModal }) {
   ];
   const delivered = o && (o.ship_status === "delivered" || o.ship_status === "returned");
   const tracking = [
-    { field: "ship_status", k: "status", select: ORDER_STATUSES },
-    { field: "carrier", k: "carrier", select: CARRIER_OPTIONS },
-    { field: "order_number", k: "order #" },
-    { field: "ordered_on", k: "ordered" },
-    delivered ? { field: "delivered_on", k: "delivered" } : { field: "eta", k: "eta" },
+    { field: "ship_status", k: "Status", select: U.ORDER_STATUSES },
+    { field: "carrier", k: "Carrier", select: CARRIER_OPTIONS },
+    { field: "order_number", k: "Order number" },
+    { field: "ordered_on", k: "Ordered" },
+    delivered ? { field: "delivered_on", k: "Delivered" } : { field: "eta", k: "ETA" },
   ];
-  const ret = delivered ? returnLine(o) : null;
+  const ret = delivered ? U.returnLine(o) : null;
   return (
     <>
       <div className="pe-section-head">
-        <h2 className="section-title">the item</h2>
+        <h2 className="section-title">The item</h2>
         {o?.ship_status
           ? <div className={`ship-chip is-${o.ship_status.replace(/ /g, "-")}`}>{o.ship_status}</div>
           : <div className="section-meta">what you bought · where it is</div>}
@@ -602,26 +614,26 @@ function OwnedItem({ d, winner, refresh, setModal }) {
           : <div className="owned-shot is-empty" aria-hidden="true">◆</div>}
         <div className="owned-meat">
           <div className="owned-name">{winner.name}</div>
-          {/* The price here IS the order total's editor — paid beats quoted, and
+          {/* The price here IS the order total's editor, paid beats quoted, and
               until an order total is entered it shows the researched price so the
               line is never blank. One number, one editor, no second copy in the
               strip below. */}
           <div className="owned-sub">
-            <span>{(o?.vendor) || vendor || "—"}</span>
+            <span>{(o?.vendor) || vendor || "Vendor not set"}</span>
             <span>·</span>
             <span className="owned-paid" title="what you actually paid">
               {o
                 ? <Editable value={o.total} number
-                    displayFn={v => fmtMoney(v != null ? v : price, v != null ? o.currency : ccy)}
+                    displayFn={v => fmtMoney(v != null ? v : price, v != null ? o.currency : ccy) || "Not set"}
                     onSave={nv => patchOrder("total", nv)} />
-                : fmtMoney(price, ccy)}
+                : fmtMoney(price, ccy) || "Not set"}
             </span>
           </div>
           {d.verdict_reason ? <div className="owned-why">{d.verdict_reason}</div> : null}
           <div className="card-actions">
-            {winner.url ? <a className="icon-btn" href={winner.url} target="_blank" rel="noopener">product page ↗</a> : null}
-            {track ? <a className="icon-btn" href={track} target="_blank" rel="noopener">{trackingLabel(o.carrier, o.tracking_number)}</a> : null}
-            <button type="button" className="icon-btn" onClick={() => setModal({ type: "edit-candidate", candidate: winner })}>edit item</button>
+            {winner.url ? <a className="hub-btn" href={winner.url} target="_blank" rel="noopener">Product page ↗</a> : null}
+            {track ? <a className="hub-btn" href={track} target="_blank" rel="noopener">{trackingLabel(o.carrier, o.tracking_number)}</a> : null}
+            <button type="button" className="hub-btn" onClick={() => setModal({ type: "edit-candidate", candidate: winner })}>Edit item</button>
           </div>
         </div>
       </div>
@@ -638,16 +650,16 @@ function OwnedItem({ d, winner, refresh, setModal }) {
               </span>
             ))}
             <span className={`pe-meta-cell${o.tracking_number ? "" : " is-missing"}`}>
-              <span className="reflect-k">tracking</span>
-              <Editable value={o.tracking_number} placeholder="+ add tracking number"
+              <span className="reflect-k">Tracking</span>
+              <Editable value={o.tracking_number} placeholder="+ Add tracking number"
                 onSave={nv => patchOrder("tracking_number", nv)} />
             </span>
           </div>
           {delivered ? (
             <div className="pe-meta-strip owned-returns">
               <span className="pe-meta-cell">
-                <span className="reflect-k">return window</span>
-                <Editable value={o.return_days} number displayFn={v => v != null ? `${v} days` : "—"}
+                <span className="reflect-k">Return window</span>
+                <Editable value={o.return_days} number displayFn={v => v != null ? `${v} days` : "Not set"}
                   onSave={nv => patchOrder("return_days", nv)} />
               </span>
               <span className={`pe-meta-cell ord-return tone-${ret.tone}`}>{ret.text}</span>
@@ -657,61 +669,56 @@ function OwnedItem({ d, winner, refresh, setModal }) {
       ) : (
         <div className="empty-hint">
           No order recorded for this one.{" "}
-          <button type="button" className="icon-btn" onClick={openOrder}>record the order</button>
+          <button type="button" className="hub-btn" onClick={openOrder}>Record the order</button>
         </div>
       )}
 
       <div className="pe-section-head is-second">
-        <h2 className="section-title">specs</h2>
+        <h2 className="section-title">Specs</h2>
         <div className="section-meta">{rows.length ? `${rows.length} recorded` : "none recorded"}</div>
       </div>
       {rows.length === 0
-        ? <div className="empty-hint">No specs recorded for this one. Add them on the compare tab.</div>
-        : <table className="specs"><tbody>{rows.map(([k, v]) => (
-            <tr key={k}><td>{k}</td><td className="numeric">{v || "—"}</td></tr>
+        ? <div className="empty-hint">No specs</div>
+        : <table className="hub-table specs owned-specs"><tbody>{rows.map(([k, v]) => (
+            <tr key={k}><td>{k}</td><td className="numeric">{v || "Not recorded"}</td></tr>
           ))}</tbody></table>}
     </>
   );
 }
 
-/* ── verdict: the pick + post-purchase reflection ────────────────────────────── */
+/* ── decided: the owned item leads, then the reflection ──────────────────────
+   Undecided, the plate's Pick button is the verdict control and this draws
+   nothing. Once a winner exists (or the stage is decided) the owned item leads
+   the segment and the reflection shows. */
 
 function VerdictTab({ d, onPatchDecision, refresh, setModal }) {
   const winner = d.verdict_candidate_id ? d.candidates.find(c => c.id === d.verdict_candidate_id) : null;
-  const pick = (cid) => setModal({ type: "verdict-reason", candidateId: cid, currentReason: d.verdict_reason });
+  if (!winner && d.stage !== "decided") return null;
   const reflection = [
-    { label: "What it got right", field: "outcome_well", multiline: true, bullets: true },
-    { label: "What disappointed", field: "outcome_regret", multiline: true, bullets: true },
+    { label: "What it got right", field: "outcome_well" },
+    { label: "What disappointed", field: "outcome_regret" },
   ];
   return (
     <div className="pe-tab">
-      {winner && <OwnedItem d={d} winner={winner} onPatchDecision={onPatchDecision} refresh={refresh} setModal={setModal} />}
+      {winner && <OwnedItem d={d} winner={winner} refresh={refresh} setModal={setModal} />}
       <div className={`pe-section-head${winner ? " is-second" : ""}`}>
-        <h2 className="section-title">the pick</h2>
-        <div className="section-meta">sub scores, then match /100 (price left out), then the price ladder · click a header to sort</div>
+        <h2 className="section-title">Reflection</h2>
+        <div className="section-meta">Fill in once you have lived with it</div>
       </div>
-      {d.candidates.length === 0
-        ? <div className="empty-hint">No candidates to choose between yet.</div>
-        : <VerdictTable d={d} winner={winner} pick={pick} />}
-
-      <div className="pe-section-head is-second">
-        <h2 className="section-title">post-purchase reflection</h2>
-        <div className="section-meta">fill in once you've lived with it</div>
-      </div>
-      <div className="pe-meta-strip">
+      <div className="pe-meta-strip owned-returns">
         <span className="pe-meta-cell">
-          <span className="reflect-k">satisfaction</span>
-          <Editable value={d.outcome_rating} number displayFn={v => v != null ? `${v}/5` : "rate 1–5"}
+          <span className="reflect-k">Satisfaction</span>
+          <Editable value={d.outcome_rating} number displayFn={v => v != null ? `${v}/5` : "Rate 1 to 5"}
             onSave={nv => onPatchDecision("outcome_rating", nv == null ? null : Math.max(1, Math.min(5, Math.round(nv))))} />
         </span>
         <span className="pe-meta-cell">
-          <span className="reflect-k">would re-buy</span>
+          <span className="reflect-k">Would buy again</span>
           <EditableSelect value={d.would_repurchase} options={["", "yes", "no", "maybe"]}
             onSave={nv => onPatchDecision("would_repurchase", nv)} />
         </span>
         <span className="pe-meta-cell">
-          <span className="reflect-k">decided</span>
-          <Editable value={d.decided_date} displayFn={v => v || "date"}
+          <span className="reflect-k">Decided</span>
+          <Editable value={d.decided_date} displayFn={v => v || "Not set"}
             onSave={nv => onPatchDecision("decided_date", nv)} />
         </span>
       </div>
@@ -720,7 +727,7 @@ function VerdictTab({ d, onPatchDecision, refresh, setModal }) {
           <div key={f.field} className="pe-field">
             <div className="pe-field-label">{f.label}</div>
             <div className="pe-field-value">
-              <Editable value={d[f.field]} multiline displayFn={f.bullets ? (v => bulletList(v)) : null}
+              <Editable value={d[f.field]} multiline displayFn={v => bulletList(v)}
                 onSave={nv => onPatchDecision(f.field, nv)} />
             </div>
           </div>
@@ -730,76 +737,5 @@ function VerdictTab({ d, onPatchDecision, refresh, setModal }) {
   );
 }
 
-/* VerdictTable — one table, one ranking at a time: each criterion's sub score,
-   the match score they add up to (price left out), then the price ladder's
-   columns: all-in price with tax, what the step up from the best cheaper
-   option costs per match point, and whether it earned it (≤ step_cutoff).
-   Every column but the pick button sorts; a second click flips direction. */
-function VerdictTable({ d, winner, pick }) {
-  const [sort, setSort] = aUseState({ key: "match", dir: -1 });
-  const money = (v) => fmtMoney(v, d.currency);
-  const crits = d.criteria.filter(cr => cr.in_match);
-  const stepBy = Object.fromEntries((d.ladder || []).map(s => [s.candidate_id, s]));
-  const scoreBy = {};
-  (d.candidate_scores || []).forEach(s => { scoreBy[`${s.candidate_id}:${s.criterion_id}`] = s.score; });
-  const verdictOf = (s) => !s ? null : s.candidate_id === d.ladder_pick ? "★ ladder pick"
-    : s.vs_id == null ? "base" : s.accepted ? "worth it" : "not worth it";
-  const cols = [
-    { key: "name", label: "candidate", val: c => c.name.toLowerCase() },
-    ...crits.map(cr => ({ key: `cr${cr.id}`, label: cr.name.split(/[\s/]+/)[0], title: `${cr.name} · weight ${cr.weight ?? 3}`, num: true, sub: true,
-      val: c => scoreBy[`${c.id}:${cr.id}`] ?? null })),
-    { key: "match", label: "match /100", num: true, end: true, val: c => c.match_score },
-    { key: "price", label: "all-in", num: true, val: c => c.all_in_price },
-    { key: "step", label: "$ / point", num: true, title: `extra dollars per match point over the best cheaper option; worth it at ≤ ${money(d.step_cutoff)}`,
-      val: c => (stepBy[c.id] || {}).per_point ?? null },
-    { key: "verdict", label: "ladder", val: c => { const s = stepBy[c.id]; return !s ? null : s.candidate_id === d.ladder_pick ? 3 : s.accepted ? 2 : 1; } },
-  ];
-  const col = cols.find(x => x.key === sort.key) || cols[0];
-  // nulls sink in both directions: an unscored cell is missing, not low
-  const rows = [...d.candidates].sort((a, b) => {
-    const va = col.val(a), vb = col.val(b);
-    if (va == null || vb == null) return (va == null) - (vb == null);
-    return (va < vb ? -1 : va > vb ? 1 : 0) * sort.dir;
-  });
-  const flip = (k) => setSort(s => ({ key: k, dir: s.key === k ? -s.dir : (k === "name" || k === "price" || k === "step" ? 1 : -1) }));
-  const th = (x) => {
-    const on = sort.key === x.key;
-    return (
-      <th key={x.key} title={x.title} tabIndex={0}
-        className={`hub-sortable${x.num ? " numeric" : ""}${x.sub ? " vt-subh" : ""}${x.end ? " vt-end" : ""}${x.key === "name" ? " vt-name" : ""}${on ? " hub-sorted" : ""}`}
-        aria-sort={on ? (sort.dir > 0 ? "ascending" : "descending") : "none"}
-        onClick={() => flip(x.key)}
-        onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(x.key); } }}>
-        <span>{x.label}<span className="hub-sort-indicator">{on ? (sort.dir > 0 ? "▲" : "▼") : "↕"}</span></span>
-      </th>);
-  };
-  const stepText = (s) => !s || s.vs_id == null ? "—" : s.gain <= 0 ? "no gain" : money(s.per_point);
-  const stepTitle = (s) => !s || s.vs_id == null ? "cheapest scored option, the starting point"
-    : `${s.gain > 0 ? "+" : ""}${s.gain} match points for ${money(s.extra)} more than ${(d.candidates.find(x => x.id === s.vs_id) || {}).name}`;
-  return (
-    <div className="hub-scroll-table">
-      <table className="hub-table verdict-table">
-        <thead><tr>{cols.map(th)}<th aria-label="pick" /></tr></thead>
-        <tbody>
-          {rows.map(c => {
-            const s = stepBy[c.id], v = verdictOf(s);
-            return (
-              <tr key={c.id} className={`${winner && winner.id === c.id ? "chosen" : ""}${d.ladder_pick === c.id ? " is-lead" : ""}`}>
-                <td className="vt-name">{c.name}</td>
-                {crits.map(cr => <td key={cr.id} className="numeric vt-sub">{scoreBy[`${c.id}:${cr.id}`] ?? "·"}</td>)}
-                <td className="numeric vt-end">{c.match_score ?? "—"}</td>
-                <td className="numeric">{c.all_in_price != null ? money(c.all_in_price) : "—"}</td>
-                <td className="numeric vt-step" title={stepTitle(s)}>{stepText(s)}</td>
-                <td className={`vt-verdict${s && !s.accepted ? " ladder-no" : ""}`}>{v || "—"}</td>
-                <td>{winner && winner.id === c.id
-                  ? <span className="verdict-tag">★ chosen</span>
-                  : <button type="button" className="icon-btn" onClick={() => pick(c.id)}>pick</button>}</td>
-              </tr>);
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-Object.assign(window, { DecisionArena, ProConPill, OwnedItem });
+Object.assign(U, { ResearchNull, ProConPill, DefineTab, CandidatesSection, VerdictTab });
+})();

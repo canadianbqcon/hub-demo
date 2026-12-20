@@ -37,7 +37,7 @@
 
    ponytail: one cache, one fetch handler, no library. Bump CACHE to force a purge.
 */
-const CACHE = "hub-v1";
+const CACHE = "hub-v2";
 const SLOW_MS = 6000;
 
 // The pages send `Vary: Cookie`, and a plain match refuses a copy whose cookie
@@ -56,7 +56,7 @@ self.addEventListener("activate", (e) => {
       // mail and bell lists kept before /mail/ and /notify/ were exempted come out too
       .then(() => caches.open(CACHE))
       .then((c) => c.keys().then((reqs) => Promise.all(
-        reqs.filter((r) => /^\/(mail|notify)\//.test(new URL(r.url).pathname)).map((r) => c.delete(r))
+        reqs.filter((r) => /^\/(mail|notify|console)\//.test(new URL(r.url).pathname)).map((r) => c.delete(r))
       )))
       .then(() => self.clients.claim())
   );
@@ -72,7 +72,8 @@ self.addEventListener("fetch", (e) => {
   // Mail is private and only useful live, so none of it lands in the phone's Cache Storage.
   // The bell's list is live state too: a cached copy would show read rows as unread and hide
   // the "unavailable" state its fail-open rule depends on.
-  if (/^\/(mail|notify)\//.test(new URL(req.url).pathname)) return;
+  // The Console's tab list, permission cards and conversation log are live state too.
+  if (/^\/(mail|notify|console)\//.test(new URL(req.url).pathname)) return;
 
   const patient = new URL(req.url).pathname.startsWith("/api/");
   const net = fetch(req).then((resp) => {
@@ -96,7 +97,7 @@ self.addEventListener("fetch", (e) => {
   // A foreign server's redirect keeps the referrer of the frame's first request, so this
   // relies on the Viewer's iframe sending none (referrerPolicy="no-referrer" in viewer.jsx).
   if (["iframe", "frame", "object", "embed"].includes(req.destination)
-      && !(req.referrer || "").startsWith(self.location.origin + "/")) {
+      && !(req.referrer || "").startsWith(`${self.location.origin}/`)) {
     e.respondWith(net);
     return;
   }

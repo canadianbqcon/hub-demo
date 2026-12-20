@@ -4,23 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" type="image/png" href="/static/assets/favicon.png" />
-  <script>
-    (function () {
-      var r = document.documentElement;
-      try {
-        var t = localStorage.getItem("hub.theme");
-        if (t === "glass") t = "liquid";
-        r.setAttribute("data-theme", (["cobalt","liquid"].indexOf(t) >= 0) ? t : "liquid");
-        if (t === "liquid") r.setAttribute("data-glass", localStorage.getItem("hub.glass") === "solid" ? "solid" : "frost");
-        var SK = "hub.surface"; /* "hub.surface" home/login · "hub:surface" jobs */
-        var s = localStorage.getItem(SK);
-        if (s !== "light" && s !== "dark") {
-          s = (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
-        }
-        r.setAttribute("data-surface", s);
-      } catch (e) { r.setAttribute("data-theme", "liquid"); r.setAttribute("data-surface", "dark"); }
-    })();
-  </script>
+  <script src="/static/js/hub-boot.js?v=1"></script>
   <title>HUB · home</title>
   <!-- webfonts: one same-origin, render-blocking stylesheet carrying BOTH themes'
        faces. Replaces the Google Fonts <link> this head used to inject from JS:
@@ -56,14 +40,15 @@
   <!-- home.css split into four 2026-07-29; they cascade as one sheet, so this order
        is load-bearing and must stay base → panels → layout → day. -->
   <link rel="stylesheet" href="/static/css/home/base.css?v=58">
-  <link rel="stylesheet" href="/static/css/home/panels.css?v=62">
-  <link rel="stylesheet" href="/static/css/home/layout.css?v=60">
-  <link rel="stylesheet" href="/static/css/home/day.css?v=75">
+  <link rel="stylesheet" href="/static/css/home/panels.css?v=71">
+  <link rel="stylesheet" href="/static/css/home/layout.css?v=63">
+  <link rel="stylesheet" href="/static/css/home/day.css?v=76">
+  <link rel="stylesheet" href="/static/css/home/hero.css?v=25">
   <link rel="stylesheet" href="/static/css/base.css?v=6">
   <link rel="stylesheet" href="/static/css/components.css?v=5">
   <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
-  <link rel="stylesheet" href="/static/css/themes/liquid.css?v=10">
-  <script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=42"></script>
+  <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
+  <script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script>
 </head>
 <body class="home">
   <div id="root"></div>
@@ -95,7 +80,7 @@
        the browser used to run (hub/jsx_build.py), cached on the source file's mtime.
        Still no build step: edit the .jsx, refresh, it is live. -->
 
-  <script src="/static/js/briefing.logic.js?v=9"></script>
+  <script src="/static/js/briefing.logic.js?v=11"></script>
 
   <!-- components — order matters: chrome first (Topbar and StatusStrip come from topbar.jsx), App last -->
   <!-- defer, and it matters: these used to be type="text/babel", which meant
@@ -111,13 +96,15 @@
        again into four the same day: each is its own Babel scope, so the order
        here matters and every shared name is handed over via window. -->
   <script defer src="/jsx/static/js/today-weather.jsx?v=4"></script>
-  <script defer src="/jsx/static/js/today-day.jsx?v=19"></script>
-  <script defer src="/jsx/static/js/today-parts.jsx?v=4"></script>
-  <script defer src="/jsx/static/js/today.jsx?v=21"></script>
+  <script defer src="/jsx/static/js/today-day.jsx?v=21"></script>
+  <script defer src="/jsx/static/js/today-parts.jsx?v=5"></script>
+  <script defer src="/jsx/static/js/charts.jsx"></script>
+  <script defer src="/jsx/static/js/today.jsx?v=25"></script>
   <script defer src="/jsx/static/js/Schedule.jsx?v=12"></script>
   <script defer src="/jsx/static/js/CreditCards.jsx?v=2"></script>
   <script defer src="/jsx/static/js/Subscriptions.jsx?v=2"></script>
-  <script defer src="/jsx/static/js/Tasks.jsx?v=6"></script>
-  <script defer src="/jsx/static/js/App.jsx?v=34"></script>
+  <script defer src="/jsx/static/js/Tasks.jsx?v=13"></script>
+  <script defer src="/jsx/static/js/today-hero.jsx?v=26"></script>
+  <script defer src="/jsx/static/js/App.jsx?v=39"></script>
 </body>
 </html>

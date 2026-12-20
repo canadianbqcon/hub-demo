@@ -1,0 +1,49 @@
+{
+ "id": "wall-breaker-squad",
+ "dataId": 4000197,
+ "name": "Wall Breaker Squad",
+ "base": "home",
+ "category": "troop",
+ "provisional": "cdn",
+ "levels": [
+  {
+   "level": 1,
+   "researchCost": 0,
+   "researchCostResource": "Elixir",
+   "researchTime": {
+    "days": 0,
+    "hours": 0,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "squadBarracksLevelRequired": 3,
+   "townHallRequired": 10
+  },
+  {
+   "level": 2,
+   "researchCost": 23000000,
+   "researchCostResource": "Elixir",
+   "researchTime": {
+    "days": 10,
+    "hours": 12,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "laboratoryRequired": 17,
+   "townHallRequired": 19
+  },
+  {
+   "level": 3,
+   "researchCost": 30500000,
+   "researchCostResource": "Elixir",
+   "researchTime": {
+    "days": 14,
+    "hours": 0,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "laboratoryRequired": 17,
+   "townHallRequired": 19
+  }
+ ]
+}

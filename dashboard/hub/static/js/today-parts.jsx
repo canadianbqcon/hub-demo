@@ -111,32 +111,5 @@ function DueRow({ label, done, pill, onToggle }) {
   );
 }
 
-/* One packed card (due/bring/leave/prep/note). Top-level so its identity is
-   stable across TodayBriefing re-renders; a nested definition would remount
-   every tick. Renders nothing when its list is empty, unless it has a `placeholder`:
-   then the card stays and says so. The `alert` flag flips the accent bar + badge to
-   the alert color (used by `due` when overdue). */
-function Card({ name, count, badge = count, alert, placeholder, after, children }) {
-  if (!count && !placeholder) return null;
-  return (
-    <div className={`tb-card${alert ? " tb-card-alert" : ""}`}>
-      <div className="tb-card-h">
-        <span className="tb-card-name">{name}</span>
-        {badge ? <span className="tb-card-badge">{badge}</span> : null}
-      </div>
-      <div className="tb-card-b">{count ? children : <div className="gt-none">{placeholder}</div>}{after}</div>
-    </div>
-  );
-}
-
-/* ---------------- Today zone (permanent) ----------------
-   The today-briefing, promoted from the old collapsible AlwaysSeeTab drawer to a
-   permanent zone: a full-width header (TodayHeader) plus a soft-accent cap atop
-   each of the 3 body columns (TodayCalendarCap / the glance box / TodayPrepCap) that
-   flows continuously into the column content below. computeTodayView derives
-   everything once (pure, cheap); App calls it each tick and hands slices to the
-   four pieces, so no state is shared across them. Reuses briefing.logic.js
-   (selectDueItems / aggregateLabels / dayOffset / addDays) unchanged. */
-
 Object.assign(window, { mergedBring, unionLabels, mergedBringWithSnapshot, todayBriefingSummary,
-                        CheckItem, DueRow, Card });
+                        CheckItem, DueRow });

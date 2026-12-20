@@ -24,10 +24,12 @@ look like harmless simplifications if you don't know the history:
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
+
 
 _HUB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # theme-switch.js is a CSS source, not a script we happen to ship: it injects
@@ -43,7 +45,9 @@ SHARED = (
     "static/css/origins/tabbed-3-pane.css",
     "static/css/origins/entry-3-pane.css",
     "static/css/origins/tabbed-reader.css",
+    "static/css/origins/tabbed-hero-3-pane.css",
     "static/js/theme-switch.js",
+    "static/css/wb-drawer.css",  # the Workbench drawer, loaded on every page by topbar.jsx
 )
 
 # one scoped file per theme (THEMING-SPEC Rule 1); a blueprint's own version under a
@@ -98,7 +102,13 @@ def _read(rel: str) -> str:
 
 def classes_in(selector: str) -> set[str]:
     """Every class named anywhere in a selector, across all its comma-separated parts."""
-    return set(_CLASS.findall(selector))
+    return set(_findall(selector))
+
+
+# maxsize bounds it; a selector is a short string and the shared layer has well under 4096.
+@functools.lru_cache(maxsize=4096)
+def _findall(selector: str) -> tuple[str, ...]:
+    return tuple(_CLASS.findall(selector))
 
 
 _COMBINATOR = re.compile(r"[\s>+~]+")
@@ -164,17 +174,42 @@ def _at_rules(css: str) -> dict[int, str]:
     return out
 
 
+_RULES: dict[str, tuple[tuple, tuple[Rule, ...]]] = {}
+
+
+def _parse(rel: str) -> tuple[Rule, ...]:
+    out: list[Rule] = []
+    css = _read(rel)
+    at = _at_rules(css)
+    for m in _RULE.finditer(css):
+        sel = " ".join(m.group(1).split())
+        if not sel or sel.startswith("@"):
+            continue
+        out.append(Rule(sel, m.group(2).strip(), at.get(m.end(1), ""), rel))
+    return tuple(out)
+
+
 def rules(source: str | None = None) -> list[Rule]:
-    """Every innermost rule in the shared layer (or in one named file)."""
+    """Every innermost rule in the shared layer (or in one named file).
+
+    Each file is parsed once per (mtime, size, inode); a hit hands out a new list of
+    the same immutable Rule tuples. An unreadable stamp skips the memo.
+    """
     out: list[Rule] = []
     for rel in ([source] if source else SHARED):
-        css = _read(rel)
-        at = _at_rules(css)
-        for m in _RULE.finditer(css):
-            sel = " ".join(m.group(1).split())
-            if not sel or sel.startswith("@"):
-                continue
-            out.append(Rule(sel, m.group(2).strip(), at.get(m.end(1), ""), rel))
+        try:  # a CSS/JS file has no -wal, so one stat is its stamp (db_stamp would stat a second, absent file)
+            st = os.stat(os.path.join(_HUB, rel))
+            stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+        except OSError:
+            stamp = None
+        hit = _RULES.get(rel)
+        if stamp is not None and hit and hit[0] == stamp:
+            out.extend(hit[1])
+            continue
+        parsed = _parse(rel)
+        if stamp is not None:
+            _RULES[rel] = (stamp, parsed)
+        out.extend(parsed)
     return out
 
 
@@ -231,13 +266,13 @@ def module_stylesheets() -> list[str]:
 def _list_dir(path: str) -> tuple[list[str], list[str]]:
     """(css files as hub-relative paths, subdirs worth descending) for one directory.
 
-    vendor/, themes/, caches and dot-dirs are never descended: none hold governed CSS.
+    vendor/, node_modules/, themes/, caches and dot-dirs are never descended: none hold governed CSS.
     """
     files, subdirs = [], []
     with os.scandir(path) as it:
         for e in it:
             if e.is_dir():
-                if (not e.is_symlink() and e.name not in ("vendor", "themes", "__pycache__")
+                if (not e.is_symlink() and e.name not in ("vendor", "themes", "__pycache__", "node_modules")
                         and not e.name.startswith(".")):
                     subdirs.append(e.path)
             elif e.name.endswith(".css"):

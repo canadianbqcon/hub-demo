@@ -12,9 +12,11 @@ Run: `python3 test_prep_day.py`.
 from __future__ import annotations
 
 import sqlite3
+import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # dashboard/, for sqlite_helpers
 import db as prep  # the module under test (run from its own folder)
 
 _SCHEMA = """

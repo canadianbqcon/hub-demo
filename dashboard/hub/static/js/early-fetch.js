@@ -14,10 +14,13 @@
 // ponytail: learns the list from the last load instead of a per-page manifest,
 // so no list drifts out of step with the pages. Ceiling: a URL that changes
 // every load is replayed once for nothing; add an exclusion if one ever does.
-(function () {
+(() => {
   if (!window.fetch || !window.Promise || window.__hubEarly) return;
   window.__hubEarly = true;
-  var KEY = "hub-early:" + location.pathname + location.search;
+  // the hash too: a tabbed page (/finances/#earnings) asks for different data per tab, so a
+  // path-only key replayed Overview's reads into an Earnings load. ponytail: one list per hash
+  // seen; a hash that changes every load (an anchor id) leaves a stale key of at most 8 URLs
+  var KEY = `hub-early:${location.pathname}${location.search}${location.hash || ""}`;
   var MAX = 8;              // replays per page, so a chatty page cannot fan out
   var LEARN_MS = 15000;     // only fetches made this soon after load are "load" fetches
   var ADOPT_MS = 6000;      // a replay unclaimed by then is not this load's request
@@ -28,20 +31,20 @@
   var wrote = false;
 
   function sameOriginPath(input) {
-    var raw = typeof input === "string" ? input : input && input.url;
+    var raw = typeof input === "string" ? input : input?.url;
     if (!raw) return null;
     try {
       // baseURI, not location: Forge pages set <base href="/forge/"> and fetch
       // "api/stats" from /forge/c/X/role/build, so location learned a URL that 404s
-      var u = new URL(raw, document.baseURI || location.href);
+      const u = new URL(raw, document.baseURI || location.href);
       if (u.origin !== location.origin || u.pathname.indexOf("/api/") < 0) return null;
       return u.pathname + u.search;
-    } catch (e) { return null; }
+    } catch { return null; }
   }
 
   function plainGet(input, init) {
-    var method = (init && init.method) || (typeof input === "object" && input.method) || "GET";
-    return method.toUpperCase() === "GET" && !(init && init.body);
+    var method = (init?.method) || (typeof input === "object" && input.method) || "GET";
+    return method.toUpperCase() === "GET" && !(init?.body);
   }
 
   function remember(path, resp) {
@@ -49,7 +52,7 @@
     var ctype = (resp.headers.get("Content-Type") || "").split(";")[0];
     if (!resp.ok || ctype !== "application/json") return;
     learned.push(path);
-    try { localStorage[KEY] = JSON.stringify(learned); } catch (e) {}
+    try { localStorage[KEY] = JSON.stringify(learned); } catch {}
   }
 
   var list = [];
@@ -58,11 +61,9 @@
   try {
     list = JSON.parse(localStorage[KEY] || "[]").slice(0, MAX);
     localStorage.removeItem(KEY);
-  } catch (e) {}
-  list.filter(function (p) {
-    return typeof p === "string" && p.charAt(0) === "/" && p.charAt(1) !== "/";
-  }).forEach(function (path) {
-    inflight[path] = native(path, { credentials: "same-origin" }).catch(function () { return null; });
+  } catch {}
+  list.filter((p) => typeof p === "string" && p.charAt(0) === "/" && p.charAt(1) !== "/").forEach((path) => {
+    inflight[path] = native(path, { credentials: "same-origin" }).catch(() => null);
   });
 
   // A 409 carrying {wheel, error} means this machine lacks the wheel (wheel/routes.py):
@@ -79,22 +80,30 @@
     el.setAttribute("role", "alert");
     el.textContent = text;
     document.body.appendChild(el);
-    toastTimer = setTimeout(function () { el.remove(); }, 6000);
+    toastTimer = setTimeout(() => { el.remove(); }, 6000);
+  }
+  // A save that waits (header X-Hub-Waiting, wheel/offline.py) says where it is; names from the wheel state.
+  function waitToast() {
+    var s = window.hubWheel && window.hubWheel.state;
+    var me = s && s.me_label ? "this " + s.me_label : "this machine";
+    var holder = s && s.holder_label ? "the " + s.holder_label : "the machine with the wheel";
+    wheelToast("Saved on " + me + ". It goes to " + holder + " when it is reachable.");
   }
   function watch409(p) {
-    return p.then(function (r) {
+    return p.then((r) => {
+      if (r && r.ok && r.headers && r.headers.get("X-Hub-Waiting")) waitToast();
       if (r && r.status === 409) {
         try {
-          r.clone().json().then(function (b) {
-            if (b && b.wheel && typeof b.error === "string") wheelToast(b.error);
-          }).catch(function () {});
-        } catch (e) {}
+          r.clone().json().then((b) => {
+            if (b?.wheel && typeof b.error === "string") wheelToast(b.error);
+          }).catch(() => {});
+        } catch {}
       }
       return r;
     });
   }
 
-  window.fetch = function (input, init) {
+  window.fetch = (input, init) => {
     var get = plainGet(input, init);
     // A write means any later read must see it, so a replay still waiting would
     // be an answer from before the edit. Same for one claimed long after load.
@@ -104,12 +113,12 @@
     if (!get || Date.now() - t0 > ADOPT_MS) inflight = {};
     var path = get && sameOriginPath(input);
     // A background write (header X-Hub-Background) refused for the wheel stays quiet: nobody pressed save.
-    if (!path) return init && init.headers && init.headers["X-Hub-Background"] ? native(input, init) : watch409(native(input, init));
+    if (!path) return init?.headers?.["X-Hub-Background"] ? native(input, init) : watch409(native(input, init));
     var early = inflight[path];
     delete inflight[path];
     var p = early
-      ? early.then(function (r) { return r || native(input, init); })
+      ? early.then((r) => r || native(input, init))
       : native(input, init);
-    return watch409(p.then(function (r) { remember(path, r); return r; }));
+    return watch409(p.then((r) => { remember(path, r); return r; }));
   };
 })();

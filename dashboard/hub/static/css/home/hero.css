@@ -1,0 +1,371 @@
+/* Home today hero (static/js/today-hero.jsx): the Split screen layout picked on Workbench
+   2026-12-09, from data/workbench/options/home-hero/assets/hero.css with the other options and
+   the sky dropped. Spacing from --s-* only (2..32px). Full-bleed: no card fill, radius or side
+   margin. On desktop today-hero.jsx sets the hero's height to the first screen exactly (top to
+   16px above the status strip); the day grid is the one part that stretches; when content
+   would pass the bottom it steps .hx[data-hx-d] 1..5 and the rules at the end change forms
+   (gaps, list columns, compact weather, hour height). Nothing clamps, scrolls inside or hides
+   behind a count. */
+
+/* ---- shell: the hero spans the window; the modules keep their 1680px column ---- */
+@media (min-width: 641px) {
+  .lh-main.hx-main { max-width: none; margin-top: 0; padding-left: 0; padding-right: 0; }
+  .lh-main.hx-main > :not(.lp-hero) { box-sizing: border-box; width: 100%; max-width: 1680px; margin-inline: auto; padding-inline: var(--s-6); }
+}
+.lh-main.hx-main .lp-hero, [data-theme="liquid"] .lh-main.hx-main .lp-hero {
+  position: relative; isolation: isolate; box-sizing: border-box; display: flex; flex-direction: column;
+  --hx-pb: var(--s-4); padding: var(--s-6) var(--s-7) var(--hx-pb);
+  background: none; border: 0; border-radius: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.hx { --hx-hmin: 24px; --hx-gut: 52px; --hx-ax0: 48px; flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--s-6); }
+.hx > :not(.hx-pop) { position: relative; z-index: 1; }
+
+/* ---- a detail view over the hero (alerts, route steps, other routes); never in the flow ---- */
+/* .hx is not positioned: this view places against the hero box (.lp-hero) */
+.hx-pop { position: absolute; z-index: 30; top: var(--s-6); right: var(--s-7); box-sizing: border-box; width: min(520px, calc(100% - 2 * var(--s-7))); max-height: calc(100% - var(--s-6) - var(--hx-pb)); overflow: auto;
+  display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4) var(--s-5);
+  border: 1px solid var(--line); border-radius: calc(var(--r) + 6px); color: var(--fg);
+  /* opaque: the elevated tone laid over the page ground, so nothing behind shows through */
+  background: linear-gradient(var(--bg-elev), var(--bg-elev)), var(--bg); box-shadow: 0 18px 48px rgb(0 0 0 / .45); }
+.hx-pop-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.hx-pop .gt-alert { margin: 0; padding-top: var(--s-3); border-top: 1px solid var(--line-soft); }
+.hx-pop .gt-alert:first-of-type { padding-top: 0; border-top: 0; }
+.hx-pop.is-wide { width: min(600px, calc(100% - 2 * var(--s-7))); }
+/* phone: the hero runs past the screen, so a pop pinned to its top would open out of view; Pop
+   portals it to <body> as a sheet over the screen's foot (above the pinned-pages bar, 1040) */
+.hx-pop.is-sheet, .hx-pop.is-sheet.is-wide { position: fixed; z-index: 1050; top: auto; left: var(--s-4); right: var(--s-4); bottom: var(--s-7); width: auto; max-height: 70vh; }
+/* by the hour: two columns of twelve, a key row over each */
+.hx-wday { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--rows), auto); grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s-6); font-size: var(--fs-footnote); }
+.hx-wday > li { display: grid; grid-template-columns: 40px 24px 40px 96px 40px; justify-content: start; align-items: center; gap: var(--s-2); min-height: 28px; border-top: 1px solid var(--line-soft); }
+.hx-wday > li.hx-wday-k { min-height: 0; padding-bottom: var(--s-1); border-top: 0; font-size: var(--fs-caption); color: var(--fg-dim); }
+.hx-wday .wxm { width: 24px; height: 24px; }
+.hx-wday-h { color: var(--fg-dim); }
+.hx-wday-t { font-weight: 600; text-align: right; }
+.hx-wday-r { color: var(--fg-dim); white-space: nowrap; }
+.hx-wday-r.is-wet { color: var(--hm-accent-ink, var(--accent)); }
+.hx-wday-u { color: var(--fg-dim); text-align: right; }
+.hx-wday > li.is-past { opacity: .5; }
+.hx-wday > li.is-now .hx-wday-h { color: var(--fg); font-weight: 600; }
+/* "by the hour" rides the condition line as a text link, so it adds no height */
+.hx-wnow-more { margin-left: var(--s-3); white-space: nowrap; }
+
+/* ---- alerts in the hero: one line per alert (its first clause), the whole text in the popover ---- */
+.hx .gt-alert-text { display: block; -webkit-line-clamp: none; overflow: visible; }
+
+/* ---- prep grouped under small heads instead of a source tag per row ---- */
+.hx-grp { display: block; }
+.hx-grp + .hx-grp { margin-top: var(--s-2); }
+.hx-sub { margin: 0; padding: var(--s-1) 0 var(--s-0-5); font-size: var(--fs-caption); font-weight: 600; color: var(--fg-dim); break-after: avoid; }
+.hx-rows.is-list { display: block; column-gap: var(--s-6); }
+.hx-rows.is-list .tb-li { break-inside: avoid; }
+.hx-rows.is-list .hx-quiet { break-inside: avoid; }
+/* in columns a group head spans them all, so every column starts on one line; no row dividers, which would start columns ragged */
+.hx-rows.is-list .hx-sub { column-span: all; }
+.hx-rows.is-list .tb-li + .tb-li { border-top: 0; }
+
+/* ---- head: weekday in display type, date, clock and week small ---- */
+.hx-head { display: grid; grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: "t n s" "c c c"; align-items: end; gap: var(--s-4) var(--s-7); }
+/* the weekday, the now readout and the strip share the first row, the conditions take the second;
+   900 to 1199px: weekday and strip, then now and conditions; under 900px one column */
+.hx-head > .hx-title { grid-area: t; }
+.hx-head > .hx-wnow { grid-area: n; }
+.hx-head > .hx-wcond { grid-area: c; }
+.hx-head > .hx-strip { grid-area: s; justify-self: end; width: min(100%, 600px); }
+
+.hx-e-day > .hx-head > .hx-strip { justify-self: stretch; width: auto; }
+.hx-title { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
+.hx-wd { margin: 0; font-family: var(--font-display); font-feature-settings: var(--feat-display); font-size: calc(var(--fs-large-title) * 1.4); line-height: 1; color: var(--fg); }
+.hx-date { display: flex; flex-wrap: wrap; gap: var(--s-3); font-size: var(--fs-footnote); color: var(--fg-dim); }
+.hx-clock { color: var(--fg); font-weight: 600; }
+.hx-strip { min-width: 0; }
+.hx-strip .week-strip { margin: 0; }
+
+/* ---- shared parts ---- */
+.hx-part { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.hx-h { display: flex; align-items: baseline; gap: var(--s-2); margin: 0; font-size: var(--fs-subhead); font-weight: 600; color: var(--fg); }
+.hx-n { font-size: var(--fs-footnote); font-weight: 400; color: var(--fg-dim); }
+.hx-n.is-alert { color: var(--hm-alert-ink, var(--alert)); font-weight: 600; }
+.hx-k { color: var(--fg-dim); font-weight: 600; margin-right: var(--s-1-5); }
+.hx-quiet { font-size: var(--fs-footnote); color: var(--fg-dim); padding: var(--s-1) 0; margin: 0; }
+.hx-rows { display: flex; flex-direction: column; min-width: 0; }
+.hx .tb-check { --mk: 16px; border-radius: var(--r-1, 4px); }
+.hx .tb-check-text { white-space: normal; }
+/* coming up: a dated row under to do; one with a description opens in place */
+.hx-soon { break-inside: avoid; }
+.hx-soon > .hx-soon-li { cursor: pointer; list-style: none; }
+.hx-soon > .hx-soon-li::-webkit-details-marker { display: none; }
+.hx-soon-d, .hx-soon-desc { font-size: var(--fs-footnote); color: var(--fg-dim); }
+.hx-soon-d { flex: none; }
+.hx-soon-desc { padding: 0 0 var(--s-2) var(--s-4); white-space: pre-line; overflow-wrap: anywhere; }
+/* coming up rides the to-do heading row, right side: it costs no row of its own */
+.hx-part-head { display: flex; align-items: baseline; gap: var(--s-3); min-width: 0; }
+.hx-part-head > .hx-h { flex: none; }
+.hx-soon-line { flex: 1 1 auto; display: flex; align-items: baseline; justify-content: flex-end; gap: var(--s-2); min-width: 0; }
+.hx-soon-list { display: flex; flex-direction: column; }
+.hx-soon-line .hx-sub { flex: none; padding: 0; }
+.hx-soon-n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-footnote); }
+.hx .hx-soon-line .hub-btn.hx-sub-more { flex: none; align-self: center; height: 22px; min-height: 0; padding: 0 var(--s-2); margin-left: auto; font-size: var(--fs-caption); }
+.hx-daytools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); min-width: 0; }
+.hx-chip { font: inherit; font-size: var(--fs-footnote); color: var(--fg); cursor: pointer; padding: var(--s-0-5) var(--s-2-5); border: 0; border-radius: var(--r-pill); background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.hx-chip.tinted { background: var(--ev-c); color: var(--ev-ink, #fff); font-weight: 600; }
+.hx-chip.is-label { cursor: default; }
+/* a to-do's overdue / today badge is the shared pill, pushed to the row's right edge */
+.tb-check-li > .hub-pill { flex: none; margin-left: auto; align-self: center; }
+.hx-chip.done { text-decoration: line-through; opacity: .7; }
+.hx-add { margin-left: auto; }
+
+/* ---- the day as a calendar ---- */
+/* the day grid is the slack absorber: it takes whatever height is left, never less than --hx-hmin per hour */
+.hx-tl { position: relative; display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
+.hx-tl-box { position: relative; flex: 1; min-height: calc(var(--hrs) * var(--hx-hmin) + var(--s-4)); }
+
+.hx-tl-in { position: absolute; inset: var(--s-2) 0; }
+
+.hx-hr { position: absolute; left: 0; right: 0; height: 0; pointer-events: none; }
+.hx-hr::after { content: ""; position: absolute; left: calc(var(--hx-gut) - var(--s-1)); right: 0; top: 0; height: 1px; background: var(--line-soft); }
+.hx-hr-l { position: absolute; left: 0; top: -8px; width: calc(var(--hx-gut) - var(--s-3)); line-height: 16px; text-align: right; font-size: var(--fs-caption); font-weight: 600; color: var(--fg-dim); }
+
+/* the past hours' tint has no edge of its own: it thins out toward the grid's sides, so it never reads as a box laid on the ground */
+.hx-gone { position: absolute; left: var(--hx-gut); right: 0; top: 0; pointer-events: none; background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--fg) 5%, transparent));
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
+
+.hx-travel { position: absolute; box-sizing: border-box; display: flex; align-items: flex-end; overflow: hidden; padding: var(--s-1) var(--s-2); border-radius: var(--r) var(--r) 0 0; background: color-mix(in srgb, var(--accent) 16%, transparent); font-size: var(--fs-caption); font-weight: 600; color: var(--fg-dim); }
+
+.hx-travel span { white-space: nowrap; }
+
+.hx-blk { position: absolute; box-sizing: border-box; overflow: hidden; z-index: 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-0-5);
+  padding: var(--s-1-5) var(--s-2-5); border: 0; border-radius: var(--r); text-align: left; font: inherit; color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 12%, var(--bg-elev)); }
+.hx-blk > * { flex: none; max-width: 100%; }
+.hx-blk-t, .hx-blk-p, .hx-blk-wx { white-space: nowrap; }
+.hx-blk.tinted { background: var(--ev-c); color: var(--ev-ink, #fff); }
+.hx-blk.is-act { cursor: pointer; }
+.hx-blk.is-act:hover { filter: brightness(1.08); }
+.hx-blk.is-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hx-blk.done .hx-blk-n { text-decoration: line-through; opacity: .7; }
+.hx-blk.is-task { border: 1.5px dashed color-mix(in srgb, currentColor 45%, transparent); }
+a.hx-blk-p { color: inherit; text-decoration: none; }
+/* pencil: top right, shown on hover or focus; 24px hit area over an 18px box so a short block's corner is not clipped */
+.hx-blk-edit { position: absolute; top: var(--s-0-5); right: var(--s-0-5); z-index: 2; display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--r); background: none; color: inherit; cursor: pointer; opacity: 0; }
+.hx-blk-edit::after { content: ""; position: absolute; inset: -3px; }
+.hx-blk:hover .hx-blk-edit, .hx-blk-edit:focus-visible { opacity: .85; }
+.hx-blk-edit:hover { opacity: 1; }
+@media (hover: none) { .hx-blk-edit { opacity: .85; } .hx-blk-edit::after { inset: -13px; } } /* touch: always shown, 44px target */
+.hx-blk.is-past { opacity: .45; }
+.hx-blk.is-live { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--ev-c, var(--accent)); }
+.hx-blk-t { font-size: var(--fs-caption); font-weight: 600; opacity: .88; }
+.hx-blk-n { font-size: var(--fs-subhead); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.hx-blk-p { font-size: var(--fs-footnote); opacity: .85; }
+.hx-blk-wx { display: flex; align-items: center; gap: var(--s-1); font-size: var(--fs-footnote); font-weight: 600; }
+.hx-blk-wx .wxm { width: 28px; height: 28px; margin: -6px -2px -6px -6px; }
+.hx-blk.t-l .hx-blk-n { font-size: var(--fs-title); }
+.hx-blk.t-xs { flex-direction: row; align-items: center; gap: var(--s-2); padding: 0 var(--s-2); }
+.hx-blk.t-xs .hx-blk-n { font-size: var(--fs-footnote); white-space: nowrap; }
+.hx-blk.t-s { justify-content: center; gap: 0; }
+
+.hx-leaveln { position: absolute; left: var(--hx-gut); right: 0; height: 0; z-index: 2; pointer-events: none; }
+.hx-leaveln::after { content: ""; position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: var(--accent); }
+.hx-leaveln span { position: absolute; z-index: 1; right: var(--s-1); top: -9px; padding: 0 var(--s-1-5); line-height: 18px; border-radius: var(--r-pill); font-size: var(--fs-caption); font-weight: 700; color: var(--bg); background: var(--accent); white-space: nowrap; }
+[data-surface="light"] .hx-leaveln span { background: var(--accent-dim); }
+
+.hx-nowln { position: absolute; left: calc(var(--hx-gut) - var(--s-2)); right: 0; height: 0; z-index: 3; pointer-events: none; }
+.hx-nowln::after { content: ""; position: absolute; left: var(--s-2); right: 0; top: -1px; height: 2px; background: var(--alert); }
+.hx-nowln span { position: absolute; right: 100%; top: -9px; padding: 0 var(--s-1-5); line-height: 18px; border-radius: var(--r-pill); font-size: var(--fs-caption); font-weight: 700; color: var(--gl-on-alert, #fff); background: var(--gl-alert-bg, var(--alert-dim)); white-space: nowrap; }
+
+.hx-tl-empty { position: absolute; left: var(--hx-gut); right: 0; bottom: var(--s-4); z-index: 2; text-align: center; font-size: var(--fs-footnote); color: var(--fg-dim); }
+
+/* ---- the next event's detail ---- */
+.hx-next-ev, .hx-nextup { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+/* the transit block: four rows, each on one baseline (pick note point 3) */
+/* a row too long for its column wraps whole items onto a second line, never squeezes one item */
+.hx-tr-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); min-width: 0; }
+.hx-tr-ev > * { min-width: 0; }
+.hx-ne-t { flex: none; font-family: var(--font-display); font-feature-settings: var(--feat-display), var(--feat-tnum); font-size: var(--fs-title); line-height: 1.2; color: var(--fg); }
+.hx-ne-n { flex: none; font: inherit; font-size: var(--fs-title); font-weight: 600; line-height: 1.2; color: var(--fg); background: none; border: 0; padding: 0; text-align: left; }
+button.hx-ne-n { cursor: pointer; }
+.hx-ne-p { flex: 0 1 auto; font-size: var(--fs-footnote); color: var(--fg-dim); text-decoration: none; }
+.hx-ne-c { flex: none; margin-left: auto; font-size: var(--fs-footnote); font-weight: 600; color: var(--hm-accent-ink, var(--accent)); white-space: nowrap; }
+.hx-tr-leave { padding: var(--s-2) 0; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
+.hx-leave-k { flex: none; font-size: var(--fs-footnote); font-weight: 600; color: var(--hm-accent-ink, var(--accent)); }
+.hx-leave-v { flex: none; font-family: var(--font-display); font-size: var(--fs-title); line-height: 1.2; color: var(--fg); }
+.hx-leave-legs { display: inline-flex; align-items: baseline; gap: var(--s-1); }
+.hx-leave-legs .gt-leg-walk { align-items: baseline; }
+.hx-leave-legs .gt-leg-walk svg { align-self: center; }
+.hx-leave-d { flex: none; margin-left: auto; font-size: var(--fs-footnote); color: var(--fg-dim); white-space: nowrap; }
+.hx-tr-alert { box-sizing: border-box; width: 100%; font: inherit; font-size: var(--fs-footnote); text-align: left; color: var(--fg); background: none; border: 0; padding: 0; cursor: pointer; gap: var(--s-2); --row-line: 1lh; align-items: flex-start; }
+.hx-tr-alert:hover { background: var(--bg-hover); }
+.hx-tr-alert:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r); }
+.hx-tr-alert .gt-line, .hx-tr-ok .gt-line { flex: none; }
+.hx-tr-alert .gt-line { margin-top: calc((var(--row-line) - 18px) / 2); }
+.hx-tr-ok { font-size: var(--fs-footnote); color: var(--fg-dim); gap: var(--s-2); }
+.hx-tr-bullets { display: inline-flex; align-items: baseline; gap: var(--s-1); }
+.hx-tr-acts { align-items: center; gap: var(--s-2); }
+.hx-tr-acts > * { flex: none; }
+/* same box as the ride links beside them (gt-btn), filled instead of outlined */
+.hx .hx-tr-acts :is(.hub-btn, .gt-btn) { box-sizing: border-box; display: inline-flex; align-items: center; height: 32px; min-height: 0; padding: 0 var(--s-2-5); border-radius: var(--r); font-size: var(--fs-footnote); }
+.hx .hx-tr-acts .hub-btn { border: 1.5px solid transparent; }
+.hx-tr-acts .gt-btns { margin-left: auto; flex-wrap: wrap; }
+.hx-ne-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s-0-5) var(--s-4); }
+.hx-ev-line { font-size: var(--fs-footnote); color: var(--fg); }
+/* the Hub's transit parts carry their own top margins; inside the hero the flex gap spaces them */
+.hx :is(.gt-alert, .gt-more, .gt-btns) { margin-top: 0; }
+.hx-nextup-li { display: grid; grid-template-columns: 92px 64px minmax(0, 1fr) auto; align-items: baseline; gap: var(--s-3); font: inherit; font-size: var(--fs-subhead); text-align: left; background: none; border: 0; padding: var(--s-1) 0; cursor: pointer; color: var(--fg); }
+.hx-nextup-d, .hx-nextup-t, .hx-nextup-p { color: var(--fg-dim); font-size: var(--fs-footnote); }
+.hx-nextup-n { font-weight: 600; }
+.hx-nextup-li:hover { background: var(--bg-hover); }
+
+/* ---- weather parts ---- */
+.hx-wnow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); min-width: 0; }
+.hx-wnow-hl > span { white-space: nowrap; }
+.hx-e-col { display: contents; }
+.hx-wnow-ic { width: 72px; height: 72px; flex: none; margin: 0 calc(var(--s-1) * -1); }
+.hx-wnow-t { font-family: var(--font-display); font-feature-settings: var(--feat-display), var(--feat-tnum); font-size: calc(var(--fs-large-title) * 1.4); line-height: 1; color: var(--fg); }
+.hx-wnow-side { display: flex; flex-direction: column; gap: var(--s-0-5); min-width: 0; }
+.hx-wnow-c { font-size: var(--fs-subhead); font-weight: 600; color: var(--fg); }
+.hx-wnow-hl { display: flex; gap: var(--s-2); font-size: var(--fs-footnote); color: var(--fg-dim); }
+.hx-wnow-p { font-size: var(--fs-footnote); color: var(--fg-dim); }
+.hx-wnow-p.is-wet { color: var(--hm-accent-ink, var(--accent)); font-weight: 600; }
+.hx-wnow.is-big .hx-wnow-ic { width: 112px; height: 112px; }
+.hx-wnow.is-big .hx-wnow-t { font-size: calc(var(--fs-large-title) * 2.4); }
+.hx-wcond { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); margin: 0; font-size: var(--fs-footnote); }
+.hx-wcond > div { display: flex; flex-direction: column; gap: 0; }
+.hx-wcond dt { color: var(--fg-dim); font-size: var(--fs-caption); }
+.hx-wcond dd { margin: 0; color: var(--fg); }
+.hx-wcond .is-trip dd { color: var(--hm-accent-ink, var(--accent)); font-weight: 600; }
+.hx-whrs { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+/* the strip sizes off its own column (the side, the weather column when split, the phone's
+   weather section). 12 cells of a 36px icon plus 11 gaps of 4px need 476px; under that it
+   runs as two rows of six. The desktop hero must fit the screen, so there the icons shrink
+   to their cell instead, down to 20px (284px of column), before the strip takes a second row */
+.hx-e-side, .hx-ph-wx, .hx[data-hx-split] .hx-e-col { container-type: inline-size; }
+.hx-whrs .wxm { width: 36px; max-width: 100%; height: auto; aspect-ratio: 1; }
+@container (width < 476px) { .hx-whrs { grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: var(--s-3); } }
+@media (width >= 900px) { @container (284px <= width < 476px) { .hx-whrs { grid-template-columns: repeat(12, minmax(0, 1fr)); row-gap: 0; } } }
+
+.hx-whrs li { display: flex; flex-direction: column; align-items: center; gap: 0; font-size: var(--fs-footnote); }
+.hx-whrs li.is-now .hx-whrs-h { color: var(--fg); font-weight: 700; }
+.hx-whrs-h { font-size: var(--fs-caption); color: var(--fg-dim); }
+.hx-whrs-t { color: var(--fg); font-weight: 600; }
+.hx-whrs-r { min-height: 14px; font-size: var(--fs-caption); color: var(--hm-accent-ink, var(--accent)); }
+.hx-wweek { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.hx-wweek-b { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: grid; grid-template-columns: 48px 32px 36px 32px minmax(60px, 1fr) 32px; align-items: center; gap: var(--s-2); padding: var(--s-0-5) 0; font-size: var(--fs-footnote); color: var(--fg); }
+.hx-wweek-b:hover { background: var(--bg-hover); }
+.hx-wweek-b:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r); }
+.hx-wweek .wxm { width: 30px; height: 30px; }
+/* white Meteocons clouds vanish on the light ground; a faint edge in light only */
+:root[data-surface="light"] :is(.hx, .hx-pop) .wxm { filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.22)) drop-shadow(0 1px 2px rgb(0 0 0 / 0.10)); }
+.hx-wweek-d { font-weight: 600; }
+.hx-wweek-r { font-size: var(--fs-caption); color: var(--hm-accent-ink, var(--accent)); }
+.hx-wweek-lo { color: var(--fg-dim); text-align: right; }
+.hx-wweek-bar { height: 4px; }
+.hx-wweek-hi { font-weight: 600; }
+
+/* ================= layouts (desktop, 900px and up) ================= */
+@media (width >= 900px) {
+  /* every body is one row the height of what is left under the head; the grid inside stretches */
+  .hx-e { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+
+  /* split screen: the day calendar alone on the left | now, the hours, the week, the next event, prep, to do on the right */
+  .hx-o-e { margin: calc(var(--s-6) * -1) calc(var(--s-7) * -1) calc(var(--hx-pb) * -1); }
+  .hx-e { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(380px, 1fr); }
+  .hx-e-day { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; min-height: 0; padding: var(--s-6) var(--s-7) var(--hx-pb); }
+  .hx-e-side { position: relative; isolation: isolate; display: flex; flex-direction: column; gap: var(--s-5); min-width: 0; min-height: 0; padding: var(--s-6) var(--s-7) var(--hx-pb); }
+  .hx-e-side > .hx-e-col > :is(.hx-wcond, .hx-whrs, .hx-wweek, .hx-part):not(:first-child) { padding-top: var(--s-4); border-top: 1px solid var(--line-soft); }
+  .hx-e-day > .hx-head { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "t s"; }
+  .hx-e-side > .hx-e-col > :is(.hx-next-ev, .hx-nextup) { padding-top: var(--s-4); border-top: 1px solid var(--line-soft); }
+}
+
+/* half window: the side column narrows */
+@media (900px <= width < 1200px) {
+  .hx-e { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+}
+
+/* ================= phone: natural height, his order ================= */
+@media (width < 900px) {
+  .hx { --hx-hmin: 40px; gap: var(--s-5); flex: none; }
+  .hx-tl { flex: none; }
+  .lh-main.hx-main .lp-hero, [data-theme="liquid"] .lh-main.hx-main .lp-hero { padding: var(--s-4) var(--s-4) var(--s-5); }
+  .hx-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "t" "n" "c" "s"; }
+  .hx-ph-day, .hx-ph-wx { display: flex; flex-direction: column; gap: var(--s-4); }
+  .hx-ph-wx { padding-top: var(--s-4); border-top: 1px solid var(--line-soft); }
+  .hx-wd { font-size: var(--fs-large-title); }
+  .hx-wnow.is-big .hx-wnow-ic { width: 80px; height: 80px; }
+  .hx-wnow.is-big .hx-wnow-t { font-size: calc(var(--fs-large-title) * 1.7); }
+
+  .hx-ne-checks { grid-template-columns: minmax(0, 1fr); }
+  .hx-nextup-li { grid-template-columns: 84px 56px minmax(0, 1fr); }
+  .hx-nextup-p { grid-column: 3; }
+}
+
+/* ================= density steps (desktop): hero.js raises the step one at a time while
+   anything would pass the hero's bottom, and writes every step reached into data-hx-d
+   ("1 2 3"), so a rule for step n matches [data-hx-d~="n"] at n and above. Each step changes
+   forms, never cuts. ================= */
+@media (width >= 900px) {
+  /* d1: tighter gaps; prep and to-do lists flow into two columns where the column has room */
+  .hx[data-hx-d~="1"] { gap: var(--s-4); }
+  .hx[data-hx-d~="1"] .hx-e-side { gap: var(--s-3); }
+
+  .hx[data-hx-d~="1"] .hx-e-side > .hx-e-col > :is(.hx-wcond, .hx-whrs, .hx-wweek, .hx-part):not(:first-child) { padding-top: var(--s-3); }
+  .hx[data-hx-d~="1"] .hx-rows.is-list { columns: 2 210px; }
+  /* prep rows are short labels, so they split into two columns sooner than the to-dos with their pills */
+  .hx[data-hx-d~="1"] .hx-prep .hx-rows.is-list { columns: 2 150px; }
+
+  /* d2: compact weather: small hour icons, conditions at caption size */
+  .hx[data-hx-d~="2"] .hx-whrs .wxm { width: 24px; height: 24px; }
+
+  .hx[data-hx-d~="2"] .hx-wcond { gap: var(--s-1) var(--s-4); }
+  .hx[data-hx-d~="2"] .hx-wcond dd { font-size: var(--fs-caption); }
+  .hx[data-hx-d~="2"] .hx-wnow-ic { width: 56px; height: 56px; }
+  .hx[data-hx-d~="2"] .hx-wnow.is-big .hx-wnow-ic { width: 84px; height: 84px; }
+  .hx[data-hx-d~="2"] .hx-wnow.is-big .hx-wnow-t { font-size: calc(var(--fs-large-title) * 1.8); }
+
+  /* d3: rows at footnote size, the weekday at large-title size, lists in three columns where wide */
+  .hx[data-hx-d~="3"] .tb-li { font-size: var(--fs-footnote); padding-block: var(--s-0-5); }
+  .hx[data-hx-d~="3"] .hx-wd, .hx[data-hx-d~="3"] .hx-wnow-t, .hx[data-hx-d~="3"] .hx-wnow.is-big .hx-wnow-t { font-size: var(--fs-large-title); }
+  .hx[data-hx-d~="3"] .hx-rows.is-list { columns: 3 190px; }
+  .hx[data-hx-d~="3"] .hx-prep .hx-rows.is-list { columns: 3 150px; }
+  .hx[data-hx-d~="3"] .hx-nextup { gap: 0; }
+  .hx[data-hx-d~="3"] .hx-whrs-r { min-height: 0; }
+  /* nothing left today: the first next-up stays the headline, the later ones drop to one line each */
+  .hx[data-hx-d~="3"] .hx-nextup-li { font-size: var(--fs-footnote); padding-block: var(--s-0-5); }
+  .hx[data-hx-d~="3"] .hx-head { gap: var(--s-2) var(--s-6); }
+
+  .hx[data-hx-d~="3"] .hx-tr-acts :is(.hub-btn, .gt-btn) { height: 28px; }
+  .hx[data-hx-d~="3"] .hx-next-ev { gap: var(--s-1-5); }
+
+  /* d4: the hours themselves get shorter */
+  .hx[data-hx-d~="4"] { --hx-hmin: 16px; }
+  /* d5: the last trims, one spacing step tighter everywhere and shorter clock rows; still no cuts */
+  .hx[data-hx-d~="5"] { gap: var(--s-3); }
+  .hx[data-hx-d~="5"] .hx-head { gap: var(--s-1) var(--s-6); }
+  .hx[data-hx-d~="5"] .hx-e-day { gap: var(--s-2); }
+
+  .hx[data-hx-d~="5"] .hx-e-side { gap: var(--s-2); }
+
+  .hx[data-hx-d~="5"] .hx-e-side > .hx-e-col > :is(.hx-wcond, .hx-whrs, .hx-wweek, .hx-part):not(:first-child) { padding-top: var(--s-2); }
+  .hx[data-hx-d~="5"] .tb-li { padding-block: 0; }
+
+  .hx[data-hx-d~="5"] .hx-next-ev { gap: var(--s-1); }
+  /* the day grid gives up its per-hour floor last: after midnight it spans 26+ hours, and
+     26 x 16px alone ran 4 to 20px past the screen; the labels already step to every 2 hours */
+  .hx[data-hx-d~="5"] .hx-tl-box { min-height: 0; }
+}
+
+/* ================= split (desktop): when the last step still passes the bottom (a short or
+   narrow window), fitHero sets data-hx-split and climbs the steps again from 0. The right
+   column runs as two, weather | the next event, prep and to do (the .hx-e-col wrappers, flat
+   otherwise), and the day grid gives up width. A form change, never a cut. ================= */
+@media (width >= 900px) {
+  .hx[data-hx-split] .hx-e { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  .hx[data-hx-split] .hx-e-side { flex-direction: row; column-gap: var(--s-6); }
+  .hx[data-hx-split] .hx-e-col { display: flex; flex-direction: column; row-gap: inherit; flex: 1 1 0; min-width: 0; }
+  .hx[data-hx-split] .hx-e-col + .hx-e-col { flex-grow: 1.4; padding-left: var(--s-6); border-left: 1px solid var(--line-soft); }
+  .hx[data-hx-split] .hx-e-col > :is(.hx-next-ev, .hx-nextup):first-child { padding-top: 0; border-top: 0; }
+  /* the narrower day column: the strip goes under the title instead of shrinking beside it */
+  .hx[data-hx-split] .hx-e-day > .hx-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "t" "s"; }
+  /* the weather column can be 230px wide: the week rows take narrower fixed tracks */
+  .hx[data-hx-split] .hx-wweek-b { grid-template-columns: 40px 28px 32px 28px minmax(24px, 1fr) 28px; gap: var(--s-1-5); }
+  .hx[data-hx-split] .hx-wweek .wxm { width: 28px; height: 28px; }
+}

@@ -179,6 +179,11 @@ _CARD_SLOTS = ("card_header", "card_shimmer", "card_border")
 # the person identity `members` already carries.
 
 NAME_KEY = "name:"  # prefix marking a guest key that is a crew name, not a wiki slug
+VIEWER_KEY = "viewer:"  # prefix marking a view-only account, `viewer:<guest_codes.id>`
+
+# Sam's own contact slug. Same literal as trips.js / trips-cost.js ME_SLUG
+# and finances.trip_debts.ME_SLUG.
+ME_SLUG = "sam-rivera"
 
 # The identity a guest types about themselves. `name` is not in here: it is
 # always derived from first + last, so the display name cannot drift away from
@@ -234,18 +239,41 @@ from .db_trips import (  # noqa: E402,F401 - explicit re-export, Rule 4
     upsert_opinion,
 )
 from .db_items import (  # noqa: E402,F401 - explicit re-export, Rule 4
+    _clip,
     _clock_of,
     _departure_payload,
     _drive_min,
     _eligible_activities_by_day,
     _fmt_clock,
     _haversine_mi,
+    _item_row,
+    _name,
     _stay_window,
+    _tick_args,
+    _trip_live,
+    _write_lock,
     add_activity,
     add_expense,
     add_flight,
     add_housing,
     add_transport,
+    crew_item_add,
+    crew_item_delete,
+    crew_item_update,
+    crew_import,
+    crew_list_create,
+    crew_list_delete,
+    crew_list_rename,
+    crew_lists,
+    crew_reset,
+    crew_seed_once,
+    crew_tick,
+    optional_carry,
+    optional_on,
+    reader_carry,
+    reader_ticks,
+    set_optional,
+    set_reader_tick,
     clear_packing_ticks,
     delete_activity,
     delete_expense,
@@ -278,13 +306,16 @@ from .db_guests import (  # noqa: E402,F401 - explicit re-export, Rule 4
     approve_guest_code,
     card_look,
     clear_gate_freeze,
+    create_viewer,
     deny_guest_code,
     gate_frozen_until,
     gate_stats,
+    end_guest_sessions,
     geocode_home,
     guest_code_by_code,
     guest_code_by_id,
     guest_display_name,
+    is_viewer_key,
     list_guest_codes,
     pending_guest_code_count,
     record_gate_failure,
@@ -298,8 +329,26 @@ from .db_guests import (  # noqa: E402,F401 - explicit re-export, Rule 4
     trips_for_slug,
 )
 from .db_prefs import (  # noqa: E402,F401 - explicit re-export, Rule 4
+    _catch_up_async,
+    append_history,
     claim_response,
     prefs_for_refs,
     save_form_responses,
     unmatched_responses,
+)
+from .db_research import (  # noqa: E402,F401 - explicit re-export, Rule 4
+    _fallback_cash,
+    _fk,
+    _now,
+    _query,
+    create_scan,
+    delete_route,
+    finish_running_scans,
+    get_route,
+    get_scan,
+    list_routes,
+    main as main,
+    record_award,
+    update_scan,
+    upsert_route,
 )

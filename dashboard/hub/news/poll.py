@@ -530,7 +530,7 @@ def poll_once(now: datetime | None = None, fetch=_fetch,
                 if fresh and not embed_down:
                     got = embed.embed(list(fresh.values()))
                     embed_down = all(v is None for v in got)
-                    vectors = dict(zip(fresh, got))
+                    vectors = dict(zip(fresh, got, strict=False))
 
         source_calls: list[dict] = []
         stats = {"embedded": 0}

@@ -203,9 +203,22 @@ def update(rid: int, body: dict) -> dict | None:
         patch["amount"] = _cents(patch["amount"])
     if "dir" in patch:
         patch["dir"] = _dir(patch["dir"])
+    reopen = patch.get("status") in OPEN_STATUSES and (get(rid) or {}).get("status") == "paid"
+    if reopen:
+        patch.setdefault("method", None)
     sets = ", ".join(f"{k} = ?" for k in patch) + ", updated = datetime('now')"
     with _conn() as conn:
         conn.execute(f"UPDATE owed SET {sets} WHERE id = ?", [*patch.values(), rid])
+        if reopen:
+            # Reopening a line a payment closed hands that money back: the line
+            # leaves the payment and the payment returns to money in with what it
+            # now has free. Without this the row read $0 due and the money sat
+            # applied to nothing visible (Dana's $60, 2026-11-28).
+            pids = [r[0] for r in conn.execute(
+                "SELECT payment_id FROM payment_line WHERE owed_id = ?", (rid,))]
+            conn.execute("DELETE FROM payment_line WHERE owed_id = ?", (rid,))
+            for pid in pids:
+                conn.execute("UPDATE payment SET status = 'unapplied' WHERE id = ?", (pid,))
     return get(rid)
 
 
@@ -445,7 +458,41 @@ def list_payments(status: str | None = None) -> list[dict]:
             p["lines"] = _rows(conn.execute(
                 "SELECT pl.owed_id, pl.amount, o.what FROM payment_line pl"
                 " JOIN owed o ON o.id = pl.owed_id WHERE pl.payment_id = ?", (p["id"],)))
+            p["left"] = _cents(p["amount"] - sum(item["amount"] for item in p["lines"]))
         return out
+
+
+def resolve_payer(name: str) -> str:
+    """The name on file for a payer, given the display name the email carries.
+
+    Venmo's payment email names the payer's display name ("Jiwoo Park") and never
+    their @handle, so a person filed under another name ("Jenny Park", handle
+    jiwoop) is matched by handle: the display name's first name starts the
+    handle and the surnames agree. Exactly one hit wins; anything else keeps the
+    display name, so a stranger is never filed under someone he knows.
+
+    ponytail: a handle that does not start with the first name ("hk-92") still
+    falls through; add the Venmo name to that contact's aliases.
+    """
+    name = (name or "").strip()
+    key = name.casefold()
+    contact = _contact_for(name)
+    if contact:
+        return contact[1][0]
+    with _conn() as conn:
+        people = {r["person"]: r["venmo"]
+                  for r in _rows(conn.execute("SELECT person, venmo FROM person"))}
+    for p in people:
+        if p.casefold() == key:
+            return p
+    people.update({names[0]: venmo for _, names, venmo in _contacts()})
+    parts = key.split()
+    if len(parts) < 2 or len(parts[0]) < 3:
+        return name
+    hits = {p for p, h in people.items()
+            if h and h.casefold().startswith(parts[0])
+            and p.casefold().split()[-1] == parts[-1]}
+    return hits.pop() if len(hits) == 1 else name
 
 
 def record_payment(p: dict) -> int | None:
@@ -454,18 +501,52 @@ def record_payment(p: dict) -> int | None:
     That None is the idempotency guarantee the scanner leans on: re-reading the
     same mailbox week after week inserts each transaction exactly once, with no
     high-water mark to keep in step and no risk of double-settling a debt.
+
+    One email is one transfer, so a known msg_id also refuses: on 2026-12-18 the
+    same Venmo email went in keyed by the email and again by its transaction number.
     """
     with _conn() as conn:
-        if p.get("ext_id"):
-            hit = conn.execute("SELECT id FROM payment WHERE ext_id = ?",
-                               (p["ext_id"],)).fetchone()
-            if hit:
+        for col in ("ext_id", "msg_id"):
+            if p.get(col) and conn.execute(
+                    f"SELECT 1 FROM payment WHERE {col} = ?", (p[col],)).fetchone():
                 return None
         cur = conn.execute(
             "INSERT INTO payment (person, amount, method, received, note, ext_id, msg_id)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            ((p.get("person") or "").strip(), _cents(p["amount"]), p["method"],
+            (resolve_payer(p.get("person") or ""), _cents(p["amount"]), p["method"],
              p["received"], p.get("note") or "", p.get("ext_id"), p.get("msg_id")))
+        return int(cur.lastrowid)
+
+
+def record_request(r: dict) -> int | None:
+    """A Venmo request someone sent him, as a line he owes (dir = -1).
+
+    Venmo's request email carries no request id, so the key is who asked, how
+    much, and the note; a "Reminder:" email repeats all three and lands on the
+    same key. Returns None when the request is already a row: either one this
+    wrote before, or a hand-entered line for the same person and amount dated
+    within 30 days of the request (rows typed in before this existed).
+
+    ponytail: two separate requests with the same person, amount and note
+      collapse into one row; add the email's date to the key if that ever happens.
+    """
+    amt = _cents(r["amount"])
+    person = (r.get("person") or "").strip()
+    src = f"venmo-request:{r.get('handle') or person}:{amt:.2f}:{r.get('note') or ''}"
+    with _conn() as conn:
+        if conn.execute("SELECT 1 FROM owed WHERE src = ?", (src,)).fetchone():
+            return None
+        if conn.execute(
+                "SELECT 1 FROM owed WHERE dir = -1 AND src IS NULL"
+                " AND lower(person) = lower(?) AND abs(amount - ?) < 0.005"
+                " AND (incurred IS NULL OR abs(julianday(incurred) - julianday(?)) <= 30)",
+                (person, amt, r["received"])).fetchone():
+            return None
+        cur = conn.execute(
+            "INSERT INTO owed (person, what, amount, incurred, status, method, note, dir,"
+            " src, src_amount) VALUES (?, ?, ?, ?, 'open', 'venmo', ?, -1, ?, ?)",
+            (person, r.get("note") or "Venmo request", amt, r["received"],
+             f"Venmo request email {r.get('msg_id') or ''}".strip(), src, amt))
         return int(cur.lastrowid)
 
 
@@ -539,6 +620,7 @@ def get_payment(pid: int) -> dict | None:
             p["lines"] = _rows(conn.execute(
                 "SELECT pl.owed_id, pl.amount, o.what FROM payment_line pl"
                 " JOIN owed o ON o.id = pl.owed_id WHERE pl.payment_id = ?", (pid,)))
+            p["left"] = _cents(p["amount"] - sum(item["amount"] for item in p["lines"]))
         return p
 
 
@@ -610,7 +692,7 @@ def auto_apply(pid: int) -> bool:
     rows = [r for r in (get(i) for i in ids) if r and r["status"] in OPEN_STATUSES and _in(r)]
     if len(rows) != len(ids):
         return False
-    if abs(_cents(sum(r["due"] for r in rows)) - _cents(pay["amount"])) > 0.005:
+    if abs(_cents(sum(r["due"] for r in rows)) - pay["left"]) > 0.005:
         return False
     apply_payment(pid, ids)
     return True

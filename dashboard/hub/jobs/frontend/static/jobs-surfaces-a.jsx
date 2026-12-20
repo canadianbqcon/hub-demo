@@ -141,15 +141,16 @@
       }
       return U.patchApp(patch).then(() => { setEditing(false); renderIntake(); });
     }
+    const shown = cellText(field);  // "empty" (placeholder grey) only when there is no value, never hard-coded
     return (
-      <span className={cls} data-field={field} role="button" tabIndex={0} onClick={open}
+      <span className={cls + (!editing && shown === "—" ? " empty" : "")} data-field={field} role="button" tabIndex={0} onClick={open}
             onKeyDown={(e) => {
               if (e.target !== e.currentTarget) return;
               if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
             }}>
         {editing
           ? <InlineEdit type={type} init={String(init)} placeholder={placeholder} label={field.replace(/_/g, " ")} onSave={save} />
-          : cellText(field)}
+          : shown}
       </span>
     );
   }
@@ -271,7 +272,7 @@
             <div className="snap-col">
               <div className="score-hero">
                 <span className="score-hero-l">priority score</span>
-                <span className="score-hero-num empty" id="intakeScoreNum"
+                <span className={`score-hero-num${a && a.score_role != null ? "" : " empty"}`} id="intakeScoreNum"
                       onInput={(e) => {
                         const v = e.target.value;
                         U.debounce("scoreRole", () => U.patchApp({ score_role: +v || 0 }).then(() => U.renderRailScore()), 400);
@@ -281,7 +282,7 @@
               <div className="culture-stats-row">
                 {CULTURE_STATS.map(([field, label, meta]) => (
                   <div className="culture-stat hub-stat" key={field}>
-                    <SnapCell field={field} cls="culture-stat-v hub-stat-v empty editable" />
+                    <SnapCell field={field} cls="culture-stat-v hub-stat-v editable" />
                     <span className="culture-stat-l">{label}</span>
                     <span className="culture-stat-meta">{meta}</span>
                   </div>
@@ -332,11 +333,11 @@
             <span className="section-title hub-section-head-t">Decision</span>
           </div>
           <div className="hub-btn-row">
-            <button type="button" className="hub-btn hub-btn--lg btn-primary" id="btnKeepResearch"
+            <button type="button" className="hub-btn hub-btn--lg hub-btn--accent" id="btnKeepResearch"
                     onClick={() => U.patchApp({ status: "researching" }).then(() => U.switchSurface("research", false))}>→ keep · move to research</button>
             <button type="button" className="hub-btn hub-btn--lg" id="btnFlagReview"
                     onClick={() => U.patchApp({ priority: "high" }).then(() => U.toast("flagged for review"))}>flag for review</button>
-            <button type="button" className="hub-btn hub-btn--lg btn-alert" id="btnCutIgnore"
+            <button type="button" className="hub-btn hub-btn--lg hub-btn--danger" id="btnCutIgnore"
                     onClick={() => {
                       if (!confirm("cut this application?")) return;
                       return U.patchApp({ status: "ignored", closed_date: U.todayIso(), closed_reason: "no_reason_given" })
@@ -401,13 +402,6 @@
     return (
       <div className={surfaceCls("research")} data-surface-body="research">
 
-        <div className="section hub-plate-card">
-          <div className="section-head hub-section-head">
-            <span className="section-title hub-section-head-t">Research — Context</span>
-          </div>
-          <p style={{ fontStyle: "italic", color: "var(--fg-dim)", fontSize: "var(--fs-subhead)", lineHeight: "1.5" }}>deeper context for being a better applicant — values, hiring patterns, financials, culture, locations, intel. jd info itself lives in intake.</p>
-        </div>
-
         <div id="researchCategories" key={S.ep.research}>
           {a && U.RESEARCH_CATEGORIES.map((cat) => {
             const filled = cat.subs.filter((s) => (live[`${cat.key}::${s.key}`]?.content || "").trim()).length;
@@ -440,7 +434,7 @@
 
         <div className="section" style={{ paddingTop: "var(--s-3)" }}>
           <div className="hub-btn-row">
-            <button type="button" className="hub-btn hub-btn--lg btn-primary" id="btnMoveToApplication"
+            <button type="button" className="hub-btn hub-btn--lg hub-btn--accent" id="btnMoveToApplication"
                     onClick={() => U.patchApp({ status: "applying" }).then(() => U.switchSurface("application", false))}>→ move to application</button>
           </div>
         </div>
@@ -648,7 +642,7 @@
 
         <div className="section">
           <div className="hub-btn-row">
-            <button type="button" className="hub-btn hub-btn--lg btn-primary" id="btnMarkSubmitted"
+            <button type="button" className="hub-btn hub-btn--lg hub-btn--accent" id="btnMarkSubmitted"
                     onClick={() => {
                       if (!S.current) return;
                       return U.patchApp({ status: "interviewing", date_applied: U.todayIso() }).then(() => {

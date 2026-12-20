@@ -77,7 +77,7 @@ body {
   background: var(--bg); color: var(--fg);
   font-family: var(--font-body); font-size: var(--fs-subhead); line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-  transition: background 220ms ease-out, color 220ms ease-out;
+  transition: background var(--dur-base, 220ms) ease-out, color var(--dur-base, 220ms) ease-out;
 }
 button, input, textarea, select { font: inherit; color: inherit; background: none; border: 0; }
 button { cursor: pointer; }
@@ -100,15 +100,15 @@ body.trips .hub-t3p { grid-template-rows: auto auto 1fr var(--status-h); }
    deleted outside the dashboard. Soft-flag, never an auto-delete. */
 .cal-notice {
   display: flex; align-items: center; gap: var(--s-3);
-  padding: 8px var(--s-4); border-bottom: 1px solid var(--line);
+  padding: var(--s-2) var(--s-4); border-bottom: 1px solid var(--line);
   background: var(--bg-elev); color: var(--fg-dim); font-size: var(--fs-footnote);
 }
 /* no deleted-event trip selected → collapse the row to nothing (stays a grid
    item so it never disrupts the shell's row mapping; never use display:none) */
-.cal-notice:empty { padding: 0; border: 0; }
+.cal-notice:empty { padding: 0; border: 0; background: none; }
 .cal-notice .cal-notice-msg { flex: 1; }
 .cal-notice .cal-notice-msg strong { color: var(--alert); }
-.cal-notice .hub-btn { padding: 5px 11px; cursor: pointer; }
+.cal-notice .hub-btn { padding: var(--s-1-5) var(--s-3); cursor: pointer; }
 .cal-notice .hub-btn--danger:hover { border-color: var(--alert); color: var(--alert); }
 .cal-notice .btn-dismiss:hover { border-color: var(--accent-dim); color: var(--fg); }
 
@@ -184,7 +184,7 @@ body.trips .hub-t3p { grid-template-rows: auto auto 1fr var(--status-h); }
   display: grid; align-items: center; gap: var(--s-3);
   grid-template-columns: 5.5rem 22px minmax(0, 1fr) auto auto auto;
   padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line-soft);
-  cursor: pointer; transition: background 120ms ease-out;
+  cursor: pointer; transition: background var(--dur-fast, 120ms) ease-out;
 }
 .wxlist > .wxrow:first-child { border-top: 0; }
 .wxrow:hover { background: var(--bg-hover); }
@@ -214,7 +214,38 @@ body.trips .hub-t3p { grid-template-rows: auto auto 1fr var(--status-h); }
    24-hour curve into a 1080px-wide plot with nothing in it. Capping the measure
    holds every card at the same width past ~940px, so the board looks identical
    at 1000px and at 1600px instead of growing with the window. */
-body[data-tab="weather"] .focus-list > * { max-width: 940px; }
+body[data-tab="weather"] :is(.focus-list > *, .wxleft > *, .focus-head > .hub-figure) { max-width: 940px; }
+.wxleft { display: contents; }
+.wxleft > * { flex: none; }   /* the scrolling list would otherwise shrink them to nothing, as it never does its direct cards */
+/* The trip header's four tiles (mark 043707 #4), inset like the figure above them. */
+.hub-stat-grid.wxhead-stats { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); padding: 0 var(--s-5) var(--s-3); }
+/* A wide window (mark 043707 #3): the 940 measure left a dead box on the right.
+   Past 1280 the board goes two columns: the run chart and the day list on the
+   left, the picked day beside them, and the header spans both. */
+@media (min-width: 1280px) {
+  body[data-tab="weather"] :is(.focus-list > *, .wxleft > *, .focus-head > .hub-figure) { max-width: none; }
+  body[data-tab="weather"] .focus-list:has(> .is-wxday) {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; align-items: start; }
+  body[data-tab="weather"] .wxleft { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+}
+/* A full monitor (send-back on 043707 #3): two even halves of a 2400px row draw
+   every chart at twice its size. The picked day takes two thirds instead and
+   lays its four hourly charts out two by two, so each chart keeps the size it
+   has on a half monitor and the width becomes more to read, not bigger type. */
+@media (min-width: 2200px) {
+  body[data-tab="weather"] .focus-list:has(> .is-wxday) { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+}
+.lcard.is-wxday { container: wxday / inline-size; }
+@container wxday (min-width: 1100px) {
+  .lcard.is-wxday > .wxdet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .lcard.is-wxday > .wxdet > :not(.wxblock) { grid-column: 1 / -1; }
+  .lcard.is-wxday > .wxdet > .hub-stat-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .lcard.is-wxday > .wxdet > .hub-stat-grid > .wxs:last-child { grid-column: auto; }
+}
+/* the sun tile carries the longest value ("6:12a → 5:31p"); two cells keep it whole
+   and fill the row the five tiles would leave one short */
+.wxdet .hub-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.wxdet .hub-stat-grid > .wxs:last-child { grid-column: span 2; }
 
 /* The day is a card like the two above it, but a transparent one: its hourly
    blocks and stat tiles already carry --bg-elev, and an elevated ground under
@@ -234,8 +265,7 @@ body[data-tab="weather"] .focus-list > * { max-width: 940px; }
 /* the day's verdict, not a mood — assembled from the wet window, the gusts and
    the sun, because "60% chance" across a whole day and "60% between 2 and 5" are
    different days and only one of them cancels a hike */
-.wxdet-verdict { font-size: var(--fs-footnote); color: var(--fg-dim); border-left: 3px solid var(--accent);
-  padding-left: var(--s-3); }
+.wxdet-verdict { font-size: var(--fs-footnote); color: var(--fg-dim); }
 
 .wxs { background: var(--bg-elev); padding: var(--s-3); min-width: 0; }
 .wxs-l { font-size: var(--fs-caption); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-faint); font-weight: 600; }
@@ -254,9 +284,9 @@ body[data-tab="weather"] .focus-list > * { max-width: 940px; }
 .wxhr-scroll { padding: var(--s-2) var(--s-3) var(--s-3); }
 .wxhr { width: 100%; border-collapse: collapse; font-size: var(--fs-footnote); font-variant-numeric: tabular-nums; }
 .wxhr th { text-align: right; font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase;
-  color: var(--fg-faint); font-weight: 600; padding: 0 var(--s-2) 4px; }
+  color: var(--fg-faint); font-weight: 600; padding: 0 var(--s-2) var(--s-1); }
 .wxhr th:first-child, .wxhr td:first-child { text-align: left; }
-.wxhr td { text-align: right; padding: 3px var(--s-2); color: var(--fg-dim); border-top: 1px solid var(--line-soft); }
+.wxhr td { text-align: right; padding: var(--s-0-5) var(--s-2); color: var(--fg-dim); border-top: 1px solid var(--line-soft); }
 .wxhr td:nth-child(3) { color: var(--fg); font-weight: 600; }
 .wxhr tr.is-now td { background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--fg); }
 .wxhr-i { width: 15px; height: 15px; stroke-width: 1.9; vertical-align: middle; }
@@ -279,14 +309,29 @@ body[data-tab="weather"] .focus-list > * { max-width: 940px; }
 /* The opt-in activity lists sit under the count as toggles, not as six more
    lists nobody on this trip is packing. .lgroup-act is the same button the
    grocery run uses, so this only has to lay them out. */
-.pkopts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding-top: var(--s-2); }
+/* Both rows under the count (the lists' actions, the opt-in toggles) sit in the
+   figure's split band as one two-column grid: one fixed label width, so both rows'
+   chips start at the same x, and the band's own padding closes under the second row
+   (it used to hang 2px off the card's bottom). One chip family for all five: the
+   liquid head chip (30px pill, fill, accent label), no "·" separators
+   (mark 2026-12-12-192840 #2, "where's the padding ... buttons look like shit"). */
+.pkrows { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: center; gap: var(--s-2) var(--s-3); }
+.pkrows-l { font-size: var(--fs-footnote); color: var(--fg-dim); white-space: nowrap; }
+.pkrows-acts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.pkchip { display: inline-flex; align-items: center; height: 30px; padding: 0 var(--s-3); border: 0; border-radius: 999px;
+  background: var(--lq-fill, var(--bg-elev)); color: var(--accent); font: 600 var(--fs-footnote)/1 var(--font); white-space: nowrap; text-decoration: none; cursor: pointer; }
+.pkchip:hover { background: var(--lq-fill-hover, var(--bg-hover)); }
+.pkchip.is-on { background: var(--accent); color: var(--on-accent); }
 /* the same gutter .focus-list gives every other board's card stack. It is spelled
    out here because that rule keys on :has(> .lcard) and this board's only child is
    the grid, so the packing cards were framed on three sides and the top card sat
-   welded to the head above it. */
-.pkgrid { padding: var(--pane-gutter); }
+   welded to the head above it. Top and bottom only: the list column already insets
+   the cards to the head's edges, and a side gutter put every card 12px inside the
+   count card above it (mark 2026-12-12-192840 #1). */
+.pkgrid { padding: var(--pane-gutter) 0; }
 .pklist { margin-top: var(--s-3); }
 .pklist > .lgroup-head { border-bottom: 0; }
+.pkacts { display: contents; }   /* a layout box only on a phone, see the 900px block */
 /* a sectioned list keeps each section whole (Clothes: one section per column);
    an unsectioned one (Travel, First Aid) has only its rows to split on, or seven
    items sit in one column beside three empty ones */
@@ -306,9 +351,33 @@ body[data-tab="weather"] .focus-list > * { max-width: 940px; }
    lists by wearing the dimmer plate; the two colour overrides that used to sit here
    were for a head painted on the body's own ground and are wrong on a plate. */
 .pkdone > .lgroup-head { background: var(--accent-dim); }
-/* the mirror never shows Sam's packing lists. renderFunnelNav sets [hidden]
-   once the trip loads; this covers the frame before it does. */
-body.guest .fnav[data-mode="packing"] { display: none !important; }
+/* packing edit controls: the /checklists names (cl-*) with this board's own rules,
+   since checklists' stylesheet is not loaded here. */
+/* the x is a flex item of the row (.gitem is flex), inside the row's 20px side pad, so it
+   ends where the row's divider ends. Pinned absolute at right:0 it hung past the divider,
+   touched the card edge in the last column and the next column's circle in the others
+   (mark 2026-12-12-192840 #3, #4).
+   The 30px liquid circle sat in every row at full strength (118 grey circles on the tab)
+   and grew each row from 42 to 50px: it now takes the text line's 22px (-4px block margin,
+   hit area unchanged) and shows on row hover or keyboard focus, always on touch. */
+[data-theme="liquid"] .pklist .pkdel, .pklist .pkdel { flex: none; align-self: center; margin: -4px 0; opacity: 0; }
+.pklist .cl-item:is(:hover, :focus-within) .pkdel { opacity: 1; }
+@media (hover: none) { [data-theme="liquid"] .pklist .pkdel, .pklist .pkdel { opacity: 1; } }
+.pklist .cl-add-item-row { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-4) var(--s-3); border-top: 1px dashed var(--line-soft); }
+.pkimport .cl-add-item-input, .pklist .cl-add-item-input { flex: 1; min-width: 0; border: 1px solid var(--line-soft); border-radius: var(--r-card); padding: var(--s-1) var(--s-2);
+  font-family: var(--font-body); font-size: var(--fs-footnote); background: transparent; color: var(--fg); outline: none; }
+.pkimport-row .cl-add-item-input, .pklist .cl-add-item-input { align-self: stretch; }   /* as tall as the button beside it (44px on a phone) */
+.pkimport-row .cl-add-item-input, .pklist .cl-add-item-input { border-radius: 999px; padding-inline: var(--s-3); }   /* pill, same shape as the round add button beside it */
+.pkimport .cl-add-item-input:focus, .pklist .cl-add-item-input:focus { border-color: var(--accent); background: var(--bg-elev); }
+.pklist .cl-rename-input { flex: 1; min-width: 0; border: 1px solid var(--accent); border-radius: var(--r-card); padding: var(--s-0-5) var(--s-2);
+  font-family: var(--font-body); font-size: var(--fs-footnote); background: var(--bg-elev); color: var(--fg); outline: none; }
+.pkimport { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) 0 var(--s-5); }   /* bottom matches the card's side inset */
+.pkimport-fname { font-size: var(--fs-caption); color: var(--fg-dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkimport-fname:empty { display: none; }
+.pkimport-text { width: 100%; resize: vertical; box-sizing: border-box; }
+.pkimport-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.pkimport-reply { font-size: var(--fs-caption); color: var(--fg-dim); }
+.pkimport-reply:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }   /* out of sight, still in the a11y tree so the live region announces */
 /* Wrapped at >=1200px: below that the origin's own band rule (hub-t3p-split,
    901-1199) and components' .hub-split phone release (<=900) both apply, and
    both are a single class -- a lower specificity than this attribute-selector
@@ -350,7 +419,7 @@ body:not([data-tab="housing"]):not([data-tab="activities"]):not([data-tab="itine
    the "where is any of this" question the list cannot answer, and 197 pins in a 16:9
    band is a smear. It gives its height back when a place opens, which is the same
    trade the /food page makes and the reason the detail is over here at all. */
-body[data-tab="food"] .side-map { flex: 1 1 auto; min-height: 0; border-bottom: 0; }
+body[data-tab="food"] .side-map { flex: 1 1 auto; min-height: 0; border-bottom: 0; overflow: hidden; }
 body[data-tab="food"] .side-pane.has-detail .side-map { flex: 0 0 46%; border-bottom: 1px solid var(--line); }
 /* The research rail is the whole rail while it is up, not a day list hanging off a
    button, so it drops the sub-nav's indent and its hairline. */
@@ -381,13 +450,13 @@ body[data-tab="food"] .context:has(.detail) { flex: 1 1 auto; }
 /* ITINERARY SUB-NAV — one row per trip day, calendar last. Indented under the
    itinerary entry and quieter than it: these are children of that section, not
    siblings of the five top-level ones. */
-.fsub-b { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px var(--s-2); padding: 6px var(--s-2) 6px var(--s-3); }
+.fsub-b { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: var(--s-0-5) var(--s-2); padding: var(--s-1-5) var(--s-2) var(--s-1-5) var(--s-3); }
 .fsub-d { font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; }
 .fsub-n { grid-column: 1; font-size: var(--fs-caption); letter-spacing: 0.04em; color: var(--fg-faint); }
 .fsub-c { grid-row: 1 / 3; align-self: center; font-family: var(--font-display); font-size: var(--fs-subhead); color: var(--fg-dim); font-variant-numeric: tabular-nums lining-nums; }
 .fsub-b.active .fsub-c { color: var(--accent); }
-.fsub-b.is-today .fsub-d { color: var(--good); }
-.fsub-cal { border-top: 1px solid var(--line); margin-top: 3px; padding-top: 8px; }
+.fsub-b.is-today .fsub-d { color: var(--good-ink); }
+.fsub-cal { border-top: 1px solid var(--line); margin-top: var(--s-1); padding-top: var(--s-2); }
 
 /* ===== FOCUS RAIL -- the active section's head (the origin's hub-t3p-head slot) =====
    Count tiles that filter the list, then search, sort and the one filled "+ add".
@@ -395,8 +464,8 @@ body[data-tab="food"] .context:has(.detail) { flex: 1 1 auto; }
    back here when the origin was cut down to the rail, pane, context and status.
    The status legend pairs each pip color with a text label so status is never
    color-only (P1). */
-.funnel-totals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.ftot { display: flex; flex-direction: column; gap: 2px; line-height: 1; cursor: pointer; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--r-card); transition: all 120ms ease-out; }
+.funnel-totals { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-1-5); }
+.ftot { display: flex; flex-direction: column; gap: var(--s-0-5); line-height: 1; cursor: pointer; padding: var(--s-1) var(--s-1-5); border: 1px solid var(--line); border-radius: var(--r-card); transition: all var(--dur-fast, 120ms) ease-out; }
 .ftot:hover { border-color: var(--accent-dim); }
 /* the filter is on, so say so with a ground rather than a border swap -- the same
    fill the tab rail's active entry takes, so "this is what I'm looking at" is one
@@ -410,14 +479,14 @@ body[data-tab="food"] .context:has(.detail) { flex: 1 1 auto; }
 .ftot.is-zero .ftot-n { color: var(--fg-dim); }
 .ftot-n { font-family: var(--font-display); font-size: var(--fs-large-title); color: var(--fg); font-variant-numeric: tabular-nums lining-nums; }
 .ftot-l { font-size: var(--fs-caption); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-mute); }
-.funnel-tools { display: flex; gap: 6px; }
-.funnel-search { flex: 1; display: flex; align-items: center; gap: 6px; padding: 6px 9px; background: var(--bg-elev); border: 1px solid var(--line); border-radius: var(--r-card); }
+.funnel-tools { display: flex; gap: var(--s-1-5); }
+.funnel-search { flex: 1; display: flex; align-items: center; gap: var(--s-1-5); padding: var(--s-1-5) var(--s-2-5); background: var(--bg-elev); border: 1px solid var(--line); border-radius: var(--r-card); }
 .funnel-search:focus-within { border-color: var(--accent-dim); }
 .funnel-search input { flex: 1; border: 0; outline: 0; font-size: var(--fs-footnote); color: var(--fg); font-style: italic; min-width: 0; }
 .funnel-search input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .funnel-search input::placeholder { color: var(--fg-faint); }
-.funnel-sort { padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg-elev); color: var(--fg-dim); font-size: var(--fs-footnote); cursor: pointer; }
-.funnel-add { padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-card); color: var(--accent); font-size: var(--fs-footnote); letter-spacing: 0.04em; transition: all 120ms ease-out; }
+.funnel-sort { padding: var(--s-1-5) var(--s-2); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg-elev); color: var(--fg-dim); font-size: var(--fs-footnote); cursor: pointer; }
+.funnel-add { padding: var(--s-1-5) var(--s-2-5); border: 1px solid var(--line); border-radius: var(--r-card); color: var(--accent); font-size: var(--fs-footnote); letter-spacing: 0.04em; transition: all var(--dur-fast, 120ms) ease-out; }
 .funnel-add:hover { border-color: var(--accent-dim); background: var(--bg-elev); }
 /* one filled action per view: the create button. Everything else in a section
    header is a utility (sort, geocode, add-from-roster) and stays outlined, so
@@ -461,19 +530,17 @@ body[data-tab="food"] .context:has(.detail) { flex: 1 1 auto; }
 .focus-list:has(.dayv) { overflow-y: auto; }
 /* the row shape is hub-row; a match and a decided row outrank its selected edge,
    so both are scoped up past .hub-row.selected, which loads after this sheet. */
-.frow { padding: 10px var(--s-3); border-bottom: 1px solid var(--line-soft); }
-.hub-row.frow.matched { border-left-color: var(--good); }
+.frow { padding: var(--s-2-5) var(--s-3); border-bottom: 1px solid var(--line-soft); }
 /* A DECIDED row, and a DEAD one — the same two states the logistics board already
    spells out with .lrow.is-booked / .lrow.is-dead. This list had neither: three
    scheduled activities out of thirty were separated from the rest by an 8px dot,
    and a skipped one sat at full weight beside options still on the table. The
    vocabulary already existed on the page; the list just wasn't speaking it.
-   Both hang off the 2px left border the row already carries, so nothing moves. */
-.hub-row.frow[data-status="scheduled"] { border-left-color: var(--good); }
+   The green capsule and the 600 title mark a decided row (no edge: side-stripe ban). */
 .frow[data-status="scheduled"] .frow-title { font-weight: 600; }
 .frow[data-status="skip"] .frow-title { color: var(--fg-dim); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 .frow-title { font-size: var(--fs-subhead); line-height: 1.3; }
-.frow-sub { font-size: var(--fs-footnote); color: var(--fg-dim); display: flex; gap: 8px; align-items: center; }
+.frow-sub { font-size: var(--fs-footnote); color: var(--fg-dim); display: flex; gap: var(--s-2); align-items: center; }
 .frow-score { font-family: var(--font-display); font-size: var(--fs-body); color: var(--fg); font-variant-numeric: tabular-nums; }
 /* nothing in view is scored, so every row was rendering num1()'s em dash — thirty
    dashes in a display face, a whole column of the list's width carrying nothing.
@@ -483,7 +550,7 @@ body[data-tab="food"] .context:has(.detail) { flex: 1 1 auto; }
 /* per-row status token (replaces the old bare, color-only pip) — bumped dot size + visible text */
 .frow-pip { font-size: var(--fs-caption); color: var(--fg-dim); white-space: nowrap; }
 .frow-pip.hub-dot::before { width: 10px; height: 10px; }
-.funnel-group-head { padding: 8px var(--s-3) 4px; font-size: var(--fs-caption); letter-spacing: 0.18em; text-transform: uppercase; color: var(--fg-mute); }
+.funnel-group-head { padding: var(--s-2) var(--s-3) var(--s-1); font-size: var(--fs-caption); letter-spacing: 0.18em; text-transform: uppercase; color: var(--fg-mute); }
 
 /* ===== CREW — one card per person =====
    Cards carry the long-form read a table row can't: the summary, the aliases,
@@ -516,7 +583,9 @@ body[data-tab="food"] .context:has(.detail) { flex: 1 1 auto; }
      wide case this floor was picked for is unchanged. min() on the floor for the
      phone-overflow reason spelled out on .legpair. */
   display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
-  gap: var(--pane-gutter); padding: var(--s-3) var(--pane-gutter);
+  /* no top inset: the list pane already pads 12px, so the cards start level with the
+     detail rail's first card beside them (mark 2026-12-15 144817 #3, "alignment?") */
+  gap: var(--pane-gutter); padding: 0 var(--pane-gutter) var(--s-3);
 }
 /* a .hub-card with more air, compounded to win in either load order */
 .hub-card.ccard { gap: var(--s-3); padding: var(--s-4); }
@@ -532,12 +601,15 @@ body[data-tab="food"] .context:has(.detail) { flex: 1 1 auto; }
    the name was, so the head was two lines for some people and one for others —
    the one remaining place a card's layout still depended on its content.
    --fg-dim, not --fg-faint: faint composites to 2.7:1 on the light ground. */
-.caka { display: block; margin-top: 2px; font-size: var(--fs-caption); font-style: italic; color: var(--fg-dim); }
-/* three lines, clamped and floored — the rest is in the detail rail */
-.csum {
-  min-height: calc(3 * 1.5em); font-size: var(--fs-footnote); line-height: 1.5; color: var(--fg-dim);
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+.caka { display: block; margin-top: var(--s-0-5); font-size: var(--fs-caption); font-style: italic; color: var(--fg-dim); }
+/* the read (crewRead in crewcard.js): a trait, then one line. Floored at the trait plus two
+   lines so a card with no read keeps its rows level with its neighbours on the board. */
+.cread {
+  display: flex; flex-direction: column; gap: var(--s-0-5);
+  min-height: calc(1.3 * var(--fs-subhead) + 2px + 2 * 1.45 * var(--fs-footnote));
 }
+.cread-t { font-size: var(--fs-subhead); font-weight: 600; line-height: 1.3; letter-spacing: -0.005em; color: var(--fg); }
+.cread-l { font-size: var(--fs-footnote); line-height: 1.45; color: var(--fg-dim); }
 /* Two rows' worth, not one. Five interests need 285px and a card in a 3-up grid
    at 1600 gives 269, so the widest cards wrap — and a one-row floor let them
    push their whole lower half 26px down while their neighbours stayed put,
@@ -556,7 +628,7 @@ body[data-tab="food"] .context:has(.detail) { flex: 1 1 auto; }
    pushes column two 33px right on that card alone — the same drift as the old
    wrap, just quieter. A hard zero floor forces the two columns equal and lets
    the long value ellipsis into its title tooltip instead. */
-.ccard .ccard-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px var(--s-3); }
+.ccard .ccard-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-2-5) var(--s-3); }
 /* Label above value, not beside it. Side by side, a 56px label left the value
    ~86px in a half-card column and "very adventurous" (97px) clipped — the
    answer was truncating, which is the one thing this view exists to show.
@@ -599,12 +671,15 @@ body[data-tab="food"] .context:has(.detail) { flex: 1 1 auto; }
 }
 .ccard .ccard-notes + .cforms, .ccard-unlinked + .cforms { margin-top: var(--s-3); }
 .cform {
-  display: inline-flex; align-items: center; gap: 4px;
+  display: inline-flex; align-items: center; gap: var(--s-1);
   font-size: var(--fs-caption); letter-spacing: .02em;
-  padding: 2px var(--s-2); border-radius: var(--r-sm, 4px);
+  padding: var(--s-0-5) var(--s-2); border-radius: var(--r-sm, 4px);
   border: 1px solid var(--line); color: var(--fg-dim); text-decoration: none;
 }
-a.cform:hover { border-color: var(--accent); color: var(--fg); }
+/* the detail rail's portal into the forms is fact rows now (crewForms, trips-crew.jsx) */
+.fform { color: inherit; text-decoration: none; }
+.fform:hover .cfact-k { color: var(--accent); }
+.fform-go { margin-left: var(--s-1-5); color: var(--fg-faint); }
 .cform-pip { color: var(--fg-faint); }
 /* Submitted reads as settled, not as a call to action: the border carries it and
    the text stays dim, so an unfilled form is the only thing on the card asking
@@ -623,7 +698,7 @@ a.cform:hover { border-color: var(--accent); color: var(--fg); }
    and reverted after screenshotting: Akshay's and Leonardo's five chips wrapped to
    a second line, which pushed their whole lower half 23px down and broke exactly
    the cross-card alignment this card was built around. */
-.cpill { padding: 2px 9px; font-size: var(--fs-caption); letter-spacing: 0.04em; display: inline-flex; align-items: baseline; gap: 5px; }
+.cpill { padding: var(--s-0-5) var(--s-2-5); font-size: var(--fs-caption); letter-spacing: 0.04em; display: inline-flex; align-items: baseline; gap: var(--s-1-5); }
 /* only "must" is filled (hub-pill--filled), so a card with six wants doesn't
    shout as loudly as one with a single non-negotiable. want is a firmer hairline,
    compounded so it beats .hub-pill in either load order. */
@@ -639,44 +714,51 @@ a.cform:hover { border-color: var(--accent); color: var(--fg); }
    grid; they are re-measured for liquid's 20px name and 26px capsules. */
 [data-theme="liquid"] .hub-card.ccard { padding: 0; gap: 0; }
 /* 20px name + 13px alias + 26px of padding; the trailing 52px is the delete button's lane */
-[data-theme="liquid"] .ccard .ccard-head { min-height: 68px; padding: 16px 52px 10px 18px; }
+[data-theme="liquid"] .ccard .ccard-head { min-height: 68px; padding: var(--s-4) 52px var(--s-2-5) var(--s-5); }
 [data-theme="liquid"] .ccard .cname { font: 600 var(--fs-title)/1.2 var(--font); letter-spacing: -0.01em; color: var(--fg); }
 [data-theme="liquid"] .ccard:is(:hover, .selected) .cname { color: var(--fg); }   /* liquid marks selection with the check, not a recoloured name */
 [data-theme="liquid"] .ccard .caka { margin-top: 1px; font-size: var(--fs-footnote); font-style: normal; }
-/* Nothing on the card is cut. The base card clamps the summary to three lines and
-   ellipsises long answers to keep every slot at one height; Sam read that as
-   the cards being cut off, so under liquid the summary runs in full and a long
-   free-text answer ("can't swim, can vibe in waters up to 5 ft") wraps under its
-   label instead. The floors still line up the short cards. */
-[data-theme="liquid"] .ccard .csum { display: block; -webkit-line-clamp: none; overflow: visible; padding: 0 18px; min-height: calc(3 * 1.45em); font-size: var(--fs-footnote); line-height: 1.45; color: var(--fg-mute); }
+/* Nothing on the card is cut: a long free-text answer ("can't swim, can vibe in waters
+   up to 5 ft") wraps under its label instead of ellipsising. The floors still line up
+   the short cards. */
+[data-theme="liquid"] .ccard .cread { padding: 0 var(--s-5); }
+[data-theme="liquid"] .ccard .cread-l { color: var(--fg-mute); }
 [data-theme="liquid"] .ccard :is(.hub-card-fact, .hub-card-note) { white-space: normal; align-items: baseline; }
 [data-theme="liquid"] .ccard :is(.cfact-v, .cnote-v) { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 /* two rows of liquid's 26px capsules, always, for the same cross-card reason as the base floor */
-[data-theme="liquid"] .ccard .ccard-pills { gap: 6px; padding: 10px 18px 14px; min-height: calc(2 * 26px + 6px + 24px); }
+[data-theme="liquid"] .ccard .ccard-pills { gap: var(--s-1-5); padding: var(--s-2-5) var(--s-5) var(--s-4); min-height: calc(2 * 26px + 6px + 24px); }
 /* stated here, not left to liquid.css: account.html links trips.css after the theme,
    so the base stacked-caption fact rules would win there and the card would differ by page */
 [data-theme="liquid"] .ccard .ccard-facts { display: block; }
 [data-theme="liquid"] .ccard .cfact { display: flex; }
 [data-theme="liquid"] .ccard .cfact-k { font-size: var(--fs-subhead); color: var(--fg); }
 [data-theme="liquid"] .ccard .cfact-v { font-size: var(--fs-subhead); font-weight: 400; color: var(--fg-dim); }
+/* margin: 0 stated here: the base `.ccard .cfact-k` above keeps a 1px bottom margin from
+   its stacked-caption layout, and liquid.css's own reset ties it on specificity, so on
+   the account page (trips.css linked after the theme) the fact rows ran 40.5px against
+   the flag rows' 39.5 (measured 2026-12-11) */
+[data-theme="liquid"] .ccard .cfact-k { margin: 0; }
 [data-theme="liquid"] .ccard-head .rdel { top: 14px; right: 14px; }
-[data-theme="liquid"] .ccard.selected .ccard-head::after { right: 52px; }   /* liquid's check, moved clear of the delete button */
-[data-theme="liquid"] .ccard .ccard-unlinked { padding: 0 18px 16px; }
+/* liquid's check, moved clear of the delete button and onto its line. .hub-card in the
+   selector because trips.css loads before liquid.css: at equal weight liquid's own
+   right: 18px won and the tick sat on the x (mark 2026-12-15 144817 #1) */
+[data-theme="liquid"] .ccard.hub-card.selected .ccard-head::after { top: 14px; right: 52px; line-height: 30px; }
+[data-theme="liquid"] .ccard .ccard-unlinked { padding: 0 var(--s-5) var(--s-4); }
 /* the answered-forms row: a hairline row like the rest of the card, capsules instead of dashed boxes */
-[data-theme="liquid"] .ccard .cforms { margin: 0; padding: 12px 18px 16px; border: 0; background: var(--lq-hair); gap: 6px; }
-[data-theme="liquid"] .ccard .cform { height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--lq-tile); font-size: var(--fs-footnote); font-weight: 600; letter-spacing: 0; color: var(--fg-dim); }
+[data-theme="liquid"] .ccard .cforms { margin: 0; padding: var(--s-3) var(--s-5) var(--s-4); border: 0; background: var(--lq-hair); gap: var(--s-1-5); }
+[data-theme="liquid"] .ccard .cform { height: 24px; padding: 0 var(--s-2-5); border: 0; border-radius: 999px; background: var(--lq-tile); font-size: var(--fs-footnote); font-weight: 600; letter-spacing: 0; color: var(--fg-dim); }
 [data-theme="liquid"] .ccard .cform.done { color: var(--fg); }
-[data-theme="liquid"] .ccard .cform.done .cform-pip { color: var(--good); }
+[data-theme="liquid"] .ccard .cform.done .cform-pip { color: var(--good-ink); }
 
 /* ── the other tabs under liquid (sweep 2026-10-12) ──────────────────────────
    liquid.css sets .hub-column-list to 11rem columns with no gap, which put five
    176px columns across packing and grocery and wrapped "Deli meat and sliced
    cheese" one word per line, with the edit and remove buttons eating half of
    what was left. 17rem gives three columns on a desktop pane and one on a phone. */
-[data-theme="liquid"] .hub-column-list.pkcols { column-width: 17rem; padding-bottom: 14px; }   /* bottom: the last row sat 18px off the card's 30px corner (mark 2026-10-14, "more padding") */   /* two classes: liquid.css loads after this file */
+[data-theme="liquid"] .hub-column-list.pkcols { column-width: 17rem; padding-bottom: var(--s-4); }   /* bottom: the last row sat 18px off the card's 30px corner (mark 2026-10-14, "more padding") */   /* two classes: liquid.css loads after this file */
 /* liquid turns the section eyebrow into a capsule but drops its padding, so it sat
    on the card's edge while the items under it start 18px in */
-[data-theme="liquid"] .gsec { margin: 12px 18px 2px; }
+[data-theme="liquid"] .gsec { margin: var(--s-3) var(--s-5) var(--s-0-5); }
 /* grocery rows (mark 2026-10-14, "alignment, text placement is off"): liquid
    centres the 22px circle on the whole row, so on a two-line item it sat between
    the name and its note. It sits on the name's line (22px, the circle's own
@@ -690,6 +772,8 @@ a.cform:hover { border-color: var(--accent); color: var(--fg); }
    row's end when shown, on the row's own hover fill. */
 [data-theme="liquid"] .gitem { position: relative; }
 [data-theme="liquid"] .gitem > .hub-row-actions { position: absolute; top: 6px; right: 12px; border-radius: 999px; background: var(--bg-elev); }
+/* on a phone the pair is always shown, so it sits in the row's flow instead of over its text (44px press area comes from components.css A11) */
+@media (max-width: 900px) { [data-theme="liquid"] .gitem > .hub-row-actions { position: static; background: none; } }
 /* "7 covered by …" beside the list title is a summary, not part of the title */
 [data-theme="liquid"] .lgroup-l .gnote { font: 400 var(--fs-footnote)/1.25 var(--font); color: var(--fg-dim); }
 /* a head select sizes to its chosen label; at full width "no extras" sat at one
@@ -697,7 +781,7 @@ a.cform:hover { border-color: var(--accent); color: var(--fg); }
 [data-theme="liquid"] .hub-section-head select.lgroup-act { field-sizing: content; }
 /* liquid pads only the figure line, so the extra lines a tab adds under it
    ("in Sep 10 2:00p · out Sep 14 10:00a") started 18px left of the number */
-[data-theme="liquid"] .hub-figure > :not(.hub-figure-fig, .hub-figure-delta, .hub-figure-split) { padding-inline: 18px; }
+[data-theme="liquid"] .hub-figure > :not(.hub-figure-fig, .hub-figure-delta, .hub-figure-split) { padding-inline: var(--s-5); }
 /* a two-currency figure (cost tab) at liquid's 34px bold ran 560px wide with a
    27px brand mark mid-line (mark 2026-10-14, "janky"); it steps down like the
    rail's two-currency .ctx-big does */
@@ -707,26 +791,26 @@ a.cform:hover { border-color: var(--accent); color: var(--fg); }
    A label floating beside a 34px number (cost head) and 10px caps under a light
    display value (day strip) both read as loose text (marks 2026-10-14, "free
    floating text, especially if the text is thin", "not apple like") */
-[data-theme="liquid"] .hub-figure-fig { flex-direction: column-reverse; align-items: flex-start; gap: 4px; }
+[data-theme="liquid"] .hub-figure-fig { flex-direction: column-reverse; align-items: flex-start; gap: var(--s-1); }
 [data-theme="liquid"] .hub-figure-n { font-size: var(--fs-large-title); font-weight: 600; }
 [data-theme="liquid"] .hub-figure-n:has(.pmoney ~ .pmoney) { font-size: var(--fs-title); }
 /* the head figure sat loose on the page glass, the only text above the cards not
    inside one (mark 2026-10-14 send-back, "put it in a header card"); it takes the
    liquid card surface, and its delta/split lines become the card's hair rows */
-[data-theme="liquid"] #focusHead > .hub-figure { border-radius: 30px; clip-path: var(--lg-corner-30); background: var(--lq-card, var(--bg-elev)); }   /* liquid.css section 16 card rule */
-[data-theme="liquid"] :is(.dstat, .dsum-day) { display: flex; flex-direction: column-reverse; gap: 4px; }
+[data-theme="liquid"] #focusHead > .hub-figure, [data-theme="liquid"] #focusHead > .br-box > .hub-figure { border-radius: var(--r-6, 30px); clip-path: var(--lg-corner-30); background: var(--lq-card, var(--bg-elev)); }   /* liquid.css section 16 card rule */
+[data-theme="liquid"] :is(.dstat, .dsum-day) { display: flex; flex-direction: column-reverse; gap: var(--s-1); }
 [data-theme="liquid"] :is(.hub-stat-v.dstat-v, .dsum-day) { font: 600 var(--fs-body)/1.2 var(--font); }
 [data-theme="liquid"] :is(.dstat-l, .dsum-day i) { font: 400 var(--fs-footnote)/1.2 var(--font); letter-spacing: 0; text-transform: none; color: var(--fg-dim); }
 [data-theme="liquid"] .ctx-big { font: 600 var(--fs-large-title)/1.15 var(--font); }
 [data-theme="liquid"] .ctx-big:has(.pmoney ~ .pmoney) { font-size: var(--fs-body); line-height: 1.3; }
 [data-theme="liquid"] .ctx-sub { font-size: var(--fs-footnote); font-style: normal; color: var(--fg-dim); }
-[data-theme="liquid"] .bill-card { padding: 18px; }
+[data-theme="liquid"] .bill-card { padding: var(--s-5); }
 [data-theme="liquid"] .bill-n { font: 600 var(--fs-large-title)/1 var(--font); letter-spacing: -.01em; }
 [data-theme="liquid"] .bill-you .bill-n { font-size: var(--fs-title); }
 /* the itinerary's day strip has no .hub-figure around it, so it sat 18px left of
    and 14px above where every other tab's head starts (mark 2026-10-14, "janky");
    the head takes the figure's inner padding instead */
-[data-theme="liquid"] #focusHead:has(.dsum) { padding: 26px 30px 8px; }
+[data-theme="liquid"] #focusHead:has(.dsum) { padding: var(--s-6) var(--s-7) var(--s-2); }
 /* the focus list scrolled straight into a hard edge under the head (mark
    2026-10-14, "cuts off on scroll"): content now fades out over its top 12px */
 /* liquid's font shorthand on the step clocks resets them to proportional figures,
@@ -740,27 +824,37 @@ a.cform:hover { border-color: var(--accent); color: var(--fg); }
 [data-theme="liquid"] .hub-plate-card > .hub-row:last-child { border-bottom: 0; }
 /* an empty tab's one line sat at the top of an otherwise empty pane (mark
    2026-10-14, "floats at top? maybe put in middle"): it fills the pane and centres */
-[data-theme="liquid"] #focusList > .hub-empty-state:only-child { box-sizing: border-box; min-height: 100%; justify-content: center; align-items: center; text-align: center; }
-[data-theme="liquid"] #focusList { padding-top: 12px; mask-image: linear-gradient(to bottom, transparent, #000 12px); }
+[data-theme="liquid"] #focusList > .hub-empty-state:only-child, [data-theme="liquid"] #focusList > .br-box:only-child > .hub-empty-state:only-child { box-sizing: border-box; min-height: 100%; justify-content: center; align-items: center; text-align: center; }
+[data-theme="liquid"] #focusList { padding-top: var(--s-3); mask-image: linear-gradient(to bottom, transparent, #000 12px); }
 /* liquid's number lane (the grey strip down the money columns) stays on the boards:
    he asked for it three times (marks 2026-10-14). What was wrong was around it.
    ONE SCALE FOR EVERY BOARD: only the lane's two outer edges carry the 14px inset
    that keeps a figure off the grey's edge; inside the lane the columns sit 6px
    apart like any cells, which is what lets five money columns fit a 632px board.
    Heads sit on one bottom line whether they wrap to two lines or not. */
-[data-theme="liquid"] .hub-table.ltable :is(th, td).hub-num { padding-inline: 6px; }
-[data-theme="liquid"] .hub-table.ltable :is(th, td).hub-num:not(.hub-num + .hub-num) { padding-left: 14px; }
-[data-theme="liquid"] .hub-table.ltable :is(th, td).hub-num:not(:has(+ .hub-num)) { padding-right: 14px; }
+[data-theme="liquid"] .hub-table.ltable :is(th, td).hub-num { padding-inline: var(--s-1-5); }
+[data-theme="liquid"] .hub-table.ltable :is(th, td).hub-num:not(.hub-num + .hub-num) { padding-left: var(--s-4); }
+[data-theme="liquid"] .hub-table.ltable :is(th, td).hub-num:not(:has(+ .hub-num)) { padding-right: var(--s-4); }
 [data-theme="liquid"] .hub-table.ltable thead th { vertical-align: bottom; line-height: 1.2; }
 [data-theme] .ltable td.hub-num.lfee-unknown { text-align: center; }
 /* the lane's rounded foot ran into the card's own bottom corner; a board that
    ends its card stops 12px short of the edge, the same inset the lane has above */
-[data-theme="liquid"] .hub-plate-card .hub-table.ltable:last-child { margin-bottom: 12px; }
+[data-theme="liquid"] .hub-plate-card .hub-table.ltable:last-child { margin-bottom: var(--s-3); }
 /* the listing ↗ and the delete × share the last cell; they stack as one centred
    pair of equal 28px circles instead of a 26px chip ragged over a 30px button */
 [data-theme="liquid"] .hub-table.ltable .llink-c > * { display: flex; margin-inline: auto; }
-[data-theme="liquid"] .hub-table.ltable .llink-c > * + * { margin-top: 4px; }
+[data-theme="liquid"] .hub-table.ltable .llink-c > * + * { margin-top: var(--s-1); }
 [data-theme="liquid"] .hub-table.ltable .llink-c .rdel { width: 28px; height: 28px; }
+/* the stay page's "what it beat" (.ltable-slim): flags ride under the stay name,
+   and the pair sits side by side so a row is one line of name tall, not two circles */
+[data-theme="liquid"] .hub-table.ltable-slim .llink-c { text-align: right; white-space: nowrap; }
+[data-theme="liquid"] .hub-table.ltable-slim .llink-c > * { display: inline-flex; vertical-align: middle; margin: 0; }
+[data-theme="liquid"] .hub-table.ltable-slim .llink-c > * + * { margin: 0 0 0 var(--s-1); }
+[data-theme="liquid"] .hub-table.ltable-slim td:first-child .ltags { margin-top: var(--s-1); }
+/* board heads are plain dim words over the hairline, no tinted band: the band ran
+   square into the rounded card and the lane's rounded top notched into it, two
+   tints fighting (2026-12-12 marks #9/#10). The lane is the only tint now. */
+[data-theme="liquid"] .hub-table.ltable thead th:not(.hub-num) { background: none; }
 /* heads wrap only on the fixed-width boards; an auto-layout board (the fee table)
    sizes columns to its heads, and wrapping them there broke "carry-on" in two */
 [data-theme="liquid"] .hub-table.ltable:is(.ltable-fixed, .ltable-cost) thead th.hub-num { white-space: normal; }
@@ -770,40 +864,61 @@ a.cform:hover { border-color: var(--accent); color: var(--fg); }
    trips board sits in a plate card, so a nine-column board got that treatment:
    figures butted into the column before them and the cells ran past the card.
    The boards get table cells back; .ltable keeps it off the real key/value sheets. */
-[data-theme="liquid"] .hub-plate-card .hub-table.ltable td { padding: 10px 10px; font-size: inherit; }
-[data-theme="liquid"] .hub-plate-card .hub-table.ltable tr > :first-child { padding-left: 18px; }
-[data-theme="liquid"] .hub-plate-card .hub-table.ltable tr > :last-child { padding-right: 18px; }
+[data-theme="liquid"] .hub-plate-card .hub-table.ltable td { padding: var(--s-2-5) var(--s-2-5); font-size: inherit; }
+[data-theme="liquid"] .hub-plate-card .hub-table.ltable tr > :first-child { padding-left: var(--s-5); }
+[data-theme="liquid"] .hub-plate-card .hub-table.ltable tr > :last-child { padding-right: var(--s-5); }
 /* a capsule in a board cell wraps inside its column instead of sitting on the
    next one ("capacity unchecked" is 140px in an 82px flags column) */
-[data-theme="liquid"] .hub-table.ltable td :is(.hub-pill, .hub-dot, .hub-tag) { height: auto; min-height: 24px; padding: 3px 7px 3px 4px; gap: 4px; justify-content: flex-start; white-space: normal; border-radius: 12px; text-align: left; max-width: 100%; }
+[data-theme="liquid"] .hub-table.ltable td :is(.hub-pill, .hub-dot, .hub-tag) { height: auto; min-height: 24px; padding: var(--s-1) var(--s-2) var(--s-1) var(--s-1); gap: var(--s-1); justify-content: flex-start; white-space: normal; border-radius: var(--r-3, 12px); text-align: left; max-width: 100%; }
 [data-theme="liquid"] .hub-table.ltable td :is(.hub-pill, .hub-dot, .hub-tag)::before { width: 14px; height: 14px; font-size: var(--fs-caption); }
-[data-theme="liquid"] .hub-table.ltable td .ltags { display: flex; flex-wrap: wrap; gap: 4px; }
+[data-theme="liquid"] .hub-table.ltable td .ltags { display: flex; flex-wrap: wrap; gap: var(--s-1); }
 /* liquid takes the row line off money cells (it was the lane's edge), which left
    every board's rules stopping short at the first figure */
 [data-theme="liquid"] .hub-table.ltable tbody td.hub-num { box-shadow: inset 0 -1px var(--line); }
 [data-theme="liquid"] .hub-table.ltable tbody tr:last-child td.hub-num { box-shadow: none; }
 /* the cost grid's status column was sized off vesper's pip and word (75px);
    liquid's capsule and icon make "considering" ~100px, which ran into "fronted by" */
-[data-theme="liquid"] .ltable-cost th.lstatus-h { width: 112px; }
+[data-theme="liquid"] .ltable-cost th.lstatus-h { width: 124px; }
+/* a capsule in the cost grid never splits a word; its column is sized to the longest status */
+[data-theme="liquid"] .hub-table.ltable-cost td :is(.hub-pill, .hub-dot, .hub-tag) { white-space: nowrap; overflow-wrap: normal; }
 /* and a points share ("◎10,000 ($200.00)") is 145px in liquid's face against 130 */
 [data-theme="liquid"] .ltable-cost th.lshare-h { width: 148px; }
+/* with the cash and points columns drawn, the share must still hold "◎12,000 ($240.00)" whole */
+[data-theme="liquid"] .ltable-cost.is-priced th.lshare-h { width: 176px; }
+/* mark 043707 #5: the card has no padding, so the money lane ran flush into the card's
+   right edge and sat 0 or 12px off its bottom depending on the table (stay, flights,
+   ground all differed). Inset the lane 12px on the right and below in every cost card,
+   so it is one rounded block with the same gutter everywhere. Desktop only: under
+   900px the boards become row cards. */
+@media (min-width: 901px) {
+  [data-theme="liquid"] .lcard > .hub-table.ltable-cost { width: calc(100% - var(--s-3)); margin-bottom: var(--s-3); }
+  [data-theme="liquid"] .lcard > .hub-table.ltable-cost tr > .hub-num:last-child { padding-right: var(--s-4); }
+}
+/* send-back round 2 ("the bottom of the cards ... each looks so different"): flights
+   rows are followed by hidden leg rows, so the theme's tr:last-child never matched its
+   last visible row and that card alone ended on a divider with a square lane. End on
+   the last row that is actually drawn, the same way in every cost card. */
+[data-theme="liquid"] .ltable-cost tbody tr:not(.is-costleg:not(.is-shown)):not(:has(~ tr:not(.is-costleg), ~ tr.is-shown)) > td { box-shadow: none; padding-bottom: var(--s-3); }
+[data-theme="liquid"] .ltable-cost tbody tr:not(.is-costleg:not(.is-shown)):not(:has(~ tr:not(.is-costleg), ~ tr.is-shown)) > .hub-num:not(.hub-num + .hub-num) { border-bottom-left-radius: var(--r-4, 18px); }
+[data-theme="liquid"] .ltable-cost tbody tr:not(.is-costleg:not(.is-shown)):not(:has(~ tr:not(.is-costleg), ~ tr.is-shown)) > .hub-num:last-child { border-bottom-right-radius: var(--r-4, 18px); }
+.cost-out-sum { color: var(--fg-faint); white-space: nowrap; }   /* short phrase: wraps whole, never "4 / rows" */
 /* the rail's cards sit 12px in from the pane with 20px corners; the map ran edge
    to edge with a hairline under it, so it read as a box floating above the
    cards rather than the first of them (mark 2026-10-14) */
-[data-theme="liquid"] body:not([data-tab="food"]) .side-map { margin: 12px 12px 0; border: 0; border-radius: 20px; overflow: hidden; }
+[data-theme="liquid"] body:not([data-tab="food"]) .side-map { margin: var(--s-3) var(--s-3) 0; border: 0; border-radius: var(--r-4, 16px); overflow: hidden; }
 /* the address is text and its chip says "map" (hub-text-act, components.css):
    a whole address inside a capsule wrapped to an italic two-line slab (mark
    2026-10-14, "buttons need a way to be properly placed") */
-.near-addr { margin-top: 6px; font-size: var(--fs-footnote); line-height: 1.4; color: var(--fg-dim); }
+.near-addr { margin-top: var(--s-1-5); font-size: var(--fs-footnote); line-height: 1.4; color: var(--fg-dim); }
 /* the day head's "not on the map yet" line is a sentence beside its button, not
    a 10px caps label */
-.funnel-tools.dmiss { margin-top: 10px; font-size: var(--fs-footnote); color: var(--fg-dim); }
+.funnel-tools.dmiss { margin-top: var(--s-2-5); font-size: var(--fs-footnote); color: var(--fg-dim); }
 /* the booked panel's left edges (marks 2026-10-14, "misaligned"): the spec tiles
    sat 12px in while every card title is 18px in, and the blank-field tiles sat
    12px in under fact labels liquid's grid puts 30px in. Spec lines up with the
    titles; the tiles line up with the labels above them. */
-[data-theme="liquid"] .stay-spec { padding-inline: 18px; }
-[data-theme="liquid"] .stay-body .hub-pending-rows { padding-inline: 18px; }
+[data-theme="liquid"] .stay-spec { padding-inline: var(--s-5); }
+[data-theme="liquid"] .stay-body .hub-pending-rows { padding-inline: var(--s-5); }
 /* card-head actions ("listing ↗", "edit the stay", "+ add to every trip"): liquid
    strips them to bare 15px accent text, so they read as stray links beside the
    title (marks 2026-10-14, "not buttons"). On the board they are liquid's link
@@ -812,27 +927,30 @@ a.cform:hover { border-color: var(--accent); color: var(--fg); }
    their baseline, and a centred 30px chip sat 3-4px off it ("now its not in
    line?"). On the baseline the chip's label reads on the title's line. */
 [data-theme="liquid"] :is(.hub-section-head, .hub-plate-card > .hub-section-head) .hub-section-head-act.lgroup-act:not(.hub-section-head-act-i) {
-  align-self: baseline; display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 13px; border-radius: 999px;
+  align-self: baseline; display: inline-flex; align-items: center; gap: var(--s-1); height: 30px; padding: 0 var(--s-3); border-radius: 999px;
   background: var(--lq-fill); color: var(--accent); font: 600 var(--fs-footnote)/1 var(--font); white-space: nowrap; }
 [data-theme="liquid"] :is(.hub-section-head, .hub-plate-card > .hub-section-head) .hub-section-head-act.lgroup-act:not(.hub-section-head-act-i):hover { background: var(--lq-fill-hover); opacity: 1; }
-[data-theme="liquid"] :is(.hub-section-head, .hub-plate-card > .hub-section-head) select.hub-section-head-act.lgroup-act { padding-right: 30px; background-position: right 11px center; }
+[data-theme="liquid"] :is(.hub-section-head, .hub-plate-card > .hub-section-head) select.hub-section-head-act.lgroup-act { padding-right: var(--s-7); background-position: right 11px center; }
 /* liquid re-inflates what the max-width:1279px block compresses (15px cells, 13px
    heads, a full "listing ↗" chip), so at a half-screen nine housing columns ran
    past the card. Same compression, liquid's own scale. */
 @media (max-width: 1279px) {
   [data-theme="liquid"] .hub-table.ltable { font-size: var(--fs-footnote); }
-  [data-theme="liquid"] .hub-plate-card .hub-table.ltable :is(th, td):not(.hub-num) { padding-inline: 6px; }
+  [data-theme="liquid"] .hub-plate-card .hub-table.ltable :is(th, td):not(.hub-num) { padding-inline: var(--s-1-5); }
   /* 18px, the card title's inset, so the first column lines up under "what it beat" */
-  [data-theme="liquid"] .hub-plate-card .hub-table.ltable tr > :first-child { padding-left: 18px; }
-  [data-theme="liquid"] .hub-plate-card .hub-table.ltable tr > :last-child { padding-right: 18px; }
+  [data-theme="liquid"] .hub-plate-card .hub-table.ltable tr > :first-child { padding-left: var(--s-5); }
+  [data-theme="liquid"] .hub-plate-card .hub-table.ltable tr > :last-child { padding-right: var(--s-5); }
   [data-theme="liquid"] .hub-table.ltable thead th { font-size: var(--fs-footnote); }
-  [data-theme="liquid"] .hub-table.ltable td :is(.hub-pill, .hub-dot, .hub-tag) { font-size: var(--fs-footnote); line-height: 1.2; padding-block: 4px; }
+  [data-theme="liquid"] .hub-table.ltable td :is(.hub-pill, .hub-dot, .hub-tag) { font-size: var(--fs-footnote); line-height: 1.2; padding-block: var(--s-1); }
+}
+/* icon-only above the phone width: down there the chip says "listing ↗" again */
+@media (min-width: 901px) and (max-width: 1279px) {
   [data-theme="liquid"] .hub-table.ltable .llink.hub-link-chip { font-size: 0; width: 28px; height: 28px; padding: 0; justify-content: center; }
 }
 /* the plate card gives up its padding under liquid; the bar chart needs it back */
-[data-theme="liquid"] .hub-plate-card.cost-chart-full { padding: 14px 18px 16px; }
+[data-theme="liquid"] .hub-plate-card.cost-chart-full { padding: var(--s-4) var(--s-5) var(--s-4); }
 @media (min-width: 901px) {
-  [data-theme="liquid"] .ftot { padding: 10px 14px; gap: 6px; }   /* the 4px base inset put "47" on the tile's edge */
+  [data-theme="liquid"] .ftot { padding: var(--s-2-5) var(--s-4); gap: var(--s-1-5); }   /* the 4px base inset put "47" on the tile's edge */
 }
 /* the account page's "back to the board" chip: in the phone dock it had ~140px
    beside four icon buttons, wrapped to two lines and squeezed the bell under its
@@ -841,24 +959,29 @@ a.cform:hover { border-color: var(--accent); color: var(--fg); }
 :is(body.trips, body.acct) .topbar .launcher { white-space: nowrap; }
 @media (max-width: 900px) {
   :is(body.trips, body.acct) .launcher .launcher-long { display: none; }
-  /* a packing header is title, "2 still to pack" and a "clear ticks" button; the
-     phone rule gives the summary its own line, which on liquid stacked all three
-     down the left. Title and button share the first row, the summary goes under. */
+  /* a packing header is title, "2 still to pack" and up to three buttons (clear
+     ticks, rename, delete); the phone rule gives the summary its own line, which on
+     liquid stacked them all down the left. Title and buttons share the first row,
+     pushed right as one group (.pkacts), which wraps under the title as a whole when
+     all three are showing; the summary goes under. */
   [data-theme="liquid"] .pklist > .lgroup-head .lgroup-sum { order: 3; text-align: left; }
-  [data-theme="liquid"] .pklist > .lgroup-head .lgroup-act { margin-left: auto; }
+  .pklist > .lgroup-head .pkacts { display: flex; gap: var(--s-2); margin-left: auto; }
+  /* the import row is too narrow for pick, name and import side by side: the name gets its own row first */
+  .pkimport-row [data-pkimp-name] { flex-basis: 100%; order: -1; min-height: 44px; }   /* own row, so no button to stretch to */
+  .pkimport-row [data-pkimp-go] { margin-left: auto; }
 }
 .cpill-r { font-size: var(--fs-caption); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-faint); }
 
 
 /* roster picker — add someone you've already travelled with */
 .rosterlist { display: flex; flex-direction: column; max-height: 46vh; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-card); }
-.rosteritem { display: flex; align-items: center; gap: var(--s-3); padding: 9px var(--s-3); cursor: pointer; border-bottom: 1px solid var(--line-soft); }
+.rosteritem { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3); cursor: pointer; border-bottom: 1px solid var(--line-soft); }
 .rosteritem:last-child { border-bottom: 0; }
 .rosteritem:hover { background: var(--bg-elev); }
-.rosteritem-meat { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.rosteritem-meat { display: flex; flex-direction: column; gap: var(--s-0-5); flex: 1; min-width: 0; }
 .rosteritem-name { font-size: var(--fs-subhead); color: var(--fg); }
 .rosteritem-sub { font-size: var(--fs-caption); color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rosteritem-tag { font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; color: var(--good); border: 1px solid var(--good); border-radius: var(--r-pill); padding: 1px 7px; }
+.rosteritem-tag { font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; color: var(--good-ink); border: 1px solid var(--good); border-radius: var(--r-pill); padding: 1px var(--s-2); }
 
 /* ===== LOGISTICS / BUDGET — comparison tables =====
    Housing and flight options are alternatives being weighed against each other,
@@ -880,27 +1003,22 @@ a.cform:hover { border-color: var(--accent); color: var(--fg); }
 }
 /* small caps, because these read as a label on the board rather than page nav. */
 .hub-tab.gtab {
-  align-items: baseline; padding: 6px 2px;
+  align-items: baseline; padding: var(--s-1-5) var(--s-0-5);
   font-size: var(--fs-caption); letter-spacing: 0.18em; text-transform: uppercase; font-weight: 600;
 }
 .hub-tab.gtab:hover { border-bottom-color: var(--line-strong); }
 .hub-tab.gtab.active { color: var(--accent); border-bottom-color: var(--accent); }
 .gtab-n { font-family: var(--font-display); font-size: var(--fs-subhead); letter-spacing: 0; color: var(--fg-faint); font-variant-numeric: tabular-nums lining-nums; }
 .gtab.active .gtab-n { color: var(--accent); }
-/* the guest view strips every button out of the section head, which would leave a
-   guest stranded on whichever bucket loaded first. The tabs are navigation, not
-   an edit control, so they are the one exception. */
-body.guest .focus-head .gtab { display: flex !important; }
-/* copy-flights rides the right end of the strip; a guest texting their own
-   seat is the case it exists for, so it survives the guest strip too. */
 /* the row carries the edge-to-edge strip now that copy sits beside the tablist */
 .gtabs-row {
   display: flex; align-items: center; gap: var(--s-2); border-bottom: 1px solid var(--line-strong);
   margin: calc(var(--s-3) * -1) calc(var(--s-3) * -1) 0; padding: 0 var(--s-3);
 }
 .gtabs-row > .hub-tabs.gtabs { flex: 1; margin: 0; padding: 0; border-bottom: 0; }
-[data-theme="liquid"] .gtabs-row { margin: 0; padding: 0; border: 0; }
-[data-theme="liquid"] .gtabs-row > .hub-tabs.gtabs { flex: none; }
+/* the strip's 8px gap below moves to the row, so copy flights can stretch to the strip's own height */
+[data-theme="liquid"] .gtabs-row { margin: 0 0 var(--s-2); padding: 0; border: 0; }
+[data-theme="liquid"] .gtabs-row > .hub-tabs.gtabs { flex: none; margin: 0; }
 /* every trips tab strip (transport, ride tabs, money) on dark: the picked tab is a
    dark glass pill under a hairline, not liquid's light #636366 thumb, which read as
    a grey slab on the teal (marks 2026-10-14, "grey fill doesnt fit", "no grey fix?") */
@@ -910,10 +1028,11 @@ body.guest .focus-head .gtab { display: flex !important; }
 .gcopy { margin-left: auto; align-self: center; }
 /* liquid: the card-head capsule above, not the 28px outlined wifi chip that sat
    inside the tab tray (mark 2026-10-14, "copy flights button is weird") */
-[data-theme="liquid"] .wifi-act.gcopy { height: 30px; padding: 0 13px; border: 0; border-radius: 999px;
+/* stretch: as tall as the tab strip it shares the row with (parity rule 2026-12-10); 30px floor when
+   it wraps to a line of its own on a phone */
+[data-theme="liquid"] .wifi-act.gcopy { align-self: stretch; height: auto; min-height: 30px; padding: 0 var(--s-3); border: 0; border-radius: 999px;
   background: var(--lq-fill); color: var(--accent); font: 600 var(--fs-footnote)/1 var(--font); }
 [data-theme="liquid"] .wifi-act.gcopy:hover { background: var(--lq-fill-hover); }
-body.guest .focus-head .gcopy { display: inline-block !important; }
 /* phone: three tabs plus copy are wider than 390px, and the row dragged the whole
    page ~110px sideways. Copy drops to its own line; the tabs scroll inside their
    tray instead of the page. */
@@ -941,11 +1060,11 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    rows. A hub-collapsible-group (components.css) whose summary is the section head. */
 
 .ltable th {
-  padding: 7px var(--s-3); text-align: left; font-size: var(--fs-caption); font-weight: 500;
+  padding: var(--s-1-5) var(--s-3); text-align: left; font-size: var(--fs-caption); font-weight: 500;
   letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-mute);
   border-bottom: 1px solid var(--line); white-space: nowrap;
 }
-.ltable td { padding: 9px var(--s-3); border-bottom: 1px solid var(--line-soft); color: var(--fg); vertical-align: baseline; }
+.ltable td { padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line-soft); color: var(--fg); vertical-align: baseline; }
 .ltable .hub-num { font-family: var(--font-display); }
 .ltable th.hub-num { text-align: right; }
 /* the stay/route name is the row's identity — clipping it at 22ch on one nowrap
@@ -994,8 +1113,8 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    nothing up - it is pure gap between the previous column and a figure that is
    already flush right. Trim the padding, not the figures. */
 .ltable-cost th.lstatus-h, .ltable-cost td.lstatus,
-.ltable-cost th.lpaid-h, .ltable-cost td.lpaid { padding-left: 8px; padding-right: 8px; }
-.ltable-cost th.hub-num, .ltable-cost td.hub-num { padding-left: 4px; padding-right: 6px; }
+.ltable-cost th.lpaid-h, .ltable-cost td.lpaid { padding-left: var(--s-2); padding-right: var(--s-2); }
+.ltable-cost th.hub-num, .ltable-cost td.hub-num { padding-left: var(--s-1); padding-right: var(--s-1-5); }
 /* "FRONTED BY" is the one header wider than anything under it (98px against a
    69px name chip). Wrapping it costs one line on three header rows; pinning the
    column to it would have cost 26px on every row of the tab. */
@@ -1060,11 +1179,11 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    "FITS" and the header row read as overlapping text. Headers wrap; only the
    values below them are unbreakable. */
 /* the two times are what you compare fares on — the date belongs underneath */
-.lwhen { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap;
+.lwhen { display: inline-flex; align-items: baseline; gap: var(--s-1-5); white-space: nowrap;
   font-variant-numeric: tabular-nums lining-nums; font-family: var(--font-display); }
 .lwhen i { font-style: normal; color: var(--fg-faint); }
 
-.lrow { cursor: pointer; transition: background 120ms ease-out; }
+.lrow { cursor: pointer; transition: background var(--dur-fast, 120ms) ease-out; }
 .lrow:hover { background: var(--bg-elev); }
 .lrow.selected { background: var(--bg-elev); box-shadow: inset 2px 0 0 var(--accent); }
 /* the decided option reads as settled; a dead one stays visible but recedes —
@@ -1095,7 +1214,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    edge of the board (20px at 1800, 52px at 1280) instead of stacking. Let them
    wrap, and give the cell tighter side padding so the link itself always fits
    the column on its own line. */
-.llink-c { text-align: right; white-space: normal; padding-left: 4px; padding-right: 6px; }
+.llink-c { text-align: right; white-space: normal; padding-left: var(--s-1); padding-right: var(--s-1-5); }
 /* the row's one outbound action is a hub-link-chip (components.css), the same
    button as .lgroup-act at the same size; the row's hover lights it too */
 .lrow:hover .llink { border-color: var(--accent-dim); background: var(--bg-elev); }
@@ -1107,7 +1226,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 /* the x is hub-row-delete (components.css); these are the rows that reveal it */
 .lrow:hover .rdel, .frow:hover .rdel, .ccard:hover .rdel { opacity: 1; }
 .llink-c .rdel { vertical-align: middle; }
-.ccard-head { padding-right: 26px; }
+.ccard-head { padding-right: var(--s-6); }
 .ccard-head .rdel { position: absolute; top: 0; right: 0; margin-left: 0; }
 .lstatus { white-space: nowrap; font-size: var(--fs-caption); color: var(--fg-dim); }
 .lstatus .hub-dot::before { width: 9px; height: 9px; }
@@ -1223,11 +1342,11 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 /* the plate: carrier first, because on a board where three people fly three
    airlines the carrier is what tells two cards apart before you read a word */
 .pass-plate {
-  display: flex; align-items: center; gap: var(--s-3); padding: 11px var(--s-3);
+  display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2-5) var(--s-3);
   background: linear-gradient(103deg, var(--plate-a) 0%, var(--plate-b) 100%);
   color: var(--air-ink);
 }
-.pass-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pass-brand { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 .pass-mark { flex: none; height: 21px; width: auto; }
 [data-air="dl"] .pass-mark { height: 19px; }
 .pass-word { height: 13px; width: auto; color: var(--air-ink); }
@@ -1250,15 +1369,15 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 /* leaving / coming back, the countdown, and the two glyph actions. One line by
    construction — the label cannot wrap, so two cards in a pair stay row-aligned. */
 .pass-tag { display: flex; align-items: center; gap: var(--s-2);
-  padding: 7px var(--s-3); border-bottom: 1px solid var(--line-soft); }
+  padding: var(--s-1-5) var(--s-3); border-bottom: 1px solid var(--line-soft); }
 .pass-leg { font-size: var(--fs-caption); letter-spacing: 0.16em; text-transform: uppercase;
   color: var(--fg-dim); white-space: nowrap; }
 .pass-sub { font-size: var(--fs-caption); color: var(--pass-label); min-width: 0; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
-.pass-acts { margin-left: auto; display: flex; gap: 4px; flex: none; }
+.pass-acts { margin-left: auto; display: flex; gap: var(--s-1); flex: none; }
 /* liquid's head actions only restyle inside a section head; on the pass they fell
    back to the base outlined circle. Same filled capsule as liquid's row actions. */
-[data-theme="liquid"] .pass-acts { gap: 8px; }
+[data-theme="liquid"] .pass-acts { gap: var(--s-2); }
 [data-theme="liquid"] .pass-acts .hub-section-head-act { display: inline-grid; place-items: center;
   width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: var(--lq-fill);
   color: var(--fg); text-decoration: none; }
@@ -1269,7 +1388,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    the shape: you find your card by its airports, not by reading a label column.
    Codes over clocks on each side; the arch owns the middle column of both rows. */
 .pass-route { display: grid; grid-template-columns: minmax(min-content, 1fr) minmax(96px, 300px) minmax(min-content, 1fr);
-  grid-template-rows: minmax(48px, auto) auto; row-gap: 14px;   /* 48: a code plus its terminal line, so every arch is one height */
+  grid-template-rows: minmax(48px, auto) auto; row-gap: var(--s-4);   /* 48: a code plus its terminal line, so every arch is one height */
   column-gap: var(--s-2); padding: calc(var(--s-4) + 24px) var(--s-3) var(--s-3); border-bottom: 1px solid var(--line-soft); }
 /* the plate card's overflow-wrap:anywhere guard (components.css) set each end's min-content to one
    letter, so the arc took 254px and "JFK" printed a letter per line; the ends size to their words */
@@ -1279,7 +1398,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 .pass-end b { display: block; font-family: var(--font-display); font-size: var(--fs-large-title); line-height: 1;
   letter-spacing: -0.01em; color: var(--fg); }
 .pass-end i { display: block; font-style: normal; font-size: var(--fs-caption); letter-spacing: 0.1em;
-  text-transform: uppercase; color: var(--pass-label); margin-top: 5px; }
+  text-transform: uppercase; color: var(--pass-label); margin-top: var(--s-1-5); }
 /* duration and stops on top, the altitude profile under them down to the clock row */
 .pass-arc { grid-row: 1 / 3; grid-column: 2; position: relative; min-width: 0; display: flex;
   flex-direction: column; align-items: center; padding-bottom: 56px; }
@@ -1290,7 +1409,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 .pass-arc em.pass-approx { cursor: help; }
 .pass-arc em.pass-approx::before { content: "~"; }
 /* The stop ellipsizes rather than wrapping, with its full text in a title. */
-.pass-arc small { display: block; font-size: var(--fs-caption); letter-spacing: 0.04em; margin-top: 2px;
+.pass-arc small { display: block; font-size: var(--fs-caption); letter-spacing: 0.04em; margin-top: var(--s-0-5);
   color: var(--pass-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .pass-board b { font-size: var(--fs-footnote); color: var(--fg); font-variant-numeric: tabular-nums lining-nums; }
 .pass-board i { font-style: normal; margin-left: 1px; }
@@ -1305,12 +1424,12 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 .pass-clock { align-self: end; }
 .pass-clock b { font-family: var(--font-display); font-size: var(--fs-title); color: var(--fg);
   font-variant-numeric: tabular-nums lining-nums; }
-.pass-clock i { font-style: normal; font-size: var(--fs-caption); color: var(--fg-dim); margin-left: 2px; }
+.pass-clock i { font-style: normal; font-size: var(--fs-caption); color: var(--fg-dim); margin-left: var(--s-0-5); }
 /* the day rollover, said once and only when it happens */
-.pass-clock u { text-decoration: none; font-size: var(--fs-caption); color: var(--warn, var(--fg-dim));
-  margin-left: 4px; }
+.pass-clock u { text-decoration: none; font-size: var(--fs-caption); color: var(--warn-ink, var(--fg-dim));
+  margin-left: var(--s-1); }
 .pass-clock span { display: block; font-size: var(--fs-caption); letter-spacing: 0.1em;
-  text-transform: uppercase; color: var(--pass-label); margin-top: 2px; }
+  text-transform: uppercase; color: var(--pass-label); margin-top: var(--s-0-5); white-space: nowrap; }
 .pass-r { text-align: right; }
 /* 360px phone: both ends sit at their min-content ("TERMINAL BARBARA JORDAN",
    "12:59 am"), so the 96px arc floor pushed the arrival 31px past the card edge.
@@ -1322,14 +1441,19 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 }
 
 /* what you only read at 5am, under what you read at a glance */
-.pass-rows { display: flex; flex-direction: column; gap: 7px;
+.pass-rows { display: flex; flex-direction: column; gap: var(--s-2);
   padding: var(--s-3); flex: 1; }
 .pass-rows:empty { display: none; }
-.pass-rows > div { display: grid; grid-template-columns: 92px minmax(0, 1fr);
-  gap: var(--s-3); align-items: start; }
+/* label column wide enough for CONFIRMATION on one line: at 92px the card guard broke it to CONFIRMATIO / N
+   (mark 040414 #4). baseline, so a label sits on its value's first line */
+.pass-rows > div { display: grid; grid-template-columns: 112px minmax(0, 1fr);
+  gap: var(--s-3); align-items: baseline; }
 .pass-rows dt { font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase;
-  color: var(--pass-label); padding-top: 2px; }
+  color: var(--pass-label); overflow-wrap: normal; }
 .pass-rows dd { font-size: var(--fs-footnote); color: var(--fg); min-width: 0; }
+/* a notes list starts at the value column like every other row, not a list indent in */
+.pass-rows dd .hub-col-list { margin: 0; padding: 0; }
+.pass-rows dd .hub-col-list li { color: var(--fg); }
 .pass-rows .mono { font-variant-numeric: tabular-nums lining-nums; letter-spacing: 0.05em; }
 
 /* the belly stripe: the carrier's own livery bands, and the one flourish on a
@@ -1351,7 +1475,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    — four names on one ticket is a real board, and shrinking them to fit is how the
    head stops being readable. The summary is pushed to the end so it stays the last
    thing on the line however many names run before it. */
-.tvl-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--s-3); padding: 0 var(--s-3); }
+.tvl-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); padding: 0 var(--s-3); }
 .tvl-n { font-family: var(--font-display); font-size: var(--fs-subhead); letter-spacing: 0.04em; color: var(--fg); }
 /* a middot between names, so two chips read as a list and not as one long name */
 .tvl-n + .tvl-n::before { content: "·"; color: var(--fg-faint); margin-right: var(--s-3); font-family: var(--font-body, inherit); }
@@ -1382,7 +1506,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
   font-family: var(--font-display); font-size: var(--fs-title); line-height: 1; color: var(--fg);
   font-variant-numeric: tabular-nums lining-nums;
 }
-.stay-spstar { font-size: var(--fs-subhead); color: var(--warn); margin-left: 2px; }
+.stay-spstar { font-size: var(--fs-subhead); color: var(--warn-ink); margin-left: var(--s-0-5); }
 .stay-spl { font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-mute); }
 /* A hotel's answer to 4BR / 7 beds. It is a sentence rather than four counts, so
    it reads as a line beside the tiles rather than being cut into tiles of its own.
@@ -1413,9 +1537,9 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 .wifi-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
 .wifi-ssid { font-size: var(--fs-subhead); font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
 .wifi-act {
-  padding: 4px 9px; border: 1px solid var(--line); border-radius: var(--r-card);
+  padding: var(--s-1) var(--s-2-5); border: 1px solid var(--line); border-radius: var(--r-card);
   color: var(--accent); font-size: var(--fs-footnote); letter-spacing: 0.03em; white-space: nowrap;
-  transition: all 120ms ease-out;
+  transition: all var(--dur-fast, 120ms) ease-out;
 }
 .wifi-act:hover { border-color: var(--accent-dim); background: var(--bg-elev); }
 /* The leftover line — extenders, "ask the host" — is context for the two fields
@@ -1426,7 +1550,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 /* the wifi QR dialog is hub-qr-sheet + hub-qr-facts (components.css). the fact
    key is a block here because this stay's key is inline in its own grid. */
 .qr-facts .stay-fk { display: block; }
-.stay-live { color: var(--good); font-style: normal; }
+.stay-live { color: var(--good-ink); font-style: normal; }
 .stay-gone { color: var(--alert); font-style: normal; }
 .stay-find { margin-bottom: var(--s-4); }
 
@@ -1437,13 +1561,13 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 /* ===== CONTROL BAR — the input that reprices every row below =====
    Bags on the fare board, heads on the stay board. Same slot, same idea: the
    thing you're comparing against changes, so every price under it changes too. */
-.lbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-3); padding: 8px 0 2px; border-top: 1px solid var(--line-soft); }
+.lbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-3); padding: var(--s-2) 0 var(--s-0-5); border-top: 1px solid var(--line-soft); }
 .lbar-l { font-size: var(--fs-caption); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-mute); }
 .lbar-hint { flex: 1; min-width: 12ch; font-size: var(--fs-caption); color: var(--fg-faint); font-style: italic; }
 .lstep { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
-.lstep-b { padding: 2px 9px; color: var(--accent); font-size: var(--fs-subhead); line-height: 1.2; transition: background 120ms ease-out; }
+.lstep-b { padding: var(--s-0-5) var(--s-2-5); color: var(--accent); font-size: var(--fs-subhead); line-height: 1.2; transition: background var(--dur-fast, 120ms) ease-out; }
 .lstep-b:hover { background: var(--bg-elev); }
-.lstep-n { padding: 2px 10px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); font-family: var(--font-display); font-size: var(--fs-subhead); color: var(--fg); font-variant-numeric: tabular-nums lining-nums; }
+.lstep-n { padding: var(--s-0-5) var(--s-2-5); border-left: 1px solid var(--line); border-right: 1px solid var(--line); font-family: var(--font-display); font-size: var(--fs-subhead); color: var(--fg); font-variant-numeric: tabular-nums lining-nums; }
 
 /* ===== BADGES — why a row is interesting, derived from the row itself ===== */
 /* width:1% collapsed this to its narrowest cell, so four badges stacked into
@@ -1455,14 +1579,14 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    badges still stacked one per line. */
 .lwhy-h { cursor: default; }
 .lwhy-h:hover { color: var(--fg-mute); }
-.lwhy { padding-top: 7px; padding-bottom: 7px; }
+.lwhy { padding-top: var(--s-2); padding-bottom: var(--s-2); }
 /* only the housing board's cell carries a sentence and needs the reserved width.
    Claiming 330px on the flights board, where the cell holds one or two badges,
    stole it from "departs → arrives" and wrapped the return leg over two lines. */
 .lwhy-wide { width: 330px; }
-.lwhy-t { display: block; margin-bottom: 5px; font-size: var(--fs-caption); line-height: 1.45; color: var(--fg-dim); }
-.ltags { display: flex; flex-wrap: wrap; gap: 4px; }
-.ltag { padding: 1px 6px; font-size: var(--fs-caption); letter-spacing: 0.06em; text-transform: uppercase; cursor: help; }
+.lwhy-t { display: block; margin-bottom: var(--s-1-5); font-size: var(--fs-caption); line-height: 1.45; color: var(--fg-dim); }
+.ltags { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.ltag { padding: 1px var(--s-1-5); font-size: var(--fs-caption); letter-spacing: 0.06em; text-transform: uppercase; cursor: help; }
 /* a ruled-out option keeps its badges as evidence, but they stop competing for
    attention with the ones you can still book */
 .lrow.is-dead .ltag { border-color: var(--line); color: var(--fg-faint); }
@@ -1497,14 +1621,71 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    own width (a container, not the window): the pass needs ~480 and the
    checkpoints ~320. */
 .focus-list:has(> .dayofgrid) { container: dayof / inline-size; }   /* the list, not an .lcard: the "your flight" head and its plate are gone */
-.tlgrid.dayofgrid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
+/* Mark 043707 #2: the live timeline takes a full row under the ride (it was a
+   skinny column on the right), then pass | checklist share the last row at one
+   height. */
+.tlgrid.dayofgrid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: stretch; }
 .tlgrid.dayofgrid > * { max-width: none; }   /* two classes: components.css loads after this sheet and caps .hub-infocard at 290px */
 .dayofgrid > .ridecard { grid-column: 1 / -1; }
-.dayofgrid > .hub-infocard:not(.ridecard, .dochecklist) { grid-column: 2; grid-row: 2 / span 2; }
+.dayofgrid > .cpcard { grid-column: 1 / -1; grid-row: 2; }
+.dayofgrid > .legcard { grid-column: 1; grid-row: 3; }
+.dayofgrid > .dochecklist { grid-column: 2; grid-row: 3; }
 @container dayof (max-width: 840px) {
   .tlgrid.dayofgrid { grid-template-columns: minmax(0, 1fr); }
-  .dayofgrid > .hub-infocard:not(.ridecard, .dochecklist) { grid-column: auto; grid-row: auto; }
+  .dayofgrid > :is(.cpcard, .legcard, .dochecklist) { grid-column: auto; grid-row: auto; }
 }
+/* the live timeline: step rows | a figures column */
+.cpbody { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: var(--s-5); align-items: start; }
+[data-theme="liquid"] .cpbody { padding-inline: var(--s-5); }   /* liquid cards carry no padding of their own; rows inset like the head and footer */
+@container dayof (max-width: 640px) { .cpbody { grid-template-columns: minmax(0, 1fr); } }
+.cplist { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.cplist > li { display: grid; grid-template-columns: 20px 8ch 12px minmax(0, 1fr) auto; align-items: baseline; gap: var(--s-2); min-height: 36px; padding-block: var(--s-1); font-size: var(--fs-footnote); color: var(--fg-mute); }
+.cplist .hub-steplist-bar { align-self: stretch; width: 2px; justify-self: center; background: var(--line-strong); }
+/* box and pill are centred on the title LINE (1lh tall), not the 36px row: centred on the
+   row they sat 3px under the text they belong to (mark 060112 #1). Box flush left with the title. */
+.cpbox { display: flex; justify-content: flex-start; align-items: center; align-self: start; height: 1lh; }
+.cpbox input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.cpclock { font-family: var(--font-display); font-variant-numeric: tabular-nums lining-nums; color: var(--fg-mute); }
+.cpwhat { display: flex; flex-direction: column; gap: var(--s-0-5); min-width: 0; }
+.cpwhat .hub-steplist-what { color: var(--fg-dim); font-weight: 500; }
+/* a row's subtext (latest + buffer, done time) is a quiet chip beside its status chip, not a second
+   line that pads the row (mark 144521 #2) */
+.cptagcol .cptag.cpsubtag { color: var(--fg-dim); font-weight: 500; }
+/* narrow card: the chips drop under the step name instead of squeezing it to a word a line */
+@container dayof (max-width: 560px) {
+  .cprow:has(.cpsubtag) > .cptagcol { grid-column: 4 / -1; grid-row: 2; justify-content: flex-start; height: auto; flex-wrap: wrap; }
+  /* a subtext wider than the step-name column wraps inside its chip, never cut at both ends (360px, trip 60) */
+  .cptagcol .cptag.cpsubtag { white-space: normal; height: auto; min-height: var(--ctl-h); padding-block: var(--s-1); line-height: 1.3; text-align: start; }
+  /* every part placed by hand: a row-placed item auto-flows into column 1 and shoves the box and clock along */
+  .cprow:has(.cpsubtag) > .cpbox { grid-area: 1 / 1; }
+  .cprow:has(.cpsubtag) > .cpclock { grid-area: 1 / 2; }
+  .cprow:has(.cpsubtag) > .hub-steplist-bar { grid-area: 1 / 3 / 3 / 4; }
+  .cprow:has(.cpsubtag) > .cpwhat { grid-area: 1 / 4 / 2 / -1; }
+}
+.cptagcol { display: flex; justify-content: flex-end; align-items: baseline; gap: var(--s-1-5); align-self: baseline; }   /* text-only chips: their text sits on the step name's baseline */   /* on the title line, not baseline: a pill opening on an icon takes its baseline from the icon */
+.cprow.is-done .hub-steplist-what { color: var(--fg-mute); text-decoration: line-through; text-decoration-color: var(--fg-faint); }
+.cprow.is-done .hub-steplist-bar { background: var(--good); }
+.cprow.is-next .hub-steplist-what { color: var(--fg); font-weight: 600; }
+.cprow.is-next .cpclock { color: var(--accent); font-weight: 600; }
+.cprow.is-next .hub-steplist-bar { background: var(--accent); }
+.cprow.is-fixed .cpclock { color: var(--fg-dim); }
+/* no font-weight on the row: its 8ch clock column is measured in the row's font, so a bold row
+   got a 3px wider column than every other row and its clock overhung theirs (mark 060112 #1) */
+.cplist > li.cpnow { min-height: 20px; align-items: center; color: var(--accent); }
+/* "6:05a -1d" is wider than the 8ch clock column: it takes the empty box column too, so it
+   ends on the same right edge as every clock below instead of running into the line */
+.cpnow .cpclock { grid-column: 1 / 3; color: var(--accent); font-weight: 600; text-align: right; }
+.cpcard .cpfigs > .hub-note { margin: 0; padding: var(--s-2-5) var(--s-3); }   /* same width and inset as the figures above it */
+.cpnow-line { grid-column: 3 / 5; height: 2px; background: var(--accent); border-radius: 1px; }
+.cpnow-l { justify-self: end; font-weight: 600; font-size: var(--fs-caption); text-transform: uppercase; letter-spacing: 0.06em; }
+.cpfigs { display: flex; flex-direction: column; gap: var(--s-3); }
+.cpfig { display: flex; flex-direction: column; gap: var(--s-0-5); padding: var(--s-2-5) var(--s-3); border-radius: var(--r-card); background: color-mix(in oklab, var(--fg) 5%, transparent); }
+.cpfig-n { font-family: var(--font-display); font-size: var(--fs-title); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--fg); line-height: 1.1; }
+.cpfig-l { font-size: var(--fs-caption); color: var(--fg-mute); }
+.cpfig.is-good .cpfig-n { color: var(--good-ink, var(--good)); }
+.cpfig.is-warn .cpfig-n { color: var(--warn-ink, var(--warn)); }
+.cpfig.is-bad { background: color-mix(in oklab, var(--alert) 14%, transparent); }
+.cpfig.is-bad .cpfig-n { color: var(--alert); }
 /* the reading cards are hub-infocards (components.css); the map card is the wide one */
 /* "5h 15m early" / "3h 55m spare" IS the verdict on the fare — the reason the whole
    arrival-day walkthrough is on the page — and it was rendering as a 10px outlined
@@ -1512,9 +1693,9 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    something take a ground: an on-time arrival needs no announcement, a five-hour
    overshoot does. The fill is a mix of the state colour, so the text keeps its own
    full-strength token on top and stays AA in both surfaces. */
-.tlpill { padding: 2px 9px; border-radius: var(--r-pill); border: 1px solid var(--line); font-size: var(--fs-footnote); font-weight: 500; white-space: nowrap; color: var(--fg-dim); }
-.tlpill-good { border-color: var(--good); color: var(--good); }
-.tlpill-warn { border-color: var(--warn); color: var(--warn); background: color-mix(in oklab, var(--warn) 16%, transparent); }
+.tlpill { padding: var(--s-0-5) var(--s-2-5); border-radius: var(--r-pill); border: 1px solid var(--line); font-size: var(--fs-footnote); font-weight: 500; white-space: nowrap; color: var(--fg-dim); }
+.tlpill-good { border-color: var(--good); color: var(--good-ink); }
+.tlpill-warn { border-color: var(--warn); color: var(--warn-ink); background: color-mix(in oklab, var(--warn) 16%, transparent); }
 .tlpill-bad { border-color: var(--alert); color: var(--alert); background: color-mix(in oklab, var(--alert) 16%, transparent); }
 /* the timeline inside a reading card is a hub-steplist (components.css) */
 /* What is already on the transportation board for that day, listed under a read
@@ -1528,25 +1709,25 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    display through blockification, so every row was drawing a bullet AND a
    checkbox: two markers for one item, and the bullet is the one that means
    nothing. padding/margin go with it so the box lines up with the card's text. */
-.dolist { margin: 4px 0 0; gap: 6px; }
+.dolist { margin: var(--s-1) 0 0; gap: var(--s-1-5); }
 /* The when-label above each half. Quieter than the card title it sits under and
    louder than the rows it sits over — it is a divider, not a heading. */
-.dogroup { margin-top: 12px; font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; color: var(--fg-faint); }
+.dogroup { margin-top: var(--s-3); font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; color: var(--fg-faint); }
 /* :first-of-type means "first div among its siblings", and the card head is
    already that div — so the rule matched nothing and the first group sat on the
    same 12px as the second. The adjacent-sibling selector says what was meant. */
-.tlcard-head + .dogroup { margin-top: 2px; }
+.tlcard-head + .dogroup { margin-top: var(--s-0-5); }
 /* liquid insets every row 18px off the card edge; the divider has to start there too */
-[data-theme="liquid"] .dogroup { padding: 0 18px 6px; font-size: var(--fs-footnote); color: var(--fg-dim); }
+[data-theme="liquid"] .dogroup { padding: 0 var(--s-5) var(--s-1-5); font-size: var(--fs-footnote); color: var(--fg-dim); }
 /* rules under the ride bar and the pass rows stop short of the card edge, like every liquid row divider */
 [data-theme="liquid"] :is(.ridebar, .pass-tag, .pass-route) { border-bottom: 0; background: var(--lq-hair-b); }
-.doitem .hub-checkbox-label { align-items: flex-start; gap: 9px; font-size: var(--fs-footnote); line-height: 1.45; color: var(--fg); }
+.doitem .hub-checkbox-label { align-items: flex-start; gap: var(--s-2-5); font-size: var(--fs-footnote); line-height: 1.45; color: var(--fg); }
 /* The default 13px box under a 12.5px two-line row is a smaller target than the
    text it governs, on the one screen you are reading one-handed at 4am. */
 .doitem .hub-checkbox-label input { width: 15px; height: 15px; margin: 1px 0 0; flex-shrink: 0; }
 /* every tick done, on the section count and the packing figure (the day-of count is a hub-count-badge) */
-.docount-all, .hub-figure-n.docount-all { color: var(--good); } /* the figure compound outranks components' later colour */
-.tlopts { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.docount-all, .hub-figure-n.docount-all { color: var(--good-ink); } /* the figure compound outranks components' later colour */
+.tlopts { margin-top: var(--s-2); display: flex; flex-direction: column; gap: var(--s-1); }
 
 /* ===== THE GROCERY RUN =====
    The rows borrow .dolist/.doitem/.hub-checkbox-label from the day-of checklist — same shape,
@@ -1556,24 +1737,24 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 /* The side of check-in is derived, so what used to be a pair of buttons is now a
    sentence saying which clock decided it. It reads under the timing line, dimmer,
    because it is the reason and not the answer. */
-.gwhy { display: block; color: var(--fg-dim); font-size: var(--fs-footnote); margin-top: 2px; }
+.gwhy { display: block; color: var(--fg-dim); font-size: var(--fs-footnote); margin-top: var(--s-0-5); }
 .lgroup-act.is-on { border-color: var(--accent); background: var(--bg-elev); color: var(--fg); }
 /* the window is a derived reading, so when it derives to something that does not
    work — you land after check-in, or there is no arrival to measure from — it has
    to say so in the one place anyone looks. */
-.hub-figure-split.gwin-warn { color: var(--warn); }
-.hub-checklist.glist { padding: var(--s-3); gap: 2px; }
+.hub-figure-split.gwin-warn { color: var(--warn-ink); }
+.hub-checklist.glist { padding: var(--s-3); gap: var(--s-0-5); }
 /* An aisle label, not a group header: a hub-list-eyebrow (components.css) inside
    the one "the list" group. The inset is this list's. */
 .gsec { padding: var(--s-3) var(--s-3) 0; }
 .gsec + .glist { padding-top: var(--s-2); }
 .gitem { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-2);
-  padding: 5px 6px; border-radius: var(--r-card); }
+  padding: var(--s-1-5) var(--s-1-5); border-radius: var(--r-card); }
 .gitem:hover { background: var(--bg-elev); }
 .gitem .hub-checkbox-label { flex: 1; min-width: 0; }
 /* how much sits inline after the name, not on a line of its own: "2 gal" is three
    characters and a row of its own for it doubles the height of the list. */
-.gqty { font-style: normal; margin-left: 8px; font-size: var(--fs-caption); color: var(--accent);
+.gqty { font-style: normal; margin-left: var(--s-2); font-size: var(--fs-caption); color: var(--accent);
   font-variant-numeric: tabular-nums lining-nums; }
 .gnote { display: block; font-size: var(--fs-caption); color: var(--fg-mute); }
 .gitem:has(input:checked) .gnote { color: var(--fg-faint); text-decoration: line-through; }
@@ -1581,7 +1762,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 .gitem:hover .hub-row-actions { opacity: 1; }
 /* the booked stay already stocks it: still listed so it can be overruled, but out of the way */
 .gitem-covered .hub-checkbox-label { opacity: .45; }
-.lgroup-l .gnote { display: inline; margin-left: 6px; font-style: normal; }
+.lgroup-l .gnote { display: inline; margin-left: var(--s-1-5); font-style: normal; }
 /* This card is laid out against ITS OWN width, not the window's. It renders at
    three sizes that a viewport query cannot tell apart — a full-bleed board card, a
    380px transportation rail beside a 1500px window, and a phone — which is why the
@@ -1593,15 +1774,44 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 /* Mid-grey, not the accent: the leave-by time is a fact the card worked out, and
    an accent-coloured pill next to a title reads as something to press. */
 .ridepill {
-  display: inline-flex; align-items: baseline; gap: 5px;
+  display: inline-flex; align-items: baseline; gap: var(--s-1-5);
   font-size: var(--fs-caption); font-weight: 500; color: var(--fg-mute); white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  padding: 4px 10px; background: var(--bg-elev);
+  padding: var(--s-1) var(--s-2-5); background: var(--bg-elev);
 }
 /* The clock is the one number on this card that gets read at 4am, so it is the
    one thing in the head sized to be read across a room. The words around it stay
    at label weight — they are what the number means, not the answer. */
 .ridepill b { font-size: var(--fs-subhead); font-weight: 700; color: var(--fg); letter-spacing: -0.01em; }
+/* Editable (mark 144521 #1): the segmented track's family, capsule track and a
+   raised thumb holding the time and a pencil, stretched to the tabs' height so the
+   bar's two ends match. Editing keeps the shape: the thumb becomes the field. */
+/* .ridebar in the selector outranks liquid's fixed 26px pill height */
+.ridebar .ridepill.ridepill-edit {
+  height: auto; min-height: calc(var(--ctl-h) + 1px + 2 * var(--s-1)); max-width: none; padding: var(--s-1) var(--s-1) var(--s-1) var(--s-3); gap: var(--s-2); align-items: center;
+  font: inherit; font-size: var(--fs-footnote); font-weight: 500; color: var(--fg-dim);
+  background: var(--lq-tile, var(--bg-elev)); border: 0; cursor: pointer;
+}
+.ridepill-thumb {
+  display: inline-flex; align-items: center; gap: var(--s-1-5); align-self: stretch;
+  padding: 0 var(--s-2-5); border-radius: 999px;
+  background: var(--lq-thumb, var(--bg)); box-shadow: var(--lq-thumb-sh, inset 0 0 0 1px var(--line));
+}
+.ridepill-pen { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6;
+  stroke-linejoin: round; color: var(--fg-dim); }
+.ridepill-edit:hover .ridepill-pen, .ridepill-edit:focus-visible .ridepill-pen { color: var(--accent); }
+.ridepill-edit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ridepill-set { cursor: default; }
+.ridepill-set .ridepill-thumb:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+.ridebar .ridepill-set input:is(:focus, :focus-visible) { outline: 0; box-shadow: none; }   /* the thumb carries the ring */
+.ridepill-set input { font: 700 var(--fs-subhead)/1 var(--font); color: var(--fg); background: none; border: 0; padding: 0;
+  color-scheme: inherit; font-variant-numeric: tabular-nums; outline: 0; }
+/* square to the thumb (the selected tab's 29px): a % height gives no width at sizing time, so the size is set */
+.ridebar .hub-btn.ridepill-act { display: inline-grid; place-items: center; flex: none; align-self: stretch; height: auto; width: calc(var(--ctl-h) + 1px); padding: 0; border: 0;
+  border-radius: 999px; background: var(--lq-thumb, var(--bg)); color: var(--fg-dim); cursor: pointer; }
+.ridebar .hub-btn.ridepill-act.is-ok { background: var(--accent); color: var(--on-accent, #fff); }
+.ridepill-act:hover { filter: brightness(1.12); }
+.ridepill-act svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* The two states before it has a time are hub-pill--dashed: same shape, quieter,
    so the head does not change height when the answer lands under it. */
 
@@ -1610,27 +1820,27 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    own feed through --tc, so the F on the card is the F on the platform sign; the
    fallback keeps a line with no colour on file legible rather than invisible. */
 .tline {
-  display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 999px;
+  display: inline-block; min-width: 20px; padding: 1px var(--s-1-5); border-radius: 999px;
   background: var(--tc, var(--fg-mute)); color: #fff;
   font-size: var(--fs-caption); font-weight: 700; line-height: 1.5; text-align: center;
 }
-.tsep { color: var(--fg-faint); font-style: normal; margin: 0 4px; font-size: var(--fs-caption); }
+.tsep { color: var(--fg-faint); font-style: normal; margin: 0 var(--s-1); font-size: var(--fs-caption); }
 /* Every option is a button, because the map draws ONE of them and which one is
    the reader's call. A button that looks like a row of text is a button nobody
    presses, so the picked one carries an accent edge and the rest sit back — and
    the edge is a always-present transparent border, so selecting a row does not
    shove its own text sideways. */
 .transit-it {
-  display: grid; grid-template-columns: 1fr auto; gap: 2px 10px;
+  display: grid; grid-template-columns: 1fr auto; gap: var(--s-0-5) var(--s-2-5);
   width: 100%; text-align: left; appearance: none; background: none; color: inherit;
   font: inherit; cursor: pointer;
-  padding: 8px 0 8px 9px; border: 0; border-left: 3px solid transparent;
+  padding: var(--s-2) var(--s-2-5); border: 0;
   border-bottom: 1px solid var(--line); border-radius: 0;
-  opacity: 0.62; transition: opacity 120ms ease-out, background 120ms ease-out;
+  opacity: 0.62; transition: opacity var(--dur-fast, 120ms) ease-out, background var(--dur-fast, 120ms) ease-out;
 }
 .transit-it:last-child { border-bottom: 0; }
 .transit-it:hover { opacity: 1; background: var(--bg-elev); }
-.transit-it.is-on { opacity: 1; border-left-color: var(--accent); }
+.transit-it.is-on { opacity: 1; background: var(--lq-fill-hover, var(--bg-hover)); font-weight: 600; }
 .transit-it:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* The total trip length, which is the number that actually chooses between these
    rows. It sits where the departure/arrival pair used to and carries that pair's
@@ -1643,9 +1853,9 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 .transit-sub {
   grid-column: 1 / -1; font-size: var(--fs-caption); color: var(--fg-faint);
 }
-.transit-sub i { font-style: normal; margin: 0 4px; }
+.transit-sub i { font-style: normal; margin: 0 var(--s-1); }
 .transit-clock { font-variant-numeric: tabular-nums; }
-.transit-clock i { color: var(--fg-faint); font-style: normal; margin: 0 3px; }
+.transit-clock i { color: var(--fg-faint); font-style: normal; margin: 0 var(--s-1); }
 /* An unscheduled window is a placeholder, not a time, so it reads as one. */
 .transit-clock.is-unsched { color: var(--fg-faint); font-variant-numeric: normal; }
 /* hub-tabs--segmented draws the track and the pills; what is trips' is only where
@@ -1667,8 +1877,8 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 .ridebar > .hub-infocard-r { margin-left: auto; }
 /* liquid gives the card no padding of its own, so the tabs, clock and stops ran to
    the card edge while its title sits 18px in (mark 2026-10-14, "no padding") */
-[data-theme="liquid"] .ridecard > :is(.ridebar, .ridebody) { padding-inline: 18px; }
-[data-theme="liquid"] .ridecard > .ridebody { padding-bottom: 18px; }
+[data-theme="liquid"] .ridecard > :is(.ridebar, .ridebody) { padding-inline: var(--s-5); }
+[data-theme="liquid"] .ridecard > .ridebody { padding-bottom: var(--s-5); }
 /* FILLED, the same as the section nav's active entry — the Hub's one idiom for
    "this is the one you are on". The old tinted-surface version differed from its
    own track by about two per cent of lightness, which on a light surface is not
@@ -1688,13 +1898,6 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
   border: 1px solid var(--line); border-radius: var(--r-card);
   background: var(--bg-elev); overflow: hidden; z-index: 0;
 }
-/* The cost of renderRideMap's zoomSnap: 0. On a fractional zoom the tiles land on
-   subpixel boundaries and chromium leaves a hairline of background between two
-   rows of them — a pale line straight across the map, which on this card read as
-   a road. A transparent outline makes each tile paint one pixel past its own box
-   and the rows meet. Only this map takes it, because only this map zooms
-   fractionally. */
-.ridemap .leaflet-tile-container img { outline: 1px solid transparent; }
 /* The ride marks are `.mstop` out of map.css, same as the day map and the food
    map — there is no `.ridepin` any more. A brand-coloured pin per tab was a
    fourth mark for the same dot on the same map. */
@@ -1707,7 +1910,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 
    A label column wide enough for "Destination" and no wider, so all four rows
    read down one edge instead of each field starting wherever its own word ended. */
-.ridestops { display: flex; flex-direction: column; gap: 4px; }
+.ridestops { display: flex; flex-direction: column; gap: var(--s-1); }
 /* The rail. These rows ARE the route drawn on the map above them, and drawn as
    four bordered white boxes in a column they read as a form to fill in instead —
    which is exactly what they stopped being the moment they were autofilled. A dot
@@ -1736,7 +1939,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 .ridestops > :first-child::before { background: linear-gradient(transparent 0 9px, var(--line) 0); }
 .ridestops > :last-child::before { background: linear-gradient(var(--line) 0 calc(100% - 9px), transparent 0); }
 .ridestops > :only-child::before { display: none; }
-.ridestop { display: flex; align-items: center; gap: 10px; }
+.ridestop { display: flex; align-items: center; gap: var(--s-2-5); }
 /* Three shapes, because the reader is looking for three different things: where
    the ride starts (hollow), which doors it collects (small, quiet), where it ends
    (filled accent — the one stop that cannot be dropped). */
@@ -1764,7 +1967,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    only draws an edge under the pointer, so what you read is the address. */
 .ridestop-a {
   flex: 1 1 auto; min-width: 0; max-width: 34rem;
-  padding: 7px 10px; border: 1px solid transparent; border-radius: var(--r);
+  padding: var(--s-2) var(--s-2-5); border: 1px solid transparent; border-radius: var(--r);
   background: var(--bg-elev-2); color: var(--fg);
   font: inherit; font-size: var(--fs-footnote); font-weight: 500; line-height: 1.4;
   transition: border-color 150ms var(--e-out-quart), background 150ms var(--e-out-quart);
@@ -1795,7 +1998,13 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 /* Same button shape, opposite meaning: this one fills the row in rather than
    dropping it, so it does not go red under the pointer. It sits on the start row
    alone — no other stop is a place you might be standing. */
-.ridestop-loc:hover { background: var(--bg-hover); color: var(--accent); }
+.ridestop-loc:hover, .ridestop-grip:hover { background: var(--bg-hover); color: var(--accent); }
+/* The drag grip: touch-action none so a finger drags the row instead of the page. */
+.ridestop-grip { cursor: grab; touch-action: none; }
+.ridestops.is-sorting .ridestop { transition: transform 150ms var(--e-out-quart); }
+.ridestops.is-sorting .ridestop.is-dragging { transition: none; z-index: 2; cursor: grabbing; }
+.ridestop.is-dragging .ridestop-a { border-color: var(--accent); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35); }
+.ridestop.is-dragging .ridestop-grip { color: var(--accent); cursor: grabbing; }
 .ridestop-loc.is-busy { opacity: 0.5; cursor: progress; }
 .ridestop-loc.is-nogeo, .ridestop-loc.is-nogeo:hover { color: var(--fg-ghost); }
 /* A door this ride is not stopping at. It reads as struck out rather than gone,
@@ -1811,8 +2020,8 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    column as the ones you have. It was a dashed rectangle parked to one side, which
    is a button about the list rather than a place in it. */
 .ridestop-add {
-  display: flex; align-items: center; gap: 10px; align-self: stretch;
-  padding: 5px 0; border: 0; background: none;
+  display: flex; align-items: center; gap: var(--s-2-5); align-self: stretch;
+  padding: var(--s-1-5) 0; border: 0; background: none;
   color: var(--fg-faint); font: inherit; font-size: var(--fs-caption); text-align: left; cursor: pointer;
   transition: color 150ms var(--e-out-quart);
 }
@@ -1823,7 +2032,8 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 .ridestop-add:hover .ridestop-n.is-add { border-color: var(--accent); border-style: solid; }
 .ridestop-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
-  .ridestop-a, .ridestop-x, .ridestop-n, .ridestop-add { transition: none; }
+  .ridestop-a, .ridestop-x, .ridestop-n, .ridestop-add,
+  .ridestops.is-sorting .ridestop { transition: none; }
 }
 
 /* The route on the left, what to do about it on the right. Stacked (which is what
@@ -1835,17 +2045,21 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    2026-08-31). It is a question about the route the rows above it describe —
    whether one car collects all of them — so it reads after them rather than
    before, where it was the first thing on a card whose subject is an address. */
-.rideplan > .ridechain { margin-top: 2px; }
+.rideplan > .ridechain { margin-top: var(--s-0-5); }
 .rideplan { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
 .rideout { display: flex; flex-direction: column; min-width: 0; }
-[data-theme="liquid"] .rideout .hub-note { margin: 10px 0 0; }   /* edges on the Google Maps button above it, not the list inset */
-/* Uber and Lyft are one choice made twice, so they sit on one row at equal width.
-   Stacked they read as a ranking, and neither app is the recommended one. */
-.ridebtns { display: flex; flex-wrap: wrap; gap: 6px; }
-/* 150px is the width at which "every stop in one ride" stops fitting under the
-   app's name. Below that the pair stacks on its own, which is what the breakpoint
-   this replaced was guessing at from the window size. */
-.ridebtns > * { flex: 1 1 150px; min-width: 0; }
+[data-theme="liquid"] .rideout .hub-note { margin: var(--s-2-5) 0 0; }   /* edges on the Google Maps button above it, not the list inset */
+/* Uber, Lyft and Empower are one choice made three times, so they sit on one row
+   at one width and one height. Stacked they read as a ranking, and wrapping put
+   two half buttons over one full one (Sam 2026-12-12: "even out the button
+   sizes"). At the 360px ride column each is about 116px, so the label is the bare
+   app name (the arrow already says it opens), the arrow holds the name's line
+   only, and the hint runs the button's full width under both. align-content
+   keeps the names on one line across the row when one hint wraps further. */
+.ridebtns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-1-5); }
+.rideout .ridebtns .ctx-link { align-content: start; column-gap: var(--s-1); padding-inline: var(--s-2-5); }   /* "Empower" clears the arrow in a 98px phone button */
+.rideout .ridebtns .ctx-link-x { grid-area: 1 / 2; }
+.rideout .ridebtns .ctx-link-v { grid-column: 1 / -1; }
 /* The card's terminal action, so it carries a button's weight rather than a
    list row's: the app's name on its own line at full contrast, what the link is
    set to underneath it, the mark holding the right edge across both. As one flat
@@ -1855,7 +2069,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    the same kind of object and sat one line tall beside two that were two. */
 .rideout .ctx-link {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
-  gap: 1px var(--s-2); padding: 9px 12px; background: var(--bg-elev);
+  gap: 1px var(--s-2); padding: var(--s-2-5) var(--s-3); background: var(--bg-elev);
 }
 .rideout .ctx-link:hover { border-color: var(--accent); background: var(--bg-hover); }
 .rideout .ctx-link-t {
@@ -1889,24 +2103,24 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 
 /* the detail head is hub-detail-head, -title and -actions */
 
-.statuschip { padding: 4px 11px; font-size: var(--fs-caption); letter-spacing: 0.06em; text-transform: uppercase; display: inline-flex; align-items: center; gap: 6px; }
+.statuschip { padding: var(--s-1) var(--s-3); font-size: var(--fs-caption); letter-spacing: 0.06em; text-transform: uppercase; display: inline-flex; align-items: center; gap: var(--s-1-5); }
 
 .scores { padding: var(--s-4) var(--s-5); border-bottom: 1px dashed var(--line); }
-.sp { padding: 8px 14px; text-align: center; min-width: 70px; }
+.sp { padding: var(--s-2) var(--s-4); text-align: center; min-width: 70px; }
 .sp.lead { border-width: 2px; border-color: var(--accent-dim); }
 .sp-v { font-family: var(--font-display); font-size: var(--fs-title); line-height: 1; }
-.sp-k { font-size: var(--fs-caption); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-mute); margin-top: 2px; }
+.sp-k { font-size: var(--fs-caption); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-mute); margin-top: var(--s-0-5); }
 .sp.muted .sp-v { color: var(--fg-faint); }
 .scores-spacer { flex: 1; }
 
-.tags { display: flex; flex-wrap: wrap; gap: 6px; padding: var(--s-3) var(--s-5); border-bottom: 1px dashed var(--line); }
-.tagchip { padding: 3px 10px; font-size: var(--fs-caption); background: var(--bg-elev); }
+.tags { display: flex; flex-wrap: wrap; gap: var(--s-1-5); padding: var(--s-3) var(--s-5); border-bottom: 1px dashed var(--line); }
+.tagchip { padding: var(--s-1) var(--s-2-5); font-size: var(--fs-caption); background: var(--bg-elev); }
 
-.opinion { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.opinion { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) 0; }
 .opinion-who { font-size: var(--fs-footnote); color: var(--fg-mute); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.opinion-rate { width: 54px; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg-elev); color: var(--fg); font-size: var(--fs-footnote); text-align: center; }
+.opinion-rate { width: 54px; padding: var(--s-1) var(--s-1-5); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg-elev); color: var(--fg); font-size: var(--fs-footnote); text-align: center; }
 
-.sched-controls { display: flex; flex-direction: column; gap: 8px; }
+.sched-controls { display: flex; flex-direction: column; gap: var(--s-2); }
 .field label { font-size: var(--fs-caption); color: var(--fg-dim); }
 /* A text box fills its column; a checkbox is a 13px glyph and must never be
    stretched. Unqualified, `width: 100%` blew every crew checkbox out to the full
@@ -1916,7 +2130,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
    the page routes through here, not just the cost tab's. */
 .field input:not([type="checkbox"]):not([type="radio"]),
 .field select, .field textarea {
-  padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--r-card);
+  padding: var(--s-2) var(--s-2-5); border: 1px solid var(--line); border-radius: var(--r-card);
   background: var(--bg-elev); color: var(--fg); font-size: var(--fs-footnote); width: 100%;
 }
 /* Notes run several lines. 70px cut off at ~3 and made a multi-line note look
@@ -2025,7 +2239,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 
 .funnel-tools:has(.dsum) { align-items: center; gap: var(--s-3); }
 .dsum-day {
-  display: flex; flex-direction: column; gap: 2px; line-height: 1; margin-right: var(--s-2);
+  display: flex; flex-direction: column; gap: var(--s-0-5); line-height: 1; margin-right: var(--s-2);
   font-family: var(--font-display); font-size: var(--fs-body); color: var(--fg);
 }
 .dsum-day i { font-style: normal; font-family: inherit; font-size: var(--fs-caption); letter-spacing: 0.14em; text-transform: uppercase; color: var(--fg-mute); }
@@ -2043,7 +2257,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 .dayv-map-note { display: flex; align-items: center; justify-content: center; height: 100%; font-size: var(--fs-footnote); color: var(--fg-faint); }
 .dayv-map-dist {
   position: absolute; right: 8px; bottom: 8px; z-index: 500;
-  padding: 3px 9px; border-radius: var(--r-pill); border: 1px solid var(--line);
+  padding: var(--s-1) var(--s-2-5); border-radius: var(--r-pill); border: 1px solid var(--line);
   background: var(--bg); color: var(--fg-dim); font-size: var(--fs-caption); letter-spacing: 0.04em;
 }
 /* pins: the day's stops numbered in the order they happen, the shortlist faint
@@ -2085,7 +2299,7 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 /* The mark itself (.mstop / .mdot / .mlead / .mchip) is in the shared map.css.
    What follows is what this map's marks mean. */
 .mstop-stay .mdot { background: var(--good); }
-.mstop-stay .mchip b { color: var(--good); }
+.mstop-stay .mchip b { color: var(--good-ink); }
 .mstop-flight .mdot, .mstop-move .mdot { background: var(--fg-dim); }
 .mstop-flight .mchip b, .mstop-move .mchip b { color: var(--fg-dim); }
 /* on the day but not at a point in it — no number to carry, so the dot goes
@@ -2100,9 +2314,9 @@ body.guest .focus-head .gcopy { display: inline-block !important; }
 .dayv-map.is-wide .mstop .mdot { border-width: 1.5px; }
 .dayv-map.is-wide .mstop .mlead { left: 3px; bottom: 6px; height: calc(9px + var(--lift, 0px)); }
 .dayv-map.is-wide .mstop .mchip {
-  bottom: calc(15px + var(--lift, 0px)); padding: 1px 5px; font-size: var(--fs-caption); letter-spacing: 0.04em;
+  bottom: calc(15px + var(--lift, 0px)); padding: 1px var(--s-1-5); font-size: var(--fs-caption); letter-spacing: 0.04em;
 }
-.dayv-map.is-wide .mstop .mchip b { margin-right: 3px; }
+.dayv-map.is-wide .mstop .mchip b { margin-right: var(--s-1); }
 
 /* ===== DETAIL SIDE (hub-detail-rail; was the context rail) ===== */
 /* cobalt's blueprint dot-grid (cobalt.css, applied to every .col) reads as a huge empty
@@ -2150,6 +2364,18 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
 }
 /* cobalt draws every card at 2px — see .ccard above. Same idiom, same object. */
 [data-theme="cobalt"] .context :is(.fmeta, .scores, .tags, .fbody-main > div, .fbody-side > div) { border-width: 2px; }
+/* liquid: glass cards on the wallpaper, the crew cards' own ground, not grey cards in a
+   dark slab. The panel drops its overlay fill, the head becomes a card, and every card
+   runs the rail's full width so all edges line up; card text and fact rows start at the
+   head's 20px (mark 2026-12-15 144817 #3, "alignment? also why not liquid glass theme") */
+[data-theme="liquid"] .context .fdetail { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0; }
+[data-theme="liquid"] .context .fdetail-head { padding: var(--s-5); border-radius: var(--r-4, 20px); background: var(--lq-card); box-shadow: var(--lq-card-sh); }
+[data-theme="liquid"] .context .fbody { padding: 0; }
+[data-theme="liquid"] .context :is(.fmeta, .scores, .tags, .fbody-main > div, .fbody-side > div) {
+  padding: var(--s-4) var(--s-5); border: 0; border-radius: var(--r-4, 20px); background: var(--lq-card); box-shadow: var(--lq-card-sh);
+}
+/* the card already pads 20px, so rows sit flush with its text and the hairline runs their width */
+[data-theme="liquid"] .context .fbody .hub-card-fact { padding-left: 0; padding-right: 0; background-position: 0 0; background-size: 100% 1px; }
 /* the head takes .hub-detail-card-head's weight and colour so a block and a summary card
    are the same object; the size and caps were already shared. */
 .context .fblk-l { font-weight: 600; letter-spacing: 0.16em; color: var(--violet-label); margin-bottom: var(--s-3); }
@@ -2181,11 +2407,17 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
    2026-10-14). Tabular figures so stacked times and amounts line up by digit. */
 .ctx-row > span:first-child { flex-shrink: 0; white-space: nowrap; }
 .ctx-row > b { text-align: right; font-variant-numeric: tabular-nums; }
+/* verdict rows (interests, cuisines) flip that: the name wraps under itself and the
+   chip keeps its full width, level with the name's first line. A nowrap name
+   squeezed "1 for" into the card edge (mark 192840 #7). */
+.ctx-row:has(> .verdict) { align-items: baseline; }
+.ctx-row:has(> .verdict) > span:first-child { flex-shrink: 1; min-width: 0; white-space: normal; overflow-wrap: normal; }
+.ctx-row > .verdict { flex: none; white-space: nowrap; }
 .ctx-row.ctx-row-you { color: var(--fg); }
 .ctx-row.ctx-row-you span { font-weight: 600; }
 .ctx-row.ctx-row-you b { color: var(--accent); }
-.ctx-row.ctx-row-mark { border-top: 1px dashed var(--line-strong); border-bottom: 1px dashed var(--line-strong); margin: 3px 0; padding: 6px 0; }
-.ctx-row.ctx-row-mark :is(span, b) { color: var(--warn); }
+.ctx-row.ctx-row-mark { border-top: 1px dashed var(--line-strong); border-bottom: 1px dashed var(--line-strong); margin: var(--s-1) 0; padding: var(--s-1-5) 0; }
+.ctx-row.ctx-row-mark :is(span, b) { color: var(--warn-ink); }
 
 /* ── preference scales ───────────────────────────────────────────────────────
    Two shapes, one vocabulary. `.sbar` is ONE answer's position, drawn under the
@@ -2193,24 +2425,32 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
    it. Both take their colour from crewcard.js as `--c` (the ramp is computed
    there, from the server's order, so the colour and the rank can't disagree). */
 
-/* Absolutely positioned, and that is the whole point: `.cfact-v` ellipsises a
-   long value, which needs its text to stay the block's only in-flow content. Out
-   of flow, the bar cannot start an anonymous block box and break that. It also
-   means the bar costs the fact grid no height beyond the padding reserved below,
-   so every card in the crew grid grows by the same 5px and stays aligned. */
-.sbar {
-  position: absolute; left: 0; bottom: 0; width: 100%; height: 3px;
-  /* --fg-ghost, not --line-soft: cobalt's line colour is a translucent BLUE, so
-     the unlit remainder came out the same hue as the low end of the ramp and an
-     answer near the bottom read as a full bar. The ghost is derived from the
-     text colour, so it is inert against either ramp in every theme. */
-  border-radius: var(--r-pill); background: var(--fg-ghost); overflow: hidden;
-}
-.sbar::after {
-  content: ""; position: absolute; left: 0; top: 0; bottom: 0;
-  width: var(--fill); background: var(--c); border-radius: inherit;
-}
-.ccard .cfact-v { position: relative; padding-bottom: 5px; }
+/* Dots, not a fill bar (Workbench crew-scale-bar pick, 2026-12-12, "Dots lit up to
+   the answer": the 3px bar under the value read as not liquid glass). n 6px dots,
+   the ones up to the answer lit in the ramp colour `--c`, none grown.
+   Hidden by default: crewcard.js draws one for every scale answer it prints; the
+   crew card, the account page's Food Preferences rows and the interests spread opt
+   in below.
+   --fg-ghost for the unlit dot, not --line-soft: cobalt's line colour is a
+   translucent BLUE, so an unlit stop came out the same hue as the low end of the
+   ramp. The ghost is derived from the text colour, inert against either ramp. */
+.sbar { display: none; align-items: center; gap: var(--s-1-5); }
+.sbar i { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-ghost); }
+.sbar i.on { background: var(--c); }
+/* On the crew card the fact row reads label | dots | answer: the value cell is a
+   two-column grid whose answer column is fixed at 96px, so the dot run ends at the
+   same x on every row and the answers line up on the right. `align-items: center`
+   on the row, since the dots have no baseline to share; label and answer are the
+   same size, so centring them lands them on one baseline anyway.
+   The account page's Food Preferences read-back (.pblock-body, account.css) draws the same rows
+   since 2026-12-12 ("match it to the info card for crew"), so it takes the same three rules. */
+:is(.ccard, .pblock-body) .cfact:has(.sbar) { align-items: center; }
+:is(.ccard, .pblock-body) .cfact-v:has(> .sbar) { display: grid; grid-template-columns: auto 96px; align-items: center; column-gap: var(--s-3); text-align: right; }
+:is(.ccard, .pblock-body) .sbar { display: flex; order: -1; justify-self: end; }
+/* The interests spread (account.css .rate rows): title | dots | rating, the dots
+   pushed against the rating so the title keeps the row's left. */
+.rate .sbar { display: flex; order: 1; margin-left: auto; }
+.rate .rate-v { order: 2; }
 
 /* Discrete stops, not a continuous bar: a spread of "mild -> very-hot" is four of
    five answers, and how many stops it covers IS the magnitude the alignment badge
@@ -2219,26 +2459,21 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
 /* The row owns the gap under the axis labels. Without it the ends sat 3px under
    their own track and 8px above the NEXT row's title, so they read as a caption
    for the row below them. */
-.ctx-row.ctx-row-scale { flex-wrap: wrap; padding-bottom: 12px; }
-.strack { flex: 0 0 100%; display: flex; align-items: center; gap: 2px; margin-top: 5px; height: 4px; }
-/* Lit stops are TALLER as well as coloured, and that is not decoration. The
-   neutral ramp is a cool-to-warm mix in oklab, so its own middle is genuinely
-   near-grey — a 3-stop scale lit at the halfway point painted a stop the same
-   value as the inert track and the span looked one stop short. Height says lit;
-   colour says where. It also survives being seen in greyscale. */
-.strack i { flex: 1; height: 2px; border-radius: var(--r-pill); background: var(--fg-ghost); }
-.strack i.on { height: 4px; background: var(--c); }
-/* The axis in words. Without it the track says how wide the spread is and
-   nothing about which direction it runs. */
-.sends {
-  flex: 0 0 100%; display: flex; justify-content: space-between; gap: var(--s-3);
-  margin-top: 2px; font-size: var(--fs-caption); line-height: 1.3; color: var(--fg-faint);
-}
-.sends span:last-child { text-align: right; }
+.ctx-row.ctx-row-scale { flex-wrap: wrap; padding-bottom: var(--s-3); }
+/* The group's span on the crew card's dot run (mark 2026-12-12-192840 #6, #8: the
+   segmented 2-4px bar was a second scale vocabulary beside the crew card's dots).
+   One line: low end | dots | high end, ends in caption type so the axis keeps its
+   direction. Unlit dots on --fg-ghost, lit ones in the ramp colour --c, 6px like .sbar. */
+.strack { flex: 0 0 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: var(--s-2);
+  margin-top: var(--s-1-5); font-size: var(--fs-caption); line-height: 1.3; color: var(--fg-faint); }
+.strack > span:last-child { text-align: right; }
+.sdots { display: flex; gap: var(--s-1-5); }
+.sdots i { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-ghost); }
+.sdots i.on { background: var(--c); }
 /* The identity line of a card whose subject is a thing, not a number — the car's
    description sits where .ctx-big sits on a money card. */
 .ctx-lead { font-size: var(--fs-footnote); font-weight: 600; line-height: 1.45; color: var(--fg); margin-bottom: var(--s-2); }
-.ctx-sub-warn { color: var(--warn); font-style: normal; }
+.ctx-sub-warn { color: var(--warn-ink); font-style: normal; }
 .ctx-big { font-family: var(--font-display); font-size: var(--fs-large-title); color: var(--fg); font-variant-numeric: tabular-nums; }
 /* two currency runs at 30px do not fit the bill card, and the
    wrap landed between "36,500" and "($600.00)" */
@@ -2249,20 +2484,20 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
    option B): one dollar figure, a bar split by what it went to, a key that
    names every colour, and "your share" in its own tinted block. bill-* names
    are unique so no generic Hub rule reaches in. */
-.bill-card { display: grid; gap: 14px; --bill-c0: color-mix(in oklab, var(--accent) 45%, var(--fg)); --bill-c1: var(--accent); --bill-c2: var(--good); --bill-c3: var(--warn); }
+.bill-card { display: grid; gap: var(--s-4); --bill-c0: color-mix(in oklab, var(--accent) 45%, var(--fg)); --bill-c1: var(--accent); --bill-c2: var(--good); --bill-c3: var(--warn); }
 .bill-l { font-size: var(--fs-footnote); line-height: 1.2; color: var(--fg-dim); }
 .bill-n { font-family: var(--font-display); font-size: var(--fs-large-title); line-height: 1.1; color: var(--fg); font-variant-numeric: tabular-nums; }
-.bill-s { font-size: var(--fs-footnote); line-height: 1.35; color: var(--fg-dim); margin-top: 6px; }
-.bill-s .ur-mark { width: .9em; height: .9em; vertical-align: -1px; margin-right: 2px; fill: currentColor; }
-.bill-bar { display: flex; height: 10px; border-radius: var(--r-pill); overflow: hidden; gap: 2px; }
+.bill-s { font-size: var(--fs-footnote); line-height: 1.35; color: var(--fg-dim); margin-top: var(--s-1-5); }
+.bill-s .ur-mark { width: .9em; height: .9em; vertical-align: -1px; margin-right: var(--s-0-5); fill: currentColor; }
+.bill-bar { display: flex; height: 10px; border-radius: var(--r-pill); overflow: hidden; gap: var(--s-0-5); }
 .bill-bar i { display: block; min-width: 2px; }
-.bill-k { display: grid; gap: 8px; font-size: var(--fs-subhead); line-height: 1.2; font-variant-numeric: tabular-nums; }
-.bill-k > div { display: flex; align-items: center; gap: 8px; }
+.bill-k { display: grid; gap: var(--s-2); font-size: var(--fs-subhead); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.bill-k > div { display: flex; align-items: center; gap: var(--s-2); }
 .bill-k b { margin-left: auto; font-weight: 500; color: var(--fg); }
 .bill-k em { font-style: normal; color: var(--fg-mute); font-size: var(--fs-footnote); }
 .bill-dot { width: 8px; height: 8px; border-radius: var(--r-pill); flex: none; }
 .bill-dot.is-assumed { outline: 1px dashed var(--fg-mute); outline-offset: -1px; }
-.bill-you { padding: 12px 14px; border-radius: 16px; background: color-mix(in oklab, var(--accent) 14%, transparent); }
+.bill-you { padding: var(--s-3) var(--s-4); border-radius: var(--r-4, 16px); background: color-mix(in oklab, var(--accent) 14%, transparent); }
 .bill-you .bill-n { font-size: var(--fs-title); color: var(--accent); }
 
 /* ── cost chart ─────────────────────────────────────────────────────────────
@@ -2270,10 +2505,10 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
    identity is the row label, never colour — see the comment above costChart()
    in trips.js for why the theme's accent pair could not carry it. */
 .cchart { margin-top: var(--s-4); }
-.cchart-row + .cchart-row { margin-top: 9px; }
+.cchart-row + .cchart-row { margin-top: var(--s-2-5); }
 .cchart-head {
   display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-2);
-  font-size: var(--fs-footnote); color: var(--fg-mute); margin-bottom: 4px;
+  font-size: var(--fs-footnote); color: var(--fg-mute); margin-bottom: var(--s-1);
 }
 /* text wears text tokens; the bar beside it carries the colour */
 .cchart-l { text-transform: lowercase; }
@@ -2281,17 +2516,7 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
 .cchart-v { color: var(--fg); font-variant-numeric: tabular-nums; }
 /* the track and bar are hub-track / hub-bar (components.css). every bar
    measures against the same full width; a sliver never vanishes */
-.cchart-b { min-width: 2px; }
-.cchart-b.is-done { background: var(--accent); }
-/* 2px surface gap does the separating, not a stroke */
-.cchart-b.is-open {
-  margin-left: 2px;
-  background: repeating-linear-gradient(135deg,
-    var(--accent) 0 3px, transparent 3px 6px);
-  border-radius: 0 var(--r-pill) var(--r-pill) 0;
-}
-/* nothing to separate from when the whole category is still open */
-.cchart-b.is-open:first-child { margin-left: 0; border-radius: var(--r-pill); }
+.cchart-track .hub-bar { min-width: 2px; }
 /* a category paid entirely in points has no cash length to draw, so it draws
    nothing — a bar on the cash scale would be a phantom measurement */
 .cchart-none {
@@ -2310,14 +2535,14 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
 /* what the total left out, and why. Sits under its table, not in it — it counts
    rows that are deliberately absent, so it is not another line of the same list */
 .cost-out {
-  padding: 7px var(--s-3) var(--s-4); font-size: var(--fs-caption); color: var(--fg-faint);
+  padding: var(--s-1-5) var(--s-3) var(--s-4); font-size: var(--fs-caption); color: var(--fg-faint);
   font-style: italic;
 }
 /* an open row is in the projection, not in the bill */
 .cost-open {
   font-size: var(--fs-caption); letter-spacing: 0.04em; text-transform: uppercase;
   color: var(--fg-faint); border: 1px solid var(--line); border-radius: var(--r-pill);
-  padding: 1px 5px; margin-left: 4px; white-space: nowrap;
+  padding: 1px var(--s-1-5); margin-left: var(--s-1); white-space: nowrap;
 }
 /* ===== WHO SHARES A LINE =====
    Chips under the line's own name, flush left. A readout and nothing else — the
@@ -2329,11 +2554,11 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
    splits off the trip default. */
 .lsplit-who {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start;
-  gap: 4px; margin-top: 4px;
+  gap: var(--s-1); margin-top: var(--s-1);
 }
 .lsplit-chip {
-  font-size: var(--fs-caption); letter-spacing: 0.04em; line-height: 1; padding: 3px 7px;
-  white-space: nowrap; transition: all 120ms ease-out;
+  font-size: var(--fs-caption); letter-spacing: 0.04em; line-height: 1; padding: var(--s-1) var(--s-2);
+  white-space: nowrap; transition: all var(--dur-fast, 120ms) ease-out;
   font-variant-numeric: tabular-nums lining-nums;
 }
 /* quieter than a hub-pill, compounded so it wins in either load order */
@@ -2346,7 +2571,7 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
 /* the chips sit on their own line under the name — the flight rows put the
    ticket shape on this same line, which is why it is a flex row and not just
    the .lsplit-who block */
-.lsplit-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lsplit-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1-5); }
 .lsplit-line .lsplit-who { margin-top: 0; }
 
 /* WHOSE CARD IT WENT ON. Sits under the full price, because that is the number
@@ -2357,9 +2582,9 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
 .lpaid-h, .lpaid { white-space: nowrap; }
 .lpaid-na { color: var(--fg-faint); }
 .lpayer {
-  display: inline-block; padding: 3px 7px;
+  display: inline-block; padding: var(--s-1) var(--s-2);
   font-size: var(--fs-caption); line-height: 1; letter-spacing: 0.04em; white-space: nowrap;
-  transition: all 120ms ease-out;
+  transition: all var(--dur-fast, 120ms) ease-out;
 }
 .lpayer.is-set { border-color: var(--line-strong); color: var(--fg-dim); }
 
@@ -2375,12 +2600,12 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
    ticket's money; the legs carry the editable per-leg figures. */
 .lrow.is-costgrp td { font-weight: 600; }
 .cost-grp-c { color: var(--fg-faint); font-size: var(--fs-caption); width: 10px; display: inline-block; }
-.cost-grp-n { color: var(--fg); margin-right: 6px; }
+.cost-grp-n { color: var(--fg); margin-right: var(--s-1-5); }
 /* whose seat it is, said out loud — the point of the fold */
 .cost-grp-for {
   font-size: var(--fs-caption); letter-spacing: 0.04em; text-transform: uppercase;
   color: var(--fg-faint); border: 1px solid var(--line); border-radius: var(--r-pill);
-  padding: 1px 5px; white-space: nowrap; font-weight: 500;
+  padding: 1px var(--s-1-5); white-space: nowrap; font-weight: 500;
 }
 .cost-grp-shape { font-size: var(--fs-caption); color: var(--fg-faint); font-weight: 400; }
 .lrow.is-costgrp.is-open td { box-shadow: inset 0 -1px 0 var(--line); }
@@ -2391,7 +2616,7 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
 .lrow.is-costleg td:first-child { padding-left: calc(var(--s-3) + 16px); }
 .cost-leg-d {
   font-size: var(--fs-caption); letter-spacing: 0.04em; text-transform: uppercase;
-  color: var(--fg-faint); margin-right: 6px;
+  color: var(--fg-faint); margin-right: var(--s-1-5);
 }
 /* the summary row's payer is a readout, not the per-row picker */
 
@@ -2406,11 +2631,11 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
    size down and set apart, so a reader summing the column cannot accidentally
    add a price nobody has paid. */
 .ctx-est {
-  margin: -2px 0 4px; padding-left: var(--s-2);
+  margin: -2px 0 var(--s-1); padding-left: var(--s-2);
   font-size: var(--fs-caption); line-height: 1.4; color: var(--fg-faint);
   font-variant-numeric: tabular-nums lining-nums;
 }
-.ctx-est-top { margin: 4px 0 var(--s-3); padding-left: 0; }
+.ctx-est-top { margin: var(--s-1) 0 var(--s-3); padding-left: 0; }
 /* Money that cannot move yet — nobody's name on the line, or nobody set to pay
    it back. Not an error, a to-do: the marker says look here, the text says what
    ticking one box would fix. */
@@ -2418,15 +2643,15 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
    how much. The arrow carries the direction so the names do not have to. */
 .ctx-pay {
   display: grid; grid-template-columns: 1fr auto; gap: var(--s-2);
-  align-items: baseline; padding: 5px 0;
+  align-items: baseline; padding: var(--s-1-5) 0;
   border-bottom: 1px solid var(--line);
   font-size: var(--fs-footnote); color: var(--fg-mute);
 }
 .ctx-pay:last-of-type { border-bottom: 0; }
 .ctx-pay-who b { color: var(--fg); font-weight: 600; }
-.ctx-pay-who i { font-style: normal; color: var(--fg-faint); padding: 0 2px; }
+.ctx-pay-who i { font-style: normal; color: var(--fg-faint); padding: 0 var(--s-0-5); }
 .ctx-pay-amt {
-  color: var(--good); font-weight: 600;
+  color: var(--good-ink); font-weight: 600;
   font-variant-numeric: tabular-nums lining-nums; white-space: nowrap;
 }
 
@@ -2434,7 +2659,7 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3);
   margin-top: var(--s-3); font-size: var(--fs-caption); color: var(--fg-dim);
 }
-.cchart-key span { display: inline-flex; align-items: center; gap: 5px; }
+.cchart-key span { display: inline-flex; align-items: center; gap: var(--s-1-5); }
 .cchart-scale { margin-left: auto; font-variant-numeric: tabular-nums; }
 
 /* Italic is the rail's aside voice and stays. --fg-dim on top of italic on top of
@@ -2446,10 +2671,10 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
    one word ("pharmacy"), then right for a name and a walk time. So the category
    is a fixed-width gutter and everything else hangs off it. */
 .near-stay { font-family: var(--font-display); font-size: var(--fs-body); line-height: 1.2; color: var(--fg); }
-.near-cat { display: grid; grid-template-columns: 7.5ch 1fr; gap: var(--s-3); padding: 6px 0; }
+.near-cat { display: grid; grid-template-columns: 7.5ch 1fr; gap: var(--s-3); padding: var(--s-1-5) 0; }
 .near-cat + .near-cat { border-top: 1px dashed var(--line); }
-.near-k { font-size: var(--fs-caption); letter-spacing: 0.04em; color: var(--fg-mute); padding-top: 2px; }
-.near-ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.near-k { font-size: var(--fs-caption); letter-spacing: 0.04em; color: var(--fg-mute); padding-top: var(--s-0-5); }
+.near-ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-1-5); }
 /* name takes the room, the walk time is the column that has to line up */
 .near-p { display: grid; grid-template-columns: 1fr auto; gap: var(--s-2); align-items: baseline; }
 .near-nm { font-size: var(--fs-footnote); line-height: 1.35; }
@@ -2460,28 +2685,28 @@ body[data-tab="food"] .context-inner:not(:has(> .hub-detail-card)) { padding: 0;
 .near-t::before { content: " · "; }
 /* the honest empty state — this category has nothing inside the radius, and the
    panel deliberately does not reach further out to fill the line */
-.near-none { font-size: var(--fs-footnote); color: var(--fg-faint); font-style: italic; padding-top: 2px; }
-.near-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.near-none { font-size: var(--fs-footnote); color: var(--fg-faint); font-style: italic; padding-top: var(--s-0-5); }
+.near-chips { display: flex; flex-wrap: wrap; gap: var(--s-1-5); }
 .near-chip {
   font-size: var(--fs-caption); line-height: 1.3; color: var(--fg-mute);
-  padding: 4px 9px; border: 1px solid var(--line); border-radius: var(--r-pill);
+  padding: var(--s-1) var(--s-2-5); border: 1px solid var(--line); border-radius: var(--r-pill);
 }
 .near-chip:hover { border-color: var(--accent-dim); background: var(--bg-elev); color: var(--fg); }
 .near-chip b { color: var(--fg); font-weight: 500; font-variant-numeric: tabular-nums; }
 .near-ck { color: var(--fg-faint); }
-.verdict { font-size: var(--fs-caption); padding: 2px 8px; }
-.warnrow { font-size: var(--fs-footnote); color: var(--fg-mute); padding: 4px 0; line-height: 1.45; }
-.warnrow b { color: var(--alert); font-weight: 500; margin-right: 6px; }
+.verdict { font-size: var(--fs-caption); padding: var(--s-0-5) var(--s-2); }
+.warnrow { font-size: var(--fs-footnote); color: var(--fg-mute); padding: var(--s-1) 0; line-height: 1.45; }
+.warnrow b { color: var(--alert); font-weight: 500; margin-right: var(--s-1-5); }
 /* a flag is only red when it's a hard no — a diet or a physical limit is something
    to plan around, not a veto, so it reads amber. */
-.warnrow-diet b, .warnrow-limit b { color: var(--warn); }
+.warnrow-diet b, .warnrow-limit b { color: var(--warn-ink); }
 
 /* how far apart the crew sits on one axis. Aligned needs no color; the point of
    the row is spotting the split, so only divergence gets a tint. */
 .align { font-size: var(--fs-footnote); text-align: right; color: var(--fg-mute); }
-.align-aligned { color: var(--good); }
+.align-aligned { color: var(--good-ink); }
 .align-close { color: var(--fg-mute); }
-.align-diverging { color: var(--warn); }
+.align-diverging { color: var(--warn-ink); }
 
 /* the status bar is the shared StatusStrip (topbar.jsx, base.css); #statusMsg / #statusMeta are its context */
 
@@ -2506,7 +2731,11 @@ body.trips .hub-modal .field { margin-bottom: var(--s-3); }
    the box to whatever is actually in it; the floor is two lines. */
 body.trips .hub-modal .field textarea { min-height: 68px; max-height: 40vh; field-sizing: content; }
 body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
-.toast { bottom: 52px; left: 50%; transform: translateX(-50%); background: var(--bg-elev-2); padding: 9px 16px; color: var(--fg); }
+.toast { bottom: 52px; left: 50%; transform: translateX(-50%); background: var(--bg-elev-2); padding: var(--s-2-5) var(--s-4); color: var(--fg);
+  /* left:50% alone capped it at half the window, wrapping a sentence to three lines on a phone */
+  width: max-content; max-width: calc(100% - var(--s-6)); }
+/* phones: above the bottom dock and its pinned extras, never over them */
+@media (max-width: 900px) { .toast { bottom: calc(var(--dock-h, 40px) + var(--s-3)); } }
 
 @media (max-width: 900px) {
   /* One nowrap line is right beside a score column on a wide board and wrong on a
@@ -2519,20 +2748,22 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
      at 390x844 on trip 61 — see wiki/patterns/dashboard-responsive-layout rule 1
      for why a viewport-locked shell cannot just stack its columns). The origin's
      own phone rows are three (auto auto auto); trips restates all four for its
-     notice strip, same as the desktop rule above. */
-  body.trips .hub-t3p { grid-template-rows: auto auto auto auto; }
+     notice strip, same as the desktop rule above. align-content:start keeps a
+     short tab's slack below the panes: stretched, it went to the empty
+     .cal-notice as a 129px solid band (sweep A6, 2026-12-07). */
+  body.trips .hub-t3p { grid-template-rows: auto auto auto auto; align-content: start; }
   /* .hub-pane-col.focus-col's own release moved into the origin as
      hub-t3p-list-col { overflow: visible }; the generic .hub-pane-list.focus-list
      release moved the same way as hub-t3p-list. These two keep the exceptions —
      higher specificity than the origin's single-class release, so order does
      not matter. */
   .focus-list:has(.hub-timeline), .focus-list:has(.dayv) { overflow: visible; flex: none; }
-  /* The one exception: the itinerary day view is a 24h axis, not a list, and
-     renderDay() positions it on the day's first block by setting .focus-list's
-     scrollTop. Released to the document that call is a no-op and the day opens on
-     an empty midnight. So it keeps its own scroller in a viewport-sized box —
-     the same call the calendar view already makes with its 76vh axis. */
-  .focus-list:has(.dayv) { overflow-y: auto; height: 78vh; }
+  /* The page scrolls once: the day view's list is released to the document (two scrollbars
+     side by side otherwise). The 24h axis is still positioned on the day's first block by the
+     timeline's own scroller (trips-money.jsx, `body.scrollTop`), which is the only box left
+     scrolling; renderDay()'s list.scrollTop nudge is a harmless no-op on a released list. */
+  .focus-list:has(.dayv) { overflow: visible; height: auto; }
+  .dayv .hub-timeline { overflow: visible; }
   /* the map is the geographic read on the list under it, so it leads — after a
      3000px list it may as well not exist. Moved into the origin as
      hub-t3p-side { order: -1 }; the one-column stack itself needs no trips
@@ -2578,12 +2809,12 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
      lets .fsub-d auto-flow, which lands right there; on a two-column strip the
      count auto-placed into column 1 ahead of the label and the button read
      "6 DAY 1 / Thu 10" — the number arriving before the thing it counts. */
-  .hub-nav-subitem.fsub-b { width: auto; flex-shrink: 0; grid-template-columns: 1fr auto; padding: 6px var(--s-3); border-left: 0; border-bottom: 2px solid transparent; margin-left: 0; column-gap: var(--s-3); }
+  .hub-nav-subitem.fsub-b { width: auto; flex-shrink: 0; grid-template-columns: 1fr auto; padding: var(--s-1-5) var(--s-3); border-left: 0; border-bottom: 2px solid transparent; margin-left: 0; column-gap: var(--s-3); }
   .fsub-b > .fsub-d { grid-column: 1; grid-row: 1; }
   .fsub-b > .fsub-n { grid-column: 1; grid-row: 2; }
   .fsub-b > .fsub-c { grid-column: 2; grid-row: 1 / 3; }
   .hub-nav-subitem.fsub-b.active { border-left: 0; border-bottom-color: var(--accent); }
-  .fsub-cal { border-top: 0; margin-top: 0; padding-top: 5px; }
+  .fsub-cal { border-top: 0; margin-top: 0; padding-top: var(--s-1-5); }
   /* the strip's hover/active border, its label line and its 15px glyph all
      moved into the origin's phone block (hub-t3p-tab / hub-t3p-tab-label /
      hub-t3p-tab-glyph). */
@@ -2643,8 +2874,11 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
      The topbar controls are NOT in this list — they size themselves from the
      injected universal chrome (one height for every control), and a min-height
      here always beat that height and made the toggle the odd one out.
-     .funnel-sort / .funnel-add take theirs with the tools row above. */
-  .hub-btn, .lgroup-act, .stay-add, .wifi-act {
+     .funnel-sort / .funnel-add take theirs with the tools row above.
+     The round glyph buttons are left out: they take their square size from components.css, and in a
+     row's actions a min-height drew a 30x44 edit beside a 30x30 delete (parity of size, 2026-12-13);
+     the shared touch area (components.css, pointer:coarse) still gives each a 44px press. */
+  .hub-btn, .lgroup-act:not(.hub-section-head-act-i), .stay-add, .wifi-act {
     min-height: 44px;
   }
   [data-theme="liquid"] .pass-acts .hub-section-head-act { width: 44px; }   /* round at the touch floor, not a 28x44 pill */
@@ -2687,7 +2921,7 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
     display: block; padding: var(--s-3); border-bottom: 1px solid var(--line);
   }
   .ltable:not(.ltable-cost) tbody tr > td {
-    display: block; border: 0; padding: 2px 0; white-space: normal; text-align: left; max-width: none;
+    display: block; border: 0; padding: var(--s-0-5) 0; white-space: normal; text-align: left; max-width: none;
   }
   /* label left, value right — the same two-column read as the desktop header row,
      turned on its side. 96px holds "1ST CHECKED" at 10px without wrapping. */
@@ -2702,7 +2936,7 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
   /* the row's own name leads the card at full width — a "what" label sitting above
      the thing it names is furniture. */
   .ltable:not(.ltable-cost) tbody tr > td:first-child {
-    display: block; font-size: var(--fs-subhead); font-weight: 600; color: var(--fg); padding-bottom: 4px;
+    display: block; font-size: var(--fs-subhead); font-weight: 600; color: var(--fg); padding-bottom: var(--s-1);
   }
   .ltable:not(.ltable-cost) tbody tr > td:first-child::before { content: none; }
   /* The 1279 block strips this button down to a bare arrow because the colgroup
@@ -2728,7 +2962,7 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
   .ltable-cost tbody { display: block; }
   .ltable-cost tbody tr.lrow {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 9px var(--s-4); align-items: start;
+    gap: var(--s-2) var(--s-4); align-items: start;
     padding: var(--s-3); border-bottom: 1px solid var(--line);
   }
   /* is-costleg's display:none has to keep winning over the grid above */
@@ -2750,7 +2984,7 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
   .ltable-cost tbody tr.lrow > td.lstatus::before,
   .ltable-cost tbody tr.lrow > td.lpaid::before,
   .ltable-cost tbody tr.lrow > td.hub-num::before {
-    display: block; margin-bottom: 3px;
+    display: block; margin-bottom: var(--s-1);
     font-family: var(--font-body); font-size: var(--fs-caption); font-weight: 400; font-style: normal;
     letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-faint);
     white-space: nowrap;
@@ -2768,6 +3002,7 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
      AND :last-child puts this back on top, and every cost board has at least
      two figures, so there is always a sibling to match. */
   .ltable-cost tbody tr.lrow > td.hub-num + td.hub-num:last-child::before { content: "your share"; }
+  body.watching .ltable-cost tbody tr.lrow > td.hub-num + td.hub-num:last-child::before { content: "Sam's share"; }
   /* the share is the figure this tab is about, so it reads at full size */
   .ltable-cost tbody tr.lrow > td.hub-num:last-child { font-size: var(--fs-subhead); }
   /* the fold arrow keeps its hit area now that the row is a card */
@@ -2778,8 +3013,8 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
   /* the section header ran long on a busy board (count tiles two-up, the tools
      row) before the first card. The tiles are a filter control, not the
      headline -- lay each one flat and they fit three across in one row. */
-  .funnel-totals { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
-  .ftot { flex-direction: row; align-items: baseline; justify-content: center; gap: 5px; padding: 5px 4px; }
+  .funnel-totals { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-1-5); }
+  .ftot { flex-direction: row; align-items: baseline; justify-content: center; gap: var(--s-1-5); padding: var(--s-1-5) var(--s-1); }
   .ftot-n { font-size: var(--fs-body); }
   .ftot-l { font-size: var(--fs-caption); letter-spacing: 0.03em; }
   /* The legend stays — status is never color-only (P1) — it just stops taking a
@@ -2824,7 +3059,7 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
      lines instead. Two rows of two is the shape that costs neither. */
   .hub-row-right.frow-right {
     display: grid; grid-template-columns: auto auto;
-    align-items: center; justify-items: end; gap: 1px 6px;
+    align-items: center; justify-items: end; gap: 1px var(--s-1-5);
   }
   .frow-score { grid-area: 1 / 1; }
   .frow-right > .rdel { grid-area: 1 / 2; }
@@ -2853,7 +3088,7 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
      "additional transport 4" is 152px of a 390px strip; at 360 the three sub-tabs
      over-ran it and the last one sat half off screen. It scrolls sideways already
      — it just needs the room to be scrollable rather than crushed. */
-  .hub-nav-subitem.fsub-b { padding: 7px var(--s-3); }
+  .hub-nav-subitem.fsub-b { padding: var(--s-1-5) var(--s-3); }
   .fsub-d { font-size: var(--fs-caption); white-space: nowrap; }
 
   /* the food tab's own filter chips overflowed the viewport by 31px because the
@@ -2931,8 +3166,8 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
   /* the 9px here is the measured compression described above, NOT a leftover from
      the caption tier — the rest of the file runs 10/11/12/13 and this deliberately
      does not. Raising it re-breaks the widths this block was written to fix. */
-  .ltable th { font-size: var(--fs-caption); letter-spacing: 0.06em; padding: 6px var(--s-2); }
-  .ltable td { padding: 8px var(--s-2); }
+  .ltable th { font-size: var(--fs-caption); letter-spacing: 0.06em; padding: var(--s-1-5) var(--s-2); }
+  .ltable td { padding: var(--s-2) var(--s-2); }
   .lsub { font-size: var(--fs-caption); }
 
   /* Stepping the type down is not enough on its own — two pieces of the board
@@ -2961,7 +3196,7 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
      the row's listing is one click away either way. */
   /* table cells only: in the stay facts and the rail the chip is the address
      itself on a full-width row, where an ::after landed as a second arrow */
-  :where(.ltable) .llink.hub-link-chip { font-size: 0; padding: 5px 7px; }   /* :where keeps the phone rule's 12px winning */
+  :where(.ltable) .llink.hub-link-chip { font-size: 0; padding: var(--s-1-5) var(--s-2); }   /* :where keeps the phone rule's 12px winning */
   :where(.ltable) .llink::after { content: "\2197"; font-size: var(--fs-footnote); letter-spacing: 0; }
 }
 
@@ -3005,10 +3240,12 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
    The remove button is pinned to the name line, opposite the name it removes.
    Left in flow it would take a third line of its own for one glyph. */
 @container ridecard (max-width: 560px) {
-  .ridestop { flex-wrap: wrap; gap: 2px 10px; }
+  .ridestop { flex-wrap: wrap; gap: var(--s-0-5) var(--s-2-5); }
   .ridestop-k { flex: 0 0 auto; }
-  .ridestop-a { flex: 1 1 100%; max-width: none; margin-left: 21px; }
+  .ridestop-a { flex: 1 1 100%; max-width: none; margin-left: var(--s-5); }
   .ridestop-x { position: absolute; top: 0; right: 0; }
+  /* the row's first button (locate, swap) sits beside the ×, not under it */
+  .ridestop > .ridestop-x:nth-last-child(2) { right: calc(22px + var(--s-1)); }
   /* Three tabs plus a clock is more than a narrow bar holds in one line, so the
      control takes the full row and each tab claims a third of it, with the clock
      on its own line above. Full width here and only here: the tabs are the whole
@@ -3017,7 +3254,7 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
   .ridebar { flex-direction: column-reverse; align-items: stretch; gap: var(--s-2); }
   .ridebar > .hub-infocard-r { margin-left: 0; align-self: flex-start; }
   .ridebar > .ridetabs { width: 100%; }
-  .ridebar > .ridetabs .hub-tab { flex: 1 1 0; justify-content: center; padding: 6px 8px; }
+  .ridebar > .ridetabs .hub-tab { flex: 1 1 0; justify-content: center; padding: var(--s-1-5) var(--s-2); }
 }
 
 /* the auto-layout boards (other transport, expenses) sit at exactly their
@@ -3054,23 +3291,32 @@ body.trips .hub-modal-grid .field--wide { grid-column: 1 / -1; }
    <div role="button">, not <button>, so the rules below leave them alone.
    ══════════════════════════════════════════════════════════════════════════ */
 
-/* Section headers: every mutating affordance here is a <button> (.funnel-add —
-   "+ add", "+ new", "geocode locations"). Search and sort are an <input> and a
-   <select>, so hiding buttons alone strips writes and keeps reading tools. */
-body.guest .focus-head:not(.fview-own) button { display: none !important; }
+/* Buttons: hide the edits, keep the reads. A button is hidden unless it carries
+   one of the read markers below, so a new edit button stays hidden by default and
+   a new read button needs its marker added here. The reads, each changing only
+   what this screen shows: disclosure rows ([aria-expanded]: briefing rows and key
+   cards), tabs ([role=tab]: transport, ride and pin tabs), photo arrows, copy
+   password / show QR / copy flights, the housing party stepper (local repricing),
+   transit option picks, sort reset, load retry, and the ride-stop skip (its stop
+   plan lives in that browser's localStorage, never on the server).
+   2026-12-12: the old rule hid every button, which blanked the briefing for
+   guests; he chose "hide only edit buttons" over exempting the briefing alone. */
+body.guest :is(.focus-head, .focus-list, .context-inner):not(.fview-own) button:not(
+  [aria-expanded], [role="tab"], .hub-carousel-nav, .wifi-act[data-wificopy], .wifi-act[data-wifiqr],
+  .gcopy, .lstep-b, .transit-it, .hub-sortbar-x, .hub-error-retry, .ridestop-x) { display: none !important; }
 
-/* List and detail panes are pure reading surfaces for a guest.
+/* List and detail panes are otherwise reading surfaces for a guest.
 
-   .fview-own is the exception, and the only one. food-view.js stamps it on the
+   .fview-own is the exception, used by two tabs. The packing tab (renderFocus in
+   trips-nav.jsx) stamps it while open: a guest's packing lists are their own, and
+   every write there goes through public_app._GUEST_WRITES. food-view.js stamps it on the
    elements it mounts into, and inside that subtree a <button> is a place to open,
    a filter chip, or the ✕ that closes the read — never an edit. That renderer has
    no POST in it and both trip-scoped food routes are GET-only (405-tested), so
    deny-by-default has nothing to protect there and hiding its buttons cost a guest
    the entire list: 120 rows rendered, 120 pins on the map, and an empty column. */
-body.guest .focus-list:not(.fview-own) button,
 body.guest .focus-list:not(.fview-own) select,
 body.guest .focus-list:not(.fview-own) textarea,
-body.guest .context-inner:not(.fview-own) button,
 body.guest .context-inner:not(.fview-own) select,
 body.guest .context-inner:not(.fview-own) textarea,
 body.guest [contenteditable] { display: none !important; }
@@ -3086,26 +3332,9 @@ body.guest .context-inner:not(.fview-own) input {
   pointer-events: none !important;
 }
 
-/* The one write a guest is MEANT to have, and the deny-by-default rule above ate
-   it. Whether somebody is in the shared car on a given morning is a fact only that
-   person knows — Aaron stays over at Jasmine's and his door is not on the route —
-   so the skip belongs to the reader of the card, not to whoever they have to text.
-
-   Safe as an exception because there is no write here to guard: the whole stop
-   plan lives in that browser's own localStorage and never reaches the server, so
-   a guest skipping their pickup changes their own screen and nothing else. The
-   addresses stay flattened and the rest of the board stays read-only; this is the
-   button and nothing next to it.
-
-   Both rules are !important, so this one has to OUT-SPECIFY the deny rather than
-   just follow it: `.focus-list:not(.fview-own) button` is three classes and two
-   elements, and a shorter selector below it loses in silence. Hence the container
-   class and the tag on the end. */
-body.guest .ridecard .ridestops button.ridestop-x { display: flex !important; }
-
 /* Editing surfaces have no guest equivalent — a modal here would be an empty
    form. Kill the scrims outright rather than leave something triggerable. */
-body.guest .hub-modal-scrim { display: none !important; }
+body.guest .hub-modal-scrim:not(#confirmScrim) { display: none !important; }
 
 /* Topbar links into Hub proper. This process serves trips and nothing else, so
    home is a dead end here. */
@@ -3149,8 +3378,8 @@ body.guest .brand-link { display: none !important; }
    animation it never had. that is a change to pages this task is not verifying,
    so it waits for its own change. */
 body.trips .hub-modal-scrim:not([hidden]) { animation: scrim-in 130ms var(--e-out-quart) both; }
-body.trips .hub-modal-scrim:not([hidden]) .hub-modal { animation: card-in 220ms var(--e-out-expo) both; }
-.toast:not([hidden]) { animation: toast-in 220ms var(--e-out-quint) both; }
+body.trips .hub-modal-scrim:not([hidden]) .hub-modal { animation: card-in var(--dur-base, 220ms) var(--e-out-expo) both; }
+.toast:not([hidden]) { animation: toast-in var(--dur-base, 220ms) var(--e-out-quint) both; }
 
 /* Press. 60ms so it lands inside the ~80ms window where a response still reads
    as instant rather than as an animation. */
@@ -3204,7 +3433,7 @@ body.trips .hub-modal-scrim:not([hidden]) .hub-modal { animation: card-in 220ms 
    classes 2026-09-16. what stays is the one piece of board meaning: a section
    count that turns good once every tick in its group is done. components.css
    loads after this sheet, so the global .docount-all needs the section's class. */
-.hub-section-n.docount-all { color: var(--good); }
+.hub-section-n.docount-all { color: var(--good-ink); }
 
 /* ===== THE DAY-OF RIDE MAP, ON A FULL-WIDTH BOARD =====
    Over 1199 the board holds the rail beside it and this card still takes the whole
@@ -3229,3 +3458,127 @@ body.trips .hub-modal-scrim:not([hidden]) .hub-modal { animation: card-in 220ms 
      copy of this card has to be put back to one column by hand. */
   .context .ridebody { grid-template-columns: 1fr; }
 }
+
+/* ---- briefing tab (trips-briefing.jsx): start here tiles, then section cards of one-line rows ---- */
+.br-box { display: contents; }   /* the briefing's private mount inside the shared hosts (trips-briefing.jsx) */
+/* flex: tabbed-3-pane.css only stops cards shrinking when they are .hub-t3p-list's direct children, and these sit in .br-box */
+body[data-tab="briefing"] .focus-list > .br-box > * { max-width: 940px; flex: 0 0 auto; }
+/* the head figure sits in the same .br-box and had no cap, so it ran the full pane width (mark 2026-12-11-173732 #1) */
+body[data-tab="briefing"] .focus-head > .br-box > .hub-figure { max-width: 940px; }
+body[data-tab="briefing"] .focus-list { display: flex; flex-direction: column; gap: var(--s-4); container-type: inline-size; }
+.br-g { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.br-h { align-items: center; }
+.br-h > .br-g { color: var(--fg-dim); margin-right: calc(var(--s-1) * -1); }
+.br-body { display: flex; flex-direction: column; }
+
+/* ---- the row: a one-line button (glyph as the bullet, label, chip), the phone beside it, points under it when open ---- */
+.br-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-3); align-items: center; border-top: 1px solid var(--line); }
+.br-row:first-child, .br-ph + .br-row { border-top: 0; }
+.br-row .br-rh { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: var(--s-3); align-items: center; padding: var(--s-2-5) var(--s-3); cursor: pointer; min-width: 0; border-radius: var(--r-card); }
+.br-rh:not(:has(.br-chip)) { grid-template-columns: 18px minmax(0, 1fr); }
+.br-rh:hover .br-l { color: var(--accent); }
+.br-row .br-rh:focus-visible, .br-key:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.br-rh > .br-g { color: var(--fg-mute); }
+.br-row.br-do .br-rh > .br-g { color: var(--good-ink); }
+.br-row.br-dont .br-rh > .br-g { color: var(--alert); }
+.br-row.br-scam .br-rh > .br-g { color: var(--warn-ink); }
+.br-row.br-number > .br-tel { margin-right: var(--s-3); }
+.br-row > .br-det { grid-column: 1 / -1; padding: 0 var(--s-3) var(--s-3) calc(18px + var(--s-3) * 2); }
+.br-l { font-weight: 600; color: var(--fg); font-size: var(--fs-footnote); }
+.br-nw { white-space: nowrap; }
+.br-chev { display: inline-block; width: 7px; height: 7px; margin: 0 var(--s-0-5) var(--s-0-5) var(--s-2); border-right: 1.5px solid var(--fg-mute); border-bottom: 1.5px solid var(--fg-mute); transform: rotate(45deg); transition: transform .15s; vertical-align: middle; }
+.br-row.is-open .br-chev, .br-key.is-open .br-chev { transform: rotate(-135deg); margin-bottom: -1px; }
+/* price: the amount is the bullet, in a wider first column */
+.br-row.br-price .br-rh { grid-template-columns: 56px minmax(0, 1fr) auto; }
+.br-row.br-price .br-rh:not(:has(.br-chip)) { grid-template-columns: 56px minmax(0, 1fr); }
+.br-row.br-price > .br-det { padding-left: calc(56px + var(--s-3) * 2); }
+.br-amt { font-family: var(--font-display); font-size: var(--fs-subhead); line-height: 1.1; color: var(--fg); font-variant-numeric: tabular-nums lining-nums; }
+
+/* ---- open detail: one fact per point, then checked date and source ---- */
+.br-det { display: flex; flex-direction: column; gap: var(--s-1-5); min-width: 0; }
+.br-pts { margin: 0; padding-left: var(--s-4); display: flex; flex-direction: column; gap: var(--s-1); max-width: 68ch; }
+.br-pts li { font-size: var(--fs-footnote); color: var(--fg-dim); line-height: 1.45; }
+.br-pts li::marker { color: var(--fg-faint); }
+.br-tag { font-size: var(--fs-caption); color: var(--fg-mute); }
+.br-det > .br-avoid { margin: 0; font-size: var(--fs-footnote); color: var(--fg); line-height: 1.45; max-width: 68ch; }
+.br-det > .br-meta { margin-top: var(--s-0-5); }
+.br-meta { display: inline-flex; align-items: center; gap: var(--s-1-5); font-size: var(--fs-caption); color: var(--fg-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The link is its own 26px box (WCAG 2.5.8 AA), padding pulled back by a matching negative
+   margin so the 14px glyph sits where it did. No overhanging hit area: that one covered the
+   phone pill and got clipped to a sliver in the phrasebook (Bugs run 5, 2026-12-02). */
+.br-src { display: inline-flex; padding: var(--s-1-5); margin: calc(var(--s-1-5) * -1); border-radius: var(--r-2, 8px); color: var(--fg-mute); }
+.br-src:hover { color: var(--accent); }
+.br-src .br-g { width: 14px; height: 14px; }
+.br-chip { align-self: center; font-size: var(--fs-caption); line-height: 1; padding: var(--s-1) var(--s-2); border-radius: 999px; white-space: nowrap; background: color-mix(in oklab, var(--fg-dim) 18%, transparent); color: var(--fg-mute); }
+/* state lives in the tint, text stays neutral (liquid's pill rule): warn or accent text fails AA on its own tint */
+.br-chip.is-unv { background: color-mix(in oklab, var(--warn) 22%, transparent); }
+.br-chip.is-chg { background: color-mix(in oklab, var(--accent) 22%, transparent); }
+.br-chip.is-exp { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--fg-dim); }
+.is-expired .br-l, .is-expired .br-pts li { color: var(--fg-faint); }
+.br-tel { font-family: var(--font-display); font-size: var(--fs-subhead); color: var(--fg); text-decoration: none; white-space: nowrap; font-variant-numeric: tabular-nums lining-nums; padding: var(--s-1) var(--s-2-5); border-radius: var(--r-card); background: color-mix(in oklab, var(--accent) 14%, transparent); }
+.br-tel:hover { background: color-mix(in oklab, var(--accent) 24%, transparent); }
+/* phrase table */
+.br-ph { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr) auto; column-gap: var(--s-4); padding: var(--s-1) var(--s-3) var(--s-2); }
+.br-ph-r { display: contents; }
+.br-ph-r > * { padding: var(--s-2) 0; border-top: 1px solid var(--line); font-size: var(--fs-footnote); color: var(--fg-dim); }
+.br-ph-h > * { border-top: 0; font-size: var(--fs-caption); color: var(--fg-mute); padding-bottom: var(--s-1); }
+.br-ph-r > .br-ph-s { font-family: var(--font-display); font-size: var(--fs-subhead); color: var(--fg); }
+.br-ph-r > .br-meta { align-self: center; }
+.br-ph-w > .br-chip { margin-left: var(--s-2); }
+.br-ph-r.is-expired > span { color: var(--fg-faint); }
+
+/* ---- start here: one size, one grid; an open tile marks itself and its detail draws once, under the grid ---- */
+.br-key-h > .br-g { color: var(--warn-ink); }
+.br-keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); grid-auto-rows: 1fr; gap: var(--s-2); padding: var(--s-3); }
+.br-key { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--s-2); min-height: 112px; min-width: 0; padding: var(--s-3); cursor: pointer;
+  border-radius: var(--r-card); background: color-mix(in oklab, var(--bg-elev) 70%, transparent); border: 1px solid var(--line); }
+.br-key:hover { border-color: var(--line-strong); }
+.br-key.is-open, .hub-card.br-key.is-open { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 10%, var(--bg-elev)); }
+.br-key-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: 20px; }
+.br-key-top > .br-g { width: 20px; height: 20px; color: var(--fg-mute); }
+.br-key.br-dont .br-key-top > .br-g { color: var(--alert); }
+.br-key.br-do .br-key-top > .br-g { color: var(--good-ink); }
+.br-key .br-l { font-size: var(--fs-subhead); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.br-key-foot { margin-top: auto; font-family: var(--font-display); font-size: var(--fs-title); line-height: 1.1; color: var(--fg); font-variant-numeric: tabular-nums lining-nums; }
+.br-key-foot:empty { display: none; }
+.br-key-det { display: flex; flex-direction: column; gap: var(--s-2); margin: 0 var(--s-3) var(--s-3); padding: var(--s-3); border-radius: var(--r-card); border: 1px solid var(--accent); }
+.br-key-det-h { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-subhead); color: var(--fg); }
+.br-key-det-h > .br-g { color: var(--fg-mute); }
+.br-key-det-h > .br-tel { margin-left: auto; }
+.br-recheck { color: var(--fg-dim); }
+
+/* sized off the column the cards sit in, not the window (dashboard code standards) */
+@container (max-width: 700px) {
+  .br-keys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .br-key { min-height: 104px; }
+  .br-row > .br-det, .br-row.br-price > .br-det { padding-left: var(--s-3); }
+  .br-ph { display: flex; flex-direction: column; padding: 0 var(--s-3); }
+  .br-ph-h { display: none; }
+  .br-ph-r { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-2); row-gap: var(--s-0-5); padding: var(--s-2) 0; border-top: 1px solid var(--line); }
+  .br-ph-r:nth-child(2) { border-top: 0; }
+  .br-ph-r > * { border-top: 0; padding: 0; }
+  .br-ph-r > .br-ph-s { grid-column: 1; grid-row: 1; }
+  .br-ph-r > .br-meta { grid-column: 2; grid-row: 1; }
+  .br-ph-r > :nth-child(2), .br-ph-r > .br-ph-w { grid-column: 1 / -1; }
+}
+
+/* line icons drawn in place of text glyphs (search, locate): the rail's stroke weight, the text colour */
+.ico-line { width: 15px; height: 15px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.funnel-search .ico-line { color: var(--fg-mute); }
+/* the arrival/departure meta ("May 14 5:30a · United") stays on one line */
+.tlcard-head .hub-infocard-t i { white-space: nowrap; }
+/* phone: a stay or car head keeps its title and action buttons on one row, and the name or
+   countdown under it, left-aligned, instead of floating between them */
+@media (max-width: 900px) {
+  .stay .lgroup-head { flex-wrap: wrap; }
+  body.trips .stay .lgroup-head > .lgroup-sum, [data-theme="liquid"] body.trips .stay .lgroup-head > .lgroup-sum { order: 3; flex: 1 0 100%; text-align: left; margin-left: 0; }
+  .stay .lgroup-head > .lgroup-act { order: 2; }
+  .stay .lgroup-head > .lgroup-l { flex: 1 1 auto; }
+}
+/* liquid removes the key's colon and nothing put a gap back (CarDodge Durango) */
+[data-theme="liquid"] .hub-col-list-k { margin-right: var(--s-1-5); }
+/* the copy-flights pill: never wider than the row, level with the tab pills */
+.gtabs-row .gcopy { flex: none; max-width: 100%; white-space: nowrap; margin-top: 0; margin-bottom: 0; }
+@media (max-width: 900px) { .gtabs-row .gcopy { margin-left: 0; } }
+/* status legend: a key to the dots, not a row of filters */
+[data-theme="liquid"] .pip-legend .hub-dot { background: none; box-shadow: none; border: 0; padding: 0; min-height: 0; height: auto; }

@@ -63,10 +63,16 @@
   // to match, or half the crew never matches their own code.
   var memberKey = (m) => (m && (m.contact_slug || "").trim())
       || `name:${String((m?.name) || "").trim().toLowerCase()}`;
+  // Does key `k` name member `m`? Either spelling counts, the way the server's
+  // trips_by_key already matches. A code linked by name before the person got a
+  // contact page (Aria, 2026-08-23) let her see the trip but never her own
+  // flights or share, because this side only accepted the slug.
+  var keyIs = (m, k) => !!(m && k) && (memberKey(m) === k
+      || k === `name:${String(m.name || "").trim().toLowerCase()}`);
   function meId(t) {
     var v = viewerKey();
     if (!v) return ownerId(t);
-    var hit = (t?.members || []).filter((m) => memberKey(m) === v)[0];
+    var hit = (t?.members || []).filter((m) => keyIs(m, v))[0];
     return hit ? String(hit.id) : null;
   }
 
@@ -153,11 +159,12 @@
   };
 
   /* ── THE PUBLIC PAGE IS IN DOLLARS ────────────────────────────────────────
-     A guest cannot act on "24,000 World of Hyatt". They are reading this to know
-     what the trip costs and what they owe, and a points figure answers neither.
-     So on the public mirror ONLY, the UR pool is converted and folded into cash;
+     A guest cannot act on "24,000 World of Hyatt", so on the public mirror the
+     points are dropped and a guest sees the cash on each row only (his call
+     2026-12-15, "just show them cash cost"; until then the points were folded in
+     at the rate below, which showed Aria $540.07 for a fare he charged her $475).
      Sam's own board keeps points as points, because points are what he
-     actually spent.
+     actually spent, with their dollar value beside them at this rate.
 
      The rate is what he can CASH OUT at, not what a good transfer might fetch:
      1.25c, the Chase Travel portal floor on the Sapphire Preferred, per
@@ -341,14 +348,13 @@
       rows.forEach((r) => {
         var cash = rowCost(r), ur = rowUR(r);
         var payer = payerOf(r, crewIds);
-        // Fold, don't show both: a guest line reading "$0.00 + 24,000 UR" is the
-        // problem, not the fix. The whole row lands in one currency. Guest-only —
-        // that fold is a payback breakdown for other travellers, who need one
-        // actionable dollar figure. Hub keeps cash and UR separate in this total;
-        // his own words: "for me I want the true point cash spread." The row's
-        // display layer (priceText in trips.js) adds the UR's cash value next to
-        // it for his reference, but this total never folds it in on Hub.
-        if (guest && ur) { cash += ur * rateFor(r); ur = 0; }
+        // A guest sees cash only: the points on a row count for nothing on the
+        // public page. His call 2026-12-15 ("just show them cash cost"), after
+        // the 2c point value showed Aria $540.07 for a fare he charged her $475.
+        // Hub keeps cash and UR separate in this total; his own words: "for me I
+        // want the true point cash spread." The row's display layer (priceText in
+        // trips.js) adds the UR's cash value next to it for his reference.
+        if (guest) ur = 0;
         // What those points are worth in dollars AT THIS ROW'S RATE. It rides
         // along beside the points rather than replacing them, because every
         // total this feeds is a sum over rows priced at different rates — a
@@ -575,7 +581,7 @@
       if (!isCommitted(f)) return;
       var cash = rowCost(f), ur = rowUR(f);
       if (!cash && !ur) return;
-      if (guest && ur) { cash += ur * rateFor(f); ur = 0; }
+      if (guest) ur = 0;                            // cash only for a guest, as in costRows
       var payer = payerOf(f, crewIdsOf(t)), ids = splitIds(f);
       var urCash = ur * rateFor(f);
       if (payer && !ids) { fronted.push({ row: f, table: "flights", cash: cash, ur: ur, urCash: urCash, payer: payer }); return; }
@@ -632,12 +638,19 @@
     return costRows(trip, partyOverride).rows.filter((r) => r.state === "committed" && r.payer === String(memberId));
   }
 
+  // A view-only reader (a parent) is handed his key plus TRIP_WATCHING = his
+  // first name, so the board draws his share; "you" over it would address them.
+  function say(you, him) {
+    return typeof window !== "undefined" && window.TRIP_WATCHING ? him : you;
+  }
+
   window.TripCost = {
+    say: say,
     COMMITTED: COMMITTED, DEAD: DEAD,
     isCommitted: isCommitted, isDead: isDead, isOpen: isOpen,
     rowCost: rowCost, rowUR: rowUR, sumCost: sumCost, sumUR: sumUR, cheapest: cheapest,
     myFlights: myFlights, myFares: myFares, meId: meId, ownerId: ownerId, ME_SLUG: ME_SLUG,
-    viewerKey: viewerKey, memberKey: memberKey, nameBits: nameBits, membersNamed: membersNamed,
+    viewerKey: viewerKey, memberKey: memberKey, keyIs: keyIs, nameBits: nameBits, membersNamed: membersNamed,
     seatIds: seatIds, isGuest: isGuest, UR_CENTS: UR_CENTS, rateFor: rateFor, busOf: busOf, isCar: isCar, TRANSPORT_BUCKET: TRANSPORT_BUCKET,
     EXPENSE_COVERS: EXPENSE_COVERS, coversTable: coversTable, supersededExpense: supersededExpense,
     SHARED: SHARED, PERSONAL: PERSONAL, CATEGORIES: CATEGORIES,

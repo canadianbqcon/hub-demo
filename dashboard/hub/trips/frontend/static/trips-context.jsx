@@ -258,8 +258,7 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
       setHTML(head, "");
       // one span: liquid makes the empty state a flex row, and bare text, <br> and
       // <b> each became their own item, which stranded "run" on a line of its own
-      setHTML(list, `<div class="hub-empty-state empty"><span>nobody has researched the food in ${esc(city || "this city")} yet.<br>
-        run <b>/food ${esc(city)}</b> and it shows up here.</span></div>`);
+      setHTML(list, `<div class="hub-empty-state empty"><span>no food research · <b>/food ${esc(city)}</b></span></div>`);
       return;
     }
     if (U.mut.foodMounted === state.trip.id) return;   // already up; leave it alone
@@ -370,17 +369,17 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
     if (!sc) {
       return { side: null, dateISO: null, start: null, end: null, tone: "",
                text: "once a stay is booked — the run hangs off its check-in",
-               why: "no booked stay to hang it off" };
+               why: "no booked stay" };
     }
     const gap = curb == null ? null : sc.in - curb;
     if (gap != null && gap >= SHOP_GAP_MIN) {
       return Object.assign({ side: "before", dateISO }, span(curb, Math.min(curb + SHOP_MIN, sc.in)), {
         tone: "",
         text: `${hhmm(curb)} to ${hhmm(sc.in)}${day} · ${dur(gap)} between clearing bags and the room`,
-        why: "you land early enough to shop before check-in",
+        why: "",   // the label already says "before check-in"
       });
     }
-    const why = curb == null ? "no arrival on the board to measure a gap from"
+    const why = curb == null ? "no arrival on the board"
       : gap <= 0 ? `you clear bags at ${hhmm(curb)}, after check-in`
       : `only ${dur(gap)} between clearing bags and the room`;
     return Object.assign({ side: "after", dateISO }, span(sc.in, sc.in + SHOP_MIN), {
@@ -441,7 +440,7 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
           <span class="hub-figure-l">in the cart</span>
         </div>
         <div class="hub-figure-split gwin${run.tone ? ` gwin-${run.tone}` : ""}">${esc(label + run.text)}
-          <span class="gwhy">${esc(run.why)}</span></div>
+          ${run.why ? `<span class="gwhy">${esc(run.why)}</span>` : ""}</div>
       </div>`);
 
     const left = rows.length - got;
@@ -816,16 +815,18 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
   }
   // Horizontal gridlines with their value in the left gutter. Three of them: any
   // more and the chart is a table with a line drawn through it.
-  function wxGrid(s, B, unit, ticks) {
+  function WxGrid({ s, B, unit, ticks, bare }) {
     const n = ticks || 3;
-    let out = "";
-    for (let i = 0; i < n; i++) {
+    return Array.from({ length: n }, (_, i) => {
       const v = s.lo + ((s.hi - s.lo) * i) / (n - 1);
       const y = wxY(v, s, B).toFixed(1);
-      out += `<line class="hub-chart-grid" x1="${B.l}" x2="${B.w - B.r}" y1="${y}" y2="${y}"/>`
-           + `<text class="hub-chart-ax" x="${B.l - 6}" y="${y}" text-anchor="end" dominant-baseline="middle">${Math.round(v) + (unit || "")}</text>`;
-    }
-    return out;
+      return (
+        <React.Fragment key={i}>
+          <line className="hub-chart-grid" x1={B.l} x2={B.w - B.r} y1={y} y2={y} />
+          {!bare && <text className="hub-chart-ax" x={B.l - 6} y={y} textAnchor="end" dominantBaseline="middle">{Math.round(v) + (unit || "")}</text>}
+        </React.Fragment>
+      );
+    });
   }
 
   // ── THE TRIP SHAPE, one chart over the whole run ───────────────────────────
@@ -834,43 +835,50 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
   // a second y axis on the right is the chart convention that most reliably gets
   // misread, and these two quantities are never compared to each other, only
   // read down the same column of days.
-  function wxTripChart(rows) {
+  // Each day column is a control: a click on the peak you are squinting at opens
+  // that day (onPick), the same as clicking its row under the chart.
+  function WxTripChart({ rows, selId, onPick }) {
     const B = { w: 680, h: 222, l: 30, r: 26, t: 14, b: 78 };   // r holds half a day label; b holds the rain strip + labels
     const his = rows.map((r) => r.hi), los = rows.map((r) => r.lo);
     const s = wxScale(his.concat(los), { pad: 0.22 });
-    if (!s) return "";
+    if (!s) return null;
     const n = rows.length;
     const rainTop = B.h - 56, rainH = 32;                       // the strip under the temp plot
     const rainY = (p) => rainTop + rainH - (Math.max(0, Math.min(100, p || 0)) / 100) * rainH;
     const bw = wxBW(n, B), gap = Math.min(bw * 0.34, 14);
 
-    const band = wxBand(his, los, s, B);
-    const pts = rows.map((r, i) => {
-      const x = wxPX(i, n, B);
-      const sel = r.date === state.selId;
-      return `<g class="hub-chart-col${sel ? " is-sel" : ""}" data-wxday="${esc(r.date)}">
-        <rect class="hub-chart-hit" x="${(x - bw / 2).toFixed(1)}" y="${B.t}" width="${bw.toFixed(1)}" height="${(B.h - B.t - 18).toFixed(1)}"/>
-        ${wxHas(r.hi) ? `<circle class="hub-chart-dot wxg-dot is-hi" cx="${x.toFixed(1)}" cy="${wxY(r.hi, s, B).toFixed(1)}" r="3.4"/>
-          <text class="hub-chart-v" x="${x.toFixed(1)}" y="${(wxY(r.hi, s, B) - 8).toFixed(1)}" text-anchor="middle">${wxNum(r.hi, "°")}</text>` : ""}
-        ${wxHas(r.lo) ? `<circle class="hub-chart-dot wxg-dot is-lo" cx="${x.toFixed(1)}" cy="${wxY(r.lo, s, B).toFixed(1)}" r="3.4"/>
-          <text class="hub-chart-v wxg-v is-lo" x="${x.toFixed(1)}" y="${(wxY(r.lo, s, B) + 15).toFixed(1)}" text-anchor="middle">${wxNum(r.lo, "°")}</text>` : ""}
-        <rect class="hub-chart-bar wxg-bar${wxWet(r) ? " is-wet" : ""}" x="${(x - bw / 2 + gap / 2).toFixed(1)}" y="${rainY(r.pop).toFixed(1)}"
-              width="${Math.max(bw - gap, 3).toFixed(1)}" height="${(rainTop + rainH - rainY(r.pop)).toFixed(1)}"/>
-        <text class="hub-chart-minor" x="${x.toFixed(1)}" y="${(rainTop - 4).toFixed(1)}" text-anchor="middle">${wxNum(r.pop, "%")}</text>
-        <text class="hub-chart-cat" x="${x.toFixed(1)}" y="${(B.h - 4).toFixed(1)}" text-anchor="middle">${esc(dayLabel(r.date))}</text>
-      </g>`;
-    }).join("");
-
-    return `<div class="hub-chart wxchart is-trip"><svg viewBox="0 0 ${B.w} ${B.h}" role="img"
-        aria-label="high and low temperature and rain chance for each day of the trip">
-      ${wxGrid(s, Object.assign({}, B, { b: B.b }), "°")}
-      <path class="hub-chart-band" d="${band}"/>
-      <path class="hub-chart-line wxg-ln is-hi" d="${wxLine(his, s, B)}"/>
-      <path class="hub-chart-line wxg-ln is-lo" d="${wxLine(los, s, B)}"/>
-      <line class="hub-chart-base" x1="${B.l}" x2="${B.w - B.r}" y1="${rainTop + rainH}" y2="${rainTop + rainH}"/>
-      <text class="hub-chart-ax" x="${B.l - 6}" y="${rainTop + rainH / 2}" text-anchor="end" dominant-baseline="middle">rain</text>
-      ${pts}
-    </svg></div>`;
+    return (
+      <div className="hub-chart wxchart is-trip">
+        <svg viewBox={`0 0 ${B.w} ${B.h}`} role="img" aria-label="high and low temperature and rain chance for each day of the trip">
+          <WxGrid s={s} B={B} unit="°" bare />
+          <path className="hub-chart-band" d={wxBand(his, los, s, B)} />
+          <path className="hub-chart-line wxg-ln is-hi" d={wxLine(his, s, B)} />
+          <path className="hub-chart-line wxg-ln is-lo" d={wxLine(los, s, B)} />
+          <line className="hub-chart-base" x1={B.l} x2={B.w - B.r} y1={rainTop + rainH} y2={rainTop + rainH} />
+          <text className="hub-chart-ax" x={B.l - 6} y={rainTop + rainH / 2} textAnchor="end" dominantBaseline="middle">rain</text>
+          {rows.map((r, i) => {
+            const x = wxPX(i, n, B);
+            return (
+              <g key={r.date} className={`hub-chart-col${r.date === selId ? " is-sel" : ""}`} style={{ cursor: "pointer" }} onClick={() => onPick(r.date)}>
+                <rect className="hub-chart-hit" x={(x - bw / 2).toFixed(1)} y={B.t} width={bw.toFixed(1)} height={(B.h - B.t - 18).toFixed(1)} />
+                {wxHas(r.hi) && <>
+                  <circle className="hub-chart-dot wxg-dot is-hi" cx={x.toFixed(1)} cy={wxY(r.hi, s, B).toFixed(1)} r="3.4" />
+                  <text className="hub-chart-v" x={x.toFixed(1)} y={(wxY(r.hi, s, B) - 8).toFixed(1)} textAnchor="middle">{wxNum(r.hi, "°")}</text>
+                </>}
+                {wxHas(r.lo) && <>
+                  <circle className="hub-chart-dot wxg-dot is-lo" cx={x.toFixed(1)} cy={wxY(r.lo, s, B).toFixed(1)} r="3.4" />
+                  <text className="hub-chart-v wxg-v is-lo" x={x.toFixed(1)} y={(wxY(r.lo, s, B) + 15).toFixed(1)} textAnchor="middle">{wxNum(r.lo, "°")}</text>
+                </>}
+                <rect className={`hub-chart-bar wxg-bar${wxWet(r) ? " is-wet" : ""}`} x={(x - bw / 2 + gap / 2).toFixed(1)} y={rainY(r.pop).toFixed(1)}
+                      width={Math.max(bw - gap, 3).toFixed(1)} height={(rainTop + rainH - rainY(r.pop)).toFixed(1)} />
+                <text className="hub-chart-minor" x={x.toFixed(1)} y={(rainTop - 4).toFixed(1)} textAnchor="middle">{wxNum(r.pop, "%")}</text>
+                <text className="hub-chart-cat" x={x.toFixed(1)} y={(B.h - 4).toFixed(1)} textAnchor="middle">{dayLabel(r.date)}</text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    );
   }
 
   // ── ONE HOURLY CHART ────────────────────────────────────────────────────────
@@ -878,65 +886,92 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
   // and the hole handling, and differ only in which series they pull and how they
   // draw it. Four near-identical functions is how a chart set drifts, one gets a
   // fix for a hole in the data and the other three keep bridging it.
-  function wxHourChart(hrs, kind, day, today) {
+  const WX_HOUR_KINDS = {
+    temp: { series: ["temp", "feels"], unit: "°", label: "temperature through the day" },
+    rain: { series: ["pop"], unit: "%", label: "chance of rain hour by hour", bars: true, scale: { floor: 0, ceil: 100 } },
+    wind: { series: ["gust", "wind"], unit: "", label: "wind and gusts through the day", scale: { floor: 0 } },
+    // cloud is a LINE here, not an area under the humidity line. Drawn as a fill
+    // it spends most of an overcast day pinned at 100%, which paints a grey slab
+    // over the whole plot in the same grey the night shading uses, two different
+    // facts rendered as one indistinguishable block.
+    hum:  { series: ["hum", "cloud"], unit: "%", label: "humidity and cloud cover through the day", scale: { floor: 0, ceil: 100 } },
+  };
+  function WxHourChart({ hrs, kind, day, today }) {
     const B = { w: 680, h: 168, l: 32, r: 10, t: 16, b: 26 };
     const n = hrs.length;
-    if (!n) return "";
-    const spec = {
-      temp: { series: ["temp", "feels"], unit: "°", label: "temperature through the day" },
-      rain: { series: ["pop"], unit: "%", label: "chance of rain hour by hour", bars: true, scale: { floor: 0, ceil: 100 } },
-      wind: { series: ["gust", "wind"], unit: "", label: "wind and gusts through the day", scale: { floor: 0 } },
-      // cloud is a LINE here, not an area under the humidity line. Drawn as a fill
-      // it spends most of an overcast day pinned at 100%, which paints a grey slab
-      // over the whole plot in the same grey the night shading uses, two different
-      // facts rendered as one indistinguishable block.
-      hum:  { series: ["hum", "cloud"], unit: "%", label: "humidity and cloud cover through the day", scale: { floor: 0, ceil: 100 } },
-    }[kind];
+    if (!n) return null;
+    const spec = WX_HOUR_KINDS[kind];
     const cols = spec.series.map((k) => hrs.map((h) => h[k]));
     const s = wxScale(cols.flat(), Object.assign({}, spec.scale || {}, { pad: spec.scale ? 0 : 0.18 }));
-    if (!s) return "";
+    if (!s) return null;
 
     // Night is shaded rather than labelled: the eye reads "this peak is at 3pm"
     // off the band without a tick being consulted. Sun times come from the DAY
     // row, so a chart drawn for a day with no sun data simply has no shading.
     const sunUp = wxSunHour(day.sunrise), sunDown = wxSunHour(day.sunset);
     const hx = (h) => wxPX(h, 24, B);
-    const night = (sunUp != null && sunDown != null)
-      ? `<rect class="hub-chart-shade" x="${B.l}" y="${B.t}" width="${Math.max(0, hx(sunUp) - B.l).toFixed(1)}" height="${wxPlot(B).h}"/>`
-        + `<rect class="hub-chart-shade" x="${hx(sunDown).toFixed(1)}" y="${B.t}" width="${Math.max(0, B.w - B.r - hx(sunDown)).toFixed(1)}" height="${wxPlot(B).h}"/>`
-      : "";
-
     // The hour you are standing in, but only on the day you are standing in.
     const nowH = day.date === today ? new Date().getHours() + new Date().getMinutes() / 60 : null;
-    const now = nowH != null
-      ? `<line class="wxg-now" x1="${hx(nowH).toFixed(1)}" x2="${hx(nowH).toFixed(1)}" y1="${B.t}" y2="${B.h - B.b}"/>`
-      : "";
+    const wet = (h) => (h.precip || 0) >= 0.01;
 
-    let body;
-    if (spec.bars) {
-      const bw = wxBW(n, B);
-      body = hrs.map((h, i) => (wxHas(h.pop) ? `<rect class="hub-chart-bar wxg-bar${(h.precip || 0) >= 0.01 ? " is-wet" : ""}"
-        x="${(wxBX(i, n, B) + 0.6).toFixed(1)}" y="${wxY(h.pop, s, B).toFixed(1)}"
-        width="${Math.max(bw - 1.2, 1).toFixed(1)}" height="${Math.max(0, B.h - B.b - wxY(h.pop, s, B)).toFixed(1)}"
-        ><title>${wxHourLabel(h.hour)} · ${wxNum(h.pop, "%")}${(h.precip || 0) >= 0.01 ? ` · ${h.precip.toFixed(2)}"` : ""}</title></rect>` : "")).join("");
-    } else {
-      body = `<path class="wxg-fill" d="${wxArea(cols[0], s, B)}"/>`
-        + cols.map((c, i) => `<path class="hub-chart-line wxg-ln is-${i}" d="${wxLine(c, s, B)}"/>`).join("");
-    }
-
-    // Every third hour, so the axis reads 12a 3a 6a … on any column width.
-    const ticks = hrs.filter((h) => h.hour % 3 === 0).map((h) =>
-      `<text class="hub-chart-cat" x="${hx(h.hour).toFixed(1)}" y="${(B.h - 6).toFixed(1)}" text-anchor="middle">${wxHourLabel(h.hour)}</text>`).join("");
-
-    return `<div class="hub-chart wxchart is-hour"><svg viewBox="0 0 ${B.w} ${B.h}" role="img" aria-label="${esc(spec.label)}">
-      ${night}${wxGrid(s, B, spec.unit)}${body}${now}${ticks}
-    </svg></div>`;
+    return (
+      <div className="hub-chart wxchart is-hour">
+        <svg viewBox={`0 0 ${B.w} ${B.h}`} role="img" aria-label={spec.label}>
+          {sunUp != null && sunDown != null && <>
+            <rect className="hub-chart-shade" x={B.l} y={B.t} width={Math.max(0, hx(sunUp) - B.l).toFixed(1)} height={wxPlot(B).h} />
+            <rect className="hub-chart-shade" x={hx(sunDown).toFixed(1)} y={B.t} width={Math.max(0, B.w - B.r - hx(sunDown)).toFixed(1)} height={wxPlot(B).h} />
+          </>}
+          <WxGrid s={s} B={B} unit={spec.unit} />
+          {spec.bars
+            ? hrs.map((h, i) => (wxHas(h.pop) ? (
+                <rect key={i} className={`hub-chart-bar wxg-bar${wet(h) ? " is-wet" : ""}`}
+                      x={(wxBX(i, n, B) + 0.6).toFixed(1)} y={wxY(h.pop, s, B).toFixed(1)}
+                      width={Math.max(wxBW(n, B) - 1.2, 1).toFixed(1)} height={Math.max(0, B.h - B.b - wxY(h.pop, s, B)).toFixed(1)}>
+                  <title>{`${wxHourLabel(h.hour)} · ${wxNum(h.pop, "%")}${wet(h) ? ` · ${h.precip.toFixed(2)}"` : ""}`}</title>
+                </rect>) : null))
+            : <>
+                <path className="wxg-fill" d={wxArea(cols[0], s, B)} />
+                {cols.map((c, i) => <path key={i} className={`hub-chart-line wxg-ln is-${i}`} d={wxLine(c, s, B)} />)}
+              </>}
+          {nowH != null && <line className="wxg-now" x1={hx(nowH).toFixed(1)} x2={hx(nowH).toFixed(1)} y1={B.t} y2={B.h - B.b} />}
+          {/* every third hour, so the axis reads 12a 3a 6a … on any column width */}
+          {hrs.filter((h) => h.hour % 3 === 0).map((h) => (
+            <text key={h.hour} className="hub-chart-cat" x={hx(h.hour).toFixed(1)} y={(B.h - 6).toFixed(1)} textAnchor="middle">{wxHourLabel(h.hour)}</text>))}
+        </svg>
+      </div>
+    );
   }
 
   // A chart is only half a read without saying which line is which, and a legend
   // that is a coloured square and a word is cheaper than annotating the lines.
-  const wxKey = (items) => `<div class="hub-legend wxkey">${items.map((k) =>
-    `<span class="hub-legend-item"><i class="hub-legend-swatch wxk-s ${esc(k.cls)}"></i>${esc(k.label)}</span>`).join("")}</div>`;
+  const WxKey = ({ items }) => (
+    <div className="hub-legend wxkey">{items.map((k) => (
+      <span key={k.label} className="hub-legend-item"><i className={`hub-legend-swatch wxk-s ${k.cls}`}></i>{k.label}</span>))}</div>
+  );
+
+  // The board around the charts is still HTML strings (trips-board.jsx), so it
+  // leaves an empty `<div data-wx="name" style="display:contents">` where each
+  // chart goes and this renders the matching element into it. flushSync so the
+  // charts have their height before the caller restores the scroll offset. The
+  // previous paint's roots are unmounted first; their hosts are already gone.
+  // ponytail: one root per chart host, goes away when the board itself is React.
+  // wxUnmount also runs wherever the list is rewritten without charts (renderFocus
+  // on other tabs, the weather tab's dead and no-days paths), or the roots outlive their hosts.
+  let wxRoots = [];
+  function wxUnmount() {
+    wxRoots.forEach((r) => r.unmount());
+    wxRoots = [];
+  }
+  function wxMount(scope, parts) {
+    wxUnmount();
+    scope.querySelectorAll("[data-wx]").forEach((host) => {
+      const el = parts[host.dataset.wx];
+      if (!el) return;
+      const root = ReactDOM.createRoot(host);
+      ReactDOM.flushSync(() => root.render(el));
+      wxRoots.push(root);
+    });
+  }
 
 
 Object.assign(U, {
@@ -947,6 +982,6 @@ Object.assign(U, {
   wxRows, wxHours, wxDate, wxLongDay,
   wxWet, wxNum, wxHas, wxClock,
   wxHourLabel, wxSunHour, wxDaylight, wxDir,
-  wxUvWord, wxTripChart, wxHourChart, wxKey,
+  wxUvWord, WxTripChart, WxHourChart, WxKey, wxMount, wxUnmount,
 });
 })();

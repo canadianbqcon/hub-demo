@@ -134,7 +134,30 @@ its `naturalWidth`. Adding art larger than its source will fail the harness.
   above `ROLE_FLOOR` in the matchups store (`build_jobs`, 292 roles), so every
   champion he locks in on the Draft page gets an item and rune build. To add a pool
   champion: add the Riot id, run `bake_stats.py --champ "<name>"`, then
-  `bake_lolalytics.py --champ "<name>"`.
+  `bake_lolalytics.py --champ "<name>"`. To keep a lane out (Mundo mid), list his lanes
+  in `POOL_LANES` and pop the lane from `forge-stats.json` and `forge-lolalytics.json`;
+  a dropped champion is popped from `forge-stats.json` by hand, since `--champ` seeds from it.
+  The rail's lanes come from `data/forge-pool-roles.json` once set (`/api/pool-roles`),
+  else from lanes with a saved set, so a first set can hide his other lane.
+  **The Draft page's "Your pool" is the rail's jungle lane**, set in `_advice_stores()`
+  from `_pool_lanes()` (2026-11-24). It used to be a hand list in `data/forge-draft.json`
+  that kept Kha'Zix after `POOL` dropped him; that file is retired. Draft-only edits sit
+  on top in `data/forge-draft-pool.json`, `{"add": [...], "remove": [...]}` (2026-12-03:
+  Kha'Zix and Shen out, Diana in), so a draft change leaves the Forge pool and rail alone.
+  An added champion needs no `POOL` entry; the draft engine scores all 173.
+- **Autobuild writes a situational menu, one set per keystone (2026-12-03).** `autobuild.generate`
+  lays out ten blocks (`BLOCK_ORDER`: Starting Items to MR); every completed item over
+  `ITEM_FLOOR` (0.1% of the champion-role's games) is placed by purpose, keystone win
+  condition from `KEYSTONE_STYLES` / `KEYSTONE_WIN`. "Completed" is `build_styles.finished`.
+  Each completed item's note is a "Take this ..." line from `take_this.py` (one Claude call
+  with web search, cached per champion-role-patch in `data/forge-take-this.json`, his own set
+  notes win) over the win-rate line. Items Claude cannot settle come back as `ask` and land in
+  one planner task per champion-role-patch ("Forge: say when ..."). The reply arrives split
+  across cited text blocks, so `_parse` reads the last top-level JSON object across all of them.
+  Spec `docs/specs/2026-12-03-forge-autobuild-menu-design.md` in the vault.
+- **Draft base build (`build_engine.run`):** his newest set on the live patch under the
+  draft keystone is the item base, except when Mino has a tree for the draft (Viego):
+  then Mino gives the items and his set sets the runes only (his ruling 2026-12-03).
 - **`bake_stats.py --champ` used to CLOBBER the rest of the pool.** It built a
   fresh `out` and wrote it, so one champion's leg replaced a nine-champion file
   with a one-champion file, silently and with an exit code of 0. Fixed 2026-08-25

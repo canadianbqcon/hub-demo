@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <link rel="icon" type="image/png" href="/static/assets/favicon.png">
+  <script src="/static/js/hub-boot.js?v=1"></script>
+  <script>window.MODULES = {{ modules|tojson }};</script>
+  <script>window.CONNECTORS = {{ connectors|tojson }};</script>
+  <script>window.CAL_TZ = {{ tz|tojson }};</script>
+  <title>HUB · calendar</title>
+  <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
+  <link rel="stylesheet" href="/static/css/chrome.css?v=12" />
+  <link rel="stylesheet" href="/static/css/base.css?v=6">
+  <link rel="stylesheet" href="/static/css/components.css?v=5">
+  <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2" />
+  <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12" />
+  <link rel="stylesheet" href="{{ url_for('calendar_view.static', filename='calendar.css') }}?v=18">
+  <script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script>
+</head>
+<body>
+  <div id="calendar-root"></div>
+  <script src="/static/vendor/react.production.min.js"></script>
+  <script src="/static/vendor/react-dom.production.min.js"></script>
+  <script defer src="/jsx/static/js/topbar.jsx"></script>
+  <script defer src="/jsx/static/js/chrome.jsx?v=12"></script>
+  <script defer src="/jsx/calendar_view/frontend/static/cal-core.jsx?v=6"></script>
+  <script defer src="/jsx/calendar_view/frontend/static/cal-grid.jsx?v=14"></script>
+  <script defer src="/jsx/calendar_view/frontend/static/cal-month.jsx?v=6"></script>
+  <script defer src="/jsx/calendar_view/frontend/static/cal-repeat.jsx?v=1"></script>
+  <script defer src="/jsx/trips/frontend/static/addr-combo.jsx?v=2"></script>
+  <script defer src="/jsx/calendar_view/frontend/static/cal-editor.jsx?v=6"></script>
+  <script defer src="/jsx/calendar_view/frontend/static/calendar.jsx?v=6"></script>
+  <script>
+  /* load fallback: if the React body never mounted, say so instead of leaving a blank page */
+  window.addEventListener("load", function () {
+    setTimeout(function () {
+      if (document.querySelector('[data-react-mounted="calendar"]')) return;
+      var host = document.getElementById("calendar-root");
+      if (host) host.textContent = "The page failed to load. Reload to try again.";
+    }, 4000);
+  });
+  </script>
+</body>
+</html>

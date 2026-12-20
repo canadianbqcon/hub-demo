@@ -3,7 +3,7 @@
    village's layouts, grouped by Town Hall; each card opens the layout in the game or copies its link.
    2026-11-17: layouts belong to no village, and carry tags (shape, anti-star, spell towers, anti army, use, his own). */
 
-const lyThIcon = (n) => "/clash/static/icons/i-town-hall" + (n >= 1 && n <= 19 ? "-" + n : "") + ".png";
+const lyThIcon = (n) => `/clash/static/icons/i-town-hall${n >= 1 && n <= 19 ? `-${n}` : ""}.png`;
 const LY_KIND = { HV: "Home village", WB: "War base", BB: "Builder base" };
 
 // 2026-11-17 tags. Stored as "group:value"; anything without a known group prefix is his own free tag.
@@ -19,7 +19,7 @@ const LY_SPELLS = ["Rage", "Poison", "Invisibility", "Earthquake"];
 // 2026-11-19 setup (migration 024): one Guardian defends at a time; one Hero; Clan Castle troops as free text
 const LY_GUARDIANS = ["Longshot", "Smasher", "Logger"];
 const LY_HEROES = ["Barbarian King", "Archer Queen", "Minion Prince", "Grand Warden", "Royal Champion", "Dragon Duke"];
-const lyIcon = (n) => "/clash/static/icons/i-" + n.toLowerCase().replace(/ /g, "-") + ".png";
+const lyIcon = (n) => `/clash/static/icons/i-${n.toLowerCase().replace(/ /g, "-")}.png`;
 // the card's setup rows (Workbench clash-layout-card pick "Split card"); blank fields are left out
 function lySetup(l) {
   const sp = ((l.tags.find((t) => lySplit(t)[0] === "spell") || "").slice(6)).split(" + ").filter(Boolean);
@@ -27,14 +27,14 @@ function lySetup(l) {
     l.guardian && { k: "Guardian", v: l.guardian, img: [lyIcon(l.guardian)] },
     l.hero && { k: "Hero", v: l.hero, img: [lyIcon(l.hero)] },
     l.cc && { k: "Clan Castle", v: l.cc, img: [lyIcon("clan-castle")] },
-    sp.length && { k: "Spell Towers", v: sp.join(" + "), img: sp.map((x) => lyIcon(x + "-spell")) },
+    sp.length && { k: "Spell Towers", v: sp.join(" + "), img: sp.map((x) => lyIcon(`${x}-spell`)) },
   ].filter(Boolean);
 }
 const lySplit = (t) => { const i = t.indexOf(":"); return i > 0 ? [t.slice(0, i), t.slice(i + 1)] : ["", t]; };
-const lyGroupLabel = (g) => g === "spell" ? "Spell towers" : (LY_GROUPS.find((x) => x.k === g) || {}).label;
+const lyGroupLabel = (g) => g === "spell" ? "Spell towers" : LY_GROUPS.find((x) => x.k === g)?.label;
 function lyShow(t) {
   const [g, v] = lySplit(t);
-  return lyGroupLabel(g) ? { g, v: g === "anti" ? "Anti " + v : g === "spell" ? v + " towers" : v } : { g: "", v: t };
+  return lyGroupLabel(g) ? { g, v: g === "anti" ? `Anti ${v}` : g === "spell" ? `${v} towers` : v } : { g: "", v: t };
 }
 
 // a share link carries id=TH18:WB:<code>: the hall it was built for and the base kind
@@ -43,7 +43,7 @@ function lyParse(link) {
     const [th, kind] = (new URL(link).searchParams.get("id") || "").split(":");
     const n = /^TH(\d+)$/.exec(th || "");
     return { th: n ? +n[1] : null, kind: kind ? LY_KIND[kind] || kind : null };
-  } catch (e) { return { th: null, kind: null }; }
+  } catch { return { th: null, kind: null }; }
 }
 
 // the Hub is also served over plain http on the tailnet, where navigator.clipboard is missing
@@ -80,18 +80,18 @@ function Form({ th, init, onDone, onCancel }) {
     if (init) f.append("id", init.id);
     if (file) f.append("image", file);
     const sp = spells.filter(Boolean).sort((a, b) => LY_SPELLS.indexOf(a) - LY_SPELLS.indexOf(b));
-    f.append("tags", JSON.stringify([...picked, ...(sp.length ? ["spell:" + sp.join(" + ")] : []),
+    f.append("tags", JSON.stringify([...picked, ...(sp.length ? [`spell:${sp.join(" + ")}`] : []),
       ...own.split(",").map((x) => x.trim()).filter(Boolean)]));
     api(init ? "PUT" : "POST", "/clash/api/layouts", f).then(onDone).catch((x) => setErr(String(x.message || x)));
   };
   const got = lyParse(link);
   return (
     <form className="cx-slab ly-form" onSubmit={save}>
-      <h3>{init ? "Edit Town Hall " + init.th_level + " layout" : "Add a layout"}</h3>
+      <h3>{init ? `Edit Town Hall ${init.th_level} layout` : "Add a layout"}</h3>
       <label className="ly-th">Town Hall <input type="number" min="1" max="30" value={lv} onChange={(e) => setLv(e.target.value)} required /></label>
       <label className="ly-link">Layout link
         <input type="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://link.clashofclans.com/en?action=OpenLayout&id=..." />
-        {got.th && <small>{(got.kind ? got.kind + ", " : "") + "built for Town Hall " + got.th}</small>}
+        {got.th && <small>{`${got.kind ? `${got.kind}, ` : ""}built for Town Hall ${got.th}`}</small>}
       </label>
       <label className="ly-img">Image <small>PNG, JPEG or WebP, up to 10 MB</small>
         <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => setFile(e.target.files[0] || null)} />
@@ -101,9 +101,10 @@ function Form({ th, init, onDone, onCancel }) {
           <option value="">Not set</option>{LY_GUARDIANS.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
         <label>Hero <select value={hero} onChange={(e) => setHero(e.target.value)}>
           <option value="">Not set</option>{LY_HEROES.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+        {/* biome-ignore lint/a11y/noLabelWithoutControl: wraps two selects, each with its own aria-label */}
         <label>Spell Towers <span className="ly-two">
           {[0, 1].map((i) => (
-            <select key={i} value={spells[i]} aria-label={"Spell Tower " + (i + 1)}
+            <select key={i} value={spells[i]} aria-label={`Spell Tower ${i + 1}`}
               onChange={(e) => setSpells((s) => s.map((x, j) => j === i ? e.target.value : x))}>
               <option value="">Tower {i + 1}: not set</option>
               {LY_SPELLS.map((m) => <option key={m} value={m}>{m}</option>)}
@@ -112,8 +113,8 @@ function Form({ th, init, onDone, onCancel }) {
       </fieldset>
       <div className="ly-tags">
         {LY_GROUPS.map((g) => {
-          const chips = g.opts.map((o) => { const t = g.k + ":" + o; return (
-            <button type="button" key={o} className={"hub-pill ly-chip pick" + (picked.includes(t) ? " on" : "")} aria-pressed={picked.includes(t)}
+          const chips = g.opts.map((o) => { const t = `${g.k}:${o}`; return (
+            <button type="button" key={o} className={`hub-pill ly-chip pick${picked.includes(t) ? " on" : ""}`} aria-pressed={picked.includes(t)}
               onClick={() => flip(t)}>{o}</button>); });
           const on = picked.filter((t) => lySplit(t)[0] === g.k).map((t) => lySplit(t)[1]);
           // over a dozen options folds away (dashboard CLAUDE-blueprints "No chip floods")
@@ -141,10 +142,10 @@ function Card({ l, onEdit, onDelete, filter, onTag }) {
   const setup = lySetup(l);
   return (
     <article className="hub-card cx-slab ly-card">
-      <div className={"ly-top" + (setup.length ? "" : " solo")}>
+      <div className={`ly-top${setup.length ? "" : " solo"}`}>
       {l.image_file
-        ? <a className="ly-pic" href={"/clash/layouts/img/" + l.image_file} target="_blank" rel="noopener">
-            <img src={"/clash/layouts/img/" + l.image_file} alt={"Town Hall " + l.th_level + " layout"} /></a>
+        ? <a className="ly-pic" href={`/clash/layouts/img/${l.image_file}`} target="_blank" rel="noopener">
+            <img src={`/clash/layouts/img/${l.image_file}`} alt={`Town Hall ${l.th_level} layout`} /></a>
         : <div className="ly-pic ly-none"><img src={lyThIcon(l.th_level)} alt="" /><span>No image</span></div>}
       {setup.length > 0 && <ul className="ly-setup-list">{setup.map((it) => (
         <li key={it.k}><span className="ic">{it.img.map((s) => <img key={s} src={s} alt="" />)}</span>
@@ -154,18 +155,18 @@ function Card({ l, onEdit, onDelete, filter, onTag }) {
         {got.kind && <span className="ly-chip">{got.kind}</span>}
         {got.th && got.th !== l.th_level && <span className="ly-chip warn" title="The link's own Town Hall differs from the one it is saved under">Link is for TH{got.th}</span>}
         {l.tags.filter((t) => lySplit(t)[0] !== "spell").map((t) => { const s = lyShow(t); return (
-          <button type="button" key={t} data-g={s.g} className={"hub-pill ly-chip tag" + (filter.includes(t) ? " on" : "")}
+          <button type="button" key={t} data-g={s.g} className={`hub-pill ly-chip tag${filter.includes(t) ? " on" : ""}`}
             title="Show only layouts with this tag" onClick={() => onTag(t)}>{s.v}</button>); })}
       </div>
       {l.notes && <p className="notes">{l.notes}</p>}
-      {l.link
-        ? <div className="ly-go">
-            <a className="hub-btn hub-btn--accent ly-btn pri" href={l.link} target="_blank" rel="noopener">Open in Clash</a>
-            <button type="button" className="hub-btn ly-btn" onClick={copy} aria-live="polite">{copied || "Copy link"}</button>
-          </div>
-        : <p className="ly-nolink">No link saved. Edit to add one.</p>}
-      <div className="ly-edit"><button type="button" className="hub-btn" onClick={() => onEdit(l)}>Edit</button>
-        <button type="button" className="hub-btn" onClick={() => onDelete(l)}>Delete</button></div>
+      <div className="ly-go">
+        {l.link
+          ? <><a className="hub-btn hub-btn--accent ly-btn pri" href={l.link} target="_blank" rel="noopener">Open in Clash</a>
+              <button type="button" className="hub-btn" onClick={copy} aria-live="polite">{copied || "Copy"}</button></>
+          : <p className="ly-nolink">no link</p>}
+        <button type="button" className="hub-btn" onClick={() => onEdit(l)}>Edit</button>
+        <button type="button" className="hub-btn" onClick={() => onDelete(l)}>Delete</button>
+      </div>
     </article>
   );
 }
@@ -177,12 +178,12 @@ function LayoutsApp() {
   const [err, setErr] = React.useState("");
   const [filter, setFilter] = React.useState([]);
   const onTag = (t) => setFilter((f) => f.includes(t) ? f.filter((x) => x !== t) : [...f, t]);
-  const load = () => api("GET", "/clash/api/layouts?tag=" + encodeURIComponent(tag0))
+  const load = () => api("GET", `/clash/api/layouts?tag=${encodeURIComponent(tag0)}`)
     .then(setD).catch((e) => setErr(String(e.message || e)));
   React.useEffect(() => { load(); }, []);
   const del = (l) => {
-    if (!confirm("Delete the Town Hall " + l.th_level + " layout and its image?")) return;
-    api("DELETE", "/clash/api/layouts?id=" + l.id).then(load, (e) => setErr(String(e.message)));
+    if (!confirm(`Delete the Town Hall ${l.th_level} layout and its image?`)) return;
+    api("DELETE", `/clash/api/layouts?id=${l.id}`).then(load, (e) => setErr(String(e.message)));
   };
   const done = () => { setEdit(null); setAdding(false); load(); };
   const groups = [];
@@ -197,7 +198,7 @@ function LayoutsApp() {
       <main className="gaming-body">
         <ClashTabs on="layouts" />
         <div className="gx cx cp g-clash">
-        <header className="gx-page ly-head"><div><h1>Layouts</h1><p>Saved base layouts by Town Hall. Tap a tag to filter</p></div>
+        <header className="gx-page ly-head"><div><h1>Layouts</h1><p>saved bases by Town Hall</p></div>
           {d && !showForm && <button className="hub-btn hub-btn--accent ly-btn pri" type="button" onClick={() => setAdding(true)}>Add layout</button>}</header>
         {err && <p className="err">Could not load layouts ({err})</p>}
         {filter.length > 0 && <div className="ly-filter"><span>Showing layouts tagged</span>

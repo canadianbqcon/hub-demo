@@ -71,10 +71,22 @@
         "crumb-block",
         "crumb",
         "crumb-meta",
-        "crumb-home"
+        "crumb-home",
+        "pins",
+        "pins-ph",
+        "pin-tab",
+        "pin-badge",
+        "pin-tog",
+        "pin-tog-g",
+        "pin-g",
+        "pin-i",
+        "pin-t",
+        "pin-w",
+        "has-pins"
       ],
       "descendants": [
-        ".topbar-l .hub-back+.brand-stack"
+        ".topbar-l .hub-back+.brand-stack",
+        ".pin-w.is-lift"
       ],
       "purpose": "The global page header: the back control and brand lockup on the left, the page crumb beside it, and the right-hand control cluster.",
       "use_when": "Every Hub page. It is chrome, not a per-page header. Ship <header class=\"topbar\"> holding only the page's own extras, each tagged data-slot: crumb (the page title, a pill, a section line), lead (between brand and crumb), left (after the crumb block), right (ahead of the controls; untagged lands here). topbar.jsx draws back, brand, toggle, theme picker, sign-out and modules around them and moves the extras in, so their ids and listeners survive. The page loads react + react-dom and /jsx/static/js/topbar.jsx after theme-switch.js. React pages render <Topbar crumb=\"...\"/>.",
@@ -167,7 +179,7 @@
         ".cp-theme .theme-swatch",
         ".control-pane-btn[aria-expanded=true]"
       ],
-      "purpose": "The gear in every bar that opens one panel: light/dark, theme, liquid's transparency and sign out (Workbench pick 2026-10-17). The older .theme-picker-* classes stay as the dropdown dress other pickers reuse (trips account).",
+      "purpose": "The gear in every bar that opens one panel: light/dark, theme, liquid's transparency and sign out (the Workbench row left the gear for the Workbench pin, mark 193504 #7) (Workbench pick 2026-10-17). The older .theme-picker-* classes stay as the dropdown dress other pickers reuse (trips account).",
       "use_when": "Nowhere by hand. topbar.jsx draws it in every bar, and into [data-theme-picker] where a page has no bar (login).",
       "dont": "Do not add a theme control of your own and do not write theme names into a page. The theme list is theme-switch.js's (HubTheme.list); a hard-coded copy goes stale the moment a theme is added or retired.",
       "live": {
@@ -209,6 +221,7 @@
         "hovercard",
         "buildov",
         "chart-tip",
+        "fin-h-tip",
         "tt",
         "leaflet-tooltip"
       ],
@@ -222,7 +235,8 @@
       "live": {
         "sel": ".hub-tip"
       },
-      "markup": ""
+      "markup": "<div class=\"hub-tip is-on\" role=\"tooltip\" style=\"position:static\">copy path to the clipboard</div>",
+      "markup_from": "static/js/hub-tooltip.js"
     },
     {
       "id": "notify-bell",
@@ -248,12 +262,14 @@
         "nb-when",
         "nb-chev",
         "nb-del",
-        "nb-fold",
         "nb-item",
         "nb-n",
-        "nb-src"
+        "nb-src",
+        "nb-srch",
+        "nb-clr"
       ],
       "descendants": [
+        ".nb-srch .nb-src",
         ".nb-row.is-unread",
         ".nb-row.is-unread .nb-ic",
         ".nb-ic .nb-dot"
@@ -527,14 +543,140 @@
       "source": "static/css/components.css",
       "classes": [
         "hub-track",
-        "hub-bar"
+        "hub-bar",
+        "hub-bar-open",
+        "is-end"
       ],
-      "purpose": "A length read against a full width. The track is a clipped pill and is the scale; each bar inside it is a solid accent fill whose width is the amount.",
+      "purpose": "A length read against a full width. The track is a clipped pill and is the scale; each bar inside it is a solid accent fill whose width is the amount. Drawn by HubCharts.BarTrack({value, max, tone}) in hub/static/js/charts.jsx: value against max, tone a colour token name (good, warn, alert) or the accent. Named options: end (the bar grows from the right edge, the left half of a two-sided mirrored pair), className (extra class on the track, for a page's height or ground), decorative (aria-hidden), start (the bar spans start to value, a range such as a day's low to high), open (a hatched still-open piece after the bar, hub-bar-open), color (a literal CSS colour for the bar, for a category or series colour no tone token names) and barClass (extra class on the bar, for a page state such as an over-budget fill). Pages using it: Finances, Jobs, Machines, Clash, Trips, Forge, Today and Checklists.",
       "use_when": "A figure worth comparing by eye across rows: a cost category against the largest one, a week's pay against the peak week, a score out of ten. Several bars in one track sit end to end, so a committed part and an open part can share one scale.",
       "dont": "Do not set the length here; the module sets width (or a scaleX, as finances does so its slider does not re-lay out five rows). Height and ground are trips' defaults, not a rule: finances' 5px bar on the rule colour and jobs' 6px bordered one restate them as `.hub-track.<own>`, because both sheets load before components.css and a bare override loses on order. That includes a phone rule that hides the track: finances' `display:none` had to scope up too. A state colour (trips' hatched still-open segment, jobs' transparent empty fill) stays with the module.",
       "why": "Trips, finances and jobs each drew this bar, and nothing it paints is a fact about a trip, a paycheck or a job: an amount against a scale is a shape. The three agreed on the clipped pill and the accent fill and disagreed on height, ground and border, which is how heavy a page wants its bars to read, so only the shape moved.",
       "markup_from": "trips/frontend/static/trips.js:307-310, the cost tab's chart, read off the rendered page for trip 61 with the module's cchart classes removed",
-      "markup": "<div style=\"display:grid;gap:8px\"><div class=\"hub-track\"><span class=\"hub-bar\" style=\"width:84.93%\"></span></div>\n<div class=\"hub-track\"><span class=\"hub-bar\" style=\"width:19.50%\"></span></div></div>"
+      "markup": "<div style=\"display:grid;gap:8px\"><div class=\"hub-track\"><span class=\"hub-bar\" style=\"width:84.93%\"></span></div>\n<div class=\"hub-track\"><span class=\"hub-bar\" style=\"width:19.50%\"></span></div></div>",
+      "component": "BarTrack",
+      "live": {
+        "sel": "#bp-chart-src .hub-track"
+      }
+    },
+    {
+      "id": "share-strip",
+      "liquid_layer": "solid",
+      "name": "Share strip",
+      "tier": "elements",
+      "component": "ShareStrip",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-parts",
+        "hub-parts-seg"
+      ],
+      "descendants": [],
+      "purpose": "One strip split into a piece per part, each piece as wide as its share of the whole. Drawn by HubCharts.ShareStrip({parts: [{label, value, tone}], max}) in hub/static/js/charts.jsx. Options: max sizes pieces against a whole larger than their sum, so the rest stays empty (the Decide pick's 'points short of 100'); a part with no tone steps down in strength from the accent, one with a tone wears that colour token; a part with open: true is drawn hatched (time cut, amount still open); className adds the page's own class to the strip for its height, ground or marker. Pages using it: Purchases Decide (match breakdown); News outlet-lean bar (tone lean-l, lean-c, lean-r); Clash helper boost bar (new finish plus a hatched time-cut part, max 100); Forge game tug bars (two toned parts, accent against nerf).",
+      "use_when": "Where a single total comes from: the parts of a match score, a lean split, a budget split with two to five parts.",
+      "dont": "Never more than about six parts; past that use a sorted bar. Put the part names in a row list or key beside the strip, since a piece carries its label only as a hover title. Do not set widths or colours on the page; pass parts. Do not use it to compare parts precisely: length against a common start is a bar track. The labelled stacked bar with its names inside the pieces is the Share bar card (hub-share); this one is the bare strip.",
+      "why": "The Decide pick shows how a match number is built from its priorities, and the same shape serves any total made of a few parts.",
+      "live": {
+        "sel": "#bp-chart-src .hub-parts"
+      }
+    },
+    {
+      "id": "interval-track",
+      "liquid_layer": "solid",
+      "name": "Interval track",
+      "tier": "elements",
+      "component": "IntervalTrack",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-iv",
+        "hub-iv-band",
+        "hub-iv-dot",
+        "hub-iv-mark"
+      ],
+      "descendants": [],
+      "purpose": "One estimate with its range on a shared scale, and a reference tick every row shares. Drawn by HubCharts.IntervalTrack({value, lo, hi, mark, max, title, className}) in hub/static/js/charts.jsx: value is the dot, lo and hi the soft accent band (a 95% range), mark a full-height tick for the overall rate, all against max (default 1). title carries the numbers as hover text; className adds the page's own class. Pages using it: Chess weak spots (/chess/, where-you-lose list: loss rate per opening, colour or time control against his overall rate).",
+      "use_when": "A rate or estimate per row that is only worth reading with its uncertainty, set against one shared baseline: loss rate with a Wilson interval against the overall rate, a fitted value with its range.",
+      "dont": "Do not use it for a plain amount against a scale (that is the bar track) or for several points per row. Write the number itself beside the track; the hover title is not the only place it appears. Do not set positions on the page; pass value, lo, hi and mark.",
+      "why": "A loss rate from 14 games and one from 140 can show the same number; the band shows which one to trust, and the tick shows at a glance whether the row sits above or below his usual rate.",
+      "live": {
+        "sel": "#bp-chart-src .hub-iv"
+      }
+    },
+    {
+      "id": "order-track",
+      "liquid_layer": "solid",
+      "name": "Order track",
+      "tier": "elements",
+      "component": "OrderTrack",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-ot-tl",
+        "hub-ot-rail",
+        "hub-ot-due",
+        "hub-ot-fill",
+        "hub-ot-over",
+        "hub-ot-start",
+        "hub-ot-puck",
+        "hub-ot-pill"
+      ],
+      "descendants": [
+        ".hub-ot-rail.is-empty",
+        ".hub-ot-pill.is-below",
+        ".hub-ot-pill.is-now",
+        ".hub-ot-pill.is-top",
+        ".hub-ot-pill.is-mid",
+        ".hub-ot-pill.is-late",
+        ".hub-ot-due.is-late",
+        ".hub-ot-puck.is-late",
+        ".hub-ot-tl.is-motion",
+        ".hub-ot-tl.is-played"
+      ],
+      "purpose": "One open order on a date rail: a rail, the due window, a fill from Ordered to today (to the due end when late), a striped late stretch, the Ordered, Due and Today pills, and a parcel puck at today. Drawn by HubCharts.OrderTrack({ordered, etaA, etaB, today, late, axis, motion}) in hub/static/js/charts.jsx. Options: axis {from, to} is shared by every track on a page so they line up; motion 'first-paint' grows the fill and slides the puck from Ordered to today once, then it bobs, and any other value draws it still (reduced motion turns it all off). Pages using it: Purchases Orders (open order cards).",
+      "use_when": "A thing in flight with a start date, an expected window and a today: an order, a shipment, a claim.",
+      "dont": "Do not use it for a plain length against a scale (bar track) or for several lanes of unrelated bars. Do not pass a late flag the page has not worked out: the component draws it, the page decides it. Do not draw the rail, window or puck on the page. This is its own chart type, not a timeline lane (his answer 2026-11-28): the Clash timelines and the Finances debt payoff lanes are separate builds.",
+      "why": "An open order is one answer, how far along against when it was promised, and the parcel riding a track shows it at a glance.",
+      "live": {
+        "sel": "#bp-chart-src .hub-ot-tl"
+      }
+    },
+    {
+      "id": "month-ribbon",
+      "liquid_layer": "solid",
+      "name": "Month ribbon",
+      "tier": "elements",
+      "component": "MonthRibbon",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-mr",
+        "hub-mr-row",
+        "hub-mr-days",
+        "hub-mr-cell",
+        "hub-mr-n",
+        "hub-mr-end",
+        "hub-mr-key",
+        "hub-mr-ramp",
+        "hub-mr-k",
+        "hub-mr-sw"
+      ],
+      "descendants": [
+        ".hub-mr-cell.is-nf",
+        ".hub-mr-cell.is-ns",
+        ".hub-mr-cell.is-yet",
+        ".hub-mr-cell.is-mon",
+        ".hub-mr-cell.is-wk",
+        ".hub-mr-cell.is-sel",
+        ".hub-mr-row.is-head",
+        ".hub-mr-sw.is-nf",
+        ".hub-mr-sw.is-ns",
+        ".hub-mr-sw.is-yet",
+        ".hub-mr-sw.is-mon",
+        ".hub-mr-sw.is-wk"
+      ],
+      "purpose": "A day-by-month calendar heatmap: one row per month, one cell per day tinted by its price step (cheapest strongest), the month's answer at the row end, and a legend that prints the dollar cut points. Drawn by HubCharts.MonthRibbon({days, months, steps, end, endHead, selected, onPick, label}) in hub/static/js/charts.jsx. days is [{d, kind, price, tip}] for every day shown; kind p is priced, and three empty fills say why a day has no tint: nf (searched, no fare returned: outlined), ns (not searched: dashed warn outline), yet (no fares yet: hatched, not pickable). months maps YYYY-MM to {markDate}; that day wears the ring (cheapest of month), and each Monday-start week's cheapest priced day wears a dot. steps is five ascending cut points the page computes (a fare below steps[0] is the strongest step, at or above steps[4] the faintest; an empty array puts every priced day on the strongest step). end(monthKey) returns the row-end node, so the page supplies the priced text. Cells are hub-heat-cell buttons with --a per step, roving tabindex, arrow keys (left and right across days, up and down across months), Enter or click calls onPick(date), and tip goes in the title for the Hub's shared tooltip. Pages using it: the Trips research page (/trips/research, Next 12 months card; not built yet).",
+      "use_when": "A value per calendar day over several months where the question is which days are cheap or busy: fares by departure day, a price calendar, daily counts across a year.",
+      "dont": "Do not use it for a single row of weeks or buckets with no day or month axis (that is the heat strip, hub-heat). Do not compute steps inside the component or on the page's CSS: pass the cut points, so the legend and the tints agree. Do not draw a tooltip box of your own; pass tip. Do not use it past about a year of months. Do not put chips or more than the month's answer in the row end.",
+      "why": "A fare changes day to day and the cheap days cluster; a ribbon per month lets the eye see the clusters and read each month's best price beside its row, which a single line or a table of months cannot do. The empty fills keep 'no fare', 'not searched' and 'too far out' apart, since each means something different to the next action.",
+      "live": {
+        "sel": "#bp-chart-src .hub-mr"
+      }
     },
     {
       "id": "page-shell",
@@ -713,6 +855,52 @@
       "why": "Trips, the trip list, /checklists and /jobs each built the same floating notice with the same strong edge, card radius, lifted shadow and 13px type. A transient notice over the page is a part of any module that writes, not a fact about trips or jobs.",
       "markup_from": "trips/frontend/trips.html:287, trip 61's toast read off the rendered page after a save message with its id, hidden flag and module class removed",
       "markup": "<div class=\"hub-toast\">opinion saved</div>"
+    },
+    {
+      "id": "undo-chip",
+      "liquid_layer": "glass",
+      "name": "Undo chip",
+      "tier": "elements",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-placed",
+        "hub-island"
+      ],
+      "descendants": [
+        ".hub-island > .hub-toast"
+      ],
+      "purpose": "A toast pinned at the click, or stacked at the bottom centre when there is no room there. `hub-placed` is one pinned by topbar.jsx `hubPlace`; `hub-island` is the bottom stack `hubStack()` returns.",
+      "use_when": "An undo offered right after a write that already happened (Checklists delete), or a failure notice that must not vanish quietly (Home's hero tick). Place it with `hubPlace(el, hubAnchor(e))`; when that returns false, put it in `hubStack()`.",
+      "dont": "Do not use it for an answer that waits before it is written: that is the waiting toast (`hubHolds.push`), which survives a page switch and a reload.",
+      "why": "Checklists' delete showed its undo at the bottom of the page, away from the click (2026-11-25). Workbench's waiting answers moved to the waiting toast on 2026-12-10 (workbench-drawer amendment h).",
+      "markup_from": "checklists/frontend/static/checklists-core.jsx: the toast hubPlace pins, inside the island hubStack makes when the click has no room",
+      "markup": "<div class=\"hub-island\"><div class=\"hub-toast hub-placed\" role=\"status\">deleted</div></div>"
+    },
+    {
+      "id": "waiting-toast",
+      "liquid_layer": "glass",
+      "name": "Waiting toast",
+      "tier": "elements",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-holds",
+        "hub-hold",
+        "hub-hold-body",
+        "hub-hold-label",
+        "hub-hold-sub",
+        "hub-hold-act",
+        "hub-hold-bar"
+      ],
+      "descendants": [
+        ".hub-hold[data-state=\"sent\"] .hub-hold-label",
+        ".hub-hold[data-state=\"refused\"] .hub-hold-sub"
+      ],
+      "purpose": "An answer already checked and waiting 5 s before it is written: label, 'Sends in Ns', an Undo button and a draining bar, stacked bottom right (full width less the gutters on a phone). It turns into '<label> sent' or 'Not sent: <why>' when the server settles it, on any page, after a switch or a reload.",
+      "use_when": "A Workbench, drawer or marks answer that goes through `/workbench/api/hold`: call `hubHolds.push({id, label, url, body, meta})` and draw the answer only on its 201. topbar.jsx draws and polls every toast; a page writes no markup.",
+      "dont": "Do not build one by hand or place it at the click. Do not draw the answer before the push's 201: a refusal at the click means nothing was held.",
+      "why": "Workbench's old held writes ran their checks only when the 5 s ran out, so a refusal came after he had moved on, and the chip at the click was lost on a page switch (workbench-drawer amendment h, approved 2026-12-10).",
+      "markup_from": "static/js/topbar.jsx holdDraw (the innerHTML it writes into each .hub-hold), inside the #hub-holds stack it creates",
+      "markup": "<div class=\"hub-holds\"><div class=\"hub-hold\" role=\"status\"><div class=\"hub-hold-body\"><span class=\"hub-hold-label\"></span><span class=\"hub-hold-sub\"></span></div><button type=\"button\" class=\"hub-btn hub-btn--accent hub-hold-act\"></button><span class=\"hub-hold-bar\"></span></div></div>"
     },
     {
       "id": "empty-state",
@@ -1745,6 +1933,210 @@
       "why": "The news module's design-pick B option (news-cluster-coverage, approved) drew this against five real clustered stories; the bar, counts and gap line are the whole coverage treatment and mention nothing about news specifically -- outlets split by lean against a scale is a shape.",
       "markup_from": "data/workbench/options/news-cluster-coverage/options.html #stage-b, the World and Utah Valley University cards' bar/counts/gap/names markup, classes renamed bar->coverage-bar, seg->coverage-seg, counts->coverage-counts, ct->coverage-ct, prim->coverage-prim, gap->coverage-gap, names->coverage-names",
       "markup": "<div style=\"display:flex;flex-direction:column;gap:8px\"><div class=\"coverage-bar\" aria-label=\"5 outlets by lean\"><span class=\"coverage-seg k-L\" style=\"flex:1\"></span><span class=\"coverage-seg k-C\" style=\"flex:3\"></span><span class=\"coverage-seg k-R\" style=\"flex:1\"></span></div><div class=\"coverage-counts\"><span class=\"coverage-ct\"><b>1</b> left</span><span class=\"coverage-ct\"><b>3</b> center</span><span class=\"coverage-ct\"><b>1</b> right</span><span class=\"coverage-prim\">+ primary: White House</span></div><p class=\"coverage-names\">NPR, AP, BBC, CNBC, The Dispatch</p></div>\n<div style=\"display:flex;flex-direction:column;gap:8px\"><div class=\"coverage-bar\" aria-label=\"2 outlets by lean\"><span class=\"coverage-seg k-C\" style=\"flex:1\"></span><span class=\"coverage-seg k-R\" style=\"flex:1\"></span></div><div class=\"coverage-counts\"><span class=\"coverage-ct zero\"><b>0</b> left</span><span class=\"coverage-ct\"><b>1</b> center</span><span class=\"coverage-ct\"><b>1</b> right</span></div><p class=\"coverage-gap\">no left coverage</p><p class=\"coverage-names\">The Hill, Washington Examiner</p></div>"
+    },
+    {
+      "id": "stepper",
+      "liquid_layer": "solid",
+      "name": "Stepper",
+      "tier": "elements",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-stepper",
+        "hub-stepper-btn",
+        "hub-stepper-val",
+        "hub-stepper-all"
+      ],
+      "purpose": "A pill holding two round step buttons around a value, then an all-time toggle. `is-on` on the toggle marks it chosen; a disabled step button dims.",
+      "use_when": "Moving a page through an ordered range one step at a time, with a way to drop the range: years, months, pages.",
+      "dont": "Do not put motion or the range logic here; the page animates and disables the ends. Give the buttons an aria-label each, since they carry only an icon.",
+      "why": "Finances built this for its year picker, and a back, value, forward control with an all toggle is the same on any ranged page.",
+      "markup_from": "finances/frontend/static/finances-core.jsx and finances-panels.jsx, read off the rendered Finances page (/finances/) in headless Chrome at 1280px, with the Earnings tab's All years toggle on (both step buttons disabled); the page's fin-* classes, ids, data-* attributes, titles and inline styles other than --n, --a and --c removed, page-only state classes (o, on, pos, neg) dropped, dollar figures replaced with $1,200 and payee and employer names with generic ones",
+      "markup": "<div aria-label=\"year\" class=\"hub-stepper\" role=\"group\"><button aria-label=\"earlier year\" class=\"hub-stepper-btn\" disabled type=\"button\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"M15 5l-7 7 7 7\"></path></svg></button><span class=\"hub-stepper-val\">All years</span><button aria-label=\"later year\" class=\"hub-stepper-btn\" disabled type=\"button\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"M9 5l7 7-7 7\"></path></svg></button><button aria-pressed=\"true\" class=\"hub-stepper-all is-on\" type=\"button\">All years</button></div>"
+    },
+    {
+      "id": "band",
+      "liquid_layer": "solid",
+      "name": "Band",
+      "tier": "elements",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-band",
+        "hub-band-row",
+        "hub-band-body",
+        "hub-band-caret",
+        "hub-band-toggle"
+      ],
+      "purpose": "A period or a group that opens: a rounded row with a caret, and a body that shows under it when `is-open` is on the band and caret. A row that holds action buttons puts the caret and title in a `hub-band-toggle` button, with the actions as its siblings.",
+      "use_when": "Grouped rows a reader opens one at a time: a month holding its pay periods, a person holding the lines they owe, a day holding its transactions.",
+      "dont": "Do not set the row's grid columns here; the page does, because the cells differ per page. Never put an action inside a role=button row; use the toggle. The caret turn is the only motion shared.",
+      "why": "Finances' months were the first; an openable grouped row has the same ground, hover and caret on any page.",
+      "markup_from": "finances/frontend/static/finances-editors.jsx (OwedPanel), read off the rendered Finances Owed tab (/finances/#owed) in headless Chrome at 1280px, with the first person band open; the page's owed-* and fin-* classes, ids, aria-controls, data-* attributes and titles removed, the person's name and handle replaced with generic ones, dollar figures replaced with $1,200, and the body trimmed to one of its lines with its notes and delete button left out. Earnings' month band wears the same parts with a role=button row, since it holds no actions.",
+      "markup": "<div class=\"hub-band is-open\"><div class=\"hub-band-row\"><button aria-expanded=\"true\" class=\"hub-band-toggle\" type=\"button\"><span class=\"hub-band-caret is-open\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"M9 5l7 7-7 7\"></path></svg></span><b>Alex Doe</b><span>@alex-doe</span></button><span>$1,200</span><span><button type=\"button\">ask for all</button><button type=\"button\">zelle memo</button></span></div><div class=\"hub-band-body\"><ul><li><span>Feb 1 26</span><span>Heating oil delivery</span><span>$1,200</span><span><button type=\"button\">ask</button><button type=\"button\">paid</button></span></li></ul></div></div>"
+    },
+    {
+      "id": "rank",
+      "liquid_layer": "solid",
+      "name": "Ranked rows",
+      "tier": "elements",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-rank",
+        "hub-rank-head",
+        "hub-rank-row",
+        "hub-rank-n",
+        "hub-rank-label"
+      ],
+      "purpose": "A head row and sorted rows on a 12px gap, each row a soft rounded strip with a number and a two-line label (a bold name, a small line under it).",
+      "use_when": "A sorted list a reader scans from the top: payees by total, jobs by pay, sources by count.",
+      "dont": "Do not set the column template here; the page sets grid-template-columns on the head and the rows alike so they line up. Put the figures in `hub-num` and a bar in `hub-track`.",
+      "why": "Finances' payee ranking built it, and a numbered, two-line, sortable row is the same shape on any page.",
+      "markup_from": "finances/frontend/static/finances-core.jsx and finances-panels.jsx, read off the rendered Finances page (/finances/) in headless Chrome at 1280px, on the Spending tab, trimmed to the head and three rows; the page's fin-* classes, ids, data-* attributes, titles and inline styles other than --n, --a and --c removed, page-only state classes (o, on, pos, neg) dropped, dollar figures replaced with $1,200 and payee and employer names with generic ones, the head and rows cut to three",
+      "markup": "<div class=\"hub-rank\"><div class=\"hub-rank-head\"><span></span><span>payee</span><span></span><span>charges</span><span>per charge</span><span>a month</span><span>work</span><span>total</span></div><div class=\"hub-rank-row hub-stagger-item\"><span class=\"hub-rank-n\">1</span><span class=\"hub-rank-label\"><b>Corner Cafe</b><small><i style=\"--c: var(--series-5);\"></i>Dining</small></span><span class=\"hub-track\"><i class=\"hub-bar\"></i></span><span class=\"hub-num\">13</span><span class=\"hub-num\">$1,200</span><span class=\"hub-num\">$1,200</span><span class=\"hub-delta\">6.4 hours</span><b class=\"hub-num\">$1,200</b></div><div class=\"hub-rank-row hub-stagger-item\"><span class=\"hub-rank-n\">2</span><span class=\"hub-rank-label\"><b>City Transit</b><small><i style=\"--c: var(--series-1);\"></i>Transport</small></span><span class=\"hub-track\"><i class=\"hub-bar\"></i></span><span class=\"hub-num\">46</span><span class=\"hub-num\">$1,200</span><span class=\"hub-num\">$1,200</span><span class=\"hub-delta\">5.2 hours</span><b class=\"hub-num\">$1,200</b></div><div class=\"hub-rank-row hub-stagger-item\"><span class=\"hub-rank-n\">3</span><span class=\"hub-rank-label\"><b>Airline Co</b><small><i style=\"--c: var(--series-1);\"></i>Trips</small></span><span class=\"hub-track\"><i class=\"hub-bar\"></i></span><span class=\"hub-num\">4</span><span class=\"hub-num\">$1,200</span><span class=\"hub-num\">$1,200</span><span class=\"hub-delta\">18 hours</span><b class=\"hub-num\">$1,200</b></div></div>"
+    },
+    {
+      "id": "heat",
+      "liquid_layer": "solid",
+      "name": "Heat strip",
+      "tier": "elements",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-heat",
+        "hub-heat-cell",
+        "hub-heat-key"
+      ],
+      "purpose": "A row of equal cells, one per period, each tinted by `--a` (0 to 1); `is-sel` rings the chosen one. The key is a label pair around a gradient chip.",
+      "use_when": "A strength over time that a reader scans for peaks and clicks into: weekly spending, daily activity.",
+      "dont": "Do not set `--n` (the cell count) or each `--a` in CSS; the page writes both. Give each cell an aria-label with its value, since colour alone is not the answer.",
+      "why": "Finances' weeks-of-the-year strip built it, and a strip tinted by strength reads the same for any measure.",
+      "markup_from": "finances/frontend/static/finances-core.jsx and finances-panels.jsx, read off the rendered Finances page (/finances/) in headless Chrome at 1280px, on the Spending tab with the second cell selected; the page's fin-* classes, ids, data-* attributes, titles and inline styles other than --n, --a and --c removed, page-only state classes (o, on, pos, neg) dropped, dollar figures replaced with $1,200 and payee and employer names with generic ones, the 48 cells cut to six and --n set to match",
+      "markup": "<div aria-label=\"2026 spending weeks, darker is more\" class=\"hub-heat\" role=\"group\" style=\"--n: 6;\"><button aria-label=\"Jan 12 – 18, $1,200 spent\" aria-pressed=\"false\" class=\"hub-heat-cell\" style=\"--a: 0.232;\" type=\"button\"></button><button aria-label=\"Jan 12 – 18, $1,200 spent\" aria-pressed=\"true\" class=\"hub-heat-cell is-sel\" style=\"--a: 0.189;\" type=\"button\"></button><button aria-label=\"Jan 12 – 18, $1,200 spent\" aria-pressed=\"false\" class=\"hub-heat-cell\" style=\"--a: 0.850;\" type=\"button\"></button><button aria-label=\"Jan 12 – 18, $1,200 spent\" aria-pressed=\"false\" class=\"hub-heat-cell\" style=\"--a: 0.782;\" type=\"button\"></button><button aria-label=\"Jan 12 – 18, $1,200 spent\" aria-pressed=\"false\" class=\"hub-heat-cell\" style=\"--a: 0.615;\" type=\"button\"></button><button aria-label=\"Jan 12 – 18, $1,200 spent\" aria-pressed=\"false\" class=\"hub-heat-cell\" style=\"--a: 0.173;\" type=\"button\"></button></div><div class=\"hub-heat-key\"><span>less</span><i></i><span>more spent</span></div>"
+    },
+    {
+      "id": "share",
+      "liquid_layer": "solid",
+      "name": "Share bar",
+      "tier": "elements",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-share"
+      ],
+      "purpose": "One bar split into segments, each an `i` carrying its label in a `span`; the page sets each segment's `--c` (its series colour) and its flex-grow (its weight).",
+      "use_when": "Parts of one whole in a single line: spending by group, time by activity.",
+      "dont": "Do not set `--c` or flex-grow here. Name each segment in its label, since colour alone does not carry it.",
+      "why": "Finances' group split built it, and a one-line split of a whole is the same on any page.",
+      "markup_from": "finances/frontend/static/finances-core.jsx and finances-panels.jsx, read off the rendered Finances page (/finances/) in headless Chrome at 1280px, on the Spending tab, the year's groups; the page's fin-* classes, ids, data-* attributes, titles and inline styles other than --n, --a and --c removed, page-only state classes (o, on, pos, neg) dropped, dollar figures replaced with $1,200 and payee and employer names with generic ones, flex-grow weights removed so the segments split evenly",
+      "markup": "<div aria-label=\"2026 by group\" class=\"hub-share\"><i style=\"--c: var(--series-1);\"><span>Transportation 32%</span></i><i style=\"--c: var(--series-2);\"><span>Products 19%</span></i><i style=\"--c: var(--series-3);\"><span>Food 16%</span></i><i style=\"--c: var(--series-5);\"><span>Going Out 12%</span></i><i style=\"--c: var(--series-4);\"><span>other 22%</span></i></div>"
+    },
+    {
+      "id": "delta",
+      "liquid_layer": "solid",
+      "name": "Delta pill",
+      "tier": "elements",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-delta"
+      ],
+      "purpose": "A small pill for a change against a baseline: neutral by default, `is-good` in the good colour, `is-alert` in the alert colour.",
+      "use_when": "A figure that says better or worse than expected beside a row: money left or over, hours against a norm.",
+      "dont": "Do not pick the tone here; the page adds is-good or is-alert from its own comparison. Say the direction in the words (left, over), not by colour alone.",
+      "why": "Finances' left-over pill built it, and a toned change pill is the same on any page.",
+      "markup_from": "finances/frontend/static/finances-core.jsx and finances-panels.jsx, read off the rendered Finances page (/finances/) in headless Chrome at 1280px, from the Earnings tab, one good and one alert; the page's fin-* classes, ids, data-* attributes, titles and inline styles other than --n, --a and --c removed, page-only state classes (o, on, pos, neg) dropped, dollar figures replaced with $1,200 and payee and employer names with generic ones",
+      "markup": "<span class=\"hub-delta is-good\">left $1,200</span><span class=\"hub-delta is-alert\">over $1,200</span>"
+    },
+    {
+      "id": "workbench-drawer-sheet",
+      "name": "Workbench drawer",
+      "liquid_layer": "glass",
+      "tier": "modules",
+      "source": "static/css/wb-drawer.css",
+      "classes": [
+        "wa",
+        "wa-ba",
+        "wa-ch",
+        "wa-ch-top",
+        "wa-choices",
+        "wa-foot",
+        "wa-note",
+        "wa-rec",
+        "wa-why",
+        "wbd",
+        "wbd-b",
+        "wbd-body",
+        "wbd-btn",
+        "wbd-btn--quiet",
+        "wbd-card",
+        "wbd-ey",
+        "wbd-fix",
+        "wbd-head",
+        "wbd-hg",
+        "wbd-hn",
+        "wbd-ht",
+        "wbd-i",
+        "wbd-ic",
+        "wbd-meta",
+        "wbd-right",
+        "wbd-scrim",
+        "wbd-sec",
+        "wbd-sheet",
+        "wbd-status",
+        "wbd-t",
+        "wbd-what"
+      ],
+      "descendants": [
+        ".wa-rw",
+        ".wa-rw .wa-rw-lab",
+        ".wa-rw .wa-said",
+        ".wa-rw .wa-old",
+        "html.wbd-open .hub-hold",
+        ".wbd-status.is-err",
+        ".wbd-link",
+        ".wbd-card.is-hero",
+        ".wbd-clear .wbd-t",
+        ".wbd-warn",
+        ".wbd-cl",
+        ".wbd-gone",
+        ".wbd-done",
+        ".wbd-done.is-refused",
+        ".wbd-undo",
+        ".wa-note.is-need",
+        ".wa-prop",
+        ".wa-pts",
+        ".wa-pt",
+        ".wa-ch.is-rec"
+      ],
+      "purpose": "The gear's Workbench row opens a liquid-glass sheet from the right over the page he is on, which blurs behind it: only the items waiting on him, the oldest as a large hero card and the rest as cards under it, each acted on in place (Pick, Approve, Send back, Agree, Change, Close), then a With Claude list of builds running now. Picked option C \"Up next hero\" on Workbench, 2026-12-07.",
+      "use_when": "Nowhere by hand. wb-drawer.js draws it: hubDrawer() from the gear, or a ?wb= deep link. Writes go through the top bar's hold queue (window.hubHolds), so a pick waits 5 s behind an undo and survives a page switch.",
+      "dont": "Do not rebuild a framed Workbench panel or frame the full Workbench page inside it. Do not add a coloured stripe down one side of a card. Cached cards stay read-only until this open's /api/live and the card's detail land.",
+      "markup": "<div class=\"wbd is-on\"><div class=\"wbd-scrim\"></div><aside class=\"wbd-sheet\" role=\"dialog\" aria-modal=\"true\" aria-label=\"Workbench: what waits on you\" tabindex=\"-1\"><header class=\"wbd-head\"><span class=\"wbd-ic wbd-hg\"><svg class=\"wbd-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"4.5\" width=\"18\" height=\"15\" rx=\"3\"></rect><path d=\"M14 4.5v15M16.5 8.5h2M16.5 11.5h2\"></path></svg></span><span class=\"wbd-ht\">Workbench</span><span class=\"wbd-hn\">4 waiting on you</span><a class=\"wbd-b\" href=\"/workbench/\" target=\"_blank\" rel=\"noopener\" aria-label=\"open the full Workbench in a new tab\" title=\"Open the full Workbench\"><span class=\"wbd-ic\"><svg class=\"wbd-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5\"></path></svg></span></a><button class=\"wbd-b\" type=\"button\" aria-label=\"close\" data-close=\"\"><span class=\"wbd-ic\"><svg class=\"wbd-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6 6l12 12M18 6L6 18\"></path></svg></span></button></header><div class=\"wbd-status\" hidden=\"\"></div><div class=\"wbd-body\"><section class=\"wbd-card is-hero\" data-item=\"build:home-today-rework:home-modules\"><div class=\"wbd-ey\"><span class=\"wbd-ic\"><svg class=\"wbd-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"4\" y=\"4\" width=\"7\" height=\"7\" rx=\"1.5\"></rect><rect x=\"13\" y=\"4\" width=\"7\" height=\"7\" rx=\"1.5\"></rect><rect x=\"4\" y=\"13\" width=\"7\" height=\"7\" rx=\"1.5\"></rect><rect x=\"13\" y=\"13\" width=\"7\" height=\"7\" rx=\"1.5\"></rect></svg></span><span>Pick</span><span class=\"wbd-meta\">How should the modules under the hero look?</span></div><div class=\"wbd-t\" role=\"heading\" aria-level=\"2\">How should the modules under the hero look?</div><div class=\"wa\"><div class=\"wbd-car\" data-carousel=\"\" tabindex=\"0\" aria-roledescription=\"carousel\" aria-label=\"options, left and right arrows flip\"><div class=\"wbd-car-top\"><div class=\"wbd-cap\"><b class=\"wbd-letter\">A</b><span>Restyle only</span><span class=\"wbd-meta\">1 of 2</span></div><div class=\"wbd-nav\"><button class=\"wbd-b wbd-arrow\" type=\"button\" aria-label=\"previous option\"><span class=\"wbd-ic\"><svg class=\"wbd-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M15 5l-7 7 7 7\"></path></svg></span></button><div class=\"wbd-dots\"><button class=\"wbd-dot\" type=\"button\" aria-label=\"option A\" aria-current=\"true\"></button><button class=\"wbd-dot\" type=\"button\" aria-label=\"option B\" aria-current=\"false\"></button></div><button class=\"wbd-b wbd-arrow\" type=\"button\" aria-label=\"next option\"><span class=\"wbd-ic\"><svg class=\"wbd-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 5l7 7-7 7\"></path></svg></span></button></div></div><div class=\"wbd-stage\"><div class=\"wbd-slide\"><img class=\"wbd-pic\" alt=\"Restyle only\" loading=\"lazy\" src=\"/workbench/api/option/asset?set=home-modules&amp;path=a-poster.png\"></div></div></div><div class=\"wa-foot\"><input class=\"wa-note\" type=\"text\" placeholder=\"Note for Claude (optional)\" aria-label=\"note for Claude\"><button class=\"wbd-btn wbd-btn--quiet\" type=\"button\">Send back</button><button class=\"wbd-btn\" type=\"button\">Pick A</button></div></div></section><div class=\"wbd-sec\"><b>Then</b></div><section class=\"wbd-card\" data-item=\"mark:2026-12-07-211505-wbdcheck:1\"><div class=\"wbd-ey\"><span class=\"wbd-ic\"><svg class=\"wbd-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3.5\" y=\"5\" width=\"17\" height=\"14\" rx=\"2.5\"></rect><path d=\"M12 5v14M7 12l1.5 1.5L10 11M14.5 12h3\"></path></svg></span><span>Check</span><span class=\"wbd-meta\">Mark 1, Marks, 9:15 PM</span></div><div class=\"wbd-t\" role=\"heading\" aria-level=\"3\">Check mark 1</div><div class=\"wa\"><p class=\"wbd-what\">You marked: mark 1 comment</p><div class=\"wa-ba\"><figure><img alt=\"Before\" loading=\"lazy\" src=\"/marks/api/png/2026-12-07-211505-wbdcheck/01-crop.png?v=1796696107\"><figcaption>Before</figcaption></figure><figure><img alt=\"After\" loading=\"lazy\" src=\"/marks/api/png/2026-12-07-211505-wbdcheck/01-after.png?v=1796696107\"><figcaption>After</figcaption></figure></div><p class=\"wbd-fix\">fixed mark 1</p><div class=\"wa-foot\"><input class=\"wa-note\" type=\"text\" placeholder=\"What is still off\" aria-label=\"What is still off\"><button class=\"wbd-btn wbd-btn--quiet\" type=\"button\">Send back</button><button class=\"wbd-btn\" type=\"button\">Close</button></div><p class=\"wbd-meta wbd-right\">Close deletes this mark's files</p></div></section><section class=\"wbd-card\" data-item=\"mark:2026-12-07-211505-wbdcheck:2\"><div class=\"wbd-ey\"><span class=\"wbd-ic\"><svg class=\"wbd-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3.5\" y=\"5\" width=\"17\" height=\"14\" rx=\"2.5\"></rect><path d=\"M12 5v14M7 12l1.5 1.5L10 11M14.5 12h3\"></path></svg></span><span>Check</span><span class=\"wbd-meta\">Mark 2, Marks, 9:15 PM</span></div><div class=\"wbd-t\" role=\"heading\" aria-level=\"3\">Check mark 2</div><div class=\"wa\"><p class=\"wbd-what\">You marked: mark 2 comment</p><div class=\"wa-ba\"><figure><img alt=\"Before\" loading=\"lazy\" src=\"/marks/api/png/2026-12-07-211505-wbdcheck/02-crop.png?v=1796696107\"><figcaption>Before</figcaption></figure><figure><img alt=\"After\" loading=\"lazy\" src=\"/marks/api/png/2026-12-07-211505-wbdcheck/02-after.png?v=1796696107\"><figcaption>After</figcaption></figure></div><p class=\"wbd-fix\">fixed mark 2</p><div class=\"wa-foot\"><input class=\"wa-note\" type=\"text\" placeholder=\"What is still off\" aria-label=\"What is still off\"><button class=\"wbd-btn wbd-btn--quiet\" type=\"button\">Send back</button><button class=\"wbd-btn\" type=\"button\">Close</button></div><p class=\"wbd-meta wbd-right\">Close deletes this mark's files</p></div></section><section class=\"wbd-card\" data-item=\"build:zz-wbd-iv-211505:interview\"><div class=\"wbd-ey\"><span class=\"wbd-ic\"><svg class=\"wbd-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z\"></path><path d=\"M8.5 9.5h7M8.5 12.5h4\"></path></svg></span><span>Answer</span><span class=\"wbd-meta\">Drawer write check interview, 2 of 2 left</span></div><div class=\"wbd-t\" role=\"heading\" aria-level=\"3\">Which way</div><div class=\"wa\"><div class=\"wa-choices\" role=\"radiogroup\"><button class=\"wa-ch is-rec\" type=\"button\" role=\"radio\" aria-checked=\"false\"><span class=\"wa-ch-top\"><b>1. Alpha</b><span class=\"wa-rec\">Recommended</span></span><span class=\"wa-why\">the first way</span></button><button class=\"wa-ch\" type=\"button\" role=\"radio\" aria-checked=\"false\"><span class=\"wa-ch-top\"><b>2. Beta</b></span><span class=\"wa-why\">the second way</span></button></div><div class=\"wa-foot\"><input class=\"wa-note\" type=\"text\" placeholder=\"Note, or say it your way\" aria-label=\"Note, or say it your way\"><button class=\"wbd-btn\" type=\"button\">Send</button></div></div></section></div></aside></div>",
+      "markup_from": "static/js/wb-drawer.js, read off the rendered drawer over Home on the sandbox Hub (liquid dark, 1280 wide) with the home-modules set and a planted interview waiting, 2026-12-07; the liquid scrollbar's runtime sb-host class and the sandbox's own \"specs, plans did not load\" status line emptied and hidden, as the drawer draws it when every source loads (wb-drawer.js setStatus)"
+    },
+    {
+      "id": "workbench-drawer-carousel",
+      "name": "Workbench drawer carousel",
+      "liquid_layer": "glass",
+      "tier": "modules",
+      "source": "static/css/wb-drawer.css",
+      "classes": [
+        "wbd-cap",
+        "wbd-car",
+        "wbd-car-top",
+        "wbd-dot",
+        "wbd-dots",
+        "wbd-letter",
+        "wbd-nav",
+        "wbd-pic",
+        "wbd-slide",
+        "wbd-stage"
+      ],
+      "descendants": [
+        ".wbd-frame",
+        ".wbd-nav .wbd-arrow"
+      ],
+      "purpose": "A pick card's options as one slide at a time: letter and name with \"1 of N\", arrows and dots, left and right keys flip. Each slide is the option's poster, else its still, else the option itself in a same-origin srcdoc frame with Workbench's stylesheets (wbd-frame); at most three live frames run at once.",
+      "use_when": "Nowhere by hand. wb-drawer.js builds it inside a pick card; the Pick button names the slide on screen.",
+      "dont": "Do not show the options as a stacked list or a click-through to a larger view (both turned down 2026-12-07).",
+      "markup": "<div class=\"wbd-car\" data-carousel=\"\" tabindex=\"0\" aria-roledescription=\"carousel\" aria-label=\"options, left and right arrows flip\"><div class=\"wbd-car-top\"><div class=\"wbd-cap\"><b class=\"wbd-letter\">A</b><span>Restyle only</span><span class=\"wbd-meta\">1 of 2</span></div><div class=\"wbd-nav\"><button class=\"wbd-b wbd-arrow\" type=\"button\" aria-label=\"previous option\"><span class=\"wbd-ic\"><svg class=\"wbd-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M15 5l-7 7 7 7\"></path></svg></span></button><div class=\"wbd-dots\"><button class=\"wbd-dot\" type=\"button\" aria-label=\"option A\" aria-current=\"true\"></button><button class=\"wbd-dot\" type=\"button\" aria-label=\"option B\" aria-current=\"false\"></button></div><button class=\"wbd-b wbd-arrow\" type=\"button\" aria-label=\"next option\"><span class=\"wbd-ic\"><svg class=\"wbd-i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 5l7 7-7 7\"></path></svg></span></button></div></div><div class=\"wbd-stage\"><div class=\"wbd-slide\"><img class=\"wbd-pic\" alt=\"Restyle only\" loading=\"lazy\" src=\"/workbench/api/option/asset?set=home-modules&amp;path=a-poster.png\"></div></div></div>",
+      "markup_from": "static/js/wb-drawer.js carousel(), read off the rendered drawer on the sandbox Hub with the home-modules set (a poster slide), 2026-12-07"
     }
   ],
   "origins": [
@@ -2377,6 +2769,122 @@
           "M12 4l8 15H4z"
         ]
       }
+    },
+    {
+      "id": "tabbed-hero-3-pane",
+      "liquid_layer": "solid",
+      "name": "tabbed hero 3-pane",
+      "extends": "tabbed-3-pane",
+      "source": "static/css/origins/tabbed-hero-3-pane.css",
+      "skeleton": "blueprints/origins/tabbed-hero-3-pane.html",
+      "skeleton_from": "finances/frontend/finances.html read off the rendered /finances/ page on 2026-11-24 (1920px, liquid): the topbar, rail, scrim and status bar as tabbed 3-pane ships them; the pane's main with the title row and its reload button, the segmented sub-tab row (first active) and one tab panel holding the hero band read off Earnings > Overview over the grid read off Transactions > All (two focus cards, a side card with its heading and list). On the built page Earnings carries the hero over its own sections and Transactions, Overview and Plan carry the grid; a tab may carry either or both. Cut to two sub-tabs, two focus cards and one side card; text emptied, glyphs, ids, data attributes, inline styles and fin-* classes removed, theme hooks kept. The dim sub-title and the grid's is-full state are not rendered on finances, so they are states under descendants, not skeleton parts",
+      "classes": [
+        "hub-th3p-pane",
+        "hub-th3p-in",
+        "hub-th3p-head",
+        "hub-th3p-title",
+        "hub-th3p-subtabs",
+        "hub-th3p-subtab",
+        "hub-th3p-surface",
+        "hub-th3p-hero",
+        "hub-th3p-grid",
+        "hub-th3p-stack"
+      ],
+      "descendants": [
+        ".hub-th3p-subtab.active",
+        ".hub-th3p-grid.is-full",
+        ".hub-th3p-title > .hub-th3p-title-sub"
+      ],
+      "template_classes": [
+        "hub-th3p-pane",
+        "hub-th3p-in"
+      ],
+      "composes": [
+        "tabbed-3-pane",
+        "tabs",
+        "button"
+      ],
+      "theme_hooks": {
+        "classes": [
+          "col",
+          "body",
+          "status",
+          "funnel"
+        ],
+        "why": "inherited from tabbed 3-pane: themes/cobalt.css keys on these names and THEMING-SPEC Rule 1 freezes them; they carry no origin rules"
+      },
+      "signature": [
+        [
+          "grid-template-columns:\\s*minmax\\(0,\\s*2fr\\)\\s+minmax\\(300px,\\s*1fr\\)",
+          "gap:\\s*var\\(--hub-th3p-gap\\)"
+        ]
+      ],
+      "purpose": "A tabbed 3-pane page whose pane opens with a title row, a segmented sub-tab row and a hero band before the focus cards and the context rail. Title, sub-tabs, hero, focus and side share one left edge and one 12px gap on one gutter grid; hero, focus cards and side cards are one surface at one radius; the active sub-tab wears the rail's active colour; the focus column has no slab behind it; the pane is the one scroller. It extends tabbed 3-pane rather than copying it, so there is one rail to keep.",
+      "use_when": "A rail page whose sections each have sub-views and a headline figure or chart over their cards (finances). Paste the skeleton, link tabbed-3-pane.css then tabbed-hero-3-pane.css after components.css, put the hero's own content in hub-th3p-hero from your script, and set is-full on hub-th3p-grid when a tab has no context rail. The origin carries no JS.",
+      "dont": "Never restyle a hub-t3p- or hub-th3p- class bare from a page: qualify it with your own class or body class. Never link tabbed-hero-3-pane.css without tabbed-3-pane.css before it. Do not put the hero's chart or figures here: they belong to the page. Do not add an uppercase kicker or a coloured side stripe to a card. Do not remove the theme hook classes.",
+      "regions": [
+        {
+          "sel": ".hub-t3p-rail",
+          "name": "tab rail",
+          "holds": "One entry per section, as tabbed 3-pane ships it."
+        },
+        {
+          "sel": ".hub-th3p-head",
+          "name": "title row",
+          "holds": "The section's title and an optional dim sub-title, on the pane's left edge."
+        },
+        {
+          "sel": ".hub-th3p-subtabs",
+          "name": "sub-tabs",
+          "holds": "The section's views as a segmented row; the active one wears the rail's active colour."
+        },
+        {
+          "sel": ".hub-th3p-hero",
+          "name": "hero band",
+          "holds": "The section's headline figure or chart, on the same surface as the cards below."
+        },
+        {
+          "sel": ".hub-th3p-grid",
+          "name": "focus and side",
+          "holds": "Focus cards (left, two thirds) beside a context rail of side cards (right) on one gutter grid; is-full drops the side."
+        },
+        {
+          "sel": ".hub-t3p-status",
+          "name": "status bar",
+          "holds": "Left: what you're looking at. Right: how fresh the data is."
+        }
+      ],
+      "phone_notes": [
+        "The rail is tabbed 3-pane's slide-out drawer behind the menu button.",
+        "The grid is one column: focus cards, then side cards.",
+        "The page scrolls as one document instead of the pane scrolling on its own."
+      ],
+      "sample": {
+        ".hub-th3p-title": [
+          "section"
+        ],
+        ".hub-th3p-head > .hub-btn": [
+          "reload"
+        ],
+        ".hub-th3p-subtabs .hub-tab": [
+          "view one",
+          "view two"
+        ],
+        ".hub-th3p-hero": [
+          "headline figure or chart"
+        ],
+        ".hub-th3p-grid > div.hub-th3p-stack > .hub-th3p-surface": [
+          "focus card",
+          "focus card"
+        ],
+        "aside.hub-th3p-stack h3": [
+          "context"
+        ],
+        "aside.hub-th3p-stack li": [
+          "row",
+          "row"
+        ]
+      }
     }
   ],
   "derivatives": [
@@ -2388,6 +2896,24 @@
       "body_class": "trips",
       "href": "/trips/",
       "note": "the origin was read off this board on 2026-09-17; its page mods are the trip facts and the per-tab split ratios"
+    },
+    {
+      "dashboard": "research",
+      "origin": "tabbed-3-pane",
+      "template": "trips/frontend/trips-research.html",
+      "page_mods": "trips/frontend/static/trips-research.css",
+      "body_class": "research",
+      "href": "/trips/research",
+      "note": "Workbench pick trips-research-year-view, 2026-12-01 (a ribbon per month, price at the end): the rail is saved routes, the pane head is the From/To/Days/Scan form with the cost line, the list is the Next 12 months ribbon (HubCharts.MonthRibbon) and the Price a day card, and the context rail is award findings and scan history"
+    },
+    {
+      "dashboard": "purchases",
+      "origin": "tabbed-3-pane",
+      "template": "purchases/frontend/purchases.html",
+      "page_mods": "purchases/frontend/static/style.css",
+      "body_class": "purchases",
+      "href": "/purchases/",
+      "note": "Purchases rebuild 2026-11-28 (spec docs/specs/2026-11-27-purchases-hub-rebuild-design.md): the rail is the decisions list or the order filters under a Decisions | Orders switch, the pane reads one decision as Brief, Research and Decide, and Orders draws open orders as OrderTrack cards and finished ones as a table; on a phone the rail is the drawer"
     },
     {
       "dashboard": "workbench",
@@ -2460,13 +2986,37 @@
       "body_class": "viewer",
       "href": "/viewer/",
       "note": "Workbench pick viewer-page-layout, 2026-10-26 (contact sheet with kind filters): the rail is the Upload button plus kind filters with counts, the list is a thumbnail grid of what Claude showed or he handed over, and the side pane is the open item with version tabs, a full-screen button and a one-line details strip; on the phone the filters become chips and a tap opens the item as a sheet"
+    },
+    {
+      "dashboard": "finances",
+      "origin": "tabbed-hero-3-pane",
+      "template": "finances/frontend/finances.html",
+      "page_mods": "finances/frontend/static/finances.css",
+      "body_class": "finances",
+      "href": "/finances/",
+      "note": "Finance Hub rebuild 2026-11-23 (Workbench sets finance-hub-layout and finance-hub-hero): rail of seven tabs, sub-tabs under the title, hero band, focus cards and a context rail; the shell is first built here"
     }
   ],
   "liquid_inherits": {
+    "waiting-toast": "components.css paints it from the page tokens (--bg-elev, --line-strong, --modal-shadow, --fg, --fg-mute, --line, --accent), which liquid.css redefines, with its own backdrop blur, so liquid restyles it with no rule of its own.",
+    "workbench-drawer-sheet": "wb-drawer.css paints the sheet, cards and controls straight from the liquid tokens (--lq-frost-fill, --lq-frost-blur, --lg-ov-rim, --lq-menu-shade, --lq-card, --lq-tile, --lq-fill), so it is drawn as liquid glass already and needs no liquid.css rule of its own.",
+    "workbench-drawer-carousel": "The slides and nav buttons read --lq-fill and the page tokens in wb-drawer.css, so it is drawn for liquid already and needs no liquid.css rule of its own.",
+    "undo-chip": "Every undo chip is also a .hub-toast, which liquid.css draws as the glass pill (--lg-ov-fill, --lg-ov-rim) and which outranks .hub-hold's cobalt background, so liquid restyles it with no rule of its own.",
     "notify-bell": "The pane already reads the liquid tokens in chrome.css (--lq-frost-fill, --lq-frost-blur, --lg-ov-rim, --lq-menu-shade) with cobalt fallbacks, so liquid restyles it with no rule of its own.",
     "hub-tooltip": "The glass is components.css and reads the shared --lg-thick-* tokens, so liquid restyles every tooltip with no rule of its own.",
     "text-act": "Layout only (flex, wrap, gap); it draws nothing, so the text and the chip take their own liquid colours.",
-    "liquid-select": "The shared rules are the liquid version: liquid-select.js opens the menu only under liquid and the trigger restyle is scoped to [data-theme=\"liquid\"], so cobalt never sees either."
+    "tabbed-hero-3-pane": "liquid.css is frozen, so the origin carries its own liquid rules in static/css/origins/tabbed-hero-3-pane.css under :root[data-theme=\"liquid\"]: every .hub-th3p-surface paints --lq-card with --lq-slab-shade at one radius, the active sub-tab takes --lg-row-on like the rail, and the inherited .hub-t3p-list-col slab is cleared.",
+    "liquid-select": "The shared rules are the liquid version: liquid-select.js opens the menu only under liquid and the trigger restyle is scoped to [data-theme=\"liquid\"], so cobalt never sees either.",
+    "stepper": "Reads --lq-tile, --lq-fill and --lq-seg-on with fallbacks to the cobalt tokens, so liquid restyles it with no rule of its own.",
+    "band": "Reads --lq-tile for the open ground and mixes --fg for the rest, so liquid restyles it with no rule of its own.",
+    "rank": "Rows mix --fg and --accent and the head reads --fg-mute, all page tokens, so liquid restyles it with no rule of its own.",
+    "heat": "Cells mix --fg and --accent by --a, so liquid restyles it with no rule of its own.",
+    "month-ribbon": "Cells mix --fg and --accent by --a, all page tokens, so liquid restyles it with no rule of its own.",
+    "share": "Segments paint the page's --c series colour and the label text takes --bg, so liquid restyles it with no rule of its own.",
+    "delta": "Reads --lq-tile with a fallback for the neutral ground and mixes --good and --alert for the tones, so liquid restyles it with no rule of its own.",
+    "share-strip": "The trough mixes --fg and the segments paint --accent by --o, all page tokens, so liquid restyles it with no rule of its own.",
+    "interval-track": "Rail, band, dot and tick paint --bg-elev, --accent and --fg-dim, all page tokens, so liquid restyles it with no rule of its own.",
+    "order-track": "Rail, due window, fill, late stripes and pills mix --fg, --accent, --alert and --bg-elev, and the puck paints --tone (white glyph on any tone), all page tokens, so liquid restyles it with no rule of its own."
   },
   "baselines": {
     "_readme": [
@@ -2482,7 +3032,12 @@
       "origin_copies: the declaration-set-equality check test_no_module_copies_an_origin_rule_verbatim added (2026-09-23, the layout-blueprints-origin-derivative build). Five hits, all older than the origin and coincidental: food.css's .col and .side-pane are the same flex-column-with-min-height:0 idiom the origin's .hub-t3p-col/.hub-t3p-side also write (there is only one boring way to write it), and purchases' .sidebar-btn.primary / .hub-modal-btn--primary / .btn-primary are three of that module's own long-standing drift on a filled accent button (the adversarial review already named these lines and found them signature-clean; this stricter exact-declaration-set check catches them where the regex signature does not). Not baselined under copies_max, which the design keeps at 0 for a dropped SIGNATURE match specifically -- this is a different check with its own ratchet.",
       "origin_copies 5 -> 9 on 2026-09-25, when the entry-3-pane origin was registered: four more coincidental hits, all older than that origin. food.css .side-pane and purchases' .pe-rail-list and food-view.css's .results / .scene-view are the same flex-column-with-min-height:0 and flex:1-scroller idioms .hub-e3p-pane/.hub-e3p-main and .hub-e3p-entries write, the one boring way to write them, the same finding as the tabbed-3-pane pair above. Not copies of the origin: none of those modules is an entry list.",
       "origin_copies 9 -> 10 on 2026-10-19: food-view.css .score-cell .axis-note (since 2026-09-09, older than the origin) became an exact match of .hub-e3p-stage-sub on 2026-10-17, when the type-scale sweep turned its 11px into var(--fs-caption). An italic dim caption, the one boring way to write it; neither food nor trips loads the entry-3-pane origin.",
-      "overrides 0 -> 24, markup 188 -> 246 on 2026-11-14: overrides are the module content styles of the shared hover tooltip (finances .chart-tip, forge .hovercard/.buildov, idleslayer .tt, Leaflet), which components.css deliberately leaves to each module (content and placement) while the glass is shared. markup rows are Clash's bespoke cx-* buttons and tables plus two Armory tables, written since the baseline; migrating them to hub-btn / hub-table is a redesign of live Clash UI, so they are ratcheted here and only shrink."
+      "overrides 0 -> 24, markup 188 -> 246 on 2026-11-14: overrides are the module content styles of the shared hover tooltip (finances .chart-tip, forge .hovercard/.buildov, idleslayer .tt, Leaflet), which components.css deliberately leaves to each module (content and placement) while the glass is shared. markup rows are Clash's bespoke cx-* buttons and tables plus two Armory tables, written since the baseline; migrating them to hub-btn / hub-table is a redesign of live Clash UI, so they are ratcheted here and only shrink.",
+      "page_css_files + calendar.css on 2026-12-07 (hub-calendar build): the time grid, all-day row and mini month are new components with no shared part yet; blueprint entries were skipped (Task 9 Ruling): test_every_blueprinted_class_still_exists needs a blueprinted class in shared CSS, and moving page CSS into components.css would touch a file other sessions edit.",
+      "page_css_files + home/hero.css on 2026-12-10 (home-today-rework build): the Home hero's layout and its fit-to-first-screen density steps (day grid, weather, next event, to-do columns), from the two Workbench prototypes he picked; the hero is a one-page composition with no shared part for its fitted grid.",
+      "page_css_files + trips/frontend/static/passport.css on 2026-12-15 (hub-failing-tests): the account page's passport (his 2026-12-12 pick) replaced the Will call ticket; its stamped pages, page-turn peel and meter bars are one printed object with no shared part, the same standing as trips-ticket.css.",
+      "page_css_files + console/frontend/static/console.css on 2026-12-20 (hub-sessions build): the Console page's chat thread, folded step runs, report and permission cards and checklist strip (his option A pick) are new components with no shared part yet; blueprint entries skipped for the same reason as calendar.css (test_every_blueprinted_class_still_exists needs the class in shared CSS).",
+      "page_css_files + machines/frontend/static/machines.css on 2026-12-20 (mac-offline-saves build): the Wheel tab's machine pair plus the waiting card on top (his option A pick) took it from layout glue to 52 lines; the card's change rows and Kept / Replaced / Not saved lines with one fixed tag column are new components with no shared part yet."
     ],
     "undocumented": [],
     "undocumented_max": 0,
@@ -2528,9 +3083,8 @@
       "static/css/food-view.css: .score-cell .axis-note  (copies origin 'entry-3-pane' rule .hub-e3p-stage-sub)"
     ],
     "origin_copies_max": 10,
-    "markup_note": "2026-10-15: buttons, tables, cards and pills with no shared class on them, the day the markup check replaced the page-CSS line cap. Debt, not reviewed exceptions: each one is a component built from scratch. Fix one, drop its line and lower markup_max. 2026-10-15 +2 (269 to 271): the scan stopped reading ${...} code in template literals as class names, which revealed two tags whose leaked `status` identifier had matched the shared .status class (ConstraintRail con-lock, today.jsx tb-pill). 2026-10-15 -4 (271 to 267): four entries were the word <button> inside dead biome-ignore comments (DecisionArena, pipeline, Schedule, Tasks), gone with the comments. 2026-10-17 -6 (267 to 261): static/js/trip-access.js deleted, its panel ported to the crew page on shared classes. 2026-10-19 -3 (261 to 258): the home glance cards and day-nav arrows were rebuilt without those tags (glance-cards, tb-daynav-arrow, tb-daynav-today gone from the markup). 2026-10-30 +4 (258 to 262): the Forge Draft page (draft-page.jsx button, card, card plan, pill). Forge keeps its own bar and theme system and does not load base.css (DESIGN.md, 'the one exception is Forge'), so no hub-* part can render there; same standing as the other Forge pages already listed. 2026-10-30 +5 (262 to 267): the Draft page's seat disclosure (ax-open, ax-row, ax-pills) and two pill spellings the scan had not listed; same standing, Forge loads no base.css. 2026-11-03 -65 (267 to 202): the Forge pages dropped out of the scan instead of growing the list a third time (champion.jsx had added four more). Forge loads no base.css, so the check could never be met there. 2026-11-14 -9 (247 to 238): Clash action buttons moved onto hub-btn (Workbench check clash-action-buttons); cx-qc split into the cx-qa-ok / cx-qa-rm icon pair (+1).",
+    "markup_note": "2026-10-15: buttons, tables, cards and pills with no shared class on them, the day the markup check replaced the page-CSS line cap. Debt, not reviewed exceptions: each one is a component built from scratch. Fix one, drop its line and lower markup_max. 2026-10-15 +2 (269 to 271): the scan stopped reading ${...} code in template literals as class names, which revealed two tags whose leaked `status` identifier had matched the shared .status class (ConstraintRail con-lock, today.jsx tb-pill). 2026-10-15 -4 (271 to 267): four entries were the word <button> inside dead biome-ignore comments (DecisionArena, pipeline, Schedule, Tasks), gone with the comments. 2026-10-17 -6 (267 to 261): static/js/trip-access.js deleted, its panel ported to the crew page on shared classes. 2026-10-19 -3 (261 to 258): the home glance cards and day-nav arrows were rebuilt without those tags (glance-cards, tb-daynav-arrow, tb-daynav-today gone from the markup). 2026-10-30 +4 (258 to 262): the Forge Draft page (draft-page.jsx button, card, card plan, pill). Forge keeps its own bar and theme system and does not load base.css (DESIGN.md, 'the one exception is Forge'), so no hub-* part can render there; same standing as the other Forge pages already listed. 2026-10-30 +5 (262 to 267): the Draft page's seat disclosure (ax-open, ax-row, ax-pills) and two pill spellings the scan had not listed; same standing, Forge loads no base.css. 2026-11-03 -65 (267 to 202): the Forge pages dropped out of the scan instead of growing the list a third time (champion.jsx had added four more). Forge loads no base.css, so the check could never be met there. 2026-11-14 -9 (247 to 238): Clash action buttons moved onto hub-btn (Workbench check clash-action-buttons); cx-qc split into the cx-qa-ok / cx-qa-rm icon pair (+1). 2026-11-24 -1 (236 to 235): the finances Totals component (total-card in finances-core.jsx) was deleted when the Earnings hero replaced it. 2026-11-24 +9 (235 to 244): the J&Co map moved from map.js to map.jsx (React port), and the scan reads JSX, so its nine buttons (jm-*) surface. They are the Bar Back artifact's own controls, kept as they were: the port allowed no visual change, and the artifact copy has no base.css. 2026-11-25 -2 (244 to 242): the finances-look-blueprints build left no bare shift-table in finances-core.jsx and no total-card in finances-panels.jsx (dow-table shift-table and the editors total-card stay). 2026-11-25 -1 (242 to 241): owed-overview-on-blueprints put hub-table on the Transactions day tables, so the bare finances-transactions.jsx table is gone. 2026-11-28 -3 (236 to 233): the purchases Decide rebuild (Task 11) dropped the DecisionArena section-add button, the dead seven-tab component's alert focus-action button, and moved the owned item's icon-btn buttons onto hub-btn. 2026-12-10 -1 (224 to 223): the home-today-rework hero replaced today.jsx, today-day.jsx and today-parts.jsx's seven tags (three tb-pill, two tb-card alert cards, the event pencil and ghost row). Its overdue/today badges are now hub-pill (is-alert, is-warn, plain for 30d+), so tb-pill is gone; six bespoke hero buttons take the other places: the all-day chip (hx-chip), the block pencil (hx-blk-edit), the focus event's name (hx-ne-n), and three multi-column row buttons (hx-nextup-li, hx-tr-alert, hx-wweek-b) whose 4 to 6 column grids are not the two-column hub-row. 2026-12-15 +2 (190 to 192): the account page's passport (his 2026-12-12 pick) draws its page-turn corners (pp-corner) and its next-step button (pp-go) in the printed passport's own look; hub-btn would restyle the passport, so they are ratcheted like Clash's bespoke buttons and only shrink. 2026-12-15 +2 (192 to 194): the packing board's list chips (pkchip: import a list, and the per-trip optional lists that toggle on). Tried hub-btn on them the same day: the Liquid hub-btn rules took them from 30px accent-text pills to 36px plain buttons and dropped the on-state fill, so they keep their own look and only shrink. 2026-12-15 +1 (194 to 195): the ride card's drag grip (ridestop-grip), the same round stop-row button as its baselined ridestop-x siblings; the car-time save/reset buttons took hub-btn instead. 2026-12-15: ridestop-loc briefly left the list (195 to 194) when the apostrophe in the start field's placeholder (\"where you're leaving from\") hid it from the scan; the scan now drops word-internal apostrophes (_APOS in test_blueprints.py), so it is back (194 to 195). It still has no shared class.",
     "markup": [
-      "armory/frontend/static/book.jsx: <table cards lg-tbl>",
       "armory/frontend/static/item.jsx: <table lg-tbl>",
       "artifacts/frontend/static/artifacts.jsx: <button tab>",
       "barback/frontend/static/barback.jsx: <button fill-clear-all>",
@@ -2538,28 +3092,12 @@
       "barback/frontend/static/barback.jsx: <button lowout-btn>",
       "barback/frontend/static/barback.jsx: <button row-clear>",
       "barback/frontend/static/barback.jsx: <button sweep-clear>",
-      "batch_prep/frontend/static/batch-rows.jsx: <button btn-save>",
-      "batch_prep/frontend/static/batch-rows.jsx: <button is-inplan pick-chip>",
-      "batch_prep/frontend/static/batch-rows.jsx: <button pick-expand-toggle>",
-      "batch_prep/frontend/static/batch-rows.jsx: <button prep-cancel>",
-      "batch_prep/frontend/static/batch-rows.jsx: <button tray-chip>",
-      "batch_prep/frontend/static/batch.jsx: <button comp is-checked>",
-      "batch_prep/frontend/static/batch.jsx: <button is-danger map-menu-item>",
-      "batch_prep/frontend/static/batch.jsx: <button is-danger map-tool>",
-      "batch_prep/frontend/static/batch.jsx: <button map-add map-add-item>",
-      "batch_prep/frontend/static/batch.jsx: <button map-expand-toggle>",
-      "batch_prep/frontend/static/batch.jsx: <button prep-add>",
-      "batch_prep/frontend/static/batch.jsx: <button prep-reset>",
       "blueprints/frontend/static/blueprints.jsx: <button el-copy>",
       "blueprints/frontend/static/blueprints.jsx: <section bp-brand el-card>",
       "blueprints/frontend/static/blueprints.jsx: <section bp-origin el-card>",
       "blueprints/frontend/static/blueprints.jsx: <section el-card>",
-      "capabilities/frontend/static/capabilities.jsx: <button toolbtn>",
-      "checklists/frontend/checklists.html: <button cl-new-btn>",
       "checklists/frontend/static/checklists-list.jsx: <button cl-add-item-submit>",
       "checklists/frontend/static/checklists-list.jsx: <button cl-add-section-btn>",
-      "checklists/frontend/static/checklists-list.jsx: <button cl-btn cl-btn-danger>",
-      "checklists/frontend/static/checklists-list.jsx: <button cl-btn>",
       "checklists/frontend/static/checklists-list.jsx: <button cl-item-del>",
       "checklists/frontend/static/checklists-list.jsx: <button cl-item-move cl-item-move-down>",
       "checklists/frontend/static/checklists-list.jsx: <button cl-item-move cl-item-move-up>",
@@ -2568,9 +3106,6 @@
       "checklists/frontend/static/checklists-sidebar.jsx: <button cl-add-group-btn>",
       "checklists/frontend/static/checklists-sidebar.jsx: <button cl-group-del>",
       "checklists/frontend/static/checklists-sidebar.jsx: <span cl-progress-pill complete>",
-      "checklists/frontend/static/checklists.jsx: <button cl-btn cl-btn-primary>",
-      "checklists/frontend/static/checklists.jsx: <button cl-btn>",
-      "checklists/frontend/static/checklists.jsx: <button cl-new-btn>",
       "clash/frontend/static/clash.jsx: <button cx-blk sel>",
       "clash/frontend/static/clash.jsx: <button cx-clr>",
       "clash/frontend/static/clash.jsx: <button cx-edx>",
@@ -2589,14 +3124,11 @@
       "clash/frontend/static/clash.jsx: <button cx-x>",
       "clash/frontend/static/clash.jsx: <button sel>",
       "clash/frontend/static/clash.jsx: <button>",
-      "clash/frontend/static/compare.jsx: <div cp-card>",
-      "clash/frontend/static/compare.jsx: <div cp-cards>",
       "clash/frontend/static/guide.jsx: <table gd-tbl>",
       "clash/frontend/static/ores.jsx: <section g-clash gx-slab or-c-card>",
       "clash/frontend/static/patch.jsx: <button gd-more pr-refresh>",
       "clash/frontend/static/patch.jsx: <button pr-gi>",
       "clash/frontend/static/patch.jsx: <button pr-refresh pr-tint>",
-      "clash/frontend/static/patch.jsx: <button>",
       "clash/frontend/static/war.jsx: <div wv-card>",
       "clash/frontend/static/war.jsx: <div wv-cards>",
       "clash/frontend/static/wp-common.jsx: <button sel>",
@@ -2605,32 +3137,33 @@
       "clash/frontend/static/zapquake.jsx: <button zq-tog>",
       "clash/frontend/static/zapquake.jsx: <button>",
       "clash/frontend/static/zapquake.jsx: <span p s type zq-pill>",
-      "finances/frontend/static/finances-core.jsx: <button>",
-      "finances/frontend/static/finances-core.jsx: <div total-card>",
       "finances/frontend/static/finances-core.jsx: <table dow-table shift-table>",
       "finances/frontend/static/finances-core.jsx: <table dow-table>",
-      "finances/frontend/static/finances-core.jsx: <table shift-table>",
       "finances/frontend/static/finances-core.jsx: <table>",
       "finances/frontend/static/finances-editors.jsx: <button owed-del>",
       "finances/frontend/static/finances-editors.jsx: <button>",
-      "finances/frontend/static/finances-editors.jsx: <div total-card>",
       "finances/frontend/static/finances-editors.jsx: <table>",
       "finances/frontend/static/finances-panels.jsx: <button detail-close>",
-      "finances/frontend/static/finances-panels.jsx: <button on>",
       "finances/frontend/static/finances-panels.jsx: <div base case-card>",
       "finances/frontend/static/finances-panels.jsx: <div bear case-card>",
       "finances/frontend/static/finances-panels.jsx: <div bull case-card>",
-      "finances/frontend/static/finances-panels.jsx: <div total-card>",
       "finances/frontend/static/finances-panels.jsx: <section debt-cards>",
       "finances/frontend/static/finances-panels.jsx: <table dow-table sp-txns>",
       "finances/frontend/static/finances-panels.jsx: <table dow-table>",
       "finances/frontend/static/finances-panels.jsx: <table>",
-      "finances/frontend/static/finances-transactions.jsx: <table>",
       "idleslayer/frontend/static/idleslayer.jsx: <button alt tb>",
       "idleslayer/frontend/static/idleslayer.jsx: <button tb>",
-      "idleslayer/frontend/static/idleslayer.jsx: <button tt-link>",
       "idleslayer/frontend/static/idleslayer.jsx: <button tt-x>",
       "idleslayer/frontend/static/idleslayer.jsx: <button>",
+      "jc/frontend/static/map.jsx: <button fa-addshelf jm-add>",
+      "jc/frontend/static/map.jsx: <button jm-cancel>",
+      "jc/frontend/static/map.jsx: <button jm-ctext>",
+      "jc/frontend/static/map.jsx: <button jm-del>",
+      "jc/frontend/static/map.jsx: <button jm-edit-toggle>",
+      "jc/frontend/static/map.jsx: <button jm-more>",
+      "jc/frontend/static/map.jsx: <button jm-named>",
+      "jc/frontend/static/map.jsx: <button jm-save>",
+      "jc/frontend/static/map.jsx: <button jm-x>",
       "jobs/frontend/jobs.html: <button funnel-ready-row>",
       "jobs/frontend/jobs.html: <button high risk-btn>",
       "jobs/frontend/jobs.html: <button jobs-mode>",
@@ -2658,34 +3191,13 @@
       "public/gate.jsx: <button>",
       "public/login.jsx: <button>",
       "purchases/frontend/static/ConstraintRail.jsx: <button con-lock locked on>",
-      "purchases/frontend/static/ConstraintRail.jsx: <button danger icon-btn>",
-      "purchases/frontend/static/ConstraintRail.jsx: <button section-add>",
-      "purchases/frontend/static/DecisionArena.jsx: <button alert focus-action>",
       "purchases/frontend/static/DecisionArena.jsx: <button empty has-note score-cell>",
-      "purchases/frontend/static/DecisionArena.jsx: <button icon-btn>",
-      "purchases/frontend/static/DecisionArena.jsx: <button section-add>",
       "purchases/frontend/static/DecisionArena.jsx: <table specs>",
-      "purchases/frontend/static/Orders.jsx: <button danger icon-btn>",
-      "purchases/frontend/static/Orders.jsx: <button icon-btn>",
-      "purchases/frontend/static/Orders.jsx: <button primary sidebar-btn>",
-      "purchases/frontend/static/Orders.jsx: <button sidebar-btn>",
-      "purchases/frontend/static/Orders.jsx: <div ord-cards pe-tab>",
-      "purchases/frontend/static/ProjectRail.jsx: <button pe-rail-edge>",
-      "purchases/frontend/static/ProjectRail.jsx: <button primary sidebar-btn>",
       "purchases/frontend/static/editing.jsx: <button>",
-      "purchases/frontend/static/pipeline.jsx: <button btn btn-primary checkpoint-btn>",
-      "purchases/frontend/static/pipeline.jsx: <button danger dim-opt-del icon-btn>",
-      "purchases/frontend/static/pipeline.jsx: <button danger icon-btn>",
       "purchases/frontend/static/pipeline.jsx: <button dim-add-opt>",
       "purchases/frontend/static/pipeline.jsx: <button dim-caret-btn>",
-      "purchases/frontend/static/pipeline.jsx: <button icon-btn>",
-      "purchases/frontend/static/pipeline.jsx: <button section-add>",
       "purchases/frontend/static/pipeline.jsx: <div card>",
-      "purchases/frontend/static/pipeline.jsx: <table price-steps specs>",
-      "purchases/frontend/static/pipeline.jsx: <table specs>",
       "recipes/frontend/static/recipes.jsx: <a rx-card>",
-      "recipes/frontend/static/recipes.jsx: <button rx-btn>",
-      "recipes/frontend/static/recipes.jsx: <button rx-chip>",
       "recipes/frontend/static/recipes.jsx: <button rx-pick>",
       "static/js/App.jsx: <button on>",
       "static/js/Schedule.jsx: <button add-btn>",
@@ -2712,16 +3224,14 @@
       "static/js/food-view.js: <div hcard-pills>",
       "static/js/food-view.jsx: <button detail-back>",
       "static/js/food-view.jsx: <div hcard-pills>",
-      "static/js/today-day.jsx: <button event-row-ghost>",
-      "static/js/today-day.jsx: <button tb-day-ev-edit>",
-      "static/js/today-parts.jsx: <div tb-card tb-card-alert>",
-      "static/js/today.jsx: <div gt-card tb-card tb-card-alert>",
-      "static/js/today.jsx: <span overdue tb-pill tb-pill-soft>",
-      "static/js/today.jsx: <span tb-pill tb-pill-stale>",
-      "static/js/today.jsx: <span tb-pill>",
+      "static/js/today-hero.jsx: <button done hx-chip tinted>",
+      "static/js/today-hero.jsx: <button hx-blk-edit>",
+      "static/js/today-hero.jsx: <button hx-ne-n>",
+      "static/js/today-hero.jsx: <button hx-nextup-li>",
+      "static/js/today-hero.jsx: <button hx-pop-open hx-tr-alert hx-tr-row>",
+      "static/js/today-hero.jsx: <button hx-wweek-b>",
       "templates/login.html: <button>",
       "templates/login.html: <div card>",
-      "tft/frontend/static/tft.jsx: <button on>",
       "tft/frontend/static/tft.jsx: <button tv-clear>",
       "tft/frontend/static/tft.jsx: <button tv-rb>",
       "tft/frontend/static/tft.jsx: <button tv-x>",
@@ -2741,7 +3251,11 @@
       "trips/frontend/static/account-core.jsx: <button abtn>",
       "trips/frontend/static/account.jsx: <button abtn abtn-accent>",
       "trips/frontend/static/account.jsx: <button abtn>",
+      "trips/frontend/static/passport.js: <button d pp-corner pp-corner->",
+      "trips/frontend/static/passport.js: <button pp-go>",
       "trips/frontend/static/trip-intake.jsx: <button abtn abtn-accent>",
+      "trips/frontend/static/trips-board.jsx: <button l on pkchip>",
+      "trips/frontend/static/trips-board.jsx: <button pkchip>",
       "trips/frontend/static/trips-board.jsx: <table wxhr>",
       "trips/frontend/static/trips-crew.jsx: <button funnel-add is-primary>",
       "trips/frontend/static/trips-crew.jsx: <button funnel-add>",
@@ -2759,16 +3273,18 @@
       "trips/frontend/static/trips-money.jsx: <button funnel-add>",
       "trips/frontend/static/trips-transit.jsx: <button geo n pick transit-it>",
       "trips/frontend/static/trips-transit.jsx: <button ridestop-add>",
+      "trips/frontend/static/trips-transit.jsx: <button ridestop-grip ridestop-x>",
       "trips/frontend/static/trips-transit.jsx: <button ridestop-loc ridestop-x>",
       "trips/frontend/static/trips-transit.jsx: <button ridestop-x>",
       "trips/frontend/trip-intake.html: <button abtn abtn-accent>",
-      "vault_map/frontend/static/vault_map.jsx: <button copybtn tbtn>",
       "workbench/frontend/static/workbench-decide.jsx: <button wb-bh-arr>",
       "workbench/frontend/static/workbench-decide.jsx: <button>",
       "workbench/frontend/static/workbench-docs.jsx: <button>"
     ],
-    "markup_max": 236,
+    "markup_max": 195,
     "page_css_files": [
+      "static/css/liquid-scrollbar.css",
+      "static/css/trips-ticket.css",
       "armory/frontend/static/armory.css",
       "clash/frontend/static/clash.css",
       "clash/frontend/static/patch.css",
@@ -2783,8 +3299,6 @@
       "jc/frontend/static/map.css",
       "tft/frontend/static/tft.css",
       "automations/frontend/static/automations.css",
-      "barback/frontend/static/barback.css",
-      "batch_prep/frontend/static/batch.css",
       "blueprints/frontend/static/blueprints.css",
       "checklists/frontend/static/base.css",
       "checklists/frontend/static/style.css",
@@ -2794,6 +3308,7 @@
       "forge/frontend/static/forge-base.css",
       "forge/frontend/static/loadout.css",
       "gaming/frontend/static/gaming.css",
+      "chess_review/frontend/static/chess.css",
       "inventory/frontend/static/inventory.css",
       "jc/frontend/static/jc.css",
       "jobs/frontend/static/jobs.css",
@@ -2804,6 +3319,7 @@
       "static/css/food-view.css",
       "static/css/home/base.css",
       "static/css/home/day.css",
+      "static/css/home/hero.css",
       "static/css/home/layout.css",
       "static/css/home/panels.css",
       "static/css/map.css",
@@ -2814,10 +3330,15 @@
       "trips/frontend/static/account.css",
       "trips/frontend/static/crew.css",
       "trips/frontend/static/trips-landing.css",
+      "trips/frontend/static/trips-research.css",
       "trips/frontend/static/trips.css",
       "viewer/frontend/static/viewer.css",
       "work/frontend/static/work.css",
-      "workbench/frontend/static/workbench.css"
+      "workbench/frontend/static/workbench.css",
+      "calendar_view/frontend/static/calendar.css",
+      "trips/frontend/static/passport.css",
+      "console/frontend/static/console.css",
+      "machines/frontend/static/machines.css"
     ],
     "starter_css_max": 40
   }

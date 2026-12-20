@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 
-from flask import make_response, redirect, request
+from flask import g, make_response, redirect, request
 
 import sqlite_helpers
 
@@ -27,15 +27,20 @@ def _static_allowlist():
     if not request.path.startswith("/static/"):
         return None
     rel = request.path[len("/static/"):]
-    if ".." in rel or not (rel in _pa._STATIC_ALLOW or rel.startswith(_pa._STATIC_ALLOW_DIRS)):
+    admin_ok = g.get("trips_admin", False) and rel in _pa._ADMIN_STATIC
+    if ".." in rel or not (admin_ok or rel in _pa._STATIC_ALLOW or rel.startswith(_pa._STATIC_ALLOW_DIRS)):
         return {"error": "not found"}, 404
     return None
 
 
 def _intake_body_limit():
-    """Lift the 4 KB body cap to 64 KB for the intake POST and nothing else.
-    Runs before any hook or view reads the body, which is when Flask enforces it."""
-    if request.method == "POST" and _pa._INTAKE_POST.match(request.path):
+    """Lift the 4 KB body cap to 64 KB for the intake POST, the packing import and
+    the ticks carry, and nothing else. Runs before any hook or view reads the body,
+    which is when Flask enforces it. Admin gets mark mode's own 25 MB cap."""
+    if g.get("trips_admin", False):
+        request.max_content_length = _pa._ADMIN_MAX_BYTES
+        return None
+    if request.method == "POST" and (_pa._INTAKE_POST.match(request.path) or _pa._BIG_POST.match(request.path)):
         request.max_content_length = _pa._INTAKE_MAX_BYTES
 
 
@@ -54,7 +59,7 @@ def _harden(resp):
     resp.headers.setdefault("Content-Security-Policy", _pa._CSP)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     # frame-ancestors above covers modern browsers; this covers the rest.
-    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     # The board links out to Expedia, Turo, flightradar. Without this the
     # share URL itself rides along in the Referer to every one of them.
     resp.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -63,6 +68,14 @@ def _harden(resp):
     # the plain-http localhost the tests and the LAN use, so it is safe to
     # send unconditionally.
     resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return resp
+
+
+def _inject_marks(resp):
+    """Admin pages get the mark-mode script; fails open inside add_marks_script."""
+    if g.get("trips_admin", False):
+        from marks.inject import add_marks_script
+        return add_marks_script(resp)
     return resp
 
 
@@ -81,7 +94,11 @@ def hub_modules_js():
     # Hub serves the real fifteen; this serves an empty list, so the switcher
     # renders with nothing to switch to instead of advertising modules that
     # do not exist on this port.
-    resp = make_response("window.MODULES=" + json.dumps([]) + ";")
+    # Signed in (guest or him): the gear panel carries sign out, not the bar.
+    from .public_gate import _guest_code
+    out = 'window.__TRIPS_SIGNOUT__="/gate/logout";' if _guest_code() else ""
+    resp = make_response("window.MODULES=" + json.dumps([]) + ";"
+                         + ("window.__TRIPS_ADMIN__=true;" if g.get("trips_admin", False) else "") + out)
     resp.headers["Content-Type"] = "application/javascript"
     resp.headers["Cache-Control"] = "no-store"
     return resp

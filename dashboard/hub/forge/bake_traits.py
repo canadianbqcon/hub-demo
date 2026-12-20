@@ -52,6 +52,7 @@ import urllib.request
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TypeGuard
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -380,7 +381,7 @@ def evaluate(calc, ctx: dict):
         s = ctx["stats"].get(("resource", calc.get("mStatFormula", 0)))
         return None if s is None else s * float(calc.get("mCoefficient", 0.0))
     if t in ("BuffCounterByCoefficientCalculationPart", "BuffCounterByNamedDataValueCalculationPart"):
-        est = STACKS.get(calc.get("mBuffName"))
+        est = STACKS.get(calc.get("mBuffName") or "")
         per = (float(calc.get("mCoefficient", 0.0)) if t == "BuffCounterByCoefficientCalculationPart"
                else ctx["dv"].get(calc.get("mDataValue")))
         if est is None or per is None:
@@ -516,6 +517,8 @@ def _read_number(name: str | None, literal: str | None, ctx: dict):
     """A number in a tooltip's text; an @f2.0@ reads the bin's strike count."""
     if literal:
         return _WORD_COUNT.get(literal.lower()) or float(literal)
+    if name is None:
+        return None
     names = _CLIENT_COUNTS if _CLIENT_VAR.fullmatch(name) else (name,)
     for n in names:
         calc = _calc_ref(ctx, n)
@@ -554,7 +557,7 @@ def _repeat(tip: str, tm: re.Match, ctx: dict) -> tuple[float, str | None, float
     tick = _TICK.match(tip, tm.end())
     rate = _read_number(tick.group(1), None, ctx) if tick else None
     seconds = _span(sentence, ctx) if rate else None
-    if seconds:
+    if seconds and rate:
         n = min(seconds, limit) / rate
         amp = _TICK_AMP.search(tip, tm.end())
         share = _read_number(amp.group(1), None, ctx) if amp else None
@@ -855,6 +858,7 @@ def _sole_missile(binj: dict | None, spell: dict) -> dict | None:
     key = next((k for k, v in (binj or {}).items() if isinstance(v, dict) and v.get("mSpell") is spell), None)
     if not key:
         return None
+    assert binj  # a key was found in it
     folder = key.rsplit("/", 1)[0] + "/"
     kids = [v["mSpell"] for k, v in binj.items() if k.startswith(folder) and k != key
             and k.lower().endswith("missile") and "fx" not in k.rsplit("/", 1)[1].lower()   # Graves R's FxMissile is a visual
@@ -887,8 +891,8 @@ def real_range(spell: dict, rank: int, binj: dict | None = None) -> float | None
     within 15% (-2), Line base before missile (-5), larger missile over castRange (-2),
     numbered siblings (-1). Left as named differs: Nami R 2550 (wiki 2750), Fiora W 750
     (900), K'Sante W growth 600 (450), Soraka E, Warwick W, Zyra E, Gragas R, Aatrox Q."""
-    def ok(v):
-        return v if v and MIN_RANGE <= v < MAX_RANGE else None
+    def ok(v: float | None) -> TypeGuard[float]:
+        return bool(v and MIN_RANGE <= v < MAX_RANGE)
     grown = spell.get("mCastRangeGrowthMax")
     if grown and ok(_at(grown, rank - 1)):  # this list starts at rank 1
         return _at(grown, rank - 1)
@@ -959,8 +963,8 @@ def kit(binj: dict, strings: dict, ranks: tuple, stats: dict, haste: float,
     rec = _record(binj)
     casts, effects, unknown, unread, cuts, estimated, stacks = [], [], set(), [], [], set(), set()
     spells = _spells(binj, rec)
-    rank_of = {id(s): r for s, r in zip(spells, ranks)}
-    for slot, spell, rank in zip("QWER", spells, ranks):
+    rank_of = {id(s): r for s, r in zip(spells, ranks, strict=False)}
+    for slot, spell, rank in zip("QWER", spells, ranks, strict=False):
         if not spell or not rank:
             continue
         ctx = {"dv": _dv(spell, rank), "stats": stats, "level": level, "ranged": ranged, "rank": rank,
@@ -972,7 +976,7 @@ def kit(binj: dict, strings: dict, ranks: tuple, stats: dict, haste: float,
         tip = _tooltip(spell, strings)
         cd = _cooldown(spell, rank)
         rech = _recharge(spell, rank)
-        timing = _WIKI_TIMING.get((rec.get("mCharacterName"), slot), {})
+        timing = _WIKI_TIMING.get((rec.get("mCharacterName") or "", slot), {})
         # a charge spell waits on its recharge; Talon E on its same-terrain lockout
         wait_s = ctx["dv"].get(timing.get("wait")) or wait(spell, rank)
         cast_time = float(spell.get("mCastTime") or spell.get("spellCastTime") or 0.0)
@@ -1026,7 +1030,7 @@ def kit(binj: dict, strings: dict, ranks: tuple, stats: dict, haste: float,
             cooldown -= ctx["dv"].get(timing["back"], 0.0)
         if cooldown and ctx["dv"].get(timing.get("cap")):
             cooldown = min(cooldown, ctx["dv"].get(timing["cap"]))
-        for r in _WIKI_CUTS.get((rec.get("mCharacterName"), slot), ()):
+        for r in _WIKI_CUTS.get((rec.get("mCharacterName") or "", slot), ()):
             r = {k: ctx["dv"].get(v, 0.0) if k in ("s", "share", "while") and isinstance(v, str) else v
                  for k, v in r.items()}
             if "while" in r:
@@ -1110,7 +1114,7 @@ def _owned(binj: dict, rec: dict, passive: dict, strings: dict) -> set:
                 out |= {m.group(2).lower() for m in refs}
     for m in _SPELL_REF.finditer(_tooltip(passive, strings)):
         cited = _named_spell(binj, m.group(1))
-        t = _tooltip(cited, strings) if any(cited is s for s in spells) else ""
+        t = _tooltip(cited, strings) if cited is not None and any(cited is s for s in spells) else ""
         if "<spellPassive>" in t and "<spellActive>" in t:   # Mel R's passive part restates Overwhelm, its cast does not deal it
             t = t.partition("<spellActive>")[2]
         if re.search(rf"@{re.escape(m.group(2))}@", t, re.I):
@@ -1131,7 +1135,7 @@ def passive_effects(binj: dict, strings: dict, stats: dict, level: int = LEVEL,
     ctx = {"dv": _dv(spell, 1), "stats": stats, "level": level, "ranged": ranged, "rank": 1,
            "calcs": spell.get("mSpellCalculations") or {}, "targetHp": target_hp,
            "spell": lambda n: _named_spell(binj, n),
-           "rankOf": {id(s): r for s, r in zip(_spells(binj, rec), ranks)}, "est": [], "pick": pick}
+           "rankOf": {id(s): r for s, r in zip(_spells(binj, rec), ranks, strict=False)}, "est": [], "pick": pick}
     ctx["owned"] = _owned(binj, rec, spell, strings)
     tip = _tooltip(spell, strings)
     got = spell_lines(spell, tip, ctx)
@@ -1166,8 +1170,8 @@ _STATIC = {"AP": "ap", "AD": "ad", "Attack Speed": "as", "Health": "hp"}
 def item_stats(ids: list, catalog: dict, passives: dict, melee: bool = True) -> dict:
     """Summed stats of these items, from each item's `st` lines plus its static
     passives. A fraction of AP multiplies the total, so it goes last."""
-    out = dict.fromkeys(("ad", "ap", "hp", "armor", "mr", "as", "crit", "haste", "lethality",
-                         "mana", "armor_pct", "mr_pct", "mr_flat"), 0.0)
+    out: dict[str, float] = dict.fromkeys(("ad", "ap", "hp", "armor", "mr", "as", "crit", "haste", "lethality",
+                                           "mana", "armor_pct", "mr_pct", "mr_flat"), 0.0)
     amp = 0.0
     for i in ids:
         for line in (catalog.get(str(i)) or {}).get("st") or []:
@@ -1188,6 +1192,8 @@ def item_stats(ids: list, catalog: dict, passives: dict, melee: bool = True) -> 
                 continue
             value = e.get("base") or 0.0
             value = value.get("melee" if melee else "ranged") if isinstance(value, dict) else value
+            if value is None:   # a base given for one range type only
+                continue
             if e.get("unit") == "fraction" and key == "ap":
                 amp += value
             else:
@@ -1214,7 +1220,7 @@ def convert_stats(rec: dict, items: dict, ids: list, passives: dict) -> None:
 def rank_caps(spells: list) -> tuple:
     """Each slot's rank count from its tooltip's LevelUp list (Udyr 6/6/6/6, Jayce Q W E 6,
     Karma R 4), else the usual 5/5/5/3."""
-    return tuple(level_count(s) or d for s, d in zip(spells, (5, 5, 5, 3)))
+    return tuple(level_count(s) or d for s, d in zip(spells, (5, 5, 5, 3), strict=False))
 
 
 def level_count(spell: dict | None) -> int | None:
@@ -1227,7 +1233,7 @@ def ranks_for(arch: dict, caps: tuple = (5, 5, 5, 3)) -> tuple | None:
     """(Q, W, E, R) points at LEVEL from the skill order, None when it stops short."""
     order = ((arch.get("skills") or {}).get("order") or "")[:LEVEL].upper()
     # a 6-point order (Kai'Sa ARAM W) reads the last real rank, not a pad past it
-    return tuple(min(order.count(k), c) for k, c in zip("QWER", caps)) if len(order) == LEVEL else None
+    return tuple(min(order.count(k), c) for k, c in zip("QWER", caps, strict=False)) if len(order) == LEVEL else None
 
 
 def item_ids(arch: dict) -> list:
@@ -1293,7 +1299,7 @@ def fight_for(binj: dict, strings: dict, arch: dict, perks: dict, passives: dict
     if ranks is None:
         kinds |= {"damage", "burst", "heal", "shield", "hard", "soft"}
         unread.append("no skill order")
-    spells = zip(_spells(binj, rec), ranks or (0, 0, 0, 0))
+    spells = zip(_spells(binj, rec), ranks or (0, 0, 0, 0), strict=False)
     # best readable range of the learned spells, like engage; none readable (or no skill
     # order) is unknown, never 0
     ranges = [x for s, n in spells if s and n and (x := real_range(s, n, binj))] if ranks else []
@@ -1754,7 +1760,7 @@ def view(binj: dict, strings: dict, arch: dict, row: dict | None = None, fight: 
     ranks = ranks_for(arch, rank_caps(_spells(binj, rec)))
     stats = ref_stats(rec, {})
     spells = []
-    for slot, spell, rank in zip("QWER", _spells(binj, rec), ranks or (0, 0, 0, 0)):
+    for slot, spell, rank in zip("QWER", _spells(binj, rec), ranks or (0, 0, 0, 0), strict=False):
         ctx = {"dv": _dv(spell, rank), "stats": stats, "level": LEVEL,
                "calcs": spell.get("mSpellCalculations") or {}}
         tip = _tooltip(spell, strings)
@@ -1802,6 +1808,7 @@ def measure_engage(v: dict) -> dict | None:
                 best = {"raw": raw, "ability": chain,
                         "mechanic": "reach times hard CC" + (", needs a wall" if c["cc"]["wallOnly"] else ""),
                         "number": f"{reach:g} units, {c['cc']['hard']:g} s"}
+    assert best is not None  # `read` is not empty, so the loop set it
     return {**best, **({"partial": [s["slot"] for s in cc if s not in read]} if len(read) < len(cc) else {})}
 
 
@@ -1859,9 +1866,9 @@ def measure_frontline(v: dict) -> dict | None:
     """Effective health against half physical, half magic, plus self shield and heal."""
     r = v["row"]
     parts = [(r.get(t) or {}).get("value") for t in ("hp", "armor", "mr", "selfHeal", "selfShield")]
-    if any(p is None for p in parts):
-        return None
     hp, armor, mr, heal, shield = parts
+    if hp is None or armor is None or mr is None or heal is None or shield is None:
+        return None
     ehp = hp / (0.5 * 100 / (100 + armor) + 0.5 * 100 / (100 + mr))
     return {"raw": ehp + heal + shield, "ability": None, "mechanic": "effective health, self shield and heal",
             "number": f"{ehp:.0f} effective HP, {heal + shield:.0f} sustained"}
@@ -1961,7 +1968,7 @@ def _wiki_hit(rx: re.Pattern, skip: re.Pattern | None, v: dict, slots=None) -> s
     return None
 
 
-def keyword_row(trait: str, v: dict) -> tuple:
+def keyword_row(trait: str, v: dict) -> tuple | None:
     """(True, quoted line) or None; keyword absence proves nothing, so never false.
     The game's tooltips first, then the wiki ability text."""
     rx = re.compile(KEYWORDS[trait], re.I)

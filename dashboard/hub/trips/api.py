@@ -18,12 +18,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from flask import (
-    Blueprint, current_app, jsonify, make_response, redirect, render_template,
+    Blueprint, current_app, g, jsonify, make_response, redirect, render_template,
     session, url_for,
 )
 
 from checklists import db as checklists_db  # noqa: F401 - facade owns it (Rule 1); grocery/packing sections import it themselves
 
+from . import crew_read
 from . import db
 from . import forms_intake  # noqa: F401 - facade owns it (Rule 1); prefs/account sections import it themselves
 from . import preferences as prefs  # noqa: F401 - facade owns it (Rule 1); prefs/account sections import it themselves
@@ -35,6 +36,8 @@ bp = Blueprint(
     static_folder="frontend/static",
     url_prefix="/trips",
 )
+
+bp.record_once(lambda s: crew_read.catch_up_async())   # start-up pass for reads left stale by a crash
 
 # dashboard/ on sys.path → vault_path, gcal, geocode (the Hub already inserts it,
 # but make the blueprint importable standalone too).
@@ -147,9 +150,8 @@ def _no_store(resp):
 # there it would let any unlocked guest re-scope themselves onto someone else's
 # trips with a GET, which is the one thing the gate exists to prevent.
 # Sam's own contact slug. The one member key that is not looked up, because
-# Hub IS him: an unpinned request naming nobody is his own account. Same literal
-# as trips.js / trips-cost.js ME_SLUG and finances.trip_debts.ME_SLUG.
-ME_SLUG = "sam-rivera"
+# Hub IS him: an unpinned request naming nobody is his own account.
+ME_SLUG = db.ME_SLUG
 
 _PREVIEW_KEY = "preview_slug"
 _PREVIEW_NAME = "preview_name"
@@ -166,9 +168,15 @@ def _preview_name() -> str:
     return session.get(_PREVIEW_NAME) or ""
 
 
+def is_guest() -> bool:
+    """The one question "is this person a guest?": the mirror's flag, unless this
+    request is admin (public_gate._admin_flag). A request the flag never reached is a guest."""
+    return bool(current_app.config.get("GUEST", False) and not g.get("trips_admin", False))
+
+
 def _guest_mode() -> bool:
     """Render as a guest sees it: set process-wide by the mirror, per-session here."""
-    return bool(current_app.config.get("GUEST", False) or _preview_slug())
+    return bool(is_guest() or _preview_slug())
 
 
 @bp.route("/preview/<int:code_id>")
@@ -179,7 +187,7 @@ def preview_on(code_id: int):
     the only previewable people are the ones who actually have access — a
     preview then cannot show a view no real member could ever have.
     """
-    if current_app.config.get("GUEST", False):
+    if is_guest():
         return jsonify({"error": "not found"}), 404   # belt: the mirror withholds this
     row = db.guest_code_by_id(code_id)
     if not row or row.get("status") != "approved" or not row.get("contact_slug"):
@@ -208,9 +216,21 @@ def crew():
     """Who holds a code, who is asking for one, and what guests sent in. The ◉ top-bar
     panel this replaces rode on every page; it is one page under trips now. The mirror
     withholds the prefix too (public_app._WITHHELD_PREFIXES); this 404 is the belt."""
-    if current_app.config.get("GUEST", False):
+    if is_guest():
         return jsonify({"error": "not found"}), 404
     return _no_store(make_response(render_template("crew.html")))
+
+
+def _page_reader() -> dict[str, str]:
+    """Whose board the page draws: `viewer` (TRIP_VIEWER) and `watching` (TRIP_WATCHING).
+
+    A view-only account is on no trip, so its page is drawn as Sam's, with his
+    name for the headings. Page values only: the server never reads them back.
+    """
+    key = _bound_key()
+    if db.is_viewer_key(key):
+        return {"viewer": ME_SLUG, "watching": "Sam"}
+    return {"viewer": key, "watching": ""}
 
 
 @bp.route("/")
@@ -226,7 +246,7 @@ def index():
         # Same reader key the planner gets. The landing card runs the same cost
         # model, so without it every "your share" on this page was Sam's
         # share no matter whose link was open.
-        viewer=_bound_key(),
+        **_page_reader(),
     )))
 
 
@@ -284,6 +304,49 @@ def hallmark_asset(trip_id: int, ext: str):
     return _no_store(resp)
 
 
+# The trip board's React scripts in load order, with their cache-busts. trips.html
+# writes its tags from this list and the public mirror serves exactly these files
+# (public_app.board_jsx), so the page and the mirror cannot disagree. Adding or
+# bumping one is an edit here plus a restart of both servers.
+BOARD_SCRIPTS = (
+    "/jsx/static/js/charts.jsx",
+    "/jsx/trips/frontend/static/trips-cost.jsx?v=2",
+    "/jsx/trips/frontend/static/trips-core.jsx?v=3",
+    "/jsx/trips/frontend/static/trips-nav.jsx?v=11",
+    "/jsx/trips/frontend/static/trips-transit.jsx?v=3",
+    "/jsx/trips/frontend/static/trips-money.jsx?v=4",
+    "/jsx/trips/frontend/static/trips-daymap.jsx?v=1",
+    "/jsx/trips/frontend/static/trips-flights.jsx?v=3",
+    "/jsx/trips/frontend/static/trips-tickets.jsx?v=6",
+    "/jsx/trips/frontend/static/trips-housing.jsx?v=5",
+    "/jsx/trips/frontend/static/trips-crew.jsx?v=4",
+    "/jsx/trips/frontend/static/trips-context.jsx?v=3",
+    "/jsx/trips/frontend/static/trips-board.jsx?v=9",
+    "/jsx/trips/frontend/static/trips-briefing.jsx?v=7",
+    "/jsx/trips/frontend/static/trips-editors.jsx?v=1",
+    "/jsx/trips/frontend/static/trips-selfcheck.jsx?v=2",
+    "/jsx/trips/frontend/static/trips.jsx?v=1",
+)
+
+
+def _viewer_nudge() -> tuple[str, int]:
+    """The pinned reader's PreCheck answer and how many account answers they owe.
+
+    The board times that reader's security line off the first and toasts the
+    second. Sam (pinned to nobody, or to himself through his own mirror code
+    or a self-preview) owes no forms, the same rule as public_gate._next_for, so
+    he gets ("", 0) and keeps PreCheck, as does a view-only account. Owed counts
+    unanswered questions on sent forms plus one for every form never sent.
+    """
+    key = _bound_key()
+    if not key or key == ME_SLUG or db.is_viewer_key(key):
+        return "", 0
+    st = prefs_state(key)
+    travel = (db.prefs_for_refs([key]).get(key, {}).get("travel") or {}).get("prefs") or {}
+    pre = travel.get("precheck", "")
+    return (pre if pre in ("yes", "no") else ""), st["owed_count"] + sum(not f["done"] for f in st["forms"])
+
+
 @bp.route("/<int:trip_id>")
 def planner(trip_id: int):
     # The planner, scoped to one trip. The id is injected into the document so
@@ -303,11 +366,13 @@ def planner(trip_id: int):
         # board puts that person's own flights first. Installed as a callable by
         # the public mirror, because the answer is per-request; Hub never sets it
         # and the board falls back to owner-first exactly as before.
-        viewer=_bound_key(),
+        **_page_reader(),
+        nudge=_viewer_nudge(),
         # The hallmark module's slug, or "" — which is how the tag is withheld from
         # a reader the page is kept from, rather than served and then hidden.
         # Doubles as the cache-buster, so two trips never share a cached module.
         hallmark=(_hallmark_for(trip_id) or {}).get("slug", ""),
+        board_scripts=BOARD_SCRIPTS,
     )))
 
 
@@ -410,33 +475,34 @@ _food_ready = False
 # not `import *`, because that drops the underscore names tests and other
 # sections hold onto (e.g. trips_api.prefs_state, trips_api._code_root).
 from .api_trips import (  # noqa: E402,F401
-    _hide_home_addresses, _redact_for_guest, _redact_notes, _scoped,
+    _create_trip, _hide_home_addresses, _redact_for_guest, _redact_notes, _scoped,
     api_create_trip, api_delete_trip, api_get_trip, api_list_trips,
-    api_trips_summary, api_update_trip,
+    api_trips_summary, api_update_trip, push_trip_effects,
 )
 from .api_items import (  # noqa: E402,F401
     _add_fare_candidates, _as_item, _code_root, _fare_note, _fare_search_error,
-    _seed_departures,
+    _run_fare_search, _seed_departures,
     api_add_activity, api_add_expense, api_add_flight, api_add_grocery,
     api_add_housing, api_add_transport, api_delete_activity, api_delete_expense,
     api_delete_flight, api_delete_grocery, api_delete_housing,
     api_delete_transport, api_search_fares, api_update_activity,
     api_update_expense, api_update_flight, api_update_grocery,
     api_update_housing, api_update_transport, api_upsert_opinion,
-    _FARE_KEEP, _FARE_TIMEOUT,
+    push_activity_effects, _FARE_KEEP, _FARE_TIMEOUT,
 )
 from .api_packing import (  # noqa: E402,F401
     packing_rank,
-    api_packing, api_packing_reset, api_packing_tick,
     _PACKING_CATEGORIES, _PACKING_OPTIONAL, _PACKING_ORDER,
+    _as_id, _bad, _crew_body, _host_item, _host_list, _host_only, _host_payload, _item_out, _list_out, _need_checklists, _not_optional, _optional_list, _packing_owner, _stop, api_crew_import, api_crew_item_add, api_crew_item_delete, api_crew_item_edit, api_crew_list_add, api_crew_list_delete, api_crew_list_rename, api_crew_optional, api_crew_optional_carry, api_crew_packing, api_crew_reset, api_reader_carry, api_reader_tick_put, api_reader_ticks,
 )
 # Task 4: access, prefs, account, places, discover, transit. Each also carries
 # the plain stdlib names this file no longer imports directly (json, shutil,
 # subprocess, os, urllib, time, ZoneInfo, request) — the manifest (Rule 4)
 # still expects `trips.api.<name>` to resolve for every pre-split name.
 from .api_access import (  # noqa: E402,F401
-    api_add_member, api_clear_gate_freeze, api_delete_member, api_deny_guest_code,
+    api_add_member, api_clear_gate_freeze, api_create_viewer, api_delete_member, api_deny_guest_code,
     api_guest_codes, api_patch_guest_code, api_roster, api_share_url, api_update_member,
+    _ts, _run, _status_json, _parse_state, share_state, _outside_check, api_share_toggle, _toggle,
     json, request, shutil, subprocess,
 )
 from .api_prefs import (  # noqa: E402,F401
@@ -449,6 +515,10 @@ from .api_prefs import (  # noqa: E402,F401
 from .api_intake import (  # noqa: E402,F401
     api_approve_intake, api_intakes, api_reject_intake, api_submit_intake,
     _cross_site, _guard, intake_page, start_research,
+)
+from .api_briefing import api_trip_briefing  # noqa: E402,F401
+from .api_live import (  # noqa: E402,F401
+    _cached, _get, _row_day, _stamp, api_trip_live, flight_live, security_live,
 )
 from .api_account import (  # noqa: E402,F401
     _bound_key, _card_unlocked, _outlier_grid_tags, _outlier_row, _outliers, _submit_ref,
@@ -471,8 +541,17 @@ from .api_transit import (  # noqa: E402,F401
     _build_itineraries, _decode_polyline, _drops_token_hop, _leg_pt, _line_color,
     _local_min, _stop_name, _transit_leg, _transit_point, _transit_query,
     _transit_staleness, _feed_end, _ended_feeds,
+    _line_name, _airtrain_wait, _near_jfk, _motis_plan, _shift, _via_airtrain,
     api_transit,
     _BUS_COLOR, _MOTIS_URL, _RIDE_TZ, _SUBWAY_COLORS, _TOKEN_HOP_MODES, _TOKEN_HOP_S,
     _TRANSIT_MODES,
     os, urllib, ZoneInfo,
+)
+from .api_research import (  # noqa: E402,F401
+    _account_left, _left_cached, _plan, _ribbon_steps, _scan_args, _scan_job,
+    _sweep_stale, _body, _day_args, _viewer_today, _price, _months_between, _summary,
+    api_get_scan, api_research_quote, api_start_scan,
+    api_delete_route, api_get_route, api_list_routes, api_price_day, api_route_trip,
+    research_page,
+    _FS, _JOB_DEADLINE, _SCAN_LOCK,
 )

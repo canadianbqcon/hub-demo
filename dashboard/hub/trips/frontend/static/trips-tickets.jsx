@@ -268,9 +268,10 @@ const { stampMins, picked, fitsParty, legsOf, flightLegs, dayShort, stampShort,
         { c: cl(pk), w: `Keys — ${rowBrand(car)}`, hit: 1 },
         { c: cl(door), w: `Drive${where} · ~${fromLot} min` },
       ];
-      note = `You are the ride. Pickup is booked for ${clockOf(cl(pk))} and you clear bags around ${clockOf(cl(curb))}`
-        + (gap >= LOT_MIN ? `, which leaves ${dur(gap)} for the shuttle and the counter. ` : ` — tight against the ${LOT_MIN} min the shuttle and counter take. `)
-        + (driver ? `${driver.split(",")[0]} is the name on the booking, so that licence has to be at the desk. ` : "");
+      // labels, not sentences: the figures are the answer (steps above carry the clocks)
+      note = `${window.TripCost.say("You are", "Sam is")} the ride · pickup ${clockOf(cl(pk))} · bags ${clockOf(cl(curb))} · `
+        + (gap >= LOT_MIN ? `${dur(gap)} slack` : `tight vs ${LOT_MIN} min shuttle and counter`)
+        + (driver ? ` · licence: ${driver.split(",")[0]}` : "");
     } else if (gap > PICKUP_SLACK) {
       // You land hours before the car is collected, and it is not your ride - so
       // the pickup is not a step in YOUR day and no longer appears on this
@@ -335,18 +336,18 @@ const { stampMins, picked, fitsParty, legsOf, flightLegs, dayShort, stampShort,
         { c: cl(curb), w: `Bags, then your own ride${where}` },
         { c: cl(door), w: `At the place · ~${fromPort} min`, hit: 1 },
       ];
-      note = `The car was collected at ${clockOf(cl(pk))} and is at the house — you are ${dur(-gap)} behind it. `
+      note = `The car was collected at ${clockOf(cl(pk))} and is at the house — ${window.TripCost.say("you are", "Sam is")} ${dur(-gap)} behind it. `
         + `This leg is your own${where ? ` Uber${where}` : " Uber"}, or somebody drives back out for you.`;
       opts = groundOptions(t, dateISO, stay);
     }
 
-    if (note) note += " ";
+    if (note) note += " · ";
     if (door == null) { tone = tone || "warn"; pill = pill || `${dur(gap)} to kill`; }
-    else if (door < sc.in) { tone = "warn"; pill = `${dur(sc.in - door)} early`; note += `You reach the door ${dur(sc.in - door)} before check-in opens at ${clockOf(cl(sc.in))} — that is a lunch, not a wait, but the bags have to go somewhere.`; }
-    else if (cl(door) <= 20 * 60) { tone = "good"; pill = "lands well"; note += "Straight in, evening intact."; }
-    else if (cl(door) < 24 * 60) { tone = "warn"; pill = "night gone"; note += `In at ${clockOf(cl(door))}. Bed, not dinner.`; }
-    else { tone = "bad"; pill = "after midnight"; note += `In around ${clockOf(cl(door))}. Check the host allows a late self check-in.`; }
-    return { title: "Your arrival", who: `${stampShort(f.departure_time)} · ${f.airline || ""}`.trim(),
+    else if (door < sc.in) { tone = "warn"; pill = `${dur(sc.in - door)} early`; note += `${dur(sc.in - door)} before check-in at ${clockOf(cl(sc.in))}`; }
+    else if (cl(door) <= 20 * 60) { tone = "good"; pill = "lands well"; note += "straight in"; }
+    else if (cl(door) < 24 * 60) { tone = "warn"; pill = "night gone"; note += `in at ${clockOf(cl(door))}`; }
+    else { tone = "bad"; pill = "after midnight"; note += `in around ${clockOf(cl(door))} · confirm late check-in`; }
+    return { title: window.TripCost.say("your arrival", "Sam's arrival"), who: `${stampShort(f.departure_time)} · ${f.airline || ""}`.trim(),
       steps, tone, pill, note: note.trim(), opts };
   }
 
@@ -387,8 +388,8 @@ const { stampMins, picked, fitsParty, legsOf, flightLegs, dayShort, stampShort,
     else if (atPort < 2 * 60) { tone = "warn"; pill = `tight at ${port || "the airport"}`; note = `Only ${dur(atPort)} between handing the car back and takeoff — bag drop and security eat most of that.`; }
     else { tone = "good"; pill = `${dur(spare)} spare`; note = `${dur(spare)} of a real last day after checkout${back != null ? `, then ${dur(atPort)} at ${port || "the airport"} once the car is returned.` : `.`}`; }
     if (back != null) note = `The car is due back at ${clockOf(cl(back))}, and that is what sets this morning — not the ${clockOf(cl(dep))} flight. ${note}`;
-    else if (car) note = `You are not on the ${rowBrand(car)} return, so this is your own ride to ${port || "the airport"}. ${note}`;
-    return { title: "Your departure", who: `${stampShort(f.departure_time)} · ${f.airline || ""}`.trim(),
+    else if (car) note = `${window.TripCost.say("You are", "Sam is")} not on the ${rowBrand(car)} return, so this is ${window.TripCost.say("your", "his")} own ride to ${port || "the airport"}. ${note}`;
+    return { title: window.TripCost.say("your departure", "Sam's departure"), who: `${stampShort(f.departure_time)} · ${f.airline || ""}`.trim(),
       steps, tone, pill, note, opts: [] };
   }
 
@@ -479,7 +480,7 @@ const { stampMins, picked, fitsParty, legsOf, flightLegs, dayShort, stampShort,
           r.pill ? `<span class="tlpill tlpill-${r.tone}">${esc(r.pill)}</span>` : ""}</span></div>
       <ul class="hub-steplist">${r.steps.map((s) => `<li${s.hit ? ' class="is-hit"' : ""}>
         <span class="hub-steplist-clock">${esc(clockOf(s.c))}</span><span class="hub-steplist-bar"></span><span class="hub-steplist-what">${esc(s.w)}</span></li>`).join("")}</ul>
-      <div class="hub-note${r.tone === "bad" ? " is-warn" : ""}">${esc(r.note)}</div>${
+      <div class="hub-note${r.tone === "bad" ? " is-warn" : ""}">${r.noteHTML || esc(r.note)}</div>${
       (r.opts?.length) ? `<div class="tlopts">${r.opts.map((x) =>
         ctxLink(x.description || x.type, x.url || "", rowCost(x) ? money(rowCost(x)) : "")
       ).join("")}</div>` : ""}
@@ -525,19 +526,21 @@ const { stampMins, picked, fitsParty, legsOf, flightLegs, dayShort, stampShort,
     const durOf = (m) => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}m`;
     return runs.map((s) => {
       const q = s.query || {}, res = s.results || [], errs = s.errors || [];
+      // fare only differs from all-in when a budget carrier adds bags; otherwise the column repeats it
+      const showFare = res.some((r) => r.effective !== r.price);
       const dates = [q.depart, q.ret].filter(Boolean).map(dayShort).join(" – ");
       return `<div class="hub-section-head lgroup-head lgroup-sub"><span class="hub-section-head-t lgroup-l">flight research · ${esc(`${q.origin || ""} → ${q.dest || ""}`)}</span>
         <span class="hub-section-head-sum lgroup-sum">${esc(dates)}${q.ret ? " round trip" : " one way"} · searched ${esc(new Date(s.searched_at.replace(" ", "T") + "Z").toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</span></div>
-        <table class="hub-table ltable"><thead><tr><th>airline</th><th>times</th><th>stops</th><th class="hub-num">duration</th><th class="hub-num">fare</th><th class="hub-num">all-in</th><th>points</th></tr></thead><tbody>${
+        <table class="hub-table ltable"><thead><tr><th>airline</th><th>times</th><th>stops</th><th class="hub-num">duration</th>${showFare ? `<th class="hub-num">fare</th>` : ""}<th class="hub-num">all-in</th><th>points</th></tr></thead><tbody>${
           res.map((r) => {
             const o = r.outbound || {}, p = r.points;
             return `<tr><td>${esc((r.airlines || []).join(", "))}<span class="lsub">${esc(r.route || "")}</span></td>
               <td style="white-space:nowrap">${esc(`${o.depart || ""} → ${o.arrive || ""}`)}</td>
               <td>${o.stops ? esc(`${o.stops} via ${(o.via || []).join("/")}`) : "nonstop"}</td>
               <td class="hub-num">${o.duration_min ? durOf(o.duration_min) : ""}</td>
-              <td class="hub-num">${money(r.price)}</td>
+              ${showFare ? `<td class="hub-num">${money(r.price)}</td>` : ""}
               <td class="hub-num">${money(r.effective)}${r.ulcc ? ` <span class="hub-text-warn lwarn">+bag</span>` : ""}</td>
-              <td>${!p ? `<span class="bsrc">no partner</span>` : p.check ? `<span class="hub-text-good">${esc(p.programs.join("/"))}</span>` : esc(p.programs.join("/"))}</td></tr>`;
+              <td>${!p ? `<span class="hub-text-faint" title="no transfer partner">—</span>` : p.check ? `<span class="hub-text-good">${p.programs.map(esc).join("/<wbr>")}</span>` : p.programs.map(esc).join("/<wbr>")}</td></tr>`;
           }).join("")}</tbody></table>${errs.length ? `<div class="hub-note is-warn">${esc(errs.join("; "))}</div>` : ""}`;
     }).join("");
   }

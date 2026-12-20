@@ -310,7 +310,7 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
               // hover on the phone this actually gets read on
               a.d ? `<span class="hub-col-list-sub">${esc(a.d)}</span>` : ""}</li>`).join("")}</ul>
           </div>`).join("")}</div>`
-          : `<div class="hub-pending">the listing's amenity list hasn't been read into this row yet — nothing here means unread, not absent</div>`;
+          : `<div class="hub-pending">amenities not read yet</div>`;
     const amSum = nAms ? `${nAms} things, in ${groups.length} group${groups.length === 1 ? "" : "s"}` : "";
     // Both halves need a way back to the form: taking the comparison table away
     // took away the row you clicked to reach it, and on a hotel the front desk
@@ -672,7 +672,16 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
     if (!rows.length) return `${headHTML}<div class="hub-section-empty">${esc(g.empty || (g.kind === "flights" ? "no fares on the table yet — search or add one" : "none yet"))}</div>`;
 
     const ctx = g.ctx ? g.ctx(rows) : null;
-    const ths = cols.map((c, i) => {
+    // The stay-page "what it beat" table (housing columns, flags, no "what it
+    // buys"): nine columns in a ~620px pane wrapped names to four lines and
+    // clipped the flag chips (2026-12-12 marks #9). Its flags sit under the stay
+    // name instead of in a column, and a number column that reads "—" on every
+    // row is left off. Sorting still keys by the full column index.
+    const slim = shape === "housing" && g.tags && !g.buys;
+    const shown = cols.map((c, i) => i).filter((i) => !slim || !cols[i].num || view.some((r) => cols[i].v(r) !== "—"));
+    const whyCol = g.buys || (g.tags && !slim);
+    const ths = shown.map((i) => {
+      const c = cols[i];
       const on = sort && sort.col === i;
       // A dim ↕ on every sortable header is the affordance the table never had.
       // It resolves to the live direction once that column is the sort.
@@ -685,7 +694,7 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
       // same question about a row, and as separate columns neither fitted: nine
       // columns in a 985px panel squeezed the badges to one-per-line and starved
       // the stay name down to a six-line wrap.
-      + (g.buys || g.tags ? `<th class="lwhy-h${g.buys ? " lwhy-wide" : ""}">${g.buys ? "what it buys" : "flags"}</th>` : "")
+      + (whyCol ? `<th class="lwhy-h${g.buys ? " lwhy-wide" : ""}">${g.buys ? "what it buys" : "flags"}</th>` : "")
       + `<th class="lstatus-h">status</th><th class="llink-h"></th>`;
 
     // The option this decision is currently resting on gets marked, so the row you
@@ -697,10 +706,11 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
       const cls = [isCommitted(r) ? "is-booked" : "", isDead(r) ? "is-dead" : "",
         (pickRow && r === pickRow) ? "is-pick" : "",
         id === state.selId ? "selected" : ""].filter(Boolean).join(" ");
-      const tds = cols.map((c) => `<td class="${c.num ? "hub-num" : ""}">${c.v(r)}</td>`).join("");
+      const tds = shown.map((i) => `<td class="${cols[i].num ? "hub-num" : ""}">${cols[i].v(r)}${
+        slim && i === 0 ? tagsHTML(g.tags(r, ctx)) : ""}</td>`).join("");
       const href = g.link ? g.link(r) : "";
       return `<tr class="lrow ${cls}" data-id="${esc(id)}"${g.pickKey ? ` data-pickkey="${esc(g.pickKey)}"` : ""}>${tds}
-        ${g.buys || g.tags ? `<td class="lwhy${g.buys ? " lwhy-wide" : ""}">${
+        ${whyCol ? `<td class="lwhy${g.buys ? " lwhy-wide" : ""}">${
           g.buys?.(r, ctx) ? `<span class="lwhy-t">${esc(g.buys(r, ctx))}</span>` : ""}${
           g.tags ? tagsHTML(g.tags(r, ctx)) : ""}</td>` : ""}
         <td class="lstatus"><span class="hub-dot" style="--dot-color: var(${logiPipVar(r)})">${esc(r.status || "—")}</span></td>
@@ -714,9 +724,17 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
     // its columns to its own contents - so "leaving" and "coming back" came out
     // on two different grids sitting one above the other. Flights always have
     // the same seven columns, so pin them and the groups read as one board.
-    const w = LOGI_W[shape];
+    let w = LOGI_W[shape];
+    if (slim && w) {
+      // number columns 13% each ("$480.00" plus the lane's inset), status keeps
+      // its 17%, the link and delete pair sits side by side in 14% (two 28px
+      // circles, a 4px gap and the 20px row inset), and the stay name with its
+      // flags takes the rest
+      const rest = [...shown.slice(1).map(() => "13%"), w[cols.length + 1], "14%"];
+      w = [`${100 - rest.reduce((a, x) => a + parseFloat(x), 0)}%`, ...rest];
+    }
     const cg = w ? `<colgroup>${w.map((x) => `<col style="width:${x}">`).join("")}</colgroup>` : "";
-    return `${headHTML}<table class="hub-table ltable${w ? " ltable-fixed" : ""}">${cg}<thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
+    return `${headHTML}<table class="hub-table ltable${w ? " ltable-fixed" : ""}${slim ? " ltable-slim" : ""}">${cg}<thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
   }
   // Column widths for the boards whose groups have to line up with each other, or
   // whose last columns were being starved off the edge as leftovers. Measured
@@ -807,14 +825,22 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
   // board now, so they open /trips/preferences instead - same page the guest
   // gets, carrying the member key for the unpinned case. The Google forms still
   // exist and still sync; they are just no longer the way in.
+  // A card of its own in the rail, the same block shape as rhythm and flags above
+  // it (fbody > fbody-main > div takes the rail's card style), one fact row per
+  // form: which form, when it was answered, and a chevron because the row opens it.
+  // Mark 2026-12-15 144817 #2: the old bare "✓ travel →" chips sat outside every
+  // card with no label and read as "?".
   function crewForms(f) {
     if (!f?.forms) return "";
     const q = f.ref ? `?ref=${encodeURIComponent(f.ref)}` : "";
-    return `<div class="cforms">${f.forms.map((x) => `
-      <a class="cform${x.done ? " done" : ""}" href="/trips/preferences${q}"
-         title="${x.done ? `answered ${esc(x.submitted_at.slice(0, 10))} — open to change it`
-                         : "not answered yet"}">
-        <span class="cform-pip" aria-hidden="true">${x.done ? "✓" : "•"}</span>${esc(x.kind)} →</a>`).join("")}</div>`;
+    const rows = f.forms.map((x) => `
+      <a class="hub-card-fact cfact fform${x.done ? " done" : ""}" href="/trips/preferences${q}"
+         title="${x.done ? "open to change the answers" : "open to answer"}">
+        <span class="hub-card-fact-k cfact-k">${esc(x.kind)} prefs</span>
+        <span class="hub-card-fact-v cfact-v">${x.done ? `answered ${esc(dayShort((x.submitted_at || "").slice(0, 10)))}` : "not answered"}<span class="fform-go" aria-hidden="true">›</span></span></a>`).join("");
+    return `<div class="hub-detail-body fbody"><div class="hub-detail-body-main fbody-main"><div>
+      <div class="hub-block-label fblk-l">preference forms</div>
+      <div class="hub-card-facts ccard-facts fforms">${rows}</div></div></div></div>`;
   }
 
   function memberForms(mid) {
@@ -887,7 +913,7 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
   function rosterPicker() {
     const m = $("modal");
     setHTML(m, `<div class="hub-modal-title">add from roster</div><div class="ctx-sub">loading…</div>`);
-    $("modalScrim").hidden = false;
+    hubCloseMirror.abort($("modalScrim")); $("modalScrim").hidden = false;   // turns a closing modal back around
     $("modalScrim").onclick = (e) => { if (e.target === $("modalScrim")) closeModal(); };
     return API.get(`/trips/roster?exclude=${state.trip.id}`).then(rosterList, (e) => {
       setHTML(m, `<div class="hub-modal-title">add from roster</div><div class="ctx-sub">could not load roster — ${esc(errMsg(e))}</div>

@@ -12,80 +12,100 @@ body {
 .gaming-body::-webkit-scrollbar { width: 6px; }
 .gaming-body::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: var(--r-pill); }
 .gaming-body::-webkit-scrollbar-track { background: transparent; }
-[data-theme="liquid"] .gaming-body { padding: var(--s-2) 18px var(--s-6); }
+[data-theme="liquid"] .gaming-body { padding: var(--s-2) var(--s-4) var(--dock-clear, var(--s-6)); }   /* last row clears the floating status strip (liquid.css sets --dock-clear above 640px) */
 /* Liquid paints its wallpaper behind the page; an opaque shell or body fill hides it. */
 [data-theme="liquid"] .gaming-shell, [data-theme="liquid"] .gaming-body, [data-theme="liquid"] body { background: transparent; }
 
 /* per-game tint sets: League is Rift, CS2 is orange over steel */
 .g-league { --ga: #00d0e2; --gh1: 0 208 226; --gh3: 59 88 118; --gon: #031a1d; --gfill: 19 25 31; }
-.g-tft { --ga: #f8b33f; --gh1: 248 179 63; --gh3: 70 60 110; --gon: #2a1a00; --gfill: 24 22 34; }
+/* one colour per game (spec liquid-cards-everywhere): --gh1/--gh3 are each game page's own (tft.css, clash.css, idleslayer.css); the accents --ga stay */
+.g-tft { --ga: #f8b33f; --gh1: 138 104 220; --gh3: 46 70 140; --gon: #2a1a00; --gfill: 24 22 34; }
 .g-cs2 { --ga: #f0a53a; --gh1: 240 165 58; --gh3: 62 78 94; --gon: #261500; --gfill: 24 27 32; }
-.g-clash { --ga: #f2c230; --gh1: 80 130 210; --gh3: 52 92 160; --gon: #2a1d00; --gfill: 22 28 40; }
-.g-idleslayer { --ga: #e0a458; --gh1: 224 164 88; --gh3: 96 52 62; --gon: #2a1500; --gfill: 30 22 26; }
+.g-clash { --ga: #f2c230; --gh1: 245 194 66; --gh3: 52 72 128; --gon: #2a1d00; --gfill: 22 28 40; }
+.g-idleslayer { --ga: #e0a458; --gh1: 150 120 230; --gh3: 60 50 110; --gon: #2a1500; --gfill: 30 22 26; }
+[data-surface="light"] .g-clash { --gh1: 138 101 0; }   /* Clash glass tint on light: deep gold, on every Clash page and the /gaming card (moved from clash.css) */
+.g-chess { --ga: #81b64c; --gh1: 129 182 76; --gh3: 60 56 52; --gon: #142008; --gfill: 26 25 23; }
 .g-other { --ga: var(--accent); --gh1: 150 150 160; --gh3: 70 70 85; --gon: #fff; --gfill: 28 28 34; }
+/* Clash pages only (the .gx.g-clash page wrapper, its slabs, the tab bar); /gaming's own clash slab and band are untouched.
+   Here, not in clash.css, because every Clash page loads gaming.css and only the village and Layouts load clash.css. */
+[data-surface="dark"] :is(.gx.g-clash, .gx.g-clash .g-clash, .cxn.g-clash) { --fg: #eef2f6; --fg-dim: rgb(238 242 246 / .74); --fg-faint: rgb(238 242 246 / .56); }
+/* light: slabs are white glass, so gold text takes a deeper ink (#f5c242 on white is 1.6:1); always-dark grounds (village band, art badges) keep the bright gold */
+[data-surface="light"] :is(.gx.g-clash, .gx.g-clash .g-clash, .cxn.g-clash) { --ga: #8a6500; --gon: #fff; --gfill: 255 255 255; }   /* slab tint hue (--gh1) stays each page's own */
+[data-surface="light"] .g-clash :is(.cx-band, .cx-badge) { --ga: #f5c242; --gh1: 245 194 66; }
 
-.gx { display: flex; flex-direction: column; gap: 12px; font-family: var(--font); color: var(--fg); font-variant-numeric: tabular-nums; }
+.gx { display: flex; flex-direction: column; gap: var(--s-3); font-family: var(--font); color: var(--fg); font-variant-numeric: tabular-nums; }
 .gx p, .gx h1, .gx h2 { margin: 0; }
 .gx a { color: inherit; text-decoration: none; }
 .gx .k { font-size: var(--fs-footnote); color: var(--fg-dim); font-weight: 500; }
 .gx .b { font-weight: 600; }
-.gx-page { padding: 4px 4px 2px; }
+.gx-page { padding: var(--s-1) var(--s-1) var(--s-0-5); }
 .gx-page h1 { font: 700 var(--fs-large-title)/1.1 var(--font); letter-spacing: -.02em; }
-.gx-page p { color: var(--fg-dim); font-size: var(--fs-footnote); margin-top: 4px; }
-.gx-err { padding: 10px 14px; border-radius: 14px; background: var(--bg-elev); color: var(--fg); font-size: var(--fs-footnote); }
+.gx-page p { color: var(--fg-dim); font-size: var(--fs-footnote); margin-top: var(--s-1); }
+.gx-err { padding: var(--s-2-5) var(--s-4); border-radius: var(--r-3, 14px); background: var(--bg-elev); color: var(--fg); font-size: var(--fs-footnote); }
 
-.gx-go { flex: none; padding: 9px 14px; border-radius: 14px; background: var(--ga); color: var(--gon) !important; font-weight: 600; font-size: var(--fs-body); text-align: center; }
+.gx-go { flex: none; padding: var(--s-2-5) var(--s-4); border-radius: var(--r-3, 14px); background: var(--ga); color: var(--gon) !important; font-weight: 600; font-size: var(--fs-body); text-align: center; }
 .gx-go b { font-weight: 400; }
 .gx-go:focus-visible, .gx-l a:focus-visible { outline: 2px solid var(--ga); outline-offset: 2px; }
-.gx-go.on-band { background: #f2f4f7; color: #14202a !important; }
-.g-cs2 .gx-go.on-band { background: #1e202f; color: #fff !important; }
+.gx a.gx-go.hub-btn { background: var(--ga); color: var(--gon) !important; height: auto; min-height: 44px; transition: filter var(--dur-fast, 120ms) ease-out, transform var(--dur-fast, 120ms) ease-out; }
+.gx-go.hub-btn:hover { filter: brightness(1.1); }
+.gx-go.hub-btn:active { transform: scale(.97); filter: brightness(.95); }
+.gx a.gx-go.hub-btn.on-band { background: #f2f4f7; color: #14202a !important; }
+.g-cs2 a.gx-go.hub-btn.on-band { background: #1e202f; color: #fff !important; }
 
 /* the village's page tabs (every /clash page) */
-.cxn { flex-direction: row; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.cxn a { padding: 8px 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg-elev); font-weight: 600; font-size: var(--fs-footnote); }
-.cxn a.sel { background: var(--ga); color: var(--gon); border-color: transparent; }
-.cxn a:focus-visible { outline: 2px solid var(--ga); outline-offset: 2px; }
+.cxn { margin-bottom: var(--s-3); } .cxn .hub-tab { text-decoration: none; }   /* shared hub-tabs capsule; only the gold selected thumb is Clash's */
+[data-theme] .hub-tabs.cxn .hub-tab:is(.active, .active:hover) { background: var(--ga); color: var(--gon); }
 
 /* bands */
-.gb { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 18px 24px; padding: 20px 24px; border-radius: 28px; color: #fff; box-shadow: var(--lq-slab-shade); }
+.gb { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: var(--s-5) var(--s-6); padding: var(--s-5) var(--s-6); border-radius: var(--r-6, 28px); color: #fff; box-shadow: var(--lq-slab-shade); }
 .g-league.gb { background: linear-gradient(135deg, #0a2530, #0f4350 60%, #123a4a); }
 .g-tft.gb { background: linear-gradient(135deg, #1a1830, #2d2a5a 55%, #231f45); }
 .g-cs2.gb { background: linear-gradient(90deg, #e38717 0, #e38717 30%, #7d6a58 62%, #3e4e5e); }
 .g-clash.gb { background: linear-gradient(135deg, #1d3f7a, #2f63b3 55%, #1b3568); }
 .g-idleslayer.gb { background: linear-gradient(135deg, #5a3a2a, #7a2f3c 55%, #3e2230); }
+.g-chess.gb { background: linear-gradient(135deg, #262421, #3a4a2a 55%, #2b2925); }
 .gm { display: block; width: auto; max-width: 100%; }
 .gm-league { height: 52px; }
 .gm-tft { height: 52px; }
 .gm-clash { height: 64px; filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
-.gm-cs2 { height: 64px; border-radius: 8px; }
+.gm-cs2 { height: 64px; border-radius: var(--r-2, 8px); }
+.gm-chess { height: 64px; filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
 .gm-idleslayer { height: 40px; filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
+/* one logo column, so every band title shares a left edge and bands share a height */
+.gb { grid-template-columns: 180px auto 1fr auto; min-height: 104px; }
+.gb .gm { width: 100%; height: 64px; object-fit: contain; object-position: left center; }
 .gb-id h2 { font: 700 var(--fs-title)/1.1 var(--font); }
-.gb-id p { opacity: .75; font-size: var(--fs-footnote); margin-top: 4px; }
-.gb-n { display: flex; gap: 28px; justify-content: flex-end; }
-.gb-n div { display: flex; flex-direction: column; gap: 2px; }
+.gb-id p { opacity: .75; font-size: var(--fs-footnote); margin-top: var(--s-1); }
+.gb-n { display: flex; gap: var(--s-7); justify-content: flex-end; }
+.gb-n div { display: flex; flex-direction: column; gap: var(--s-0-5); }
 .gb-n p { font-size: var(--fs-footnote); opacity: .75; }
 .gb-n b { font-size: var(--fs-title); }
-.gb-n .has-img { display: grid; grid-template-columns: auto auto; column-gap: 10px; align-items: center; }
-.gb-sp { display: flex; align-items: center; gap: 5px; font-size: var(--fs-footnote); opacity: .85; }
+.gb-n .has-img { display: grid; grid-template-columns: auto auto; column-gap: var(--s-2-5); align-items: center; }
+.gb-sp { display: flex; align-items: center; gap: var(--s-1-5); font-size: var(--fs-footnote); opacity: .85; }
 .gb-sp img { width: 26px; height: 26px; image-rendering: pixelated; filter: drop-shadow(1px 0 0 #120610) drop-shadow(-1px 0 0 #120610) drop-shadow(0 1px 0 #120610) drop-shadow(0 -1px 0 #120610); }
 .gb-n .has-img img { grid-row: 1 / 3; width: 52px; height: 52px; object-fit: contain; }
 
 /* list slabs: game-tinted; dark text in light, light text in dark */
 .gx-slab { color: var(--fg);
-  position: relative; border-radius: 26px; padding: 16px 18px; min-width: 0; box-shadow: var(--lq-slab-shade);
+  position: relative; border-radius: var(--r-5, 26px); padding: var(--s-4) var(--s-5); min-width: 0; box-shadow: var(--lq-slab-shade);
   background: linear-gradient(150deg, rgb(var(--gh1) / .20), rgb(var(--gh3) / .26) 70%), rgb(var(--gfill) / .72); }
 [data-surface="dark"] .gx-slab { --fg: #eef2f6; --fg-dim: rgb(238 242 246 / .74); --fg-faint: rgb(238 242 246 / .56); }
 /* light: the Hub card rule (liquid.css section 16) over white, washed with the game's own hues */
+[data-surface="light"] .gx-slab { --fg-faint: var(--fg-dim); }
 [data-surface="light"] .gx-slab { background: linear-gradient(150deg, rgb(var(--gh1) / .14), rgb(var(--gh3) / .18) 70%), rgb(255 255 255 / .74); }
-.gx-hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.gx-hd { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2-5); margin-bottom: var(--s-2-5); }
+.gx .gx-hd > .k:first-child { font-size: var(--fs-headline); font-weight: 600; color: var(--fg); }   /* card heading tier (DESIGN.md); the right-hand .k stays a readout */
 .gx-l { list-style: none; margin: 0; padding: 0; }
-.gx-l li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 9px 0; border-top: 1px solid rgb(var(--gh1) / .22); }
+.gx-l li { border-top: 1px solid rgb(var(--gh1) / .22); }
+.gx-l li > a { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--s-1) var(--s-2-5); min-height: 44px; padding: var(--s-2-5) var(--s-2); margin: 0 calc(-1 * var(--s-2)); border-radius: var(--r-2, 8px); }
+.gx-l li > a:hover { background: rgb(var(--gh1) / .14); }
 .gx-l li .d { grid-column: 1; color: var(--fg-dim); font-size: var(--fs-footnote); }
 .gx-l li .t { color: var(--fg-faint); font-size: var(--fs-footnote); grid-row: 1; grid-column: 2; }
-.gx-empty { padding: 8px 0; border-top: 1px solid rgb(var(--gh1) / .22); }
+.gx-empty { padding: var(--s-2) 0; border-top: 1px solid rgb(var(--gh1) / .22); }
 
 /* ---- phone. Last on purpose: source order is the win over the rules above. ---- */
 @media (max-width: 640px) {
+  .gx-l li .t { grid-row: auto; grid-column: 1; }   /* the readout drops under the title, so the description keeps the full width */
   /* the document scrolls, not the body inside a 100vh frame: on iOS 100vh outruns the
      visible screen, so the page and .gaming-body both scrolled (2026-11-11 recording) */
   /* minmax(0,1fr): with overflow visible the lone column grew to its widest child, so on /clash the
@@ -94,10 +114,11 @@ body {
   .gaming-body { padding: var(--s-4) var(--s-4) var(--s-5); overflow: visible; }
   /* side inset = the phone top bar's 12px, so the slabs line up under the Hub logo as on Home
      (mark 050058 #4 send-back: "the hub symbol not sitting properly"; the liquid rule above held 18) */
-  [data-theme="liquid"] .gaming-body { padding-inline: 12px; }
+  [data-theme="liquid"] .gaming-body { padding-inline: var(--s-3); }
   .gx-page h1 { font-size: var(--fs-title); }
-  .gb { grid-template-columns: auto 1fr; padding: 18px; }
-  .gb-n { grid-column: 1 / -1; justify-content: space-between; gap: 10px; }
+  .gb { grid-template-columns: 1fr; padding: var(--s-5); }   /* logo on its own row, title under it */
+  .gb .gm { width: auto; max-width: 60%; height: 44px; }
+  .gb-n { grid-column: 1 / -1; justify-content: space-between; gap: var(--s-2-5); }
   .gb-n b { font-size: var(--fs-subhead); }
   .gb .gx-go { grid-column: 1 / -1; }
 }

@@ -18,9 +18,10 @@ from __future__ import annotations
 
 import time
 
-from flask import current_app, jsonify, make_response, render_template, request
+from flask import current_app, jsonify, make_response, redirect, render_template, request
 
 from . import api as _api
+from . import crew_read
 from . import db
 from . import forms_intake
 from . import preferences as prefs
@@ -130,7 +131,7 @@ def api_trip_preferences(trip_id):
             # person writes about someone, not answers to a form.
             contact = {
                 "path": "", "slug": ref, "name": m.get("name", ""), "email": "",
-                "aliases": [], "summary": "", "travel_prefs": {}, "body": "",
+                "aliases": [], "summary": "", "card_read": {}, "travel_prefs": {}, "body": "",
             }
         if contact is None:
             members_without_contact.append({
@@ -142,7 +143,7 @@ def api_trip_preferences(trip_id):
             continue
         merged = _live_prefs(contact.get("travel_prefs") or {}, got.get("travel", {}), "travel")
         member_contacts.append({
-            **contact,
+            **crew_read.overlay(contact, ref),
             "member_id": m["id"],
             "travel_prefs": _denoise(merged, "travel"),
             "food_prefs": _denoise(got.get("food", {}).get("prefs") or {}, "food"),
@@ -257,6 +258,8 @@ def preferences_page():
     nobody. A guest, or Hub with "view as" running, gets their own regardless of
     what the query string says.
     """
+    if db.is_viewer_key(_api._bound_key()):  # view-only: no forms to show or save
+        return redirect("/trips/")
     ref, locked = _api._submit_ref(request.args)
     return make_response(render_template(
         "account.html",
@@ -264,7 +267,7 @@ def preferences_page():
         # The sign-out link is the mirror's; on Hub it points at a route that only
         # exists over there. It also decides whether the details section renders —
         # see the `me` note on the mirror's own copy of this route.
-        wall_mode="guest" if current_app.config.get("GUEST", False) and not _api._preview_slug()
+        wall_mode="guest" if _api.is_guest() and not _api._preview_slug()
                   else "hub",
         locked=locked,
     ))

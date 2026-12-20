@@ -61,8 +61,8 @@ const WX_URL =
    (temp, code, feels, wind) onto today's daily hi/lo/precip. Only the base five
    fields survive into a past day (briefing_snapshot persists those); the extras
    are live-only and their rows self-hide when absent. */
-// Air quality (Open-Meteo, CORS-open, Brooklyn pin) and pollen (pollen.com via the
-// Hub's own relay: it refuses browser cross-site calls). Both change slowly, so
+// Air quality (Open-Meteo, CORS-open, Brooklyn pin) and pollen (Google Pollen API's
+// Universal Pollen Index 0-5, via the Hub so the key stays server-side). Both change slowly, so
 // once per load is enough; each fails independently to null and its reading
 // self-hides.
 const AQ_URL = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=40.69&longitude=-73.99&current=us_aqi,pm2_5";

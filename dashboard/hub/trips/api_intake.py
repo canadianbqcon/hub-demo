@@ -35,6 +35,8 @@ def _guard():
     key = _api._bound_key()
     if not key:
         return None, (jsonify({"error": "nobody is signed in"}), 403)
+    if db.is_viewer_key(key):  # a view-only account asks for no changes
+        return None, (jsonify({"error": "not found"}), 404)
     return key, None
 
 

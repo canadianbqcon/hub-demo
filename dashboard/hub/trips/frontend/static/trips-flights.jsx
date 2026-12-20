@@ -286,15 +286,18 @@ const { renderFocus, readerLegGroups, routeText, dayShort, stampShort, whenCell,
   // a seat is ticketed: a booked leg wants THAT flight, not the shopping view you
   // already finished with.
   //
-  // flightradar24's /data/flights/<ident>, and the choice was made by loading
-  // every candidate and LOOKING at it (2026-08-17) rather than reasoning about
-  // what a URL probably renders:
-  //   fr24        takes the IATA ident the ticket prints (wn561) and renders the
-  //               route, the timetable, and forward-scheduled dates. Picked.
-  //   flightaware answers "Unknown Flight" for WN561, it keys on the ICAO code
-  //               (SWA561), so it would need a carrier map to work at all, and
-  //               its dated /history/<date>/<time>/<orig>/<dest> form is also
-  //               Unknown Flight for any date that hasn't happened yet.
+  // FlightAware's /live/flight/<ICAO ident>. Picked 2026-12-15 after the fr24 link
+  // opened a broken page in Sam's own browser (mark 144644 #1, "it just went
+  // to a broken page"), though fr24 rendered fine headless: what his click lands
+  // on outranks what a test browser sees. Candidates, each loaded and LOOKED at:
+  //   flightaware keys on the ICAO code: AVA569, SWA561, UAL2110 render live
+  //               status, terminals, gate and delay (all three checked
+  //               2026-12-15); the IATA form AV569 is "Unknown Flight", hence
+  //               the carrier map below. A carrier not in the map gets no track
+  //               link and callers fall back to their search link.
+  //   fr24        took the IATA ident (wn561) and was the pick 2026-08-17 to
+  //               2026-12-15. Dropped: broken page on his click, Cloudflare wall
+  //               on a plain headless one.
   //   flightstats "DATE IS OUT OF RANGE, tracking is available for flights
   //               scheduled 3 days before or after today", which is never true
   //               of a leg booked weeks out.
@@ -310,16 +313,19 @@ const { renderFocus, readerLegGroups, routeText, dayShort, stampShort, whenCell,
   // flight is this and when does it run"; as the date closes it turns into live
   // status for the exact leg.
   //
-  // Stripping the zero padding is load-bearing, not tidiness: the row this was
-  // reported on stores "WN 0561", and fr24 answers "no data available for your
-  // request" for wn0561. The carrier code must hold a letter, or a bare "561"
-  // parses as carrier 56 + flight 1 and links to a flight that doesn't exist.
-  // ponytail: fr24 sometimes serves a paywalled empty table under repeated
-  // automated hits; a single human click gets the full one. Revisit if that stops
-  // being true.
+  // Stripping the zero padding is load-bearing, not tidiness: rows store
+  // "WN 0561", and trackers answer nothing for a padded ident. The carrier code
+  // must hold a letter, or a bare "561" parses as carrier 56 + flight 1 and links
+  // to a flight that doesn't exist.
+  // ponytail: a literal IATA -> ICAO table of the carriers his trips fly plus the
+  // common ones out of NYC; add a row when a new carrier shows up without a link.
+  const ICAO = { AA: "AAL", AC: "ACA", AF: "AFR", AM: "AMX", AS: "ASA", AV: "AVA",
+    B6: "JBU", BA: "BAW", CM: "CMP", DL: "DAL", F9: "FFT", HA: "HAL", KL: "KLM",
+    LH: "DLH", NK: "NKS", UA: "UAL", WN: "SWA" };
   function flightTrackLink(f) {
     const m = /^\s*([a-z]\d|\d[a-z]|[a-z]{2})\s*0*(\d{1,4})\s*$/i.exec(f.flight_num || "");
-    return m ? `https://www.flightradar24.com/data/flights/${(m[1] + m[2]).toLowerCase()}` : "";
+    const icao = m && ICAO[m[1].toUpperCase()];
+    return icao ? `https://www.flightaware.com/live/flight/${icao}${m[2]}` : "";
   }
   // Car rows DO have a url column, but a row added without one rendered no link
   // at all, so the same escape hatch as flights: the dated board for the airport

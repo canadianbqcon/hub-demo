@@ -53,15 +53,9 @@ window.NewsUI = window.NewsUI || {};
   );
 
   function CoverageBar({ buckets }) {
-    const total = (buckets.L || 0) + (buckets.C || 0) + (buckets.R || 0);
     return (
-      <div className="coverage-bar" role="img" aria-label={`${total} outlet${total === 1 ? "" : "s"} by lean`}>
-        {[["L", "k-L"], ["C", "k-C"], ["R", "k-R"]].map(([key, cls]) => {
-          const count = buckets[key] || 0;
-          if (!count) return null; // absent, never a zero-width segment
-          return <span key={key} className={`coverage-seg ${cls}`} style={{ flex: String(count) }} />;
-        })}
-      </div>
+      <window.HubCharts.ShareStrip className="news-lean-strip" parts={[["L", "left"], ["C", "center"], ["R", "right"]].map(([key, label]) => (
+        { label: `${label} outlets`, value: buckets[key] || 0, tone: `lean-${key.toLowerCase()}` }))} />
     );
   }
 
@@ -81,7 +75,6 @@ window.NewsUI = window.NewsUI || {};
           <BucketRow label="right" count={buckets.R || 0} />
           {c.primary?.length ? <span className="coverage-prim">{`+ primary: ${c.primary.join(", ")}`}</span> : null}
         </div>
-        {c.gap ? <p className="coverage-gap">{c.gap}</p> : null}
         {c.names?.length ? <p className="coverage-names">{c.names.join(", ")}</p> : null}
       </div>
     );
@@ -206,7 +199,7 @@ window.NewsUI = window.NewsUI || {};
     }
     return (
       <div className="news-digest">
-        <div className="news-digest-label">claude summary · check the linked stories</div>
+        <div className="news-digest-label">claude summary</div>
         <div className="news-digest-body">{body}</div>
       </div>
     );
@@ -241,7 +234,7 @@ window.NewsUI = window.NewsUI || {};
   }
 
   function SourceRow({ s }) {
-    const metaParts = [s.section, s.lane, s.factual, s.owner, s.state_affiliation].filter(Boolean);
+    const metaParts = [s.section, s.lane !== s.lean && s.lane, s.factual, s.owner, s.state_affiliation].filter(Boolean);
     return (
       <div className="news-source-row">
         <div className="news-member-head">
@@ -260,7 +253,6 @@ window.NewsUI = window.NewsUI || {};
   function TopicRow({ t, onRemoved }) {
     return (
       <div className="news-topic-row">
-        <span className="news-topic-kind">{t.kind}</span>
         <span className="news-topic-query">{t.query}</span>
         <Toggle enabled={t.enabled} onText="on" offText="off" url={`${API}/topics/${t.id}`} />
         <button type="button" className="hub-btn hub-btn--danger"
@@ -477,7 +469,12 @@ window.NewsUI = window.NewsUI || {};
         <React.Fragment>
           <AddTopicForm key={view.gen} onAdded={loadTopics} />
           {view.rows && !view.rows.length ? <EmptyRow text="no topics" /> : null}
-          {(view.rows || []).map((t) => <TopicRow key={t.id} t={t} onRemoved={loadTopics} />)}
+          {/* one kind header per group, not a caption on every row */}
+          {Object.entries(Object.groupBy(view.rows || [], (t) => t.kind)).map(([kind, rows]) => (
+            <React.Fragment key={kind}>
+              <div className="news-topic-kind">{`${kind} · ${rows.length}`}</div>
+              {rows.map((t) => <TopicRow key={t.id} t={t} onRemoved={loadTopics} />)}
+            </React.Fragment>))}
         </React.Fragment>
       );
     }

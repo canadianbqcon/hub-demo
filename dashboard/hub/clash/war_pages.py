@@ -113,8 +113,9 @@ def _view(body, clan_tag, key, plans):
         members.append({"tag": m["tag"], "name": m["name"], "pos": m.get("mapPosition"), "th": m.get("townhallLevel"),
                         "stars": sum(a.get("stars", 0) for a in atk), "attacks_used": len(atk),
                         "attacks_left": max(0, body.get("attacksPerMember", 2) - len(atk)), "plan": plan})
-    side = lambda s: {**{k: s.get(k) for k in ("tag", "name", "stars", "destructionPercentage")},
-                      "level": s.get("clanLevel"), "badge": (s.get("badgeUrls") or {}).get("medium")}
+    def side(s):
+        return ({**{k: s.get(k) for k in ("tag", "name", "stars", "destructionPercentage")},
+                 "level": s.get("clanLevel"), "badge": (s.get("badgeUrls") or {}).get("medium")})
     return {"key": key, "state": body.get("state"), "us": side(us), "them": side(them),
             "per": body.get("attacksPerMember", 2), "size": body.get("teamSize") or len(members),
             "prep": body.get("preparationStartTime"), "start": body.get("startTime"), "end": body.get("endTime"),
@@ -153,6 +154,7 @@ def api_war():
         body, ok_at, error = coc_api.cached(c, f"/clans/{ce}/currentwar")
         out.update(ok_at=ok_at, age_secs=_age(ok_at), error=error, status=_status(body, error))
         if out["status"] == "ok":
+            assert body  # status "ok" needs a body
             us, them = _sides(body, clan)
             key = f"{us.get('tag')}:{them.get('tag')}:{body.get('preparationStartTime')}"
             out["current"] = _view(body, clan, key, _plans(c, key))

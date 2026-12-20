@@ -18,8 +18,8 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
     // them: every share came out $0.00 and the footer told a guest the money
     // self-check had failed. The blocks that deliberately vary the viewer save
     // and restore it themselves; this is the floor under them.
-    const savedViewer = window.TRIP_VIEWER;
-    window.TRIP_VIEWER = "";
+    const savedViewer = window.TRIP_VIEWER, savedWatching = window.TRIP_WATCHING;
+    window.TRIP_VIEWER = ""; window.TRIP_WATCHING = "";   // the checks match "your ..." wording
     try {
     const eq = (got, want, what) => { if (Math.abs(got - want) > 0.005) fail.push(`${what}: got ${got}, want ${want}`); };
     // ── THE SHARE CELL ──────────────────────────────────────────────────────
@@ -659,11 +659,12 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
       document.body.classList.add("guest");
       // The public COST TAB accounts for flights - it is the settle-up surface, and
       // omitting the biggest line makes every total on it wrong. What it does not
-      // carry is points: $192.77 cash + 10,500 UR at 1.25c = $324.02, plus a $400
-      // stay. The flights BOARD still hides the per-leg fare; the accounting and
-      // the booking detail are different questions.
+      // carry is points, at any value: cash only (his call 2026-12-15, "just show
+      // them cash cost"), so $192.77 for the fare plus the $400 stay. The flights
+      // BOARD still hides the per-leg fare; the accounting and the booking detail
+      // are different questions.
       const gm = TC.tripMoney(guestT, 1);
-      eq(gm.committed.cash, 724.02, "the guest cost tab has lost flights again, or is not converting their UR to dollars");
+      eq(gm.committed.cash, 592.77, "the guest cost tab has lost flights again, or is counting points as dollars");
       eq(gm.committed.ur, 0, "the guest cost tab is still printing a points figure");
       if (!gm.byCategory.filter((c) => c.key === "flights")[0]?.total.cash) fail.push("the guest cost breakdown has no flights figure — the line he reported missing");
       const gRow = Object.assign({}, urRow, { notes: "Nonstop, 5h05m, Airbus A320\nPaid CA$267.60 including the change fee" });
@@ -677,19 +678,19 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
       if (gNotes.indexOf("0142335174938") < 0) fail.push("the note strip is reading a ticket number as money");
       // An expense row can BE the flight. El Salvador files a second passenger's
       // ticket under "Flights (Sophia)", which is not what EXPENSE_COVERS matches.
-      // The public page is in dollars. A guest cannot act on "24,000 World of
-      // Hyatt", so the UR pool converts at his chosen rate and folds into
-      // cash - one currency per line, never "$0.00 + 24,000 UR".
+      // The public page is cash only. A guest cannot act on "24,000 World of
+      // Hyatt", and since 2026-12-15 the points count for nothing there (his call,
+      // "just show them cash cost"), so an award stay with no cash reads $0.
       const award = { housing: [{ id: 1, status: "booked", points_transfer: 24000 }] };
       const gAward = TC.tripMoney(award, 1);
-      eq(gAward.committed.cash, 300, "the guest cost tab is not converting an award stay to dollars at 1.25c");
+      eq(gAward.committed.cash, 0, "the guest cost tab is counting an award stay's points as dollars");
       eq(gAward.committed.ur, 0, "the guest cost tab is still printing a points figure alongside the cash");
       // A stay redeemed straight out of an existing partner balance - no fresh
       // Chase transfer, so points_transfer is null - has to fall back to
       // points_total, or it reads as a $0 stay with nothing spent at all
       // (reported 2026-08-24: the Lost Lands hotel, 36,500 World of Hyatt
       // points, vanished from the cost chart because rowUR only read
-      // points_transfer). Hub keeps the raw points; the guest mirror converts.
+      // points_transfer). Hub keeps the raw points; the guest mirror shows cash only.
       document.body.classList.remove("guest");
       const pointsOnly = { housing: [{ id: 1, status: "booked", points_total: 36500, points_program: "World of Hyatt" }] };
       const hubPointsOnly = TC.tripMoney(pointsOnly, 1);
@@ -697,7 +698,7 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
       eq(hubPointsOnly.committed.ur, 36500, "Hub dropped a points-only stay's points when there was no fresh Chase transfer");
       document.body.classList.add("guest");
       const guestPointsOnly = TC.tripMoney(pointsOnly, 1);
-      eq(guestPointsOnly.committed.cash, 456.25, "the guest cost tab is not converting a points-only stay (no points_transfer) to dollars at 1.25c");
+      eq(guestPointsOnly.committed.cash, 0, "the guest cost tab is counting a points-only stay's points as dollars");
       eq(guestPointsOnly.committed.ur, 0, "the guest cost tab is still printing raw points for a points-only stay");
     } finally { if (wasGuest) document.body.classList.add("guest"); else document.body.classList.remove("guest"); }
     // PER PERSON, ALWAYS. Four heads, a $4,000 stay, his own $500 seat. A bar
@@ -795,12 +796,15 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
     if (carHref(Object.assign({}, good, { type: "turo", url: "https://turo.com/us/en/suv-rental/united-states/den" }), win).indexOf("suv-rental") < 0) fail.push("the date test is eating a Turo listing url, which can never carry a date");
     // Falling back to nothing is worse than falling back to the homepage.
     if (carHref(Object.assign({}, noonCar, { url: "https://www.nucarrentals.com/" }), Object.assign({}, win, { airport: "" })) !== "https://www.nucarrentals.com/") fail.push("carHref drops the row's link entirely when no board can be built");
-    // The booked leg's link out. Every one of these was checked against the live
-    // page on 2026-08-17 - fr24 answers "no data available" for the zero-padded
-    // ident, so the strip is the difference between a working link and a dead one.
-    if (flightTrackLink({ flight_num: "WN 0561" }) !== "https://www.flightradar24.com/data/flights/wn561") fail.push("flightTrackLink no longer strips the zero padding fr24 rejects");
-    if (flightTrackLink({ flight_num: "UA2110" }) !== "https://www.flightradar24.com/data/flights/ua2110") fail.push("flightTrackLink no longer reads an unspaced flight number");
-    if (flightTrackLink({ flight_num: "B6 123" }) !== "https://www.flightradar24.com/data/flights/b6123") fail.push("flightTrackLink no longer handles a carrier code carrying a digit");
+    // The booked leg's link out. SWA561, UAL2110 and AVA569 were loaded on
+    // FlightAware 2026-12-15 and render live status; the IATA form is Unknown Flight.
+    if (flightTrackLink({ flight_num: "WN 0561" }) !== "https://www.flightaware.com/live/flight/SWA561") fail.push("flightTrackLink no longer strips the zero padding or maps WN to SWA");
+    if (flightTrackLink({ flight_num: "UA2110" }) !== "https://www.flightaware.com/live/flight/UAL2110") fail.push("flightTrackLink no longer reads an unspaced flight number");
+    if (flightTrackLink({ flight_num: "AV569" }) !== "https://www.flightaware.com/live/flight/AVA569") fail.push("flightTrackLink no longer maps Avianca");
+    if (flightTrackLink({ flight_num: "B6 123" }) !== "https://www.flightaware.com/live/flight/JBU123") fail.push("flightTrackLink no longer handles a carrier code carrying a digit");
+    // A carrier the map doesn't know gets no link (FlightAware would say Unknown
+    // Flight); the caller falls back to its own search link.
+    if (flightTrackLink({ flight_num: "ZZ 12" }) !== "") fail.push("flightTrackLink builds an IATA link FlightAware cannot resolve");
     // A bare number has no carrier, and "56" + "1" would link to a flight that
     // isn't this one. No link is right; the leg falls back to the route board.
     if (flightTrackLink({ flight_num: "561" }) !== "") fail.push("flightTrackLink invents a carrier for a bare flight number");
@@ -891,7 +895,7 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
     if (mg.num !== "1–5") fail.push(`the merged wide mark is not reading as a range: ${mg.num}`);
     if (markName(mg.stop) !== "DEN") fail.push(`the merged mark is not anchored on its airport: ${markName(mg.stop)}`);
     if (markName({ kind: "act", title: "Larimer Square" }) !== "Larimer Square") fail.push("markName is truncating a plain activity title");
-    } finally { window.TRIP_VIEWER = savedViewer; }
+    } finally { window.TRIP_VIEWER = savedViewer; window.TRIP_WATCHING = savedWatching; }
     if (fail.length) {
       console.error(`trips: money self-check failed —\n  ${fail.join("\n  ")}`);
       status("money self-check failed", fail[0]);

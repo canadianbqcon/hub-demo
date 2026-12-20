@@ -83,7 +83,7 @@ window.ForgeUI = window.ForgeUI || {};
     // a role tab turns every shown card to that role's shelf; its chips still switch after
     useEffect(() => { if (tab) setPicked(tab); }, [tab]);
     // a rail click under a lane heading turns this card to that lane
-    useEffect(() => { if (focus && focus.role) setPicked(focus.role); }, [focus]);
+    useEffect(() => { if (focus?.role) setPicked(focus.role); }, [focus]);
     /* Auto sets fold away once he has builds of his own on the role (mark 2026-11-10-042636 #4) */
     const [autoOpen, setAutoOpen] = useState(false);
     const [poolBusy, setPoolBusy] = useState(false);
@@ -112,7 +112,7 @@ window.ForgeUI = window.ForgeUI || {};
         .then(r => r.json().catch(() => ({})).then(j => { if (!r.ok) throw new Error(j.error || `request failed (${r.status})`); return j; }))
         .then(j => {
           // Nothing saved is still a 200: say why, as the champion page does.
-          if (!(j.saved || []).length) setErr('Nothing built. ' + ((j.outcomes || []).map(o => `${o.source === o.key ? o.source : `${o.source} ${o.key}`}: ${o.state}${o.why ? `, ${o.why}` : ''}`).join('; ') || 'no source had a build'));
+          if (!(j.saved || []).length) setErr(`Nothing built. ${(j.outcomes || []).map(o => `${o.source === o.key ? o.source : `${o.source} ${o.key}`}: ${o.state}${o.why ? `, ${o.why}` : ''}`).join('; ') || 'no source had a build'}`);
           onBuilt();
         })
         .catch(e => setErr(`Autobuild failed. ${e.message || e}`))
@@ -242,7 +242,7 @@ window.ForgeUI = window.ForgeUI || {};
     useEffect(() => {
       if (view === 'patch' && !notes) window.__FORGE.notes.then(setNotes);
       const crumb = document.querySelector('[data-slot="crumb"]');
-      if (crumb) crumb.textContent = 'forge · ' + view;
+      if (crumb) crumb.textContent = `forge · ${view}`;
     }, [view]);
     const onSection = key => {
       if (key === 'champions') { if (view !== 'champions') history.pushState(null, '', location.pathname + location.search); setView('champions'); return true; }

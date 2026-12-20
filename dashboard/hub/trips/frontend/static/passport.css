@@ -1,0 +1,139 @@
+/* hub · account passport (2026-12-12, Workbench account-passport pick "Crease where you grab" + stiff covers).
+   Styles for passport.js: paper, seals and stamps, then the booklet. Every page is --pg-h tall (the tallest page,
+   set by passport.js), so the book never changes size. Spacing on the Hub scale; type from the ticket's sizes. */
+.pp { --paper: #f4f2ec; --paper-2: #ebe8df; --ink: #15161a; --ink-dim: #5c6068; --rule: rgba(21,22,26,.16); --navy: #0c1f4d; --navy-2: #163070; --gold: #d6b25e; --gold-2: #f0d48a;
+  --guill: repeating-radial-gradient(circle at 30% 20%, rgba(29,78,216,.07) 0 1px, transparent 1px 7px), repeating-radial-gradient(circle at 80% 80%, rgba(15,118,110,.06) 0 1px, transparent 1px 9px);
+  color: var(--ink); font-family: var(--font-body, inherit); filter: drop-shadow(0 22px 40px rgba(0,0,0,.5)); }
+.pp .pp-l { display: block; font-size: var(--fs-caption); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-dim); }
+.pp .pp-photo { width: 92px; height: 116px; flex: none; display: grid; place-items: center; border-radius: var(--r-2, 8px); background: linear-gradient(160deg, #2a3140, #0f131c); color: #e8e3d2; font-family: var(--font-display); font-weight: 900; font-size: 34px; letter-spacing: -.02em; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.pp .pp-idrow { display: flex; gap: var(--s-5); align-items: flex-start; }
+.pp .pp-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3) var(--s-4); min-width: 0; flex: 1; }
+.pp .pp-f { display: flex; flex-direction: column; gap: var(--s-0-5); min-width: 0; }
+.pp .pp-f b { font-family: var(--font-display); font-size: var(--fs-headline, 17px); font-weight: 800; letter-spacing: .02em; overflow-wrap: anywhere; }
+.pp .pp-visas { display: flex; align-items: flex-end; gap: var(--s-4); margin-top: var(--s-5); padding-top: var(--s-4); border-top: 1px solid var(--rule); }
+.pp .pp-vl { align-self: center; margin-right: var(--s-1); }
+.pp .pp-seal { display: grid; grid-template-columns: 36px auto; grid-template-rows: auto auto; column-gap: var(--s-2); align-items: center; color: var(--ink); }
+.pp .pp-seal svg { width: 36px; height: 36px; grid-row: 1 / 3; color: #0f766e; }
+.pp .pp-seal.is-owe svg { color: #b42318; }
+.pp .pp-sl { font-size: var(--fs-footnote); font-weight: 700; line-height: 1.1; }
+.pp .pp-sv { white-space: nowrap; font-size: var(--fs-caption); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-dim); line-height: 1.2; }
+.pp .pp-seal.is-owe .pp-sv { color: #b42318; }
+.pp .pp-st { display: block; width: 100%; height: auto; mix-blend-mode: multiply; opacity: .9; }
+.pp .pp-cell { position: relative; }
+.pp .pp-cap { margin: var(--s-2) 0 0; display: flex; flex-direction: column; gap: var(--s-0-5); text-align: center; }
+.pp .pp-cap b { font-size: var(--fs-subhead); font-weight: 700; }
+.pp .pp-cap span { font-size: var(--fs-caption); color: var(--ink-dim); }
+.pp .pp-act { display: flex; align-items: center; justify-content: space-between; gap: var(--s-5); margin-top: var(--s-5); padding-top: var(--s-5); border-top: 1px solid var(--rule); }
+.pp .pp-say { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
+.pp .pp-say b { font-family: var(--font-display); font-size: 24px; font-weight: 800; line-height: 1.15; letter-spacing: -.01em; }
+.pp .pp-say span { font-size: var(--fs-subhead); color: var(--ink-dim); }
+.pp .pp-go { flex: none; display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 var(--s-6); border: 0; border-radius: var(--r-3, 12px); background: var(--ink); color: #fff; font: 700 var(--fs-subhead)/1 var(--font-body, inherit); white-space: nowrap; cursor: pointer; }
+.pp .pp-pno { position: absolute; bottom: var(--s-3); font-size: var(--fs-caption); font-weight: 700; color: var(--ink-dim); letter-spacing: .1em; }
+.pp .pp-emb { width: 44px; height: 44px; flex: none; }
+
+.acct-ticket-host.pp-bk { max-width: 1160px; }
+.pp-bk .pp-book { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: var(--s-1-5); perspective: 5000px; perspective-origin: 50% 50%; transition: transform .8s cubic-bezier(.45,.05,.3,1); }
+.pp-bk .pp-book::before { content: ""; position: absolute; inset: 0; border-radius: var(--r-4, 16px); background: linear-gradient(135deg, var(--navy-2), var(--navy) 60%); box-shadow: inset 0 1px 0 rgba(255,255,255,.14); transition: opacity .5s; }
+.pp-bk .pp-book.is-one { grid-template-columns: 1fr; }
+.pp-bk .pp-book.is-clip { overflow: hidden; border-radius: var(--r-4, 16px); }
+.pp-bk .pp-leaf { position: relative; height: var(--pg-h, auto); min-width: 0; background-color: var(--paper); background-image: var(--guill); cursor: pointer; }
+.pp-bk .pp-left { border-radius: var(--r-3, 12px) 0 0 var(--r-3, 12px); box-shadow: inset -14px 0 18px -14px rgba(0,0,0,.35); }
+.pp-bk .pp-right { border-radius: 0 var(--r-3, 12px) var(--r-3, 12px) 0; box-shadow: inset 14px 0 18px -14px rgba(0,0,0,.35); }
+.pp-bk .pp-one { border-radius: var(--r-3, 12px); }
+.pp-bk .pp-blank { background-image: none; background-color: var(--paper-2); cursor: default; }
+.pp-bk .pp-none { background: none; box-shadow: none; cursor: default; }
+.pp-bk .pp-measure { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
+.pp-bk .pp-measure .pp-leaf { height: auto; }
+.pp-bk .pp-measure .pp-pg { height: auto; }
+
+/* the pages */
+.pp-bk .pp-pg { position: relative; display: flex; flex-direction: column; gap: var(--s-4); height: 100%; padding: var(--s-6) var(--s-6) var(--s-7); box-sizing: border-box; }
+.pp-bk .pp-pghead { display: flex; justify-content: space-between; gap: var(--s-3); padding-bottom: var(--s-2); border-bottom: 1px solid var(--rule); font-size: var(--fs-caption); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-dim); }
+.pp-bk .pp-pno { left: 50%; right: auto; transform: translateX(-50%); }
+.pp-bk .pp-visas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); margin-top: 0; padding-top: var(--s-4); }
+.pp-bk .pp-act { margin-top: auto; padding-top: var(--s-4); }
+.pp-bk .pp-say b { font-size: 21px; }
+.pp-bk .pp-trait h2 { margin: var(--s-1) 0 0; font-family: var(--font-display); font-size: 34px; font-weight: 900; letter-spacing: -.02em; line-height: 1; }
+.pp-bk .pp-trait p { margin: var(--s-2) 0 0; font-size: var(--fs-subhead); line-height: 1.35; color: var(--ink-dim); }
+.pp-bk .pp-meters { display: grid; gap: var(--s-2); padding-top: var(--s-3); border-top: 1px solid var(--rule); }
+.pp-bk .pp-m { display: grid; grid-template-columns: 104px 1fr 104px; align-items: baseline; gap: var(--s-3); font-size: var(--fs-footnote); }
+.pp-bk .pp-ml { font-weight: 700; }
+.pp-bk .pp-mv { text-align: right; font-weight: 600; color: var(--ink-dim); }
+.pp-bk .pp-mt { display: flex; gap: var(--s-1); align-self: center; }
+.pp-bk .pp-mt i { flex: 1; height: 8px; border-radius: var(--r-1, 4px); background: rgba(21,22,26,.1); }
+.pp-bk .pp-mt i.on { background: var(--navy); }
+.pp-bk .pp-musts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3) var(--s-4); padding-top: var(--s-3); border-top: 1px solid var(--rule); }
+.pp-bk .pp-musts .pp-f:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.pp-bk .pp-musts b { font-size: var(--fs-subhead); font-weight: 700; }
+.pp-bk .pp-tstamp { flex: 1; display: grid; place-items: center; }
+.pp-bk .pp-tstamp > * { width: min(240px, 70%); transform: rotate(-7deg); }
+.pp-bk .pp-tinfo h2 { margin: 0 0 var(--s-3); font-family: var(--font-display); font-size: 24px; font-weight: 800; letter-spacing: -.01em; line-height: 1.1; }
+.pp-bk .pp-pg-trip .pp-fields b { font-size: var(--fs-subhead); }
+
+/* the turned-up corner: the flap is the back of the page, the cut-away part shows the board */
+.pp-bk .pp-corner { position: absolute; bottom: 0; z-index: 1; width: 32px; height: 32px; padding: 0; border: 0; color: var(--navy); cursor: pointer; transition: width .2s, height .2s; filter: drop-shadow(-1px -1px 2px rgba(0,0,0,.18)); }
+.pp-bk .pp-corner-r { right: 0; border-radius: 0 0 var(--r-3, 12px) 0; background: linear-gradient(to top left, var(--navy) 50%, var(--paper-2) 50%); }
+.pp-bk .pp-corner-l { left: 0; border-radius: 0 0 0 var(--r-3, 12px); background: linear-gradient(to top right, var(--navy) 50%, var(--paper-2) 50%); filter: drop-shadow(1px -1px 2px rgba(0,0,0,.18)); }
+.pp-bk .pp-corner svg { position: absolute; top: 4px; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pp-bk .pp-corner-r svg { left: 4px; }
+.pp-bk .pp-corner-l svg { right: 4px; }
+.pp-bk .pp-corner:hover, .pp-bk .pp-corner:focus-visible { width: 40px; height: 40px; }
+.pp-bk .pp-corner:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* the turning page and the page it uncovers */
+.pp-bk .pp-under { position: absolute; z-index: 2; }
+.pp-bk .pp-under .pp-leaf { height: 100%; }
+.pp-bk .pp-turn { position: absolute; z-index: 3; transform-style: preserve-3d; will-change: transform; }
+.pp-bk .pp-turn .pp-face { position: absolute; inset: 0; height: 100%; backface-visibility: hidden; overflow: hidden; box-shadow: 0 8px 22px rgba(0,0,0,calc(.12 + var(--sh, 0) * .25)); }
+.pp-bk .pp-turn .pp-face::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: var(--sh, 0); background: linear-gradient(90deg, rgba(0,0,0,.3), transparent 50%); }
+.pp-bk .pp-turn .pp-left::after { background: linear-gradient(270deg, rgba(0,0,0,.3), transparent 50%); }
+.pp-bk .pp-turn .pp-face-b { transform: rotateY(180deg); }
+
+/* the covers: shut, the book slides to centre on its one board */
+.pp-cov .pp-book.is-closed { transform: translateX(-25%); }
+.pp-cov .pp-book.is-closed::before { opacity: 0; }
+.pp-cov .pp-leaf:has(> .pp-pg-cover) { border-radius: var(--r-2, 8px) var(--r-4, 16px) var(--r-4, 16px) var(--r-2, 8px); background: radial-gradient(120% 90% at 10% 0%, #1b3680 0%, var(--navy) 55%, #08153a 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), inset 0 0 0 1px rgba(214,178,94,.25), 0 18px 40px rgba(0,0,0,.4); }
+.pp-cov .pp-pg-cover { justify-content: space-between; align-items: center; padding: var(--s-7) var(--s-6); color: var(--gold); text-align: center; }
+.pp-cov .pp-pg-cover::before { content: ""; position: absolute; inset: 12px; border: 1px solid rgba(214,178,94,.4); border-radius: var(--r-2, 8px) var(--r-3, 12px) var(--r-3, 12px) var(--r-2, 8px); pointer-events: none; }
+.pp-cov .pp-cvhead { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); padding-top: var(--s-6); }
+.pp-cov .pp-cvhead .pp-emb { width: 88px; height: 88px; margin-bottom: var(--s-3); }
+.pp-cov .pp-cvhead h1 { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: 34px; letter-spacing: .22em; text-transform: uppercase; color: var(--gold-2); }
+.pp-cov .pp-cvhead p, .pp-cov .pp-cvname span { margin: 0; font-size: var(--fs-footnote); font-weight: 700; letter-spacing: .3em; text-transform: uppercase; color: var(--gold); }
+.pp-cov .pp-cvname { display: flex; flex-direction: column; gap: var(--s-1); padding-bottom: var(--s-6); }
+.pp-cov .pp-cvname b { font-family: var(--font-display); font-size: 21px; letter-spacing: .12em; color: var(--gold-2); }
+.pp-cov .pp-leaf:has(> .pp-pg-cover) .pp-corner, .pp-cov .pp-leaf:has(> .pp-pg-inside) .pp-corner { background: none; filter: none; color: var(--gold-2); }
+.pp-cov .pp-leaf:has(> .pp-pg-inside) { background: linear-gradient(135deg, #142a63, var(--navy) 70%); }
+.pp-cov .pp-pg-inside { align-items: center; justify-content: center; gap: var(--s-3); color: var(--gold); font-size: var(--fs-footnote); font-weight: 700; letter-spacing: .3em; text-transform: uppercase; }
+.pp-cov .pp-pg-inside .pp-emb { width: 120px; height: 120px; }
+
+.pp-cov .pp-book.is-closed-back { transform: translateX(25%); }
+.pp-cov .pp-book.is-closed-back::before { opacity: 0; }
+.pp-cov .pp-leaf:has(> .pp-pg-back) { border-radius: var(--r-4, 16px) var(--r-2, 8px) var(--r-2, 8px) var(--r-4, 16px); }
+.pp-cov .pp-pg-back .pp-cvhead p { letter-spacing: .2em; }
+
+
+/* the page peels as paper. Each piece is a clipped copy of a page laid by passport.js (clip-path + matrix);
+   .pp-shd is the light band along the fold, .pp-flap carries the folded part's shadow onto the page below */
+.pp-peelable .pp-book { touch-action: pan-y; user-select: none; }
+.pp-peelable .pp-leaf:not(.pp-none) { cursor: grab; }
+.pp-peelable .pp-book:active .pp-leaf { cursor: grabbing; }
+.pp-bk .pp-peel { position: absolute; z-index: 3; pointer-events: none; }
+.pp-bk .pp-pc { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform, clip-path; }
+.pp-bk .pp-pc > .pp-leaf { height: 100%; cursor: grabbing; }
+.pp-bk .pp-shd { position: absolute; pointer-events: none; transform-origin: 50% 50%; }
+.pp-bk .pp-flap { position: absolute; inset: 0; filter: drop-shadow(0 6px 12px rgba(0,0,0,var(--fsh, 0))); }
+
+@media (max-width: 700px) {
+  .pp .pp-fields { grid-template-columns: 1fr 1fr; }
+  .pp .pp-photo { width: 72px; height: 90px; font-size: 26px; }
+  .pp .pp-visas { gap: var(--s-3); flex-wrap: wrap; }
+  .pp .pp-act { flex-direction: column; align-items: stretch; }
+  .pp .pp-go { width: 100%; }
+  .pp .pp-say b { font-size: 21px; }
+  .pp-bk .pp-pg { padding: var(--s-5) var(--s-4) var(--s-7); }
+  .pp-bk .pp-m { grid-template-columns: 84px 1fr 84px; }
+  .pp-bk .pp-musts { grid-template-columns: 1fr; }
+  .pp-bk .pp-musts .pp-f { grid-column: auto; }
+  .pp-bk .pp-visas { grid-template-columns: 1fr; }
+  .pp-bk .pp-tstamp > * { width: min(200px, 64%); }
+}

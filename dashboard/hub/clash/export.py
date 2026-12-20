@@ -17,17 +17,34 @@ EXPORT_LIST = {**dict.fromkeys(("defense", "army", "resource", "town-hall", "oth
                "trap": "traps", "hero": "heroes", "guardian": "guardians", "troop": "units", "spell": "spells",
                "siege-machine": "siege_machines", "pet": "pets", "hero-equipment": "equipment"}
 # not structure records; boosts is read apart by _boost
-UNUSED = {"boosts", "buildings2", "traps2", "heroes2", "units2", "decos2", "obstacles2", "skins2", "sceneries2"}
+UNUSED = {"boosts", "buildings2", "traps2", "heroes2", "units2", "decos2", "obstacles2", "skins2", "sceneries2",
+          "building_variants2"}
 HELPER_FAC = {93000000: "builder", 93000001: "lab"}  # Builder's Apprentice, Lab Assistant (api._HELPER_IDS)
-# each boosts key, its facility and the boosts it can be with their rates (api.BOOSTS), the default first
-BOOST_KEYS = {"builder_boost": ("builder", {"builder_potion": 10, "builder_bite": 2}),
-              "lab_boost": ("lab", {"research_potion": 24, "study_soup": 4}),
-              "pet_boost": ("pet_house", {"pet_potion": 24})}
+# each boosts key -> its facility, kind and rate (api.BOOSTS). <facility>_boost is the potion, <facility>_consumable
+# the snack: lab_consumable is the Study Soup (his 2026-11-22 paste, Soup running, no lab_boost key) and
+# builder_consumable the Builder Bite (his word, same day)
+BOOST_KEYS = {"builder_boost": ("builder", "builder_potion", 10), "builder_consumable": ("builder", "builder_bite", 2),
+              "lab_boost": ("lab", "research_potion", 24), "lab_consumable": ("lab", "study_soup", 4),
+              "pet_boost": ("pet_house", "pet_potion", 24)}
 META = {"tag", "timestamp"}
+# every record field the paste reads (classify, _build, _recur, _helpers); any other is named in the result's unread
+FIELDS = {"data", "lvl", "cnt", "timer", "gear_up", "supercharge", "types", "helper_recurrent", "helper_cooldown"}
 
 
 class Reject(Exception):
     pass
+
+
+def unread(d: dict) -> list[str]:
+    """Names in the paste nothing reads, as boosts.<key> / <category>.<field> (his yes 2026-11-23, after a Study
+    Soup's lab_consumable was dropped without a word). An unknown category already counts in kept_unknown."""
+    b = d.get("boosts")
+    out = [f"boosts.{k}" for k in b if k not in BOOST_KEYS] if isinstance(b, dict) else []
+    for cat in (*STORED, "helpers"):
+        val = d.get(cat)
+        if isinstance(val, list):
+            out += sorted({f"{cat}.{k}" for r in val if isinstance(r, dict) for k in r if k not in FIELDS})
+    return out
 
 
 def _iso(ts) -> str:
@@ -75,7 +92,7 @@ def classify(d: dict, th: int | None = None) -> dict:
                 if r.get("gear_up") and gamedata.GEARED + did in gamedata._index():
                     did += gamedata.GEARED  # a geared-up copy is its own item (gamedata._geared)
                 if r.get("supercharge"):
-                    # ponytail: key name unverified (no export with a supercharge seen yet, 2026-11-11); tiers sit above lvl
+                    # tiers sit above lvl: his 2026-11-22 paste has 8 (Mortar lvl 18 + 2 = 20, the data's top tier)
                     r = {**r, "lvl": _int(r.get("lvl"), f"{cat} {did} level") + _int(r["supercharge"], f"{cat} {did} supercharge")}
                 try:
                     gamedata.entity(did)
@@ -90,7 +107,7 @@ def _parse(text: str):
     try:
         d = json.loads(text)
     except (TypeError, ValueError):
-        raise Reject("not JSON")
+        raise Reject("not JSON") from None
     if not isinstance(d, dict):
         raise Reject("not a village export")
     tag = d.get("tag")
@@ -153,7 +170,7 @@ def _recur(c, tag, d, recur, present) -> list:
     return stopped
 
 
-def _helper_hours(c, tag, d, ts, ups, recur, kept) -> list:
+def _helper_hours(c, tag, d, ts, ups, recur, kept, was=None) -> list:
     """A helper used in game leaves only a cooldown in the paste, and every helper gets the same one: 23h from the
     first use of the day (his word 2026-11-17: "the first helper used starts the timer"). So the paste is sure only
     of the first-used helper's hour, ready - 23h plus one hour; one used later ends later. A helper window
@@ -161,8 +178,11 @@ def _helper_hours(c, tag, d, ts, ups, recur, kept) -> list:
     that guess. Live helper windows on the facility's pasted timers go (their finish is the export's already) and
     come back as [(upgrade id, rate, start, secs)]: the kept window from the export time, else the guessed hour on the
     timer the export marks helper_recurrent. A one-off use names no timer, so it gets no window. Run before _boost,
-    while the pasted finishes still match."""
-    t, out = _iso(ts), []
+    while the pasted finishes still match. `was` is each helper's ready_at before the paste: when the Hub had it
+    resting over an hour past the paste's, the use behind the kept window never happened in game, so it goes too
+    (2026-11-30: the Hub's recurring forecast ran a lab hour at 09:58 that the 10:20 paste showed was not running,
+    and every paste after kept stamping it back on)."""
+    t, out, was = _iso(ts), [], was or {}
     for did, lvl, ready in _helpers(d, ts):
         fac = HELPER_FAC.get(did)
         rate = gamedata.helper_rate(did, lvl)
@@ -173,6 +193,8 @@ def _helper_hours(c, tag, d, ts, ups, recur, kept) -> list:
         for r in rows:
             c.execute("DELETE FROM speedup WHERE upgrade_id=? AND kind='helper' AND until > ?", (r["id"], t))
         k = kept.get(fac)
+        if k and ready and was.get(did) and db.parse(was[did]).timestamp() - db.parse(ready).timestamp() > 3600:
+            k = None
         if k and k["id"] in {r["id"] for r in rows}:
             start = max(k["starts_at"], t)
             out.append((k["id"], rate, start, int(db.parse(k["until"]).timestamp() - db.parse(start).timestamp())))
@@ -185,34 +207,34 @@ def _helper_hours(c, tag, d, ts, ups, recur, kept) -> list:
 
 
 def _boost(c, tag, d, ts, ups) -> list:
-    """boosts.<facility>_boost is the seconds left on that facility's boost running at export time (builder_boost,
-    and lab_boost / pet_boost read off his 2026-11-17 pastes). The exported timers hold none of what is still to
-    come, so the paste is the truth per facility: live windows go, and the boost left is put back from the export
-    time on every timer of the paste there. A facility with no key in a boosts dict has none running.
+    """boosts.<key> (BOOST_KEYS) is the seconds left on that boost running at export time (builder_boost, lab_boost /
+    pet_boost from his 2026-11-17 pastes, lab_consumable from 2026-11-22). The exported timers hold none of what is
+    still to come, so the paste is the truth per facility: live windows go, and each boost left is put back from the
+    export time on every timer of the paste there (a potion and a snack both running add up). A facility with no key
+    in a boosts dict has none running.
     -> [(row before, row after)]"""
     b = d.get("boosts")
     if not isinstance(b, dict):
         return []
     t, moved = _iso(ts), []
-    for key, (fac, kinds) in BOOST_KEYS.items():
-        live = {r[0] for r in c.execute("SELECT kind FROM boost_window WHERE tag=? AND facility=? AND until > ?", (tag, fac, t))}
-        # ponytail: the export names no boost kind; the one kind he tapped in the Hub (a lone Bite or Soup) keeps
-        # its rate, else the first, the Potion
-        kind = next(iter(live)) if len(live) == 1 and live <= kinds.keys() else next(iter(kinds))
+    for fac in dict.fromkeys(f for f, _, _ in BOOST_KEYS.values()):
+        keys = {k: (kind, rate) for k, (f, kind, rate) in BOOST_KEYS.items() if f == fac}
+        kinds = [kind for kind, _ in keys.values()]
         c.execute("DELETE FROM boost_window WHERE tag=? AND facility=? AND until > ?", (tag, fac, t))
         rows = [r for r in c.execute("SELECT * FROM upgrade WHERE tag=? AND facility=? AND finishes_at > ?", (tag, fac, t))
                 if (r["data_id"], r["from_level"], r["finishes_at"]) in ups]
         for r in rows:  # their finish is the export's already, so the windows go without moving it
-            c.execute("DELETE FROM speedup WHERE upgrade_id=? AND until > ? AND kind IN (%s)" % ",".join("?" * len(kinds)),
+            c.execute("DELETE FROM speedup WHERE upgrade_id=? AND until > ? AND kind IN (%s)" % ",".join("?" * len(kinds)),  # noqa: S608  # only ? placeholders are interpolated, values bound
                       (r["id"], t, *kinds))
-        secs = b.get(key)
-        if isinstance(secs, bool) or not isinstance(secs, int) or not 0 < secs <= 86400:
-            continue
-        for r in rows:
-            fin = db.speed_up(c, r["id"], kinds[kind], t, secs=secs, kind=kind)
-            moved.append((dict(r), {**dict(r), "finishes_at": fin}))
-        c.execute("INSERT INTO boost_window (tag, facility, kind, extra, starts_at, until) VALUES (?, ?, ?, ?, ?, ?)",
-                  (tag, fac, kind, kinds[kind] - 1, t, _iso(ts + secs)))
+        for key, (kind, rate) in keys.items():
+            secs = b.get(key)
+            if isinstance(secs, bool) or not isinstance(secs, int) or not 0 < secs <= 86400:
+                continue
+            for r in rows:
+                fin = db.speed_up(c, r["id"], rate, t, secs=secs, kind=kind)
+                moved.append((dict(r), {**dict(r), "finishes_at": fin}))
+            c.execute("INSERT INTO boost_window (tag, facility, kind, extra, starts_at, until) VALUES (?, ?, ?, ?, ?, ?)",
+                      (tag, fac, kind, rate - 1, t, _iso(ts + secs)))
     return moved
 
 
@@ -223,10 +245,10 @@ def _helpers(d: dict, ts: int) -> list[tuple]:
         if not isinstance(r, dict):
             continue
         did, lvl, cd = r.get("data"), r.get("lvl"), r.get("helper_cooldown")
-        if not all(isinstance(v, int) and not isinstance(v, bool) for v in (did, lvl)) or lvl < 1:
+        if not (isinstance(did, int) and not isinstance(did, bool) and isinstance(lvl, int) and not isinstance(lvl, bool)) or lvl < 1:
             continue
-        ok = isinstance(cd, int) and not isinstance(cd, bool) and cd >= 0 and cd <= 7 * 86400  # a helper rests a day at most
-        out.append((did, lvl, _iso(ts + cd) if ok else None))
+        # a helper rests a day at most
+        out.append((did, lvl, _iso(ts + cd) if isinstance(cd, int) and not isinstance(cd, bool) and cd >= 0 and cd <= 7 * 86400 else None))
     return out
 
 
@@ -307,13 +329,14 @@ def apply(c, text: str, now) -> dict:
         kept = {r["facility"]: r for r in c.execute(
             "SELECT u.id, u.facility, s.starts_at, s.until FROM speedup s JOIN upgrade u ON u.id = s.upgrade_id "
             "WHERE u.tag=? AND s.kind='helper' AND s.until > ? ORDER BY s.until", (tag, _iso(ts)))}
+        was = dict(c.execute("SELECT data_id, ready_at FROM helper WHERE tag=?", (tag,)).fetchall())
         nb = sum(1 for f, extra in ups.values() if f == "builder" and not extra)  # a goblin is not his builder
         c.execute("INSERT OR IGNORE INTO account (tag, builders) VALUES (?, ?)", (tag, max(nb, 2)))
         c.execute("UPDATE account SET th_level=?, last_export_ts=?, "
                   "updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE tag=?", (th, _iso(ts), tag))
         old = {(r["data_id"], r["level"]): r for r in
                c.execute("SELECT * FROM structure WHERE tag=?", (tag,)) if r["data_id"] in owned}
-        for k, r in old.items():
+        for k, _r in old.items():
             if k not in structs:
                 c.execute("DELETE FROM structure WHERE tag=? AND data_id=? AND level=?", (tag, *k))
                 res["changed"] += 1
@@ -349,7 +372,7 @@ def apply(c, text: str, now) -> dict:
             new.append((did, lvl, fin, fac, extra))
         for r in left:  # before the new timers, so a row a finished timer frees is free for them
             cat = (gamedata._index().get(r["data_id"]) or {}).get("category")
-            if EXPORT_LIST.get(cat, "buildings") not in present:  # crafted modules ride in buildings
+            if EXPORT_LIST.get(cat or "", "buildings") not in present:  # crafted modules ride in buildings
                 continue  # the paste lacks the list this item's timer comes from: its absence proves nothing
             c.execute("DELETE FROM upgrade WHERE id=?", (r["id"],))
             drop.append(dict(r))
@@ -363,7 +386,7 @@ def apply(c, text: str, now) -> dict:
             c.execute("INSERT INTO helper (tag, data_id, level, ready_at) VALUES (?,?,?,?) ON CONFLICT(tag, data_id) "
                       "DO UPDATE SET level=excluded.level, ready_at=excluded.ready_at", (tag, did, lvl, ready))
         stopped = _recur(c, tag, d, ext["recur"], present)
-        hours = _helper_hours(c, tag, d, ts, ups, ext["recur"], kept)
+        hours = _helper_hours(c, tag, d, ts, ups, ext["recur"], kept, was)
         boosted = _boost(c, tag, d, ts, ups)
         for uid, rate, start, secs in hours:
             r = dict(c.execute("SELECT * FROM upgrade WHERE id=?", (uid,)).fetchone())
@@ -390,5 +413,5 @@ def apply(c, text: str, now) -> dict:
         notify_glue.unqueued(qid)
     for hid in stopped:
         notify_glue.helper_unrecur(tag, hid)
-    res.update(status="applied", kept_unknown=len(skipped), skipped=skipped)
+    res.update(status="applied", kept_unknown=len(skipped), skipped=skipped, unread=unread(d))
     return res

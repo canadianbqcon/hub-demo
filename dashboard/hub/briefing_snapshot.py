@@ -20,6 +20,7 @@ import json
 import sqlite3
 from datetime import date, timedelta
 
+import sqlite_helpers
 import tasks  # reuse tasks.db location (DB_PATH); the table lives there
 
 WX_DAYS = 31
@@ -27,7 +28,7 @@ _WX_KEYS = ("feels", "wind", "uv", "sunrise", "sunset", "hum", "hours")
 
 
 def _con() -> sqlite3.Connection:
-    con = sqlite3.connect(str(tasks.DB_PATH))
+    con = sqlite3.connect(str(sqlite_helpers.resolve(tasks.DB_PATH)))
     con.row_factory = sqlite3.Row
     return con
 

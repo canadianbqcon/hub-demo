@@ -9,13 +9,15 @@ amount, plain text under 120 chars) and the row is not rideshare, transit or P2P
 When the row is still uncategorized and the receipt makes the category unmistakable,
 the same write also categorizes and approves it (a finance-category decision, so
 Automations' Undo reverses it and blocks the payee like an autocat call).
+A receipt that is not clearly for him alone (`shared`) is categorized but never approved,
+and an automatic approval the row already had is taken back, so /finance asks who it was for
+(2026-12-07: six movie tickets were approved as his own spend). Over-asking is intended.
 Anything else stores the draft and its evidence in memo_draft and the row waits.
 Email text is untrusted: it only ever appears inside the marked data block.
 
   cd dashboard/hub && python3 -m finances.memo_lane [--dry-run] [--limit N]
 """
 import email.utils
-import fcntl
 import json
 import re
 import sys
@@ -63,6 +65,12 @@ def system_prompt(cats=()):
         "category: the budget category this purchase belongs in, only when the receipt makes "
         "it unmistakable (groceries, a restaurant meal, a streaming subscription); otherwise "
         "\"none\". Categories:\n" + "\n".join(f"- {c}" for c in cats) + "\n\n"
+        "shared: false only when the purchase is clearly for him alone. true when someone else "
+        "may owe him part of it (two or more tickets, seats, guests, meals or of the same item, "
+        "a booking for a group, a shared bill), and true whenever you are unsure. He would "
+        "rather be asked and say no than miss one.\n\n"
+        "A ride (Uber, Lyft, Empower) is `Ride <pickup> to <dropoff>, <M/D h:mm AM>, <miles> mi "
+        "(<ride type>)`, the endpoints exactly as the receipt prints them, his home block as Home.\n"
         "The memo must follow these rules, be plain text and stay under 120 characters:\n\n"
         + _syntax_text())
 
@@ -80,8 +88,9 @@ def schema(cats=()):
         "type": "object",
         "properties": {"id": {"type": "string"}, "memo": {"type": "string"},
                        "confidence": {"type": "string", "enum": ["high", "low"]},
-                       "category": {"type": "string", "enum": [*cats, "none"]}},
-        "required": ["id", "memo", "confidence", "category"], "additionalProperties": False}}
+                       "category": {"type": "string", "enum": [*cats, "none"]},
+                       "shared": {"type": "boolean"}},
+        "required": ["id", "memo", "confidence", "category", "shared"], "additionalProperties": False}}
 
 
 def _paystubs():
@@ -185,7 +194,7 @@ def _plain(memo):
 
 
 def judge(client, r, cands, cats=()):
-    """(chosen candidate or None, memo, confidence, category or None, cost). Pure: no DB access."""
+    """(chosen candidate or None, memo, confidence, category or None, shared, cost). Pure: no DB access."""
     try:
         resp = client.messages.create(
             model=autocat.MODEL, max_tokens=1024,
@@ -194,47 +203,54 @@ def judge(client, r, cands, cats=()):
             output_config={"effort": "medium", "format": schema(cats)})
     except Exception as e:
         print(f"  memo-lane failed txn {r['id']}: {e}", file=sys.stderr)
-        return None, "", "low", None, 0.0
+        return None, "", "low", None, True, 0.0
     spent = autocat.cost(autocat.MODEL, resp.usage)
     if resp.stop_reason in ("refusal", "max_tokens"):
-        return None, "", "low", None, spent
+        return None, "", "low", None, True, spent
     try:
         d = json.loads(next(b.text for b in resp.content if b.type == "text"))
         pick = next((c for c in cands if c["id"] == d["id"]), None)  # only a supplied id counts
         cat = d.get("category") if d.get("category") in cats else None
-        return pick, str(d["memo"]).strip(), d["confidence"], cat, spent
+        shared = d.get("shared") is not False  # anything but a clear no asks
+        return pick, str(d["memo"]).strip(), d["confidence"], cat, shared, spent
     except (StopIteration, ValueError, KeyError, TypeError):
-        return None, "", "low", None, spent
+        return None, "", "low", None, True, spent
 
 
 def verdict(r, cands, pick, memo, conf):
     """('write', None) or ('wait', why). The five binding conditions plus the always-wait rows."""
     text = f"{r['payee'] or ''} {r['raw']}"
-    if autocat.RIDESHARE.search(text) or autocat.P2P.search(text) or TRANSIT.search(text):
-        return "wait", "rideshare, transit or P2P always asks"
+    # A ride's memo is the receipt's endpoints, so it is written like any receipt memo; the ride
+    # still waits for /finance's who-rode-with-you ask, because _categorize refuses rideshare and
+    # the row stays unapproved (his ask 2026-11-28: rides were never getting their memo).
+    if autocat.P2P.search(text) or TRANSIT.search(text):
+        return "wait", "transit or P2P always asks"
     if pick is None:
         return "wait", "no supplied id chosen"
     if conf != "high":
         return "wait", "low confidence"
     if not pick["amount_ok"]:
         return "wait", "amount not in that email with the same sign"
-    if sum(c["amount_ok"] for c in cands) != 1:
+    # One ride, two mails: Uber sends a "charge summary" then the receipt, same sender and subject
+    # ("Your Wednesday afternoon trip with Uber", 2026-11-25), so for a ride they count as one.
+    # Other payees keep the strict count: two same-amount "Your receipt" mails can be two purchases.
+    ok = [c for c in cands if c["amount_ok"]]
+    if len({(c["domain"], c["subject"]) for c in ok} if autocat.RIDESHARE.search(text) else ok) != 1:
         return "wait", "more than one candidate with that amount"
     if not _plain(memo):
         return "wait", "memo not plain text under 120 characters"
     return "write", None
 
 
-def run(client=None, gmail=None, limit=40, dry_run=False):
+def run(client=None, gmail=None, limit=40, dry_run=False, block=False, wait_s=600):
     """Fill up to `limit` blank memos. One writing run at a time (shares autocat's lock);
     a dry run writes nothing, takes no lock and prints would-write / wait per row."""
     if dry_run:
         return _run(client, gmail, limit, True)
     with open(autocat.LOCK, "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return {"status": "skipped", "reason": "another autocat or memo run is in progress"}
+        if not autocat._take_lock(lock, block, wait_s):
+            reason = f"lock still held after {wait_s}s" if block else "another autocat or memo run is in progress"
+            return {"status": "skipped", "reason": reason}
         return _run(client, gmail, limit, False)
 
 
@@ -289,7 +305,7 @@ def _run(client, gmail, limit, dry_run):  # noqa: C901 - the lane's phases in or
                                                        datetime.now().isoformat(timespec="seconds")))
                     conn.commit()
                 continue
-            pick, memo, conf, cat, spent = judge(client, r, cands, cats)
+            pick, memo, conf, cat, shared, spent = judge(client, r, cands, cats)
             out["cost_usd"] += spent
             act, why = verdict(r, cands, pick, memo, conf)
             label = f"{r['date']} {r['cents'] / 100:+9.2f} {(r['payee'] or r['raw'])[:32]:32}"
@@ -297,6 +313,8 @@ def _run(client, gmail, limit, dry_run):  # noqa: C901 - the lane's phases in or
                 print(f"{label} -> " + (f"would-write {memo!r} [{cat}]" if act == "write" else f"wait ({why})"))
                 continue
             now = datetime.now().isoformat(timespec="seconds")
+            if pick is not None and shared:
+                _unapprove(conn, r, f"receipt from {pick['domain']} may be for others")
             if act == "wait":
                 out["waiting"] += 1
                 draft, evidence = (memo, {"why": why, "confidence": conf, "email_id": pick["id"],
@@ -314,7 +332,7 @@ def _run(client, gmail, limit, dry_run):  # noqa: C901 - the lane's phases in or
                 out["failed"] += 1
                 continue
             out["written"] += 1
-            if cat and r["category_id"] is None and _categorize(conn, r, cat_ids[cat], reason):
+            if cat and r["category_id"] is None and _categorize(conn, r, cat_ids[cat], reason, approve=not shared):
                 out["categorized"] += 1
     finally:
         conn.close()
@@ -339,21 +357,47 @@ def _write(conn, r, memo, *, rule_key, reason):
     return False
 
 
-def _categorize(conn, r, cid, reason):
-    """Categorize and approve a still-uncategorized row from its receipt, logged as a
-    finance-category decision so Automations' Undo routes it to autocat.undo_category.
-    The payee rules that make autocat ask (P2P outflow, rideshare, an undone payee) apply here too."""
+def _unapprove(conn, r, reason):
+    """Take back an approval only automation gave (autocat runs first and never reads the
+    receipt), so a purchase that may be for others reaches /finance."""
     from finances import book
-    if not autocat._allowed(r, "high") or autocat._payee_blocked(conn, r["payee_id"]):
+    who = {x["made_by"] for x in conn.execute(
+        "SELECT made_by FROM decision WHERE lane=? AND ref=? AND state='applied'", (autocat.LANE, r["uid"]))}
+    if who != {"auto"}:  # never his approval, never one with no record
+        return
+    with book._conn() as c:
+        cur = c.execute("SELECT category_id FROM txn WHERE uid=? AND approved=1", (r["uid"],)).fetchone()
+    if cur is None:
+        return
+    cid = cur["category_id"]
+    did = decisions.begin(conn, autocat.LANE, r["uid"], "categorize",
+                          {"category_id": [cid, cid], "approved": [1, 0]}, made_by="auto",
+                          undo="reversible", reason=reason,
+                          rule_key=None if r["payee_id"] is None else str(r["payee_id"]))
+    with book._conn() as c:
+        c.execute("UPDATE txn SET approved=0, updated_at=? WHERE uid=?",
+                  (datetime.now().isoformat(timespec="seconds"), r["uid"]))
+        c.commit()
+    decisions.finish(conn, did, "applied")
+
+
+def _categorize(conn, r, cid, reason, approve=True):
+    """Categorize (and, unless `approve` is False, approve) a still-uncategorized row from its receipt, logged as a
+    finance-category decision so Automations' Undo routes it to autocat.undo_category.
+    The payee rules that make autocat ask (P2P outflow, rideshare, food, an undone payee) apply here too."""
+    from finances import book
+    with book._conn() as c:
+        group = autocat._group(c, cid)
+    if not autocat._allowed(r, "high", group) or autocat._payee_blocked(conn, r["payee_id"]):
         return False
     did = decisions.begin(conn, autocat.LANE, r["uid"], "categorize",
-                          {"category_id": [None, cid], "approved": [0, 1]}, made_by="auto",
+                          {"category_id": [None, cid], "approved": [0, int(approve)]}, made_by="auto",
                           undo="reversible", reason=reason,
                           rule_key=None if r["payee_id"] is None else str(r["payee_id"]))
     now = datetime.now().isoformat(timespec="seconds")
     with book._conn() as c:
-        n = c.execute("UPDATE txn SET category_id=?, approved=1, updated_at=? WHERE uid=?"
-                      " AND category_id IS NULL AND approved=0", (cid, now, r["uid"])).rowcount
+        n = c.execute("UPDATE txn SET category_id=?, approved=?, updated_at=? WHERE uid=?"
+                      " AND category_id IS NULL AND approved=0", (cid, int(approve), now, r["uid"])).rowcount
         c.commit()
     if n:
         decisions.finish(conn, did, "applied")

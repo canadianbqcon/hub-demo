@@ -1,4 +1,4 @@
-# CLAUDE-hub-offline.md — the Hub's two offline paths [BINDING]
+# CLAUDE-hub-offline.md — the Hub's offline paths [BINDING]
 
 Split out of `dashboard/CLAUDE.md` 2026-08-30 at the 250-line ceiling. Both rules were
 added the same day, answering the same question from two directions: what the Hub shows
@@ -86,3 +86,7 @@ stops learning for that load (reads after a write depend on the write). Measured
 first data request 40-120ms after navigation on every data page, from 120-960ms. It is on
 `public_area.SHARED_STATIC` and the trips mirror's `_STATIC_ALLOW` because the login page
 carries it too. Check: `hub/tests/early-fetch.selftest.js`.
+
+## Machine without the wheel — offline saves (2026-12-20)
+
+**The machine without the wheel saves lists, trips and tasks into its own live copy and sends them to the machine with the wheel when it answers** (spec `docs/specs/2026-12-16-mac-offline-saves-design.md` in the vault, code `hub/wheel/offline.py` and `changes.py`, detail in `hub/wheel/CLAUDE.md` "Offline saves"). It keeps the principle above: the page never claims a save landed where it did not. Every waiting save is answered with `X-Hub-Waiting`, which `early-fetch.js` turns into the toast "Saved on this <machine>. It goes to the <holder> when it is reachable."; the Wheel tab's waiting card lists each change, and once the holder answers it lists what was replaced or refused. Every other save on that machine still fails with the 409 "has the wheel" answer. Side effects (calendar, wiki, planner) run only on the holder, after its merge. Checks: `hub/tests/test_offline_saves.py`, `hub/tests/test_offline_changes.py`.

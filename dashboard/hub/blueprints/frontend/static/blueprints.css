@@ -48,7 +48,7 @@ body {
   font-family: var(--font-body);
   font-feature-settings: var(--feat-meta);
   font-style: italic; font-size: var(--fs-caption); color: var(--fg-faint);
-  margin-left: auto;
+  margin-left: auto; text-wrap: pretty;
 }
 .el-purpose {
   font-family: var(--font-body);
@@ -75,6 +75,7 @@ body {
 }
 .el-preview-tall { min-height: 340px; }
 #el-module-launcher .el-preview-tall { min-height: 720px; } /* 340px cut the launcher off after the home tile */
+#el-workbench-drawer-sheet .el-preview-tall { min-height: 720px; } /* the sheet stacks a hero pick card over an interview card */
 #el-theme-picker .el-preview { padding-left: 160px; } /* the menu opens right-aligned to the button, leftward past the frame */
 #el-nav-rail .el-preview svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; margin-right: var(--s-2); } /* glyph styling is the page's (tabbed-3-pane), stripped from this markup */
 #el-nav-rail .el-preview .hub-nav-subitem > span + span { margin-left: var(--s-2); } /* the cell grid is the page's too */
@@ -90,14 +91,14 @@ body {
 .el-rules { display: grid; gap: var(--s-2); padding: var(--s-4) var(--s-5) 0; }
 .el-rule {
   font-family: var(--font-body); font-size: var(--fs-footnote); line-height: 1.5;
-  display: grid; grid-template-columns: 68px 1fr; gap: var(--s-3);
+  display: grid; grid-template-columns: 88px 1fr; gap: var(--s-3);
 }
 .el-rule-k {
   font-feature-settings: var(--feat-meta);
   font-size: var(--fs-caption); letter-spacing: 0.16em; text-transform: uppercase;
-  color: var(--fg-faint); padding-top: 3px;
+  color: var(--fg-faint); padding-top: var(--s-1); white-space: nowrap;
 }
-.el-rule-dont .el-rule-k { color: var(--alert-dim); }
+.el-rule-dont .el-rule-k { color: var(--alert); }
 .el-rule-v { color: var(--fg-dim); }
 
 .el-fold { padding: var(--s-3) var(--s-5) var(--s-4); }
@@ -119,22 +120,22 @@ body {
    Inside .el-code white-space:pre keeps this from doing anything; that block scrolls instead */
 .el-card code { overflow-wrap: anywhere; }
 .el-at {
-  display: block; color: var(--warn-dim);
+  display: block; color: var(--warn-ink);
   font-family: var(--font-body); font-style: italic; font-size: var(--fs-caption);
-  margin: var(--s-3) 0 2px;
+  margin: var(--s-3) 0 var(--s-0-5);
 }
-.el-tokens { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--s-2); }
+.el-tokens { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-top: var(--s-2); }
 .el-token {
   font-family: ui-monospace, monospace; font-size: var(--fs-caption);
   color: var(--accent);
 }
 /* a plain comma list, not pills: a component can name 15+ tokens ("No chip floods, ever") */
-.el-tokens { gap: 2px 0; }
+.el-tokens { gap: var(--s-0-5) 0; }
 .el-token:not(:last-child)::after { content: ","; color: var(--fg-faint); margin-right: .5em; }
 .el-copy {
   font-family: var(--font-body); font-size: var(--fs-caption);
   box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
-  height: var(--ctl-h); padding: 0 10px; line-height: 1; border: 0; border-radius: var(--r-card);
+  height: var(--ctl-h); padding: 0 var(--s-2-5); line-height: 1; border: 0; border-radius: var(--r-card);
   background: var(--bg-elev-2, var(--bg-elev)); color: var(--fg); cursor: pointer; margin-left: var(--s-2);
 }
 .el-copy:hover { background: var(--bg-hover); }
@@ -146,27 +147,17 @@ body {
   margin: var(--s-7) 0 var(--s-3);
 }
 .el-debt { font-family: var(--font-body); font-size: var(--fs-footnote); line-height: 1.6; color: var(--fg-dim); }
-.el-debt li { margin-bottom: 3px; }
-.el-debt code { font-family: ui-monospace, monospace; font-size: var(--fs-footnote); color: var(--warn); }
-.el-clean { color: var(--good); }
+.el-debt li { margin-bottom: var(--s-1); }
+.el-debt code { font-family: ui-monospace, monospace; font-size: var(--fs-footnote); color: var(--warn-ink); overflow-wrap: anywhere; }
+.el-clean { color: var(--good-ink); }
 
 @media (max-width: 640px) {
   .el-wrap { padding: var(--s-4) var(--s-3) var(--s-6); }
-  .el-rule { grid-template-columns: 1fr; gap: 2px; }
+  .el-rule { grid-template-columns: 1fr; gap: var(--s-0-5); }
 }
 
 /* ---- tab strip (components / layouts) ---- */
-.el-tabs { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-bottom: var(--s-5); }
-.el-tab {
-  font-family: var(--font-body);
-  font-feature-settings: var(--feat-meta);
-  font-size: var(--fs-footnote); letter-spacing: 0.08em; text-transform: uppercase;
-  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
-  height: var(--ctl-h); padding: 0 14px; line-height: 1; border: 0; cursor: pointer;
-  color: var(--fg-mute); background: var(--bg-elev-2, var(--bg-elev)); border-radius: var(--r-pill);
-}
-.el-tab:hover { color: var(--fg); background: var(--bg-hover); }
-.el-tab.is-active { color: var(--on-accent); background: var(--accent); }
+.el-tabs { margin-bottom: var(--s-5); align-self: flex-start; width: fit-content; max-width: 100%; overflow-x: auto; }
 
 /* ---- layouts tab: origins, generated from the registry ----
    One .bp-origin card per registry origin, reusing the components tab's own
@@ -178,7 +169,7 @@ body {
   font-family: var(--font-body); font-size: var(--fs-footnote); color: var(--fg-faint);
   padding: 0 var(--s-5); margin-top: -2px;
 }
-.bp-composes a { color: var(--accent); text-decoration: none; margin-left: 4px; }
+.bp-composes a { color: var(--accent); text-decoration: none; margin-left: var(--s-1); }
 .bp-composes a:hover { text-decoration: underline; }
 
 /* The skeleton is injected verbatim (read off disk, not authored here) as a
@@ -201,9 +192,12 @@ body {
 /* The form and link reset a derivative page carries (trips.css has it), which
    this page does not. :where() keeps it at zero specificity, so every component
    and origin rule still wins over it and only the browser's defaults lose.
-   .el-preview gets it too: a bare <button> there painted light ButtonFace under dark-surface text. */
-.bp-origin-frame :where(button, input, select, textarea), .el-preview :where(button, input, select, textarea) { font: inherit; color: inherit; background: none; border: 0; }
-.bp-origin-frame :where(button) { cursor: pointer; }
+   .el-preview gets it too: a bare <button> there painted light ButtonFace under dark-surface text.
+   Both scopes sit inside :where() too: written as `.el-preview :where(button)` the reset
+   weighed one class, tied .hub-heat-cell and blanked its tint, and the origin frame flattened
+   its shared buttons the same way, which no real page does (2026-11-25). */
+:where(.bp-origin-frame, .el-preview) :where(button, input, select, textarea) { font: inherit; color: inherit; background: none; border: 0; }
+:where(.bp-origin-frame) :where(button) { cursor: pointer; }
 
 .bp-derivatives { padding: 0 var(--s-5) var(--s-4); }
 .bp-derivative-row {
@@ -220,19 +214,19 @@ body {
 .bp-map { display: grid; gap: var(--s-4); margin: var(--s-4) var(--s-5); }
 .bp-map .bp-origin-frame { margin: 0; height: 560px; position: relative; }
 .bp-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 50; }
-.bp-region { position: absolute; box-sizing: border-box; pointer-events: auto; border: 2px solid transparent; border-radius: var(--r); transition: border-color 120ms, background 120ms; }
+.bp-region { position: absolute; box-sizing: border-box; pointer-events: auto; border: 2px solid transparent; border-radius: var(--r); transition: border-color var(--dur-fast, 120ms), background var(--dur-fast, 120ms); }
 .bp-region.is-lit { border-color: var(--warn); background: color-mix(in oklab, var(--warn) 10%, transparent); }
 .bp-badge { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--warn); color: var(--bg); font-family: var(--font-body); font-size: var(--fs-caption); font-weight: 700; }
 .bp-pin { position: absolute; pointer-events: auto; box-shadow: 0 0 0 2px var(--bg); }
-.bp-legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 2px var(--s-3); }
+.bp-legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--s-0-5) var(--s-3); }
 .bp-legend-item { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-2); border-radius: var(--r); cursor: default; font-family: var(--font-body); font-size: var(--fs-footnote); line-height: 1.45; color: var(--fg-dim); }
 .bp-legend-item b { display: block; color: var(--fg); font-weight: 600; font-size: var(--fs-footnote); }
 .bp-legend-item.is-lit { background: var(--bg); }
-.bp-row { padding: 7px var(--s-3); border-top: 1px solid var(--line-soft); font-family: var(--font-body); font-size: var(--fs-footnote); color: var(--fg-dim); }
+.bp-row { padding: var(--s-1-5) var(--s-3); border-top: 1px solid var(--line-soft); font-family: var(--font-body); font-size: var(--fs-footnote); color: var(--fg-dim); }
 .bp-row:first-of-type { border-top: 0; }
 .bp-slot { flex: 1; padding: var(--s-2) var(--s-3); border: 1px dashed var(--line); border-radius: var(--r); font-family: var(--font-body); font-size: var(--fs-footnote); font-style: italic; color: var(--fg-faint); }
 .bp-phone { display: grid; grid-template-columns: 390px minmax(0, 1fr); gap: var(--s-5); align-items: start; margin: var(--s-5) var(--s-5) 0; }
-.bp-phone-frame { width: 390px; height: 720px; border: 1px solid var(--line); border-radius: 22px; background: var(--bg); }
+.bp-phone-frame { width: 390px; height: 720px; border: 1px solid var(--line); border-radius: var(--r-5, 22px); background: var(--bg); }
 .bp-phone-notes .el-section-h { margin-top: 0; }
 .bp-phone-notes ul { margin: 0; padding-left: 1.1em; font-family: var(--font-body); font-size: var(--fs-footnote); line-height: 1.6; color: var(--fg-dim); }
 .bp-phone-notes li { margin-bottom: var(--s-2); }
@@ -247,14 +241,15 @@ body {
 .bp-font > span:nth-child(2) { font-size: var(--fs-title); color: var(--fg); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; }
 .bp-font code, .bp-swatch code, .bp-scale code { font-family: ui-monospace, monospace; font-size: var(--fs-caption); color: var(--fg-dim); }
 .bp-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s-3); }
-.bp-swatch { display: grid; gap: 2px; }
+.bp-swatch { display: grid; gap: var(--s-0-5); align-content: start; min-width: 0; }
+.bp-swatch .bp-val { display: block; margin-left: 0; overflow-wrap: anywhere; }
 .bp-chip { display: block; height: 36px; border: 1px solid var(--line); background: var(--bg-elev-2); }
 .bp-scale { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: end; font-size: var(--fs-footnote); color: var(--fg-faint); }
-.bp-scale > div { display: grid; gap: 4px; min-width: 64px; }
+.bp-scale > div { display: grid; gap: var(--s-1); min-width: 64px; }
 .bp-scale .bp-chip { width: 36px; }
 .bp-bar { display: block; height: 12px; background: var(--accent); }
 .bp-symbols { display: flex; flex-wrap: wrap; gap: var(--s-4); }
-.bp-symbols figure { margin: 0; display: grid; justify-items: center; gap: 4px; width: 72px; font-size: var(--fs-caption); color: var(--fg-faint); }
+.bp-symbols figure { margin: 0; display: grid; justify-items: center; gap: var(--s-1); width: 72px; font-size: var(--fs-caption); color: var(--fg-faint); }
 .bp-symbols img, .bp-symbols svg { width: 32px; height: 32px; }
 .bp-symbols svg { fill: none; stroke: var(--fg-dim); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .bp-glyph { font-size: var(--fs-title); line-height: 32px; color: var(--fg-dim); }

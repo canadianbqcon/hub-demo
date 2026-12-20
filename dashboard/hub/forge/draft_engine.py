@@ -31,6 +31,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vault_path import vault_root  # noqa: E402
@@ -215,10 +216,10 @@ def likely_roles(enemies: list[str], shares: dict, classes: dict | None = None,
     best, got = -1.0, {}
     for seats in permutations(ROLES, len(team)):
         p = 1.0
-        for e, r in zip(team, seats):
+        for e, r in zip(team, seats, strict=True):
             p *= odds[e][r]
         if p > best:
-            best, got = p, dict(zip(team, seats))
+            best, got = p, dict(zip(team, seats, strict=True))
     return got
 
 
@@ -355,7 +356,7 @@ def archetype_score(arch: dict, role_wr: float | None, enemy_team: dict | None) 
         if None in vals:
             notes.append("counter term 0: pctHealthShare or trueShare unknown")
         else:
-            counter = sum(vals)
+            counter = sum(v for v in vals if v is not None)
     out = {"score": round(base + counter, 4), "counterTerm": counter, "label": "heuristic"}
     if notes:
         out["note"] = "; ".join(notes)
@@ -392,10 +393,16 @@ def resolve(champ: str, role: str | None, mode: str, ctx: dict) -> dict:
         return {"archetype": None, "why": "most-played", "state": "stale" if row else "unavailable",
                 "traits": row, "role": role, "note": "no archetype for this role, default row"
                 if row else "no archetype and no default row"}
+    assert entry is not None  # arches came from it
     by_id = {a["id"]: a for a in arches}
 
     def most(cands):                                    # most games; list order breaks a dead tie
         return max(cands, key=lambda a: a.get("games") or 0)
+
+    def best(cands):                                    # heuristic ranking: (score row, archetype)
+        ranked = [(archetype_score(dict(a, traits=_row(ctx, mode, champ, role, a)), entry.get("roleWr"),
+                                   ctx.get("enemyTeam")), a) for a in cands]
+        return max(ranked, key=lambda x: (x[0]["score"], x[1].get("games") or 0))
 
     pick, note = None, None
     if (ctx.get("picks") or {}).get(champ) in by_id:
@@ -405,12 +412,16 @@ def resolve(champ: str, role: str | None, mode: str, ctx: dict) -> dict:
     else:
         mine = champ == ctx.get("me")
         ks = [a for a in arches if a.get("keystone") == ctx.get("keystone")] if mine and ctx.get("keystone") else []
+        # His saved set's keystone outranks the play-count-blind heuristic (2026-12-03: his
+        # Viego sets are all Hail of Blades); the heuristic still picks among its cores.
+        sk = [a for a in arches if a.get("keystone") == ctx.get("setKeystone")] if mine and ctx.get("setKeystone") else []
         if ks:
             pick, why = most(ks), "keystone"
+        elif sk:
+            sc, pick = best(sk)
+            why, note = "set", sc.get("note")
         elif mine:
-            ranked = [(archetype_score(dict(a, traits=_row(ctx, mode, champ, role, a)), entry.get("roleWr"),
-                                       ctx.get("enemyTeam")), a) for a in arches]
-            sc, pick = max(ranked, key=lambda x: (x[0]["score"], x[1].get("games") or 0))
+            sc, pick = best(arches)
             why, note = "heuristic", sc.get("note")
         else:
             pick, why = most(arches), "most-played"
@@ -477,10 +488,13 @@ def run(draft: dict, stores: dict, picks: dict | None = None, ingame: dict | Non
     ally_list = list(allies) + list(hovers)
     resolved: dict = {}
     if has_arch:
+        from forge.build_engine import own_set         # here: build_engine imports this module
         runes = draft.get("runes")
+        sset = own_set(my_champ, role, stores.get("sets") or [], stores.get("live")) if my_champ and role else None
         ctx = {"archetypes": stores["archetypes"], "archetypeTraits": stores.get("archetypeTraits"),
                "champions": stores["traits"], "picks": picks, "ingame": ingame, "me": my_champ,
-               "keystone": runes[0] if isinstance(runes, list) and runes else None}
+               "keystone": runes[0] if isinstance(runes, list) and runes else None,
+               "setKeystone": ((sset or {}).get("runes") or {}).get("keystone")}
 
         def res(champs, roles):
             for c in champs:
@@ -607,7 +621,7 @@ def load_stores() -> dict:
     global _cache
     data = vault_root() / "data"
 
-    def read(name, default):
+    def read(name, default) -> Any:
         p = data / name
         return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
 
@@ -627,6 +641,5 @@ def load_stores() -> dict:
         "archetypes": read("forge-archetypes.json", None),       # absent until baked
         "archetypeTraits": traits.get("archetypes"),
         "matchups": matchups,
-        "pool": read("forge-draft.json", {"pool": []})["pool"],
         "opgg": _cache,
     }

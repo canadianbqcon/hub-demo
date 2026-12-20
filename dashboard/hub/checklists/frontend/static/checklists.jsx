@@ -36,27 +36,29 @@
 
     return ReactDOM.createPortal(
       <div className="hub-modal-scrim cl-modal-backdrop" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-        <div className="cl-modal">
-          <h2>New Checklist</h2>
-          <div>
-            <label htmlFor="modal-name">Name</label>
-            <input type="text" id="modal-name" placeholder="Checklist name" autoComplete="off" autoFocus
-                   value={name} onChange={e => setName(e.target.value)} />
+        <div className="hub-modal" role="dialog" aria-modal="true" aria-labelledby="clNewTitle">
+          <div className="hub-modal-title" id="clNewTitle">New checklist</div>
+          <div className="cl-new-fields">
+            <div className="hub-field">
+              <label htmlFor="modal-name">Name</label>
+              <input type="text" className="hub-input" id="modal-name" placeholder="Checklist name" autoComplete="off" autoFocus
+                     value={name} onChange={e => setName(e.target.value)} />
+            </div>
+            <div className="hub-field">
+              <label htmlFor="modal-cat">Group</label>
+              <select className="hub-input" id="modal-cat" value={category} onChange={e => setCategory(e.target.value)}>
+                {S.sidebar.groupOrder.map(key => <option key={key} value={key}>{S.sidebar.groupLabels[key] || key}</option>)}
+              </select>
+            </div>
+            <div className="hub-field">
+              <label htmlFor="modal-desc">Description (optional)</label>
+              <input type="text" className="hub-input" id="modal-desc" placeholder="e.g. Sony a6300" autoComplete="off"
+                     value={description} onChange={e => setDescription(e.target.value)} />
+            </div>
           </div>
-          <div>
-            <label htmlFor="modal-cat">Group</label>
-            <select id="modal-cat" value={category} onChange={e => setCategory(e.target.value)}>
-              {S.sidebar.groupOrder.map(key => <option key={key} value={key}>{S.sidebar.groupLabels[key] || key}</option>)}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="modal-desc">Description (optional)</label>
-            <input type="text" id="modal-desc" placeholder="e.g. Sony a6300" autoComplete="off"
-                   value={description} onChange={e => setDescription(e.target.value)} />
-          </div>
-          <div className="cl-modal-actions">
-            <button type="button" className="cl-btn" id="modal-cancel" onClick={onClose}>Cancel</button>
-            <button type="button" className="cl-btn cl-btn-primary" id="modal-create" onClick={create}>Create</button>
+          <div className="hub-modal-actions">
+            <button type="button" className="hub-btn" id="modal-cancel" onClick={onClose}>Cancel</button>
+            <button type="button" className="hub-btn hub-btn--accent" id="modal-create" onClick={create}>Create</button>
           </div>
         </div>
       </div>,
@@ -89,16 +91,15 @@
     const closeModal = React.useCallback(() => setModal(false), []);
     return (
       <React.Fragment>
-        <aside className="cl-sidebar" id="clSidebar">
+        <aside className="cl-sidebar hub-t3p-rail" id="clSidebar">
           <div className="cl-sidebar-header">
             <span className="cl-sidebar-title">Lists</span>
-            <span className="cl-sidebar-meta">Drag to reorder · group to organize</span>
           </div>
           <div className="cl-sidebar-body" id="sidebar-body">
             <U.SidebarBody />
           </div>
           <div className="cl-sidebar-footer">
-            <button type="button" className="cl-new-btn" id="new-checklist-btn" onClick={() => { U.syncGroupOrder(); setModal(true); }}>+ New checklist</button>
+            <button type="button" className="hub-btn hub-btn--accent cl-new-btn" id="new-checklist-btn" onClick={() => { U.syncGroupOrder(); setModal(true); }}>+ New checklist</button>
           </div>
         </aside>
 

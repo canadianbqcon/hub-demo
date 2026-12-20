@@ -41,8 +41,8 @@ function leaveSortKey(text) {
 const BRING_SKIP_RE = /\+\s*1|friends|vibes|yourself|people/i;
 function partifulAsks(ev) {
   const out = { bring: [], prep: [] };
-  const text = (ev && ev.description) || "";
-  if (!/partiful/i.test(((ev && ev.name) || "") + text)) return out;
+  const text = (ev?.description) || "";
+  if (!/partiful/i.test(((ev?.name) || "") + text)) return out;
   const tidy = (s) => {
     s = s.replace(/[^\p{L}\p{N}\s'’&/+\-:()]/gu, "").replace(/\s+/g, " ").trim();
     return s === s.toUpperCase() ? s.toLowerCase() : s;   // de-shout ALL CAPS
@@ -60,7 +60,7 @@ function partifulAsks(ev) {
       if (what && !BRING_SKIP_RE.test(what)) out.bring.push(what);
     }
     const w = sentence.match(/\bwear\b([^.!?(]*)/i);
-    if (w && tidy(w[1])) out.prep.push("wear " + tidy(w[1]));
+    if (w && tidy(w[1])) out.prep.push(`wear ${tidy(w[1])}`);
   }
   return out;
 }
@@ -76,7 +76,7 @@ const US_AIRPORTS = new Set(("ATL LAX ORD DFW DEN JFK SFO SEA LAS MCO EWR CLT PH
   "PHL LGA BWI SLC SAN IAD DCA MDW TPA PDX HNL AUS BNA DAL STL HOU SJC OAK SMF MSY RDU SNA CLE MCI " +
   "SAT IND PIT CVG CMH JAX OGG BDL RSW BUR ONT ABQ OMA BUF ANC HPN ISP SWF").split(" "));
 const placeName = (ev) => {          // "Bohemian Hall & Beer Garden, 29-19 24th Ave" -> the venue; a bare address -> ""
-  const first = String((ev && ev.location) || "").split(",")[0].trim();
+  const first = String((ev?.location) || "").split(",")[0].trim();
   return /^\d/.test(first) ? "" : first;
 };
 const SPORT_KITS = [
@@ -97,7 +97,7 @@ function eventKits(ev) {
   const name = String(ev.name || ""), desc = String(ev.description || "");
   // a reminder about an event ("✓ Lost Lands Payment") is not the event
   if (ev.task || /^✓|payment|\bdue\b|renews|rsvp/i.test(name)) return out;
-  const where = name + " " + placeName(ev);
+  const where = `${name} ${placeName(ev)}`;
   const add = (bring = [], prep = [], checklist) => {
     out.bring.push(...bring); out.prep.push(...prep);
     if (checklist) out.checklists.push(checklist);
@@ -195,12 +195,19 @@ function localDayString(dateOrIso) {
   return `${y}-${m}-${day}`;
 }
 
+// The day a task is due. Date-only tasks carry due_date plus a deadline at the next
+// midnight (due 12-09 -> due_target 12-10T00:00), so the deadline's own day is a day late.
+function taskDay(t) {
+  if (t.due_date) return String(t.due_date).slice(0, 10);
+  return t.due_target ? localDayString(t.due_target) : null;
+}
+
 // Tasks: only those with a due_target whose local day is today or earlier
 // (overdue + due-today). Cards: status overdue, or (status due and due_in_days === 0).
 // Null inputs (progressive load) yield empty lists.
 function selectDueItems(tasks, cards, todayStr) {
   const dueTasks = (tasks || []).filter(
-    (t) => t.due_target && localDayString(t.due_target) <= todayStr
+    (t) => t.due_target && taskDay(t) <= todayStr
   );
   const dueCards = (cards || []).filter(
     (c) => c.status === "overdue" || (c.status === "due" && c.due_in_days === 0)
@@ -238,7 +245,7 @@ function selectDueItemsForDay(tasks, cards, selectedStr, todayStr) {
   if (selectedStr === todayStr) return selectDueItems(tasks, cards, todayStr);
   const offset = dayOffset(todayStr, selectedStr);
   const openDue = (tasks || []).filter(
-    (t) => t.due_target && localDayString(t.due_target) === selectedStr
+    (t) => t.due_target && taskDay(t) === selectedStr
   );
   const dueCards = (cards || []).filter(
     (c) => c.due_in_days != null && c.due_in_days === offset
@@ -398,6 +405,7 @@ const API = {
   aggregateLabels,
   leaveSortKey,
   localDayString,
+  taskDay,
   addDays,
   dayOffset,
   selectDueItems,

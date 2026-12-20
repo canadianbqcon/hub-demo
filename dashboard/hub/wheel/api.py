@@ -14,7 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from flask import Blueprint, jsonify, request
@@ -40,7 +40,7 @@ def _vault() -> Path:
 
 
 def _git(vault, *args) -> str:
-    return subprocess.run(["git", "-C", str(vault), *args], capture_output=True, text=True,
+    return subprocess.run(["git", "-C", str(vault), *args], capture_output=True, text=True,  # noqa: S607  # fixed argv; tool resolved from PATH
                           timeout=60, check=True).stdout.strip()
 
 
@@ -72,7 +72,7 @@ def _launch(mode, *args) -> None:
     Raises when systemd-run refuses, so the caller rolls its state back instead of waiting forever."""
     cmd = [str(AUTOSYNC), *args]
     if sys.platform.startswith("linux"):
-        r = subprocess.run(["systemd-run", "--user", f"--unit=vault-wheel-{mode}-{time.time_ns()}", *cmd],
+        r = subprocess.run(["systemd-run", "--user", f"--unit=vault-wheel-{mode}-{time.time_ns()}", *cmd],  # noqa: S607  # fixed argv; tool resolved from PATH
                            capture_output=True, text=True, timeout=30)
         if r.returncode:
             raise RuntimeError(f"systemd-run exit {r.returncode}: {r.stderr.strip()[:200]}")
@@ -196,7 +196,17 @@ def state():
                    holds=wheel.holds(vault), number=own["number"] if own else None,
                    state=ls["state"], ask=ls.get("ask"), job=ls.get("job"), error=ls.get("error"),
                    scan=ls.get("scan"), answer=ls.get("answer"),
-                   peer=peer, peer_label=wheel.label(peer) if peer else None)
+                   peer=peer, peer_label=wheel.label(peer) if peer else None, offline=_offline_state())
+
+
+def _offline_state():
+    """The waiting card, bottom bar count and machine card rows (wheel/offline.py state, spec point 13).
+    A broken live copy never takes the whole state down with it."""
+    from wheel import offline
+    try:
+        return offline.state()
+    except Exception:
+        return None
 
 
 @bp.post("/api/ask")
@@ -204,8 +214,8 @@ def ask():
     vault = _vault()
     own = _own(vault)
     holder = wheel.current_holder(vault)
-    url = own and wheel.peers().get(holder, {}).get("url")
-    if not url:
+    url = wheel.peers().get(holder, {}).get("url") if own else None
+    if not own or not url:
         return jsonify(unreachable=True)
     try:
         _post(url.rstrip("/") + "/wheel/peer/ask", {"from": wheel.machine_name(), "number": own["number"]})
@@ -279,10 +289,37 @@ def peer_taken():
     o = _origin_record(vault)
     own = _own(vault)
     down = bool(o and own and wheel.outranks(o[0], own))
-    if down:
+    if o and down:
         wheel._atomic_write(Path(vault) / "data" / "wheel-seen.json", o[0])
         wheel.set_local(vault, state="idle", ask=None, error=None)
     return jsonify(stepped_down=down, fetched=True)
+
+
+@bp.post("/peer/changes")
+def peer_changes():
+    """The machine without the wheel sends its waiting saves (spec points 7, 8 and 10). Answered only
+    by the holder with no handover running, for a known peer and a JSON body; rows for any table
+    outside lists, trips and tasks are refused one by one inside the merge."""
+    b = request.get_json(silent=True)
+    if not isinstance(b, dict):
+        return jsonify(error="JSON body required"), 400
+    if b.get("sender") not in wheel.peers() or b.get("sender") == wheel.machine_name():
+        return jsonify(error="unknown peer"), 403
+    vault = _vault()
+    if not wheel.holds(vault) or wheel.local_state(vault)["state"] in ("releasing", "taking"):
+        return jsonify(error="not holding the wheel"), 409
+    n = b.get("send_no")
+    if not isinstance(n, int) or isinstance(n, bool) or not isinstance(b.get("files"), dict):
+        return jsonify(error="bad send"), 400
+    try:
+        sent = datetime.fromisoformat(str(b.get("clock")).replace("Z", "+00:00"))
+        shift = (datetime.now(timezone.utc) - sent).total_seconds()
+    except ValueError:
+        shift = 0.0
+    from wheel import changes, offline
+    answer = changes.receive(Path(vault) / "data", b["sender"], b, shift)
+    offline.kick_after()   # calendar, planner and bell work runs beside, never inside, the answer
+    return jsonify(answer)
 
 
 # ---- handover, holding machine ----
@@ -415,8 +452,8 @@ def keep():
         return jsonify(error="Handover already sending"), 409
     ask = ls.get("ask")
     wheel.set_local(vault, state="idle", ask=None, job=None, error=None)
-    url = ask and wheel.peers().get(ask["from"], {}).get("url")
-    if url:
+    url = wheel.peers().get(ask["from"], {}).get("url") if ask else None
+    if ask and url:
         try:
             _post(url.rstrip("/") + "/wheel/peer/answer",
                   {"from": wheel.machine_name(), "number": ask["number"], "answer": "no"}, timeout=3)

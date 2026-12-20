@@ -9,8 +9,17 @@
    (POST /trips/api/prefs/submit {kind, ref, answers}); the details form lives in the core file. */
 (() => {
 const { useState, useEffect, useLayoutEffect, useRef } = React;
-const { CC, QS, ME_SLUG, SECTIONS, DASH, measureTopbar, prefersStill, goTo, spyId,
+const { CC, QS, ME_SLUG, SECTIONS, PILLARS, DASH, mine, measureTopbar, prefersStill, goTo, spyId,
   Card, Nav, You, Details, Prefs } = window.AccountUI;
+
+// "May 14 – 18", the landing's wording; "Dec 30 – Jan 2" when it straddles a month
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dayOf = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); return m ? `${MON[Number(m[2]) - 1]} ${Number(m[3])}` : ""; };
+function fmtRange(a, b) {
+  if (!a) return "";
+  if (!b || b === a) return dayOf(a);
+  return `${dayOf(a)} – ${a.slice(0, 7) === b.slice(0, 7) ? Number(b.slice(8, 10)) : dayOf(b)}`;
+}
 
 // The server renders one link per trip the intake form may open inside #sec-trips, after the list
 // host. They are server markup, so they are kept as nodes and put back after React draws the section.
@@ -42,10 +51,9 @@ function Gate({ src }) {
   return ReactDOM.createPortal(
     <>
       {owedN ? <>
-        <span><b>{`${owedN} answer${owedN === 1 ? " is" : "s are"} out of date`}</b>
-          {` ${DASH} about ${mins} minute${mins === 1 ? "" : "s"} to bring back up to date`}</span>
-        <span className="acct-gate-sub">{"Until you answer them you are left out of the"
-          + " crew's picks for those " + DASH + " the group read skips anyone it cannot place."}</span>
+        <span><b>{owedN === 1 ? "1 question needs an answer" : `${owedN} questions need an answer`}</b>
+          {` ${DASH} about ${mins} minute${mins === 1 ? "" : "s"}`}</span>
+        <span className="acct-gate-sub">{"Your trip page and the crew's picks use these."}</span>
       </> : null}
       {missing.length ? <>
         <span><b>{`${missing.length} form${missing.length === 1 ? "" : "s"}`}</b>{" before the trip opens"}</span>
@@ -148,7 +156,7 @@ function OptRow({ name, opts, chosen, qkey, onPick }) {
 function Question({ q, val, owe, onVal }) {
   const stale = owe ? (owe.row_keys || []) : [];
   const mark = owe
-    ? <span className="owe-b owe-b-q">{owe.rows > 1 ? `${owe.rows} to re-answer` : "answer this again"}</span>
+    ? <span className="owe-b owe-b-q">{owe.rows > 1 ? `${owe.rows} to answer` : "needs an answer"}</span>
     : null;
   let inner;
   if (q.type === "grid") {
@@ -268,9 +276,7 @@ function FormEditor({ A, form, vals, note, busy, onVal, onBack, onSave }) {
             + " not for wherever you happen to be going next. You can change any of it"
             + " whenever it stops being true."}</div>
         {owedN ? <div className="fowe"><b>{`${owedN} question${owedN === 1 ? " is" : "s are"} marked below.`}</b>
-          {" Your old answer" + (owedN === 1 ? " is" : "s are") + " not on this form any more, so the group"
-            + " read cannot place " + (owedN === 1 ? "it" : "them") + " and skips you"
-            + " on " + (owedN === 1 ? "that one" : "those") + ". Everything else is"
+          {" Your trip page and the crew's picks use " + (owedN === 1 ? "it" : "them") + ". Everything else is"
             + " already saved " + DASH + " you only have to touch the marked ones."}</div> : null}
         {form.schema.sections.map((sec) => (
           <div className="fsec" key={sec.title}><h3 className="fsec-h">{sec.title}</h3>
@@ -296,6 +302,55 @@ function FormEditor({ A, form, vals, note, busy, onVal, onBack, onSave }) {
       </div>
     </section>
   );
+}
+
+
+// ── the passport ──────────────────────────────────────────────────────────────
+//
+// The account's top card is a passport booklet (Workbench account-passport, 2026-12-12): cover, details and
+// form seals, traveller profile, one stamped page per trip. passport.js draws and turns it; this works out
+// the form state and the welcome copy, and its button clicks the ladder rung's own button, so the form
+// logic stays where it was.
+const TK_LABEL = { details: "Details", travel: "Travel", food: "Food" };
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const MON3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+const stampDay = (s) => { const [y, m, d] = String(s || "").slice(0, 10).split("-"); return y && m && d ? `${d} ${MON3[+m - 1]} ${y}` : ""; };
+
+function Ticket({ A }) {
+  const host = document.getElementById("acctTicket");
+  const ref = useRef(null);
+  useLayoutEffect(() => { document.body.classList.toggle("tk-on", !!A); }, [!!A]);
+  const ok = !!(A && A.me);
+  const nm = ok ? (A.me.name || "").trim() : "";
+  const first = (mine(A) && ME && ME.first_name) || nm.split(" ")[0] || "";
+  const full = (mine(A) && ME && [ME.first_name, ME.last_name].filter(Boolean).join(" ")) || nm;
+  const staleN = ok ? A.owed_count || 0 : 0;
+  const mins = ok ? A.fix_minutes || 2 : 2;
+  const rungs = !ok ? [] : [PILLARS[0], PILLARS[2], PILLARS[1]].map((p) => {
+    const f = p.go !== "details" ? (A.forms || []).filter((x) => x.kind === p.go)[0] : null;
+    const stale = f && f.owed ? f.owed.length : 0;
+    const missing = !A.unlocked?.[p.slot];
+    return { key: p.go, label: TK_LABEL[p.go] || p.go, name: p.pillar.replace(/^your /, ""), stale, missing, owe: missing || !!stale,
+      state: missing ? "todo" : stale ? "fix" : "ok", fix: stale, when: (f && stampDay(f.submitted_at)) || "unlocked" };
+  });
+  const owe = rungs.filter((r) => r.owe);
+  const missingN = rungs.filter((r) => r.missing).length;
+  const next = owe[0] || null;
+  const say = !next ? { head: "You are in", sub: "Everything is answered. Change any of it below.", act: "" }
+    : missingN ? { head: `${plural(missingN, "form")} before the board opens`,
+        // a welcome, never a way out and never a pitch (marks 2026-12-11: "dont suggest they dont
+        // fill out", then "too many words ... something disney would use ... that they belong")
+        sub: "We're planning this trip around you. Tell us what you love.",
+        act: `Fill in ${next.name}` }
+    : { head: staleN === 1 ? "1 question needs an answer" : `${staleN} questions need an answer`,
+        sub: `Your trip page and the crew's picks use these. About ${plural(mins, "minute")}.`,
+        act: "Answer what's missing" };
+  useEffect(() => {
+    if (!ok || !ref.current || !window.QTPassport) return;
+    return window.QTPassport(ref.current, A, { first, full, vis: rungs, say, next: next && { key: next.key } });
+  }, [A]);
+  if (!ok) return null;
+  return ReactDOM.createPortal(<section ref={ref} className="acct-ticket-host pp pp-bk pp-cov pp-peelable"></section>, host);
 }
 
 // ── the body ──────────────────────────────────────────────────────────────────
@@ -470,11 +525,12 @@ function Body() {
       {/* STATE is the same cheap wall payload the server rendered this page from, so what gates the
           board is on screen before the account fetch resolves */}
       <Gate src={A || STATE} />
+      {form ? null : <Ticket A={A} />}
       <aside className="acct-aside">
         <Who A={A} people={people} />
         <div className="acct-cardhost">
           <Card A={A} />
-          <p className="acct-cardnote" id="acctCardNote">{A ? "This is the card the crew sees." : ""}</p>
+          <p className="acct-cardnote" id="acctCardNote">{A ? "crew view" : ""}</p>
         </div>
         <Nav A={A} shown={vis} on={on} hidden={!!form} />
       </aside>
@@ -496,22 +552,21 @@ function Body() {
 
         <section className="asec" id="sec-prefs" hidden={hid("prefs")}>
           <h2 className="asec-h">preferences</h2>
-          <p className="asec-sub">{"What you answered, and the button to change any of it. These are your"
-            + " standing preferences, not any one trip's " + DASH + " every trip you are on reads the same set."}</p>
+          <p className="asec-sub">standing answers · every trip reads them</p>
           <div id="prefsBody"><Prefs A={A} onOpenForm={openForm} /></div>
         </section>
 
         <section className="asec" id="sec-trips" hidden={hid("trips")} ref={tripsRef}>
           <h2 className="asec-h">trips</h2>
-          <p className="asec-sub">everything your code opens.</p>
+          <p className="asec-sub">opened by your code</p>
           <div id="tripsBody">{ts.map((t) => {
-            const dates = [t.start_date, t.end_date].filter(Boolean).join(" → ");
+            const dates = fmtRange(t.start_date, t.end_date);
             const sub = [t.destination, dates].filter(Boolean).join(" · ");
             return (
               <a className="trip" href={`/trips/${t.id}`} key={t.id}>
                 <span><span className="trip-n">{t.name || "untitled trip"}</span>
                   {sub ? <span className="trip-w">{sub}</span> : null}</span>
-                <span className="trip-r">{`${t.crew} on it`}</span></a>
+                <span className="trip-r">{`${t.crew} crew`}</span></a>
             );
           })}</div>
         </section>

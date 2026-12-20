@@ -12,13 +12,16 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
+import threading
 
 from flask import jsonify, request
 
 from . import api as _api
 from . import db
+from .api_intake import _cross_site  # the same JSON + Sec-Fetch-Site guard, one copy
 
 
 # ── Guest codes — Hub only ────────────────────────────────────────────────────
@@ -28,30 +31,152 @@ from . import db
 # the whole prefix. If that guard is ever removed, this becomes a data leak.
 
 
-@_api.bp.route("/api/share-url", methods=["GET"])
-def api_share_url():
-    """The live public share link, or null when nothing is being shared.
+_TS_WIN = "/mnt/c/Program Files/Tailscale/tailscale.exe"
+_PUBLIC_BACKEND = "http://127.0.0.1:5003"   # the public mirror, funnelled on :8443
+_HUB_BACKEND = "http://127.0.0.1:5002"      # the Hub itself, tailnet-only on :443
+_PREFLIGHT = "/app/bin/web-preflight.py"
+_SHARE_LOCK = threading.Lock()
 
-    Read straight out of Tailscale rather than stored, so /unshare taking the
-    funnel down is reflected on the next click instead of handing out a dead
-    URL. Called on click, not at render — the subprocess is too slow to sit in
-    the landing page's path.
-    """
+
+def _ts() -> str:
     # Windows binary first: on the PC the WSL `tailscale` on PATH is the rivera-wsl
     # node, which never carries the funnel, so asking it always answered null.
-    win = "/mnt/c/Program Files/Tailscale/tailscale.exe"
-    ts = win if os.path.exists(win) else (shutil.which("tailscale") or "tailscale")
+    return _TS_WIN if os.path.exists(_TS_WIN) else (shutil.which("tailscale") or "tailscale")
+
+
+def _run(cmd: list[str], timeout: int):
+    """(exit code, stdout, stderr); exit code -1 when the command could not run or timed out."""
     try:
-        out = subprocess.run([ts, "serve", "status", "--json"],
-                             capture_output=True, text=True, timeout=8).stdout
-        funnel = json.loads(out).get("AllowFunnel") or {}
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout or "", r.stderr or ""
+    except Exception as e:
+        return -1, "", str(e)
+
+
+def _status_json():
+    """Parsed `serve status --json`, or None when unreadable."""
+    rc, out, _ = _run([_ts(), "serve", "status", "--json"], 8)
+    try:
+        data = json.loads(out) if rc == 0 else None
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _parse_state(data) -> dict:
+    if data is None:
+        return {"state": "unknown", "url": None, "serve443": None}
+    web = data.get("Web") or {}
+    funnel = data.get("AllowFunnel") or {}
+
+    def proxy(key):
+        return ((web.get(key) or {}).get("Handlers") or {}).get("/", {}).get("Proxy")
+
+    k443 = next((k for k in web if k.endswith(":443")), None)
+    k8443 = next((k for k in web if k.endswith(":8443")), None)
+    serve443 = proxy(k443) if k443 else None
+    if k8443 is None:
+        return {"state": "off", "url": None, "serve443": serve443}
+    if proxy(k8443) == _PUBLIC_BACKEND and funnel.get(k8443):
+        return {"state": "on", "url": "https://%s/" % k8443, "serve443": serve443}
+    return {"state": "unknown", "url": None, "serve443": serve443}
+
+
+def share_state() -> dict:
+    """{state: on|off|unknown, url, serve443}, read straight out of Tailscale
+    rather than stored, so a manual /share off is reflected on the next click."""
+    return _parse_state(_status_json())
+
+
+def _outside_check(url: str) -> bool:
+    """Resolve the domain through a public resolver, then ask for /gate over :8443
+    pinned to that address: what a phone off the tailnet would get."""
+    domain = url.split("//", 1)[1].rsplit(":", 1)[0]
+    rc, out, _ = _run(["curl", "-s", "-m", "15",
+                       "https://dns.google/resolve?name=%s&type=A" % domain], 15)
+    try:
+        ip = next(a["data"] for a in json.loads(out).get("Answer", []) if a.get("type") == 1)
     except Exception:
-        _api.logger.warning("share-url: couldn't read tailscale serve status", exc_info=True)
-        return jsonify({"url": None})
-    for hostport, on in sorted(funnel.items()):
-        if on:
-            return jsonify({"url": "https://%s/" % hostport})
-    return jsonify({"url": None})
+        return False
+    if rc != 0:
+        return False
+    rc, out, _ = _run(["curl", "-s", "-m", "15", "-o", "/dev/null", "-w", "%{http_code}",
+                       "--resolve", "%s:8443:%s" % (domain, ip),
+                       "https://%s:8443/gate" % domain], 15)
+    return rc == 0 and out.strip() == "200"
+
+
+@_api.bp.route("/api/share-url", methods=["GET"])
+def api_share_url():
+    """The live public share link and state. Called on click, not at render: the
+    subprocess is too slow to sit in the landing page's path. `?check=1` runs only
+    the outside check, for the page to re-ask while the link warms up."""
+    st = share_state()
+    if request.args.get("check"):
+        ok = _outside_check(st["url"]) if st["state"] == "on" else None
+        return jsonify({"state": st["state"], "url": st["url"], "reachable": ok})
+    return jsonify({"url": st["url"], "state": st["state"]})
+
+
+@_api.bp.route("/api/share-url", methods=["POST"])
+def api_share_toggle():
+    """Turn the public link on or off. Hub only (public_app withholds this prefix)."""
+    if bad := _cross_site():
+        return bad
+    on = (request.get_json(silent=True) or {}).get("on")
+    if not isinstance(on, bool):
+        return jsonify({"error": "send {\"on\": true|false}"}), 400
+    if not _SHARE_LOCK.acquire(blocking=False):
+        return jsonify({"error": "a share change is already running"}), 409
+    try:
+        return jsonify(_toggle(on))
+    finally:
+        _SHARE_LOCK.release()
+
+
+def _toggle(on: bool) -> dict:
+    ts = _ts()
+    warn: list[str] = []
+    before = _parse_state(_status_json())
+    reachable = preflight = None
+    if on:
+        if _run(["systemctl", "--user", "is-active", "trips-public.service"], 10)[0] != 0:
+            if _run(["systemctl", "--user", "start", "trips-public.service"], 10)[0] != 0:
+                warn.append("trips-public.service would not start")
+        rc, _, err = _run([ts, "funnel", "--bg", "--https=8443", _PUBLIC_BACKEND], 8)
+        if rc != 0:
+            warn.append("funnel on failed: %s" % err.strip()[:200])
+    else:
+        rc, _, err = _run([ts, "funnel", "--https=8443", "off"], 8)
+        if rc != 0:
+            warn.append("funnel off failed: %s" % err.strip()[:200])
+    data = _status_json()
+    after = _parse_state(data)
+    # The Hub's own :443 row must survive either change.
+    if data is None:
+        warn.append("could not read the Hub's :443 row after the change")
+    elif before["serve443"] == _HUB_BACKEND and after["serve443"] is None:
+        rc, _, _ = _run([ts, "serve", "--bg", "--https=443", _HUB_BACKEND], 8)
+        warn.append("the Hub's :443 row went missing and was restored" if rc == 0
+                    else "the Hub's :443 row is missing and could not be restored")
+    elif before["serve443"] not in (None, _HUB_BACKEND) or after["serve443"] not in (None, _HUB_BACKEND):
+        warn.append("the :443 row points at %s, left alone" % (after["serve443"] or before["serve443"]))
+    if not on:
+        others = [k for k, v in ((data or {}).get("AllowFunnel") or {}).items()
+                  if v and not k.endswith(":8443")]
+        if others:
+            warn.append("other funnel rows still open: %s" % ", ".join(sorted(others)))
+        if after["state"] != "off":
+            warn.append("the :8443 row is still there")
+    elif after["state"] == "on":
+        reachable = _outside_check(after["url"])
+        if reachable:
+            domain = after["url"].split("//", 1)[1].rsplit(":", 1)[0]
+            preflight = _run(["python3", _PREFLIGHT, "https://%s:8443" % domain], 120)[0] == 0
+    out = {"state": after["state"], "url": after["url"], "reachable": reachable, "preflight": preflight}
+    if warn:
+        out["warning"] = "; ".join(warn)
+    return out
 
 
 @_api.bp.route("/api/guest-codes", methods=["GET"])
@@ -76,6 +201,33 @@ def api_guest_codes():
         "people": people,
         "stats": db.gate_stats(),
     })
+
+
+@_api.bp.route("/api/guest-codes", methods=["POST"])
+def api_create_viewer():
+    """Make a view-only account: a name and four digits that open every trip
+    Sam is on."""
+    if bad := _cross_site():
+        return bad
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "send a name and a code"}), 400
+    first, last, code = (data.get(k, "") for k in ("first_name", "last_name", "code"))
+    if not all(isinstance(v, str) for v in (first, last, code)):
+        return jsonify({"error": "the name and code must be text"}), 400
+    first, last, code = first.strip(), last.strip(), code.strip()
+    if not first or len(first) > 40:
+        return jsonify({"error": "give a first name, up to 40 characters"}), 400
+    if len(last) > 40:
+        return jsonify({"error": "keep the last name to 40 characters"}), 400
+    if not re.fullmatch("[0-9]{4}", code):
+        return jsonify({"error": "a code is four digits"}), 400
+    try:
+        return jsonify(db.create_viewer(first, last, code)), 201
+    except UnicodeEncodeError:  # half of an emoji: valid JSON, but SQLite cannot store it
+        return jsonify({"error": "that name has a character that cannot be saved"}), 400
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 409
 
 
 @_api.bp.route("/api/guest-codes/<int:code_id>", methods=["PATCH"])

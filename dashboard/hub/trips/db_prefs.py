@@ -6,7 +6,38 @@ Split out of trips/db.py (Task 2).
 
 from __future__ import annotations
 
+import hashlib
+
 from . import db
+
+
+def append_history(conn, ref: str, kind: str, response_id: str, prefs: dict, submitted_at: str) -> bool:
+    """Append one answer-set to crew_form_history unless it equals the newest
+    row for this (ref, kind, response_id). Caller owns the transaction."""
+    if not ref:
+        return False
+    payload = db._json.dumps(prefs, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(payload.encode()).hexdigest()
+    last = conn.execute(
+        """SELECT payload_hash FROM crew_form_history
+           WHERE ref=? AND kind=? AND response_id=? ORDER BY id DESC LIMIT 1""",
+        (ref, kind, response_id),
+    ).fetchone()
+    if last and last["payload_hash"] == digest:
+        return False
+    conn.execute(
+        """INSERT INTO crew_form_history
+               (ref, kind, response_id, payload_hash, payload, submitted_at)
+           VALUES (?,?,?,?,?,?)""",
+        (ref, kind, response_id, digest, payload, submitted_at),
+    )
+    return True
+
+
+def _catch_up_async() -> None:
+    # Imported late: crew_read reads through db, and this module loads inside db.
+    from . import crew_read
+    crew_read.catch_up_async()
 
 
 def save_form_responses(kind: str, responses: list[dict]) -> dict:
@@ -51,6 +82,15 @@ def save_form_responses(kind: str, responses: list[dict]) -> dict:
                  resp.get("submitted_at", ""), db._json.dumps(resp.get("prefs") or {})),
             )
             saved += 1
+            # The owner comes from the stored row, not the incoming ref: a claimed
+            # response keeps its owner when Google sends a blank ref.
+            owner = conn.execute(
+                "SELECT ref FROM member_prefs WHERE kind=? AND response_id=?",
+                (kind, resp.get("response_id", "")),
+            ).fetchone()["ref"]
+            append_history(conn, owner, kind, resp.get("response_id", ""),
+                           resp.get("prefs") or {}, resp.get("submitted_at", ""))
+    _catch_up_async()
     return {"saved": saved, "unmatched": len(unmatched), "unmatched_names": unmatched}
 
 
@@ -103,10 +143,31 @@ def unmatched_responses() -> list[dict]:
 
 
 def claim_response(kind: str, response_id: str, ref: str) -> bool:
-    """Attach an unmatched submission to a member key."""
+    """Attach an unmatched submission to a member key (never an empty one)."""
+    if not (ref or "").strip():
+        return False
     with db._conn() as conn:
         cur = conn.execute(
             "UPDATE member_prefs SET ref=? WHERE kind=? AND response_id=?",
             (ref, kind, response_id),
         )
+        if cur.rowcount > 0:
+            losers = [r["ref"] for r in conn.execute(
+                "SELECT DISTINCT ref FROM crew_form_history WHERE kind=? AND response_id=? AND ref!=?",
+                (kind, response_id, ref))]
+            # Owners losing rows must be re-read: zeroing their mark makes catch_up see them as stale.
+            conn.executemany("UPDATE crew_read SET last_history_id=0 WHERE ref=?", [(r,) for r in losers])
+            moved = conn.execute(
+                "UPDATE crew_form_history SET ref=? WHERE kind=? AND response_id=?",
+                (ref, kind, response_id),
+            ).rowcount
+            if not moved:
+                row = conn.execute(
+                    "SELECT payload, submitted_at FROM member_prefs WHERE kind=? AND response_id=?",
+                    (kind, response_id),
+                ).fetchone()
+                append_history(conn, ref, kind, response_id,
+                               db._json.loads(row["payload"] or "{}"), row["submitted_at"])
+    if cur.rowcount > 0:
+        _catch_up_async()
     return cur.rowcount > 0

@@ -26,145 +26,140 @@ button, input, select, textarea { font: inherit; color: inherit; }
    Hub default, no wallpaper retint. Same pair as liquid.css --lq-card (blue --lg-hue-1 into
    indigo --lq-card-h2 94 92 230); the cards take --lq-card itself */
 .g-rx { --ga: #0a84ff; --gh1: 10 132 255; --gh3: 94 92 230; --gon: #ffffff; --gfill: 28 28 30; }
-.g-rx.gb { background: var(--lq-card); }   /* mark 051844 third send-back: "so saturated, I said the default": the band wears the plain Hub card, not a full-strength gradient */
+.g-rx.gb { background: var(--lq-card); color: var(--fg); }   /* ink follows the card (gaming.css .gb pins #fff for its dark gradients; this card is light on light). mark 051844 third send-back: "so saturated, I said the default": the band wears the plain Hub card, not a full-strength gradient */
 
 .rx { max-width: 1480px; margin: 0 auto; width: 100%; }
 
 /* ── band ───────────────────────────────────────────────────────────────── */
 .rx-band { grid-template-columns: minmax(0, 1fr) auto; }
 .rx-band .gb-id p { max-width: 52ch; }
-.rx-band .gb-n { justify-content: flex-end; gap: 32px; }
+.rx-band .gb-n { justify-content: flex-end; gap: var(--s-7); }
 .rx-band .gb-n b { font-size: var(--fs-title); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rx-band .gb-n span { white-space: nowrap; }
+/* list band counts: the Debt tab's quiet readout behind a hairline (Workbench set
+   recipes-counts-band); the title keeps the lead. The detail band keeps .gb-n above. */
+.rx-rd { display: grid; grid-template-columns: repeat(3, auto); gap: var(--s-6); margin: 0;
+  padding-left: var(--s-6); border-left: 1px solid var(--line); align-self: center; }
+.rx-rd > div { display: flex; flex-direction: column; gap: var(--s-1); }
+.rx-rd dt { font-size: var(--fs-footnote); color: var(--fg-dim); }
+.rx-rd dd { margin: 0; font-size: var(--fs-headline); font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rx-rd dd.rx-rd-sub { font-size: var(--fs-caption); font-weight: 400; color: var(--fg-dim); }
 
 /* detail band: the photo, then the dish name with its numbers under it */
 .rx-dband { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
 .rx-dband.no-photo { grid-template-columns: minmax(0, 1fr); }
-.rx-hero { width: 200px; aspect-ratio: 1; object-fit: cover; border-radius: 20px; display: block;
+.rx-hero { width: 200px; aspect-ratio: 1; object-fit: cover; border-radius: var(--r-4, 20px); display: block;
   box-shadow: 0 6px 24px rgb(0 0 0 / .35); }
 .rx-title { font: 700 var(--fs-large-title)/1.1 var(--font); letter-spacing: -.015em; margin: 0; overflow-wrap: anywhere; }
 /* the note's raw title, under the dish name: present, not shouting */
-.rx-origtitle { opacity: .78; font-size: var(--fs-footnote); line-height: 1.35; margin-top: 6px; max-width: 70ch; }
-.rx-dband .rx-sub { justify-content: flex-start; flex-wrap: wrap; gap: 10px 28px; margin-top: 16px; }
+.rx-origtitle { opacity: .78; font-size: var(--fs-footnote); line-height: 1.35; margin-top: var(--s-1-5); max-width: 70ch; }
+.rx-dband .rx-sub { justify-content: flex-start; flex-wrap: wrap; gap: var(--s-2-5) var(--s-7); margin-top: var(--s-4); }
 .rx-dband .rx-sub b { font-size: var(--fs-body); white-space: normal; }
-.rx-back { display: inline-block; color: var(--fg-dim); font-size: var(--fs-footnote); padding: 2px 4px; }
-.rx-back:hover { color: var(--fg); }
 
 /* ── controls ───────────────────────────────────────────────────────────── */
-.rx-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.rx-tools .rx-chips { margin-top: 12px; }
+.rx-bar { display: flex; align-items: center; gap: var(--s-2-5); flex-wrap: wrap; }
+.rx-tools .rx-chips { margin-top: var(--s-3); }
 .rx-search {
   flex: 1 1 260px; min-width: 0; height: 40px; box-sizing: border-box;
-  background: rgb(8 6 4 / .38); color: var(--fg);
-  border: 1px solid rgb(var(--gh1) / .30); border-radius: 14px; padding: 0 14px;
+  background: var(--lq-fill); color: var(--fg);
+  border: 1px solid rgb(var(--gh1) / .30); border-radius: 999px; padding: 0 var(--s-4);   /* pill, like the round button beside it (size parity 2026-12-13) */
 }
 .rx-search::placeholder { color: var(--fg-faint); }
 .rx-search:focus-visible { outline: 2px solid var(--ga); outline-offset: 1px; }
 .rx-count { color: var(--fg-dim); font-size: var(--fs-footnote); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-.rx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.rx-chip {
-  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
-  height: 30px; padding: 0 12px; white-space: nowrap; border: 0; border-radius: 999px;
-  background: rgb(var(--gh1) / .14); color: var(--fg-dim); font-size: var(--fs-footnote); line-height: 1;
-  cursor: pointer; transition: background 160ms ease-out, color 160ms ease-out;
-}
-.rx-chip:hover { background: rgb(var(--gh1) / .26); color: var(--fg); }
-.rx-chip[aria-pressed="true"], .rx-chip.is-on { background: var(--ga); color: var(--gon); font-weight: 600; }
-.rx-more { font-family: inherit; padding-right: 8px; }
-.rx-chip:focus-visible { outline: 2px solid var(--ga); outline-offset: 2px; }
-.rx-chip .n { opacity: .65; margin-left: 6px; font-variant-numeric: tabular-nums; }
+.rx-chips { display: flex; flex-wrap: wrap; gap: var(--s-1-5); }
+/* the category chips and the buttons are hub-btn; these only size them against the 40px search beside them */
+.rx-bar .hub-btn { height: 40px; padding: 0 var(--s-4); }
+.rx-chips .hub-btn { height: var(--ctl-h); }
+.rx-chip .n { opacity: .65; margin-left: var(--s-1-5); font-variant-numeric: tabular-nums; }
+.rx-more { width: auto; font-family: inherit; }
+.rx-chips .hub-btn.rx-more { box-sizing: border-box; height: var(--ctl-h); min-height: 0; padding-block: 0; field-sizing: content; }   /* as tall as the chips it ends (was 32px) */
 
-.rx-btn {
-  height: 40px; box-sizing: border-box; padding: 0 14px; border: 0; border-radius: 14px;
-  background: rgb(var(--gh1) / .18); color: var(--fg); font-weight: 500; cursor: pointer;
-  transition: background 160ms ease-out;
-}
-.rx-btn:hover { background: rgb(var(--gh1) / .30); }
-.rx-btn:focus-visible { outline: 2px solid var(--ga); outline-offset: 1px; }
-.rx-btn[data-primary] { background: var(--ga); color: var(--gon); font-weight: 600; }
-.rx-btn[disabled] { opacity: .45; cursor: default; }
-
-.rx-empty { color: var(--fg-dim); padding: 24px 4px; max-width: 65ch; }
+.rx-empty { color: var(--fg-dim); padding: var(--s-6) var(--s-1); max-width: 65ch; }
 
 /* ── index grid: each card is a small slab with the photo on top ────────── */
-.rx-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.rx-grid { display: grid; gap: var(--s-3); grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
 .rx-card {
-  --fg: #eef2f6; --fg-dim: rgb(238 242 246 / .74);
   display: flex; flex-direction: column; position: relative; overflow: hidden;
-  border-radius: 22px; color: var(--fg); box-shadow: var(--lq-slab-shade);
+  border-radius: var(--r-5, 22px); color: var(--fg); box-shadow: var(--lq-card-sh);
   background: var(--lq-card);
   transition: transform 160ms ease-out, box-shadow 160ms ease-out;
 }
 .gx a.rx-card { color: var(--fg); }
 .rx-card:hover { transform: translateY(-2px); }
 /* detail crumb is a link back to the index: crumb colour, no UA purple underline */
-.shell .crumb a { color: inherit; text-decoration: none; }
-.shell .crumb a:hover { color: var(--ga, inherit); }
 .rx-card:focus-visible { outline: 2px solid var(--ga); outline-offset: 2px; }
-.rx-card[data-selected="true"] { box-shadow: var(--lq-slab-shade), inset 0 0 0 2px var(--ga); }
+.rx-card[data-selected="true"], :root[data-theme="liquid"] body .rx-card[data-selected="true"] { box-shadow: var(--lq-card-sh), inset 0 0 0 2px var(--ga); }
 /* One card anatomy on both branches: the photo or an empty tinted slot on top, the title
    and meta in .rx-card-body. Never put the title in the thumb slot. */
-.rx-thumb { aspect-ratio: 4 / 3; width: 100%; object-fit: cover; display: block; background: rgb(255 255 255 / .05); }
-.rx-thumb-none { aspect-ratio: 4 / 3; display: block;
-  background: rgb(255 255 255 / .05); }
-.rx-card-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; }
+.rx-thumb { aspect-ratio: 4 / 3; width: 100%; object-fit: cover; display: block; background: var(--lq-tile, var(--bg-elev-2)); }
+/* no photo: a text-only card that keeps its own height rather than a blank 4:3 slab */
+.rx-card[data-bare] { align-self: start; }
+.rx-card[data-bare] .rx-card-body { padding-right: calc(var(--s-4) + 44px); }
+.rx-card-body { padding: var(--s-3) var(--s-4) var(--s-4); display: flex; flex-direction: column; gap: var(--s-1); flex: 1 1 auto; }
 /* min-content floor is the longest unbreakable token ("Chickpea/Garbanzo" pushed a 163px
    card to 181px at 390px); breaking anywhere lowers the floor, a min-width would not */
 .rx-card-title { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-.rx-card-meta { margin-top: auto; padding-top: 4px; color: var(--fg-dim); font-size: var(--fs-footnote);
-  font-variant-numeric: tabular-nums; display: flex; gap: 10px; flex-wrap: wrap; }
+.rx-card-meta { margin-top: auto; padding-top: var(--s-1); color: var(--fg-dim); font-size: var(--fs-footnote);
+  font-variant-numeric: tabular-nums; display: flex; gap: var(--s-2-5); flex-wrap: wrap; }
 
 .rx-pick {
-  position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; border-radius: 999px; border: 0;
-  background: rgb(12 9 6 / .62); color: #fff; cursor: pointer; line-height: 1; font-size: var(--fs-body);
+  position: absolute; top: var(--s-2-5); right: var(--s-2-5); width: 32px; height: 32px; border-radius: 999px; border: 0;
+  background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--fg); cursor: pointer; line-height: 1; font-size: var(--fs-body);
   display: flex; align-items: center; justify-content: center;
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
 }
+/* 32px visible, 44px to press */
+.rx-pick::after { content: ""; position: absolute; inset: calc(-1 * var(--s-1-5)); }
 .rx-pick[aria-pressed="true"] { background: var(--ga); color: var(--gon); font-weight: 700; }
 .rx-pick:focus-visible { outline: 2px solid var(--ga); outline-offset: 2px; }
 
 /* selection tray: appears only when something is picked; glass, like the bar */
 .rx-tray {
   position: sticky; bottom: 12px; z-index: 2;
-  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-  padding: 10px 12px 10px 18px; border-radius: 22px; color: #fff;
-  background: rgb(30 22 16 / .72); box-shadow: var(--lq-slab-shade), inset 0 0 0 1px rgb(var(--gh1) / .45);
+  display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap;
+  padding: var(--s-2-5) var(--s-3) var(--s-2-5) var(--s-5); border-radius: var(--r-5, 22px); color: var(--fg);
+  background: var(--lq-card); box-shadow: var(--lq-card-sh), inset 0 0 0 1px rgb(var(--gh1) / .45);
   -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
 }
 .rx-tray strong { font-variant-numeric: tabular-nums; color: var(--ga); }
 
 /* ── pantry ─────────────────────────────────────────────────────────────── */
-.rx-pantry { display: flex; flex-direction: column; gap: 12px; }
+.rx-pantry { display: flex; flex-direction: column; gap: var(--s-3); }
 .rx-pantry textarea {
   width: 100%; box-sizing: border-box; min-height: 6em; resize: vertical;
   background: rgb(var(--gfill) / .80); color: var(--fg); box-shadow: var(--lq-slab-shade);
-  border: 1px solid rgb(var(--gh1) / .30); border-radius: 22px; padding: 14px 16px;
+  border: 1px solid rgb(var(--gh1) / .30); border-radius: var(--r-5, 22px); padding: var(--s-4) var(--s-4);
 }
 .rx-pantry textarea:focus-visible { outline: 2px solid var(--ga); outline-offset: 1px; }
 .rx-cov { font-variant-numeric: tabular-nums; color: var(--ga); font-weight: 600; }
 
 /* ── detail ─────────────────────────────────────────────────────────────── */
-.rx-detail { display: flex; flex-direction: column; gap: 12px; width: 100%; }
-.rx-scaler { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rx-detail { display: flex; flex-direction: column; gap: var(--s-3); width: 100%; }
+.rx-scaler { display: flex; align-items: center; gap: var(--s-2-5); flex-wrap: wrap; }
 .rx-scaler label { color: var(--fg-dim); }
 .rx-scaler input[type="number"] {
-  width: 5em; height: 40px; box-sizing: border-box; padding: 0 10px; border-radius: 12px;
-  background: rgb(8 6 4 / .38); color: var(--fg); border: 1px solid rgb(var(--gh1) / .30);
+  width: 5em; height: 40px; box-sizing: border-box; padding: 0 var(--s-2-5); border-radius: var(--r-3, 12px);
+  background: var(--lq-fill); color: var(--fg); border: 1px solid rgb(var(--gh1) / .30);
   font-variant-numeric: tabular-nums;
 }
 .rx-scaler input[type="number"]:focus-visible { outline: 2px solid var(--ga); outline-offset: 1px; }
-.rx-note { color: var(--fg-dim); font-size: var(--fs-footnote); flex-basis: 100%; margin-top: 6px; }
+.rx-note { color: var(--fg-dim); font-size: var(--fs-footnote); flex-basis: 100%; margin-top: var(--s-1-5); }
 
-.rx-cols { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); gap: 12px; align-items: start; }
-.rx-h { margin: 0 0 10px; font-size: var(--fs-caption); letter-spacing: .09em; text-transform: uppercase;
-  color: var(--ga); font-weight: 600; }
+.rx-cols { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); gap: var(--s-3); align-items: start; }
+.rx-h { margin: 0 0 var(--s-2-5); font-size: var(--fs-title); font-weight: 600; color: var(--fg); }
 
 .rx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.rx-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; cursor: pointer;
+.rx-item { display: flex; gap: var(--s-2-5); align-items: flex-start; padding: var(--s-2) 0; cursor: pointer;
   border-top: 1px solid rgb(var(--gh1) / .18); line-height: 1.5; }
 .rx-item:first-child { border-top: 0; }
 .rx-item input { margin-top: .3em; accent-color: var(--ga); flex: 0 0 auto; }
+/* directions keep the step number as the one marker; the checkbox stays for keyboards and screen readers */
+.rx-steps .rx-item input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.rx-steps .rx-item { position: relative; }
+.rx-steps .rx-item:has(input:focus-visible) { outline: 2px solid var(--ga); outline-offset: 2px; }
+.rx-steps .rx-item[data-done="true"]::before { color: var(--fg-faint); }
 .rx-item[data-done="true"] span { color: var(--fg-faint); text-decoration: line-through; }
 /* Directions are prose: the column may be 1100px, the line must not be */
 .rx-steps { counter-reset: step; max-width: 80ch; }
@@ -174,10 +169,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 /* a quantity the scaler could not fully account for: visible, never silent */
-.rx-flag { color: var(--ga); cursor: help; margin-left: 4px; font-size: var(--fs-footnote); }
+.rx-flag { color: var(--ga); cursor: help; margin-left: var(--s-1); font-size: var(--fs-footnote); }
 
-.rx-tail { display: flex; flex-direction: column; gap: 14px; }
-.rx-notes { max-width: 72ch; white-space: pre-wrap; color: var(--fg-dim); line-height: 1.6; }
+.rx-tail { display: flex; flex-direction: column; gap: var(--s-4); }
+.rx-notes { max-width: 72ch; color: var(--fg-dim); line-height: 1.6; }
+.rx-notes p { margin: 0 0 var(--s-2); }
 .rx-src { font-size: var(--fs-footnote); color: var(--fg-dim); }
 .gx .rx-src a { color: var(--ga); }
 
@@ -190,17 +186,20 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 @media (max-width: 640px) {
   .rx-band { grid-template-columns: minmax(0, 1fr); }
-  .rx-band .gb-n { justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .rx-band .gb-n { justify-content: space-between; gap: var(--s-2-5); flex-wrap: wrap; }
   .rx-band .gb-n b { font-size: var(--fs-body); }
+  /* stays three across: stacked rows would push the recipe grid down */
+  .rx-rd { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); padding: var(--s-3) 0 0; border-left: 0; border-top: 1px solid var(--line); }
+  .rx-rd dd { font-size: var(--fs-subhead); }
   .rx-dband { grid-template-columns: minmax(0, 1fr); }
   .rx-hero { width: 100%; aspect-ratio: 4 / 3; }
   .rx-title { font-size: var(--fs-title); }
-  .rx-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .rx-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s-2-5); }
   /* cook mode on a phone: bigger tap targets, the one place density loses */
-  .rx-item { padding: 11px 0; }
+  .rx-item { padding: var(--s-3) 0; }
   .rx-item input { width: 1.15em; height: 1.15em; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rx-chip, .rx-card, .rx-btn { transition: none; }
+  .rx-card { transition: none; }
   .rx-card:hover { transform: none; }
 }

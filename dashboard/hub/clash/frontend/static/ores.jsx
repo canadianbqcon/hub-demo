@@ -4,7 +4,7 @@
 const OR_ORE = [["shiny", "Shiny"], ["glowy", "Glowy"], ["starry", "Starry"]];
 const orN = (x) => Math.round(x).toLocaleString("en-US");
 const orD = (x) => x.toLocaleString("en-US", { maximumFractionDigits: 2 });
-const OrGem = ({ i, c }) => <i className={"or-gem o" + i + (c ? " " + c : "")} aria-hidden="true"></i>;
+const OrGem = ({ i, c }) => <i className={`or-gem o${i}${c ? ` ${c}` : ""}`} aria-hidden="true"></i>;
 const orDate = (d) => new Date(Date.now() + d * 864e5).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 const OR_FIELDS = [
@@ -48,13 +48,12 @@ function OrForm({ tag, s, gold, onSaved }) {
 
 function OrEstimate({ p, s }) {
   const chips = (
-    <div className="or-chips"><span className="or-chip">Estimate at constant daily average income</span>
-      {s.unconfirmed && <span className="or-chip warn">Sample inputs, not saved</span>}</div>);
+    <div className="or-chips">{s.unconfirmed && <span className="or-chip warn">sample inputs, not saved</span>}</div>);   // estimate assumes constant daily average income
   if (p.th18_only) return (
     <section className="gx-slab g-clash">
       <div className="or-c-sum">{OR_ORE.map(([k, l], i) => (
         <div key={k} className="or-c-s"><OrGem i={i} c="lg" /><p><b>{orN(p.remaining.totals[k])}</b><small>{l} left to max</small></p></div>))}</div>
-      <p className="or-note">Days to max are withheld below Town Hall 18: the source income model covers Town Hall 18 only.</p>
+      <p className="or-note" title="the source income model covers Town Hall 18 only">days to max: Town Hall 18 only</p>
     </section>);
   const days = p.days.days, neck = p.days.bottleneck;
   const top = p.days.days_left, never = top == null;
@@ -62,16 +61,16 @@ function OrEstimate({ p, s }) {
   return (
     <section className="gx-slab g-clash">
       <div className="or-a-top">
-        <div className="or-a-big"><p className="k">Days to max equipment</p>
-          {never ? <p className="d">Never<small>at this income</small></p> : <p className="d">{Math.ceil(top)}<small>days</small></p>}
+        <div className="or-a-big">
+          {never ? <p className="d">Never<small>to max equipment at this income</small></p> : <p className="d">{Math.ceil(top)} days<small>to max equipment</small></p>}
           {neck.length > 0 && <p className="lim">{neck.map((k) => <OrGem key={k} i={OR_ORE.findIndex((o) => o[0] === k)} />)}
-            {neck.map((k) => OR_ORE.find((o) => o[0] === k)[1]).join(" and ")} ore limits you{!never && " · around " + orDate(top)}</p>}
+            {neck.map((k) => OR_ORE.find((o) => o[0] === k)[1]).join(" and ")} ore limits you{!never && ` · around ${orDate(top)}`}</p>}
         </div>
         <div className="or-a-lanes">{OR_ORE.map(([k, l], i) => (
-          <div key={k} className={"or-lane" + (neck.includes(k) ? " lim" : "")}>
-            <p className="h"><OrGem i={i} /><b>{l}</b><span>{days[k] == null ? "never" : Math.ceil(days[k]) + " d"}</span></p>
-            <span className={"or-bar o" + i}><i style={{ width: width(days[k]) + "%" }}></i></span>
-            <p className="m"><span>{orN(p.remaining.totals[k])} left</span><span>{orN(s["stock_" + k])} stored</span><span>+{orD(p.daily[k])}/day</span></p>
+          <div key={k} className={`or-lane${neck.includes(k) ? " lim" : ""}`}>
+            <p className="h"><OrGem i={i} /><b>{l}</b><span>{days[k] == null ? "never" : `${Math.ceil(days[k])} d`}</span></p>
+            <span className="or-bar"><window.HubCharts.BarTrack value={width(days[k])} max={100} tone={`o${i}`} /></span>
+            <p className="m"><span>{orN(p.remaining.totals[k])} left</span><span>{orN(s[`stock_${k}`])} stored</span><span>+{orD(p.daily[k])}/day</span></p>
           </div>))}</div>
       </div>
       {chips}
@@ -80,22 +79,22 @@ function OrEstimate({ p, s }) {
 
 function OrHeroes({ pieces }) {
   const g = {};
-  pieces.filter((x) => x.state === "owned" || x.state === "above cap").forEach((x) => (g[x.hero] = g[x.hero] || []).push(x));
+  pieces.filter((x) => x.state === "owned" || x.state === "above cap").forEach((x) => { (g[x.hero] = g[x.hero] || []).push(x); });
   return (
     <div className="or-c-grid">{Object.entries(g).map(([h, ps]) => {
       const t = OR_ORE.map(([k]) => ps.reduce((a, x) => a + x.cost[k], 0));
       return (
         <section key={h} className="gx-slab g-clash or-c-card">
-          <div className="or-c-h"><img className="or-hero lg" src={"/clash/static/icons/i-" + h + ".png"} alt="" />
+          <div className="or-c-h"><img className="or-hero lg" src={`/clash/static/icons/i-${h}.png`} alt="" />
             <p><b>{ps[0].hero_name || h}</b><small>{t.every((x) => !x) ? "Maxed" : OR_ORE.map(([k], i) => t[i] ? <span key={k}><OrGem i={i} c="sm" />{orN(t[i])}</span> : null)}</small></p></div>
           <div className="or-tiles">{ps.map((x) => {
             const max = x.level >= x.cap;
             return (
-              <div key={x.data_id} className={"or-tile" + (max ? " max" : "") + (x.state === "above cap" ? " over" : "")}
-                title={x.name + " " + x.level + "/" + x.cap + (x.state === "above cap" ? ", above the bundled cap" : "")}>
-                {x.icon ? <img className="or-ic" src={"/clash/static/icons/" + x.icon} alt="" /> : <span className="or-ic"></span>}
+              <div key={x.data_id} className={`or-tile${max ? " max" : ""}${x.state === "above cap" ? " over" : ""}`}
+                title={`${x.name} ${x.level}/${x.cap}${x.state === "above cap" ? ", above the bundled cap" : ""}`}>
+                {x.icon ? <img className="or-ic" src={`/clash/static/icons/${x.icon}`} alt="" /> : <span className="or-ic or-noic" aria-hidden="true">{(x.name || "?")[0]}</span>}
                 <span className="lv">{x.level}</span>
-                <span className="or-prog"><i style={{ width: Math.min(100, Math.round(100 * x.level / (x.cap || x.level))) + "%" }}></i></span>
+                <span className="or-prog"><window.HubCharts.BarTrack value={Math.round(100 * x.level / (x.cap || x.level))} max={100} /></span>
               </div>);
           })}</div>
         </section>);
@@ -104,13 +103,13 @@ function OrHeroes({ pieces }) {
 
 function OresApp() {
   const w = useWp("/clash/api/ores");
-  const d = w.d, p = d && d.plan;
+  const d = w.d, p = d?.plan;
   const pieces = p ? p.remaining.pieces : [];
   const locked = pieces.filter((x) => x.state === "not unlocked");
   const over = pieces.filter((x) => x.state === "above cap");
   const unknown = pieces.filter((x) => x.state === "unknown");
   return (
-    <WpPage crumb="clash ores" title="Ores" sub="Ore left to max your equipment, and how long your income takes" w={w}>
+    <WpPage crumb="clash ores" title="Ores" sub="ore to max equipment" w={w}>
       {p && <>
         <OrEstimate p={p} s={d.settings} />
         <OrHeroes pieces={pieces} />
@@ -118,7 +117,7 @@ function OresApp() {
           <details className="or-det"><summary>Income settings</summary>
             <OrForm tag={d.account.tag} s={d.settings} gold={p.gold_pass} onSaved={w.load} /></details>
           {locked.length > 0 && <p className="or-note"><b>Not unlocked, counted from level 1:</b> {locked.map((x) => x.name).join(", ")}</p>}
-          {over.length > 0 && <p className="or-note"><b>Above the game data's cap, counted as 0:</b> {over.map((x) => x.name + (x.cap ? " " + x.level + "/" + x.cap : " (hero not open at this Town Hall)")).join(", ")}</p>}
+          {over.length > 0 && <p className="or-note"><b>Above the game data's cap, counted as 0:</b> {over.map((x) => x.name + (x.cap ? ` ${x.level}/${x.cap}` : " (hero not open at this Town Hall)")).join(", ")}</p>}
           {unknown.length > 0 && <p className="or-note"><b>Totals are partial:</b> {unknown.length} piece(s) not in the game data yet</p>}
           {!p.th18_only && <p className="or-note"><b>One piece from scratch:</b> Common {orD(p.one_piece.Common.days)} d, Epic {orD(p.one_piece.Epic.days)} d</p>}
           <p className="or-src">Income model: {p.source.title.replace(" - Public", "")} · costs and caps: game data</p>

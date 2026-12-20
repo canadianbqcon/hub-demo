@@ -42,6 +42,14 @@
     },
     "sqlite_sequence": {
       "strategy": "skip"
+    },
+    "hub_changes": {
+      "strategy": "skip",
+      "note": "Offline-saves change record (dashboard/hub/wheel/changes.py). Not row-merged: apply's _combine_change_records folds theirs in after the merge (later entry wins with its mark, fresh rev above both inputs)."
+    },
+    "hub_after": {
+      "strategy": "skip",
+      "note": "Offline-saves after-merge work and conflict list; unioned by _combine_change_records."
     }
   },
   "cs2": {
@@ -788,6 +796,14 @@
         "completed_date": "newest"
       },
       "note": "Best-behaved table in the vault: 0 NULL/empty task_key, 0 dups on either side. status has no resolve rule of its own; inventory says it should follow the newer updated side -- left as a note, not encoded, since the vocabulary has no cross-column resolve. cal_event_id/cal_calendar_id are convention-only external Google Calendar ids (no FK), per-event not per-machine, and survive the merge unchanged."
+    },
+    "hub_changes": {
+      "strategy": "skip",
+      "note": "Offline-saves change record (dashboard/hub/wheel/changes.py). Not row-merged: apply's _combine_change_records folds theirs in after the merge (later entry wins with its mark, fresh rev above both inputs)."
+    },
+    "hub_after": {
+      "strategy": "skip",
+      "note": "Offline-saves after-merge work and conflict list; unioned by _combine_change_records."
     }
   },
   "trips": {
@@ -941,6 +957,14 @@
         "name"
       ],
       "note": "cal_event_id is an external Google Calendar id (convention-only, declared UNIQUE) -- a good cross-check. cal_status is flagged newer-wins in the inventory but the table has no updated/created timestamp to arbitrate it against -- left as default conflict (judgment call, flag for human review if it ever diverges)."
+    },
+    "hub_changes": {
+      "strategy": "skip",
+      "note": "Offline-saves change record (dashboard/hub/wheel/changes.py). Not row-merged: apply's _combine_change_records folds theirs in after the merge (later entry wins with its mark, fresh rev above both inputs)."
+    },
+    "hub_after": {
+      "strategy": "skip",
+      "note": "Offline-saves after-merge work and conflict list; unioned by _combine_change_records."
     }
   },
   "vault_map": {
@@ -1209,6 +1233,22 @@
       ],
       "note": "Append-only sign-off ledger; id is a uuid4 so rows from two machines never collide. seq is per-build and can tie across machines; store.current() breaks ties on decided_at."
     },
+    "holds": {
+      "strategy": "skip",
+      "note": "Retired: dropped by 007_drop_holds.sql (replaced by pending). Kept as skip so a machine not yet migrated still merges."
+    },
+    "pending": {
+      "strategy": "skip",
+      "note": "Answers checked at the click and kept 5 s behind Undo on this machine's Hub (workbench/holds.py, 006_pending.sql); machine-local working state, pruned a day after settling."
+    },
+    "pending_target": {
+      "strategy": "skip",
+      "note": "What each waiting answer in pending reserves; deleted when it settles. Machine-local."
+    },
+    "pending_gen": {
+      "strategy": "skip",
+      "note": "One counter row for the pending listing (gen, seq). Machine-local."
+    },
     "schema_migrations": {
       "strategy": "skip"
     }
@@ -1383,6 +1423,24 @@
         "kind",
         "starts_at"
       ]
+    },
+    "build_change": {
+      "strategy": "keyed",
+      "key": [
+        "fp",
+        "pos"
+      ],
+      "note": "Refetchable from the datamine repo (clash.cli build-report)."
+    },
+    "build_report": {
+      "strategy": "keyed",
+      "key": [
+        "fp"
+      ],
+      "resolve": {
+        "read_at": "newest"
+      },
+      "note": "Refetchable from the datamine repo (clash.cli build-report)."
     },
     "calendar_event": {
       "strategy": "keyed",
@@ -1617,6 +1675,88 @@
         "sp_as_of": "newest"
       },
       "note": "Singleton row (id=1)."
+    },
+    "schema_migrations": {
+      "strategy": "skip"
+    },
+    "sqlite_sequence": {
+      "strategy": "skip"
+    }
+  },
+  "chess": {
+    "game": {
+      "strategy": "keyed",
+      "key": [
+        "uuid"
+      ],
+      "resolve": {
+        "pulled_at": "newest"
+      },
+      "note": "chess.com game uuid, the same on both machines."
+    },
+    "engine_run": {
+      "strategy": "keyed",
+      "key": [
+        "sha256",
+        "version",
+        "net",
+        "nodes",
+        "hash_mb",
+        "threads",
+        "multipv"
+      ],
+      "note": "Matches the table's declared UNIQUE; id is a local rowid."
+    },
+    "position": {
+      "strategy": "keyed",
+      "key": [
+        "game_uuid",
+        "ply"
+      ],
+      "fk": {
+        "engine_run": "engine_run"
+      }
+    },
+    "deep_eval": {
+      "strategy": "keyed",
+      "key": [
+        "game_uuid",
+        "ply",
+        "nodes"
+      ]
+    },
+    "move_label": {
+      "strategy": "keyed",
+      "key": [
+        "game_uuid",
+        "ply"
+      ]
+    },
+    "tag": {
+      "strategy": "content_hash",
+      "note": "No natural key (several tags of one kind per ply); rows are rewritten whole by each relabel, so identical content is the same tag."
+    },
+    "judge_run": {
+      "strategy": "keyed",
+      "key": [
+        "ran_at",
+        "judge"
+      ]
+    },
+    "win_model": {
+      "strategy": "keyed",
+      "key": [
+        "fitted_at"
+      ]
+    },
+    "archive": {
+      "strategy": "keyed",
+      "key": [
+        "month"
+      ],
+      "resolve": {
+        "fetched_at": "max"
+      }
     },
     "schema_migrations": {
       "strategy": "skip"

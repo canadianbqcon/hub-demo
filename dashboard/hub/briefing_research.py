@@ -1,4 +1,4 @@
-"""Write path for the /before-you-go skill (weekly, Hub scheduler).
+"""Write path for the /before-you-go skill (daily 22:00, Hub scheduler).
 
   list            next 7 days of events on writable calendars that carry no
                   bring:/prep: lines yet and were never checked, each with the
@@ -33,7 +33,7 @@ SKIP_NAME = re.compile(r"(?i)\bshift\b|barback|birthday|^✓")   # shifts: nothi
 def _kits(events: list[dict]) -> list[dict]:
     js = ("const L=require(process.argv[1]);let s='';process.stdin.on('data',d=>s+=d)"
           ".on('end',()=>console.log(JSON.stringify(JSON.parse(s).map(e=>L.eventKits(e)))))")
-    out = subprocess.run(["node", "-e", js, str(LOGIC)], input=json.dumps(events),
+    out = subprocess.run(["node", "-e", js, str(LOGIC)], input=json.dumps(events),  # noqa: S607  # fixed argv; tool resolved from PATH
                          capture_output=True, text=True, check=True)
     return json.loads(out.stdout)
 
@@ -56,7 +56,7 @@ def list_events(days: int = 7) -> list[dict]:
                 continue
             found.append({"id": e["id"], "cal": cal["id"], "name": name, "location": e.get("location", ""),
                           "description": desc[:1500], "start": e["start"].get("dateTime") or e["start"].get("date")})
-    for ev, kit in zip(found, _kits(found)):
+    for ev, kit in zip(found, _kits(found), strict=True):
         ev["kit"] = kit
     return found
 

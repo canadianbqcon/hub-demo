@@ -183,3 +183,48 @@ node whether or not the string changed, and `renderRunes()` touches 69 buttons.
 
 `aria-live="polite"` sits on `#metaSub`, the status line, **not** on `#step1`. On
 the section it made every repaint announce the whole picker.
+
+
+## Purpose book: a graded purpose for every keystone, rune, shard and item
+
+`data/forge-purposes.json` (in the vault) holds one entry per keystone, minor rune,
+stat shard and item in scope: items over 2,000 gold, boots over 300 gold, and the
+extras the counter list names (Control Ward, Oracle Lens, Elixir of Iron and so on).
+Each entry carries `purpose` (what it does), `when` (who takes it and when) and
+`counters` (what it answers, `none` allowed), plus `counterTags`, per-field
+`questions`, the `sources` each field came from, and `riot`, the Data Dragon text
+it was checked against. For items `riot` is stats plus passives and actives; the
+Data Dragon plaintext line is dropped because it is stale for many items.
+
+Script: `python3 forge/purposes.py <cmd>` from `dashboard/hub`. Every write takes
+`data/.forge-purposes.lock` and reads the book fresh.
+
+| command | does |
+|---|---|
+| `scope` | builds or refreshes the 202 entries in 14 cards (keystones, five rune trees, shards, boots, items-1 to items-6) |
+| `draft <group>` / `save <group> <file>` | prints a drafting brief; stores a drafts file (all or nothing; refuses graded entries, a group whose card is out, and a field both filled and questioned; `riot` stays the one scope stored) |
+| `card <group>` / `next` | writes a grading card to `data/workbench/interviews/forge-purposes-<group>.json` after the Workbench's own file check passes; `next` writes the next one due, a regrade card once every flagged entry has a redraft |
+| `ingest` | reads his Confirm and Send back clicks off Workbench into `grade`, `fixed` and `yourWords`; a confirmed question leaves the entry ungraded (additions card, or the next regrade card) |
+| `stale` | flags graded entries whose Riot text or patch notes changed (`regrade`), one planner item |
+| `redraft [keys]` / `save-redraft <file>` | brief for flagged entries; stores the redraft as `proposed` for a regrade card |
+| `drift` | lists items whose draft tags differ from `COUNTERS` in `build_styles.py` (lists only, never edits) |
+| `score` | confirmed out of graded, per card |
+| `answers <card>` | his typed words above the card's `handled` cursor, one line each (`<seq> <entry key> <field>: <words> (point: <text>)`), then `cursor <N>` |
+| `reply <entry key> <field> --answer <text> --proposal <text>` | rewrites that one point on the out card as the four-label `The point said / You wrote / Plain answer / Proposal` text, rewrites the card file and re-stamps its sha256 under the lock; only that topic reopens |
+| `handled <card> <seq>` | moves the cursor to a seq `answers` printed; `ingest` waits on any typed row above it |
+
+### Answering a grading card
+
+Run `python3 forge/purposes.py answers <card>` and handle every line:
+
+- A question or pushback gets `reply <entry key> <field> --answer <plain answer> --proposal <new text>`.
+- A replacement text he wrote as the grade needs no reply; it grades verbatim.
+- A `?` or `entry` line is answered by replying on the field or fields it is about.
+- When every printed line is handled, run `handled <card> <cursor N from answers>`.
+
+`ingest` grades nothing while a typed row sits above the cursor, so a question is never filed as an entry's text.
+
+Cards are Workbench interview files with `kind: grading` (no Spec step). One card is
+out at a time, keystones first. The scheduler job `forge-purposes` runs `ingest`,
+`next` and `stale` hourly at :20 on the wheel machine. No Forge page reads the book
+yet; Forge Autobuild will read the graded keystones.

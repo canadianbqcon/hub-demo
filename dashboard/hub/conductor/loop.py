@@ -84,7 +84,7 @@ def _run(conn_path, interval, active, tick_fn, stop):
         conn.close()
 
 
-def start(vault=None, *, lock_path=None, interval=INTERVAL_S, active=None, tick_fn=None):
+def start(vault=None, *, lock_path=None, interval: float = INTERVAL_S, active=None, tick_fn=None):
     """Start the daemon thread `conductor`. Returns the thread, or None when another
     conductor in this host already holds the lock. thread.stop (Event) ends it and
     thread.lock releases the lock (tests only; the Hub holds it until exit)."""
@@ -108,6 +108,8 @@ def start(vault=None, *, lock_path=None, interval=INTERVAL_S, active=None, tick_
     t = threading.Thread(target=_run, name="conductor", daemon=True,
                          args=(vault / "data" / "conductor.db", interval, active or _active,
                                tick_fn or _make_tick(vault), stop))
-    t.stop, t.lock = stop, fd
+    # the owner reads these two off the thread it started
+    setattr(t, "stop", stop)  # noqa: B010  # setattr: pyright rejects assigning a new attribute here
+    setattr(t, "lock", fd)  # noqa: B010  # setattr: pyright rejects assigning a new attribute here
     t.start()
     return t

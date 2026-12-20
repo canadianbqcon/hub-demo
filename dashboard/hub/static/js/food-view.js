@@ -393,7 +393,7 @@
 
     const shown = state.places.filter(p => matches(p, state.filters));
     head.innerHTML = `<div class="fview-head">
-      <span class="fview-search"><span aria-hidden="true">🔍</span><input id="fvSearch" type="search"
+      <span class="fview-search"><svg class="ico-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="fvSearch" type="search"
         aria-label="search ${esc(state.area.name)}" placeholder="cuisine, neighborhood, name"
         value="${esc(state.filters.q || "")}"></span>
       <span class="fview-count">${shown.length} of ${state.places.length} shown</span>
@@ -469,7 +469,7 @@
       <span class="row-name">${esc(p.name)}</span>
       ${depthBlock(p)}
       <span class="row-sub">
-        <span class="chip chip-cuisine" title="${esc(p.cuisine_specific || p.cuisine_broad || "")}">${esc(p.cuisine_specific || p.cuisine_broad || "—")}</span>
+        <span class="chip chip-cuisine" title="${esc(p.cuisine_specific || p.cuisine_broad || "")}">${esc(String(p.cuisine_broad || p.cuisine_specific || "—").replace(/[_-]+/g, " ").replace(/(^|\s)\w/g, (c) => c.toUpperCase()))}</span>
         ${p.price_band ? `<span class="chip chip-price">${esc(p.price_band)}</span>` : ""}
         ${hood ? `<span>${esc(hood)}</span><span class="dot">·</span>` : ""}
         <span class="mark mark-${esc(p.discovery)}">${esc(p.discovery)}</span>
@@ -484,17 +484,31 @@
      its chip with a clock, this one leads with the depth score — same grammar, this
      map's number. The chip IS the label, so there is no tooltip repeating it. */
 
+  /* The dot's colour is the depth score on a fixed scale, the same in every city:
+     4 and under red, 6.25 amber, 8.5 and over green (same as food-view.jsx). How the
+     place was found (consensus or dig) rides in the hover label instead. */
+  function heat(s) {
+    const t = Math.max(0, Math.min(1, (Number(s) - 4) / 4.5));
+    return t < 0.5
+      ? `color-mix(in oklab, var(--warn) ${Math.round(t * 200)}%, var(--alert))`
+      : `color-mix(in oklab, var(--good) ${Math.round((t - 0.5) * 200)}%, var(--warn))`;
+  }
+
   function markIcon(p) {
+    const has = scored(p);
     const cls = [
       "mstop", `mstop-${p.discovery}`,
-      scored(p) ? "" : "is-anytime",           // nothing qualified has scored it: hollow dot
+      has ? "" : "is-anytime",                 // nothing qualified has scored it: hollow dot
       state.selected === p.slug ? "is-selected" : "",
     ].filter(Boolean).join(" ");
+    // inline so it beats the old discovery colours in food-view.css
+    const dot = has ? `background:${heat(p.depth_score)}` : "background:var(--bg);border-color:var(--fg-mute)";
     return L.divIcon({
       className: "",
       html: `<span class="${cls}">`
-        + `<span class="mchip">${scored(p) ? `<b>${Number(p.depth_score).toFixed(1)}</b>` : ""}`
-        + `<em>${esc(p.name)}</em></span><span class="mlead"></span><span class="mdot"></span></span>`,
+        + `<span class="mchip">${has ? `<b style="color:var(--fg)">${Number(p.depth_score).toFixed(1)}</b>` : ""}`
+        + `<em>${esc(p.name)}</em>${p.discovery ? `<em>· ${esc(p.discovery)}</em>` : ""}</span>`
+        + `<span class="mlead"></span><span class="mdot" style="${dot}"></span></span>`,
       iconSize: [10, 10], iconAnchor: [5, 5],
     });
   }
@@ -566,7 +580,8 @@
     b.className = "map-recenter";
     b.title = "back to the whole area";
     b.setAttribute("aria-label", "recenter the map");
-    b.textContent = "\u2316";
+    // same drawn icon as food-view.jsx: the U+2316 glyph has no font on most machines and drew an empty box
+    b.innerHTML = '<svg class="ico-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"/></svg>';
     b.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); refit(); };
     if (window.L && L.DomEvent) {
       L.DomEvent.disableClickPropagation(b);

@@ -55,7 +55,7 @@
         <div className={`closed-banner${snap?.tone ? ` ${snap.tone}` : ""}`} id="closedBanner">
           <span className="closed-banner-l">status</span>
           <span className="closed-banner-v placeholder" id="closedBannerStatus">{snap ? snap.status : "application still open"}</span>
-          <span className="closed-banner-meta" id="closedBannerMeta">{snap ? snap.meta : "post-mortem becomes editable once status moves to offer / rejected / ignored"}</span>
+          <span className="closed-banner-meta" id="closedBannerMeta">{snap ? snap.meta : "not closed yet"}</span>
         </div>
 
         <Card title="what went well">
@@ -100,7 +100,7 @@
                       return U.patchApp({ status: "applying", closed_reason: "", closed_date: "" })
                         .then(() => U.switchSurface("application", false));
                     }}>re-open application</button>
-            <button type="button" className="hub-btn hub-btn--lg btn-alert" id="btnDeleteRecord"
+            <button type="button" className="hub-btn hub-btn--lg hub-btn--danger" id="btnDeleteRecord"
                     onClick={() => {
                       if (!S.current) return;
                       if (!confirm(`permanently delete ${S.current.company} · ${S.current.role}?`)) return;

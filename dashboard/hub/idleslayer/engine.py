@@ -41,6 +41,27 @@ def statuses(nodes, owned, gates) -> dict:
 
 
 def ranked(nodes, st: dict, sp: int) -> list:
+    """The buy order as a sequence: pick the best open node, pretend it is bought, repeat. A node a buy unlocks
+    appears at the spot it would be reached, as a locked row naming what it waits on, so buying row 1 never
+    reorders the rows below it (his 2026-12-14 report: a newly opened S jumped over the row 2 he had already paid for)."""
+    real, sim, by_id, out = dict(st), dict(st), {n["id"]: n for n in nodes}, []
+    while True:
+        rows = _snapshot(nodes, sim, sp)
+        if not rows:
+            return out
+        r = rows[0]
+        if real.get(r["id"]) != "open":
+            req = set(by_id[r["id"]].get("requires") or [])  # the latest earlier row it needs is the one that opens it
+            r |= {"locked": True, "affordable": False, "after": next(x["name"] for x in reversed(out) if x["id"] in req)}
+        out.append(r)
+        sim[r["id"]] = "owned"
+        owned = {i for i, s in sim.items() if s == "owned"}
+        for n in nodes:
+            if sim.get(n["id"]) == "locked" and _met(n, owned):
+                sim[n["id"]] = "open"
+
+
+def _snapshot(nodes, st: dict, sp: int) -> list:
     """Open nodes by (effective grade, own grade, cost, name). Effective grade lifts to the best grade of a locked
     node this buy opens right now; deeper locked descendants only add a 'toward X' note."""
     by_id = {n["id"]: n for n in nodes}

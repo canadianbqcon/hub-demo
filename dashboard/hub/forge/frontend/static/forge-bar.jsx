@@ -13,11 +13,11 @@ window.ForgeUI = window.ForgeUI || {};
 
 (() => {
   const ICO = {
-    champions: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/></svg>,
-    patch: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 3h9l4 4v14H6Z"/><path d="M9 11h7M9 15h7"/></svg>,
-    stats: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>,
-    draft: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 5l14 14M19 5 5 19M4 8V4h4M20 8V4h-4"/></svg>,
-    search: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>,
+    champions: <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/></svg>,
+    patch: <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 3h9l4 4v14H6Z"/><path d="M9 11h7M9 15h7"/></svg>,
+    stats: <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>,
+    draft: <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 5l14 14M19 5 5 19M4 8V4h4M20 8V4h-4"/></svg>,
+    search: <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>,
   };
   const SECTIONS = [['champions', './', 'Champions'], ['patch', 'patch', 'Patch'], ['stats', 'stats', 'Stats'], ['draft', 'draft', 'Draft']];
 
@@ -74,7 +74,7 @@ window.ForgeUI = window.ForgeUI || {};
                  } : undefined}>
                 <span className="ic" aria-hidden="true">{ICO[key]}</span><span>{label}</span></a>))}
           </nav>
-          {pool && pool.length ? (
+          {pool?.length ? (
             <React.Fragment>
               <p className="fs-cap">Pool</p>
               <div className="fs-pool">

@@ -8,3 +8,12 @@ trafilatura==2.2.0
 markdown>=3.5
 numpy>=2.0
 youtube-transcript-api
+chess==1.11.2
+onnxruntime>=1.26
+Pillow>=11
+playwright>=1.60
+beautifulsoup4>=4.14
+yfinance>=1.5
+PyMuPDF>=1.27,<2
+rawpy>=0.27
+fast-flights==3.0.2

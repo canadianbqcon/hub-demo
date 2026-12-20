@@ -23,6 +23,19 @@
            # (YNAB / Nominatim); no user input ever reaches the scheme
   "S603",  # subprocess untrusted input: single hit is a test with fixed args
 ]
+# Test modules that sit beside their package instead of under tests/: same reasoning as
+# the tests/**/*.py entry above (fixed argv, literal table names, dummy credentials).
+"dashboard/**/test_*.py" = ["S106", "S607", "S608"]
+"tools/demo_export/overlay/tests/*.py" = ["S607", "S608"]
+# 2026-12-12 lint pass: pytest fixtures imported from a sibling test module and then
+# requested by parameter name; ruff reads the parameter as redefining the import. No
+# two tests in these files share a name.
+"dashboard/hub/clash/test_modifiers.py" = ["F811"]
+"dashboard/hub/clash/test_zapquake.py" = ["F811"]
+"dashboard/hub/tests/test_brief.py" = ["F811"]
+"dashboard/hub/tests/test_brief_any_mail.py" = ["F811"]
+"dashboard/hub/tests/test_finance_parallel.py" = ["F811"]
+"dashboard/hub/tests/test_wheel_review.py" = ["F811"]
 # S110 (try-except-pass), S112 (try-except-continue), S104 (bind-all), and C901
 # (complexity) are deliberately NOT ignored — they are baselined instead, so a
 # genuinely NEW occurrence still surfaces for review.
@@ -70,6 +83,13 @@
 # trailing space after "Sam Rivera") because the parser is verified against
 # an actual paste's artifacts, not a cleaned-up approximation of one.
 "dashboard/hub/purchases/orders_paste.py" = ["W291"]
+
+[tool.pytest.ini_options]
+# Passing tests' tmp_path folders are deleted when the run ends; failed ones stay for
+# debugging. /tmp is a 9.8 GB RAM disk on the PC and 2.8 GB of old runs helped fill it
+# on 2026-12-09 (test browsers then crashed). ~/.claude-dotfiles/bin/tmp-week-clean sweeps
+# what a killed run leaves, after a day.
+tmp_path_retention_policy = "failed"
 
 [tool.vulture]
 # Flask/Click register handlers by decorator (@app.route, @app.get, ...), not by a

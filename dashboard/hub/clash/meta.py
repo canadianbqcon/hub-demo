@@ -65,7 +65,7 @@ def store_snapshot(c, source, source_date, th, meta, rows):
             v[_ARMY.index("army_link")] = safe_link(r.get("army_link"))
             if v[_ARMY.index("army_link")] is None:
                 v[_ARMY.index("army_link_attacks")] = None  # a refused link's count describes nothing stored
-            c.execute(f"INSERT INTO meta_army (snapshot_id, {', '.join(_ARMY)}) VALUES (?{',?' * len(_ARMY)})", (sid, *v))
+            c.execute(f"INSERT INTO meta_army (snapshot_id, {', '.join(_ARMY)}) VALUES (?{',?' * len(_ARMY)})", (sid, *v))  # noqa: S608  # column names are a constant tuple, values bound
         c.commit()  # each source is its own transaction: a later source failing must not undo this one
     except Exception:
         c.rollback()  # a failed COMMIT too, so the next store's BEGIN is not refused
@@ -91,7 +91,7 @@ def store_creators(c, rows, now):
                 continue
             n += 1
             c.execute(
-                f"INSERT INTO creator_army ({', '.join(_CREATOR)}, first_seen, last_seen)"
+                f"INSERT INTO creator_army ({', '.join(_CREATOR)}, first_seen, last_seen)"  # noqa: S608  # column names are a constant tuple, values bound
                 f" VALUES ({','.join('?' * len(_CREATOR))},?,?)"
                 " ON CONFLICT (video_id, link) DO UPDATE SET channel=excluded.channel, creator=excluded.creator,"
                 " video_title=excluded.video_title, published=excluded.published, th=excluded.th,"
@@ -143,7 +143,8 @@ def changes(c, source, th):
     cur, prev, _ = _compare(c, source, th)
     if cur is None or prev is None:
         return {}, set(), None
-    coarse = lambda r: r["share"] is None or (source == "clasher" and r["battles"] is None)
+    def coarse(r):
+        return r["share"] is None or (source == "clasher" and r["battles"] is None)
     q = "SELECT slug, share, battles FROM meta_army WHERE snapshot_id=? ORDER BY pos, id"  # page order: movers' stable
     # sort keeps it among tied changes, so a tie at the 5-item cutoff goes to the more used army, never the alphabet
     old = {r["slug"]: r for r in c.execute(q, (prev["id"],))}
@@ -167,7 +168,8 @@ def movers(c, source, th):
     if cur is None:
         return {"up": [], "down": [], "dropped": [], "since": None, "history_days": 0}
     info = {r["slug"]: r for r in c.execute("SELECT slug, army, share, page_url FROM meta_army WHERE snapshot_id=?", (cur["id"],))}
-    item = lambda s: {"slug": s, "army": info[s]["army"], "share": info[s]["share"], "change": ch[s], "page_url": info[s]["page_url"]}
+    def item(s):
+        return {"slug": s, "army": info[s]["army"], "share": info[s]["share"], "change": ch[s], "page_url": info[s]["page_url"]}
     up = sorted((s for s, v in ch.items() if v > 0), key=lambda s: -ch[s])[:5]
     down = sorted((s for s, v in ch.items() if v < 0), key=lambda s: ch[s])[:5]
     gone = [] if prev is None else [dict(r) for r in c.execute(
@@ -268,14 +270,16 @@ class _TierWalk(HTMLParser):
         self._end_cell()  # an unclosed cell ends with its row
         r, self._row = self._row, None
         if r is not None and any(r["cells"]):
+            assert self._t is not None  # a row only opens inside a tier
             self._t["head" if r["th"] else "rows"].append(r)
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
-        if tag == "details" and re.fullmatch(r"th-tier-\d+", a.get("data-testid") or ""):  # "th-tier-18-info" nests
+        tid = a.get("data-testid") or ""
+        if tag == "details" and re.fullmatch(r"th-tier-\d+", tid):  # "th-tier-18-info" nests
             if self._t is not None:
                 self._end_row()  # a row the last tier left open is that tier's
-            self._t = {"th": a["data-testid"][8:], "text": [], "head": [], "rows": []}
+            self._t = {"th": tid[8:], "text": [], "head": [], "rows": []}
             self.tiers.append(self._t)
             self._depth, self._row, self._cell, self._tables = 1, None, None, 0
         elif self._t is None:
@@ -407,7 +411,10 @@ def parse_trophycoach(html):
             try:  # the header still matches, so one odd row (shape, number, repeat) costs that row, not the day
                 if len(cells) != len(TC_HEADERS) or not r["href"] or not cells[0]:  # no name: an icon-only cell
                     raise LayoutChanged(f"TH{th} row {i} shape")
-                slug = _TC_SLUG.search(r["href"]).group(1)
+                sm = _TC_SLUG.search(r["href"])
+                if sm is None:
+                    raise LayoutChanged(f"TH{th} row {i} link")
+                slug = sm.group(1)
                 if not _slug_ok(slug):
                     raise LayoutChanged(f"TH{th} odd slug {slug!r}")
                 if slug in seen:
@@ -630,7 +637,7 @@ def _feed_th(text):
 def parse_feed(xml, creator, channel):
     """Rows (one per CopyArmy link) from a YouTube Atom feed; see _CREATOR for keys."""
     rows, seen = [], set()
-    for e in ET.fromstring(xml).findall("a:entry", _NS):
+    for e in ET.fromstring(xml).findall("a:entry", _NS):  # noqa: S314  # YouTube's Atom feed; expat >=2.4.1 blocks entity-expansion bombs and fetches no external entities
         vid = e.findtext("yt:videoId", "", _NS)
         if not vid:
             continue  # id-less entries would share video_id '' and replace each other's links

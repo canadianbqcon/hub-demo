@@ -15,6 +15,8 @@ migration run yet fails loud instead of silently reporting "none".
 
 from __future__ import annotations
 
+import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -62,22 +64,93 @@ def cmd_interview(slug: str) -> int:
         print(f"{len(still)} open topics: {', '.join(still)}", file=sys.stderr)
         return 1
     out = ["## Interview", ""]
-    for t, s in zip(iv["topics"], st["topics"]):
+    for t, s in zip(iv["topics"], st["topics"], strict=False):
         head = store.INTERVIEW_KEYS.get(t["key"], t["title"])
         out += [f"### {head}"]
-        if s["state"] == "answered":
+        def flat(x):
+            return " / ".join(ln.strip() for ln in x.splitlines() if ln.strip())
+        tags = ", ".join(_TAG_WORDS[x] for x in t["tags"])
+        if t.get("note"):
+            out += ["Note: " + flat(t["note"])]
+        assumed = ["- " + flat(b) + " (assumed, not asked)" for b in t.get("assumed", [])]
+        if s["state"] == "assumed":
+            out += assumed + ["", "Source: " + tags + ", assumed (not asked; check at spec sign-off)", ""]
+            continue
+        if s["by"] == "points" and s["points"]:
+            ans = [p for p in s["points"] if p["state"] == "answered"]
+            out += [f"- Sam: {flat(p['words'])} (was: {flat(p['text'])})" if p["state"] == "answered"
+                    else "- " + flat(p["text"]) for p in s["points"]]
+            n, m = len(s["points"]) - len(ans), len(ans)
+            src = ("Source: " + tags + ", confirmed by Sam" if not m
+                   else "Source: Sam" if not n
+                   else f"Source: {tags}, {n} confirmed and {m} answered by Sam")
+        elif s["state"] == "answered":
             # a line of his starting with # is indented so it can never open a heading
-            lines = [l.strip() for l in s["words"].splitlines() if l.strip()]
-            out += ["- " + ("  " + l if l.startswith("#") else l) for l in lines]
+            lines = [ln.strip() for ln in s["words"].splitlines() if ln.strip()]
+            out += ["- " + ("  " + ln if ln.startswith("#") else ln) for ln in lines]
             src = "Source: Sam"
         elif s["state"] == "confirmed":
             out += ["- " + b for b in t["answer"]]
-            src = "Source: " + ", ".join(_TAG_WORDS[x] for x in t["tags"]) + ", confirmed by Sam"
+            src = "Source: " + tags + ", confirmed by Sam"
         else:
             out += ["- " + b for b in t["answer"]]
             src = "Source: waived by Sam"
+        if assumed:
+            out += assumed
+            src += f"; {len(assumed)} assumed, not asked"
         out += ["", src, ""]
     print("\n".join(out).rstrip("\n"))
+    return 0
+
+
+def _typed_rows(slug: str, cursor: int) -> list:
+    """Typed topic rows (comment not NULL) with seq > cursor, oldest first: shared by `answers` and `wait`."""
+    with store._conn(None) as conn:
+        return conn.execute(
+            "SELECT seq, choice, comment, snapshot FROM decisions WHERE build_slug = ? "
+            "AND kind = 'topic' AND comment IS NOT NULL AND seq > ? ORDER BY seq",
+            (slug, cursor),
+        ).fetchall()
+
+
+def cmd_answers(slug: str, cursor: int = 0) -> int:
+    """Typed interview answers (topic rows with a comment) after `cursor`, oldest first."""
+    if not store.db_path().exists():
+        print(f"workbench db not found: {store.db_path()}", file=sys.stderr)
+        return 3
+    def flat(x):
+        return " / ".join(ln.strip() for ln in str(x).splitlines() if ln.strip())
+    rows = _typed_rows(slug, cursor)
+    for seq, key, words, snap in rows:
+        try:
+            d = json.loads(snap or "{}")
+        except ValueError:
+            d = {}
+        was = d.get("point") or flat(" / ".join(d.get("answer") or []))
+        print(f"{seq} {key}: {flat(words)} (was: {flat(was)})")
+    # every point he ever sent back must have been rewritten (build/references/interview.md "Live answers");
+    # one still carrying its old text is a skipped rewrite, flagged on every drain until fixed
+    try:
+        live = {(t.get("key"), a) for t in store.load_interview(slug).get("topics", []) for a in (t.get("answer") or [])}
+    except Exception:
+        live = set()
+    for _seq, key, _w, snap in _typed_rows(slug, 0):
+        try:
+            pt = json.loads(snap or "{}").get("point")
+        except ValueError:
+            pt = None
+        if pt and (key, pt) in live:
+            print(f"UNREWRITTEN {key}: {flat(pt)}")
+    # a rewrite split over several answer lines makes each line its own Confirm, so the card asks him to
+    # confirm his own quoted words (2026-12-09, liquid-cards brand: "you respond by just mocking me")
+    try:
+        for t in store.load_interview(slug).get("topics", []):
+            for a in store._points(t):
+                if re.match(r"\s*(The point said|You wrote|Plain answer):", a) and "Proposal:" not in a:
+                    print(f"SPLIT {t.get('key')}: put The point said, You wrote, Plain answer and Proposal in ONE answer line: {flat(a)[:80]}")
+    except Exception:
+        pass
+    print(f"cursor {rows[-1][0] if rows else cursor}")
     return 0
 
 
@@ -86,7 +159,10 @@ def _print_row(row) -> int:
         print("none")
         return 0
     print(row["verdict"])
-    if row["verdict"] == "sent_back":
+    if row["kind"] == "checklist":   # list_hash, then one unticked key per line
+        print(row["choice"] or "")
+        print(*[k for k in (row["comment"] or "").split("\n") if k], sep="\n", end="\n" if row["comment"] else "")
+    elif row["verdict"] == "sent_back":
         print(row["comment"] or "")
     elif row["verdict"] == "approved" and row["choice"]:
         print(row["choice"])
@@ -130,14 +206,21 @@ def tick(fn):
         return None
 
 
-def _wait_interview(slug: str) -> int:
-    """Poll the derived state every 20 s until no topic is open (the interview row only wakes the conductor)."""
+POLL_SECONDS = 20  # module constant so tests can shorten it
+
+
+def _wait_interview(slug: str, cursor: int) -> int:
+    """Poll until a typed topic row past `cursor` lands (prints `answered`; drain with `answers`),
+    or no topic is open (prints `approved`), or the file is malformed (the interview row only wakes the conductor)."""
     import time
     while True:
+        if tick(lambda: _typed_rows(slug, cursor)):
+            print("answered")
+            return 0
         st = tick(lambda: store.interview_state(slug))
         if st is not None and (st["malformed"] or st["open"] == 0):
             return _print_interview_status(slug)
-        time.sleep(20)
+        time.sleep(POLL_SECONDS)
 
 
 def cmd_wait(slug: str, kind: str, since: int | None = None) -> int:
@@ -145,7 +228,9 @@ def cmd_wait(slug: str, kind: str, since: int | None = None) -> int:
     print `status`. Keyed on rows, not on status text, so a second fork or
     send-back wakes it too. Pass `since` (the `seq` read BEFORE the round's
     first file write): a click made while the files were still being edited
-    is then caught; a self-snapshot taken later would swallow it (2026-10-11)."""
+    is then caught; a self-snapshot taken later would swallow it (2026-10-11).
+    For kind `interview`, `since` is the required `answers` cursor: prints `answered`
+    on a typed row past it, `approved` when no topic is open, else the malformed status."""
     import contextlib
     import io
     import time
@@ -170,7 +255,10 @@ def cmd_wait(slug: str, kind: str, since: int | None = None) -> int:
             ).fetchone()
 
     if kind == "interview":
-        return _wait_interview(slug)
+        if since is None:
+            print("usage: cli.py wait <slug> interview <cursor> (the cursor is required; `answers` prints it)", file=sys.stderr)
+            return 2
+        return _wait_interview(slug, since)
 
     # an approval (or abandon) is final: nothing more can come, so a wait started after it
     # would sleep forever while the session tells him it is waiting (2026-11-12)
@@ -212,6 +300,14 @@ def cmd_wait(slug: str, kind: str, since: int | None = None) -> int:
     return _print_row(latest())
 
 
+def cmd_checklist(slug: str) -> int:
+    """verdict, then list_hash, then one unticked key per line (what move-apply reads)."""
+    if not store.db_path().exists():
+        print(f"workbench db not found: {store.db_path()}", file=sys.stderr)
+        return 3
+    return _print_row(store.current(slug, "checklist"))
+
+
 def cmd_close(slug: str, reason: str) -> int:
     """Record an option set as abandoned, with why: the way to take a dead set off his list.
     Deleting its ready.txt only moved it to Pending, where it sat with a sent-back pip
@@ -225,19 +321,41 @@ def cmd_close(slug: str, reason: str) -> int:
     return 0
 
 
+def cmd_waiting() -> int:
+    """What waits on him right now, one JSON object per line: the Workbench sidebar's own rule
+    (live.rows, order lock included). `status` prints none for a set locked behind an earlier step,
+    which reads as waiting; this is the re-check a report's Waiting line is built from (2026-12-09:
+    home-modules was reported waiting while locked behind the hero pick, so its buttons were grey)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from workbench import live
+    st = live.load_state()
+    for r in live.rows(st):
+        print(json.dumps({**r["open"], "verb": r["verb"], "object": r["object"]}))
+    if st["failed"]:
+        print(f"incomplete: {', '.join(st['failed'])} failed to load", file=sys.stderr)
+        return 4
+    return 0
+
+
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv == ["waiting"]:
+        return cmd_waiting()
     if len(argv) == 3 and argv[0] == "close":
         return cmd_close(argv[1], argv[2])
     if len(argv) == 3 and argv[0] == "status":
         return cmd_status(argv[1], argv[2])
+    if len(argv) == 2 and argv[0] == "checklist":
+        return cmd_checklist(argv[1])
     if len(argv) == 2 and argv[0] == "interview":
         return cmd_interview(argv[1])
+    if len(argv) in (2, 3) and argv[0] == "answers":
+        return cmd_answers(argv[1], int(argv[2]) if len(argv) == 3 else 0)
     if len(argv) == 3 and argv[0] == "seq":
         return cmd_seq(argv[1], argv[2])
     if len(argv) in (3, 4) and argv[0] == "wait":
         return cmd_wait(argv[1], argv[2], int(argv[3]) if len(argv) == 4 else None)
-    print("usage: cli.py status|seq <slug> <kind> | interview <slug> | wait <slug> <kind> [since] | close <set> <reason>", file=sys.stderr)
+    print("usage: cli.py waiting | status|seq <slug> <kind> | answers <slug> [cursor] | interview <slug> | checklist <slug> | wait <slug> <kind> [since; required cursor for interview] | close <set> <reason>", file=sys.stderr)
     return 2
 
 

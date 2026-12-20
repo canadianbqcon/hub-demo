@@ -17,24 +17,24 @@
   const look = () => window.cxDragLook || {};
   const api = (m, u, b) => fetch(u, { method: m, headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) })
     .then((r) => r.json().then((j) => (r.ok ? j : Promise.reject(new Error(j.error || r.status)))));
-  const dur = (s) => { s = Math.max(0, Math.round(s)); const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? d + "d " + h + "h" : h ? h + "h " + m + "m" : m + "m"; };
+  const dur = (s) => { s = Math.max(0, Math.round(s)); const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
   const when = (t) => new Date(t).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" });
   let d = null, seq = 0;
 
-  document.addEventListener("dragstart", (e) => { if (e.target.closest && e.target.closest(".cx-q,.cx-tile")) e.preventDefault(); }, true);
-  document.addEventListener("touchmove", (e) => { if (d && d.live) e.preventDefault(); }, { passive: false });
+  document.addEventListener("dragstart", (e) => { if (e.target.closest?.(".cx-q,.cx-tile")) e.preventDefault(); }, true);
+  document.addEventListener("touchmove", (e) => { if (d?.live) e.preventDefault(); }, { passive: false });
 
   document.addEventListener("pointerdown", (e) => {
     if (e.button || d || !C()) return;
     const bar = e.target.closest(".cx-q[data-qid]"), tile = !bar && e.target.closest(".cx-tile[data-tile]");
     // a tile's Start is a tap; a press on a bar's x may still become a drag (the click after a drag is swallowed in finish), mark 061540 #1
-    if (!bar && !tile || e.target.closest("button:not(.cx-qx)")) return;
+    if (!bar && !tile || e.target.closest("button:not(.cx-qx), select, input")) return;  // a tile's level picker is a tap too (mark 223241 #4)
     const v = C().v, src = bar || tile;
     let item;
     if (bar) item = (v.queue || []).find((x) => x.id === +bar.dataset.qid);
     else {
       const t = JSON.parse(tile.dataset.tile), w = (v.wall || []).find((x) => x.data_id === t.data_id && x.level === t.level);
-      if (!w || !w.next) return;
+      if (!w?.next) return;
       item = { id: -(Date.now() % 1e9) - 1, data_id: t.data_id, from_level: t.level, name: w.name, secs: w.next.secs, resource: w.next.resource, facility: t.facility, add: true };
     }
     if (!item) return;
@@ -56,7 +56,7 @@
   window.addEventListener("pointercancel", (e) => { if (d && e.pointerId === d.pid) { if (d.live) finish(false); else quit(); } });
   window.addEventListener("keydown", (e) => { if (e.key === "Escape" && d && d.live) finish(false); });
 
-  function quit() { clearTimeout(d && d.hold); d = null; }
+  function quit() { clearTimeout(d?.hold); d = null; }
 
   function lift() {
     clearTimeout(d.hold);
@@ -72,7 +72,7 @@
   }
 
   function tick() { // edge scroll: a card far below can travel up to the timeline
-    if (!d || !d.live) return;
+    if (!d?.live) return;
     const r = d.scroller.getBoundingClientRect ? d.scroller.getBoundingClientRect() : { top: 0, bottom: innerHeight };
     const top = Math.max(r.top, 0), bot = Math.min(r.bottom, innerHeight), edge = 70;
     const dy = d.y < top + edge ? -(top + edge - d.y) : d.y > bot - edge ? d.y - (bot - edge) : 0;
@@ -83,9 +83,9 @@
   // where the pointer is: a row of the item's kind, and which bar on that row it would follow
   function track() {
     const v = C().v, g = document.querySelector(".cx-gantt[data-span]");
-    const now = g && g.dataset.t0 ? +g.dataset.t0 : Date.parse(v.now); // the left edge, once the timeline is dragged later (mark 062119 #1)
-    const tr = document.elementsFromPoint(d.x, d.y).map((el) => el.closest && el.closest(".cx-track[data-fac]")).find(Boolean);
-    const fac = d.item.facility || (tr && tr.dataset.fac);
+    const now = g?.dataset.t0 ? +g.dataset.t0 : Date.parse(v.now); // the left edge, once the timeline is dragged later (mark 062119 #1)
+    const tr = document.elementsFromPoint(d.x, d.y).map((el) => el.closest?.(".cx-track[data-fac]")).find(Boolean);
+    const fac = d.item.facility || (tr?.dataset.fac);
     d.track = tr && tr.dataset.fac === fac ? tr : null;
     d.wrong = !!tr && !d.track;
     d.after = null; d.pin = null; d.ids = null;
@@ -161,7 +161,7 @@
       const n = ++seq;
       return api("POST", "/clash/api/queue/plan", body(s, C())).then((r) => (n === seq ? r.queue : null));
     },
-    rowOf: (fac, lane) => document.querySelector('.cx-track[data-fac="' + fac + '"][data-lane="' + (lane || 0) + '"]'),
+    rowOf: (fac, lane) => document.querySelector(`.cx-track[data-fac="${fac}"][data-lane="${lane || 0}"]`),
     // where on screen the item would start on the row under the pointer: right after the bar it follows, or
     // after the running timer / at the row start. off: it starts past the view (the row's end).
     edge: (s) => {
@@ -182,15 +182,15 @@
       let g;
       if (s.bar && !chip) { // the bar's own left:% would push a fixed ghost off the pointer
         const w = Math.min(s.rect.width, 280); // a 13-day bar lifts as a card, not a slab across the week
-        g = s.src.cloneNode(true); g.style.left = "0"; g.style.width = w + "px"; g.style.height = s.rect.height + "px"; g.classList.remove("sel", "over", "cxd-src");
+        g = s.src.cloneNode(true); g.style.left = "0"; g.style.width = `${w}px`; g.style.height = `${s.rect.height}px`; g.classList.remove("sel", "over", "cxd-src");
         s.grab.x = Math.min(s.grab.x, w - 20);
       }
       else {
         g = document.createElement("div");
         const img = s.src.querySelector("img.cx-ico"), res = { Gold: "g", Elixir: "e", "Dark Elixir": "de" }[s.item.resource] || "x";
-        g.className = "cxd-chip res-" + res;
-        g.innerHTML = (img ? '<img src="' + img.src + '" alt="">' : "") + "<b></b><em></em>";
-        g.querySelector("b").textContent = s.item.name + " " + (s.item.from_level + 1);
+        g.className = `cxd-chip res-${res}`;
+        g.innerHTML = `${img ? `<img src="${img.src}" alt="">` : ""}<b></b><em></em>`;
+        g.querySelector("b").textContent = `${s.item.name} ${s.item.from_level + 1}`;
         g.querySelector("em").textContent = dur(s.item.secs);
         s.grab = { x: 22, y: 17 };
       }
@@ -200,28 +200,28 @@
       (document.querySelector(".gx") || document.body).appendChild(g);
       return g;
     },
-    place: (g, x, y, extra) => { g.style.transform = "translate(" + x + "px," + y + "px)" + (extra || ""); },
-    barEl: (id) => document.querySelector('.cx-q[data-qid="' + id + '"]'),
+    place: (g, x, y, extra) => { g.style.transform = `translate(${x}px,${y}px)${extra || ""}`; },
+    barEl: (id) => document.querySelector(`.cx-q[data-qid="${id}"]`),
     // fly the ghost onto the bar's new home (or, past the view, the row's end), or back where it came
     // from. Position and size animate separately: a chip landing on a long bar grows, never stretches.
     land: (g, id, s, opts) => {
       if (!g) return;
-      const t0 = performance.now(), me = id != null && s.final && s.final.find((x) => x.id === id);
+      const t0 = performance.now(), me = id && s.final?.find((x) => x.id === id);
       const go = () => {
         const el = id != null && kit.barEl(id);
         if (!el && me && performance.now() - t0 < 400) return requestAnimationFrame(go); // let the row redraw
         let to = el ? el.getBoundingClientRect() : null;
         if (!to && me) { // it starts past the view: land on the row's end
-          const row = kit.rowOf(me.facility, me.lane), more = row && row.querySelector(".cx-qmore");
+          const row = kit.rowOf(me.facility, me.lane), more = row?.querySelector(".cx-qmore");
           if (row) { const r = (more || row).getBoundingClientRect(), rr = row.getBoundingClientRect(); to = { left: r.right - 44, top: rr.top, width: 44, height: rr.height }; }
         }
         if (!to && s.bar) to = s.src.getBoundingClientRect();
-        const ms = (opts && opts.ms) || 260, w0 = g.offsetWidth, h0 = g.offsetHeight;
+        const ms = (opts?.ms) || 260, w0 = g.offsetWidth, h0 = g.offsetHeight;
         if (el) el.style.opacity = "0";
-        const a = to ? g.animate([{ transform: g.style.transform, width: w0 + "px", height: h0 + "px", opacity: 1 },
-          { transform: "translate(" + to.left + "px," + to.top + "px)", width: to.width + "px", height: to.height + "px", opacity: el ? 1 : 0.5 }],
+        const a = to ? g.animate([{ transform: g.style.transform, width: `${w0}px`, height: `${h0}px`, opacity: 1 },
+          { transform: `translate(${to.left}px,${to.top}px)`, width: `${to.width}px`, height: `${to.height}px`, opacity: el ? 1 : 0.5 }],
         { duration: ms, easing: "cubic-bezier(.2,.8,.3,1)", fill: "forwards" })
-          : g.animate([{ opacity: 1 }, { opacity: 0, transform: g.style.transform + " scale(.6)" }], { duration: 180, fill: "forwards" });
+          : g.animate([{ opacity: 1 }, { opacity: 0, transform: `${g.style.transform} scale(.6)` }], { duration: 180, fill: "forwards" });
         a.onfinish = () => { g.remove(); if (el) { el.style.opacity = ""; el.animate([{ filter: "brightness(1.8)" }, { filter: "none" }], { duration: 420 }); } };
       };
       g.style.transformOrigin = "0 0";
@@ -246,19 +246,19 @@ window.cxDragLook = (() => {
       const lab = line.querySelector("span");
       if (!s.track) {
         line.style.opacity = s.wrong ? 1 : 0; line.classList.toggle("no", s.wrong);
-        if (s.wrong) { line.style.transform = "translate(" + s.x + "px," + (s.y - 17) + "px)"; lab.textContent = "Not this lane"; }
+        if (s.wrong) { line.style.transform = `translate(${s.x}px,${s.y - 17}px)`; lab.textContent = "Not this lane"; }
         return;
       }
       line.classList.remove("no");
-      const e = k.edge(s), label = (s.after ? "after " + s.after.name : "first on this row") + (s.hidden && e.off ? " · " + s.hidden + " later" : "");
-      line.style.opacity = 1; line.style.height = e.h + 12 + "px"; line.classList.toggle("off", e.off);
-      line.style.transform = "translate(" + e.x + "px," + (e.y - 6) + "px)";
+      const e = k.edge(s), label = (s.after ? `after ${s.after.name}` : "first on this row") + (s.hidden && e.off ? ` · ${s.hidden} later` : "");
+      line.style.opacity = 1; line.style.height = `${e.h + 12}px`; line.classList.toggle("off", e.off);
+      line.style.transform = `translate(${e.x}px,${e.y - 6}px)`;
       const kk = JSON.stringify(s.pin);
       if (kk !== key) {
         key = kk;
         lab.textContent = label;
         k.plan(s).then((q) => { const me = q && key === kk && q.find((x) => x.id === s.item.id);
-          if (me) lab.textContent = label + " · starts " + k.when(Date.parse(me.start)); });
+          if (me) lab.textContent = `${label} · starts ${k.when(Date.parse(me.start))}`; });
       }
     },
     end(s, k, ok) {

@@ -48,55 +48,44 @@ window.ArmoryUI = window.ArmoryUI || {};
           <div><p>Marketable inventory</p><b>{usd(b.mark_cents)}</b><span>{`${b.priced_items} of ${b.total_items} priced`}</span></div>
           <div><p>Executable</p><b>{ex ? `${usd0(ex.low_cents)} – ${usd0(ex.high_cents)}` : EM}</b><span>{ex ? `batched to ${ex.venue}` : "no venue board yet"}</span></div>
           <div><p>Since last snapshot</p><b>{has ? (change.delta_cents > 0 ? "+" : "") + usd(change.delta_cents) : EM}</b>
-            <span className={`lg-verdict ${has && change.verdict === "real move" ? "real" : "noise"}`}>{has ? change.verdict : "first snapshot"}</span></div>
+            <span className={`lg-verdict ${has && change.verdict === "real move" ? "real" : "noise"}`}>{has ? (change.verdict === "real move" ? change.verdict : "noise") : "first snapshot"}</span></div>
         </div>
       </section>
     );
   }
 
+  // The reasoning behind each mark (module CLAUDE.md): adaptive window = shortest carrying the depth target; no midpoint, no blended venue;
+  // a move counts as real only past the band, how far the mark can shift from which window each item landed on.
   function Basis({ b, change, windows }) {
     const ex = b.executable;
-    const mix = windows.filter((w) => b.window_mix[w]);
+    const mix = windows.filter((w) => b.window_mix[w]).map((w) => `${b.window_mix[w]} on ${w}`).join(", ");
+    const has = change.delta_cents != null;
     return (
       <section className="gx-slab g-cs2">
         <div className="gx-hd"><p className="k">How the three numbers are made</p><p className="k">no midpoint, no blended venue</p></div>
-        <div className="lg-basis">
-          <div>
-            <h3>Marketable inventory</h3>
-            <p>
-              {`Adaptive-window sale median times quantity, ${b.priced_items} of ${b.total_items} items priced. `}
-              {mix.map((w, k) => (
-                <React.Fragment key={w}><em>{b.window_mix[w]}</em> on {w}{k < mix.length - 1 ? ", " : ""}</React.Fragment>
-              ))}
-              {`. ${b.unmarketable_items} untradable items are $0 and excluded.`}
-            </p>
-          </div>
-          <div>
-            <h3>Executable</h3>
-            {ex ? (
-              <p>
-                Batched to <em>{ex.venue}</em>
-                {`, ${ex.covered} items. Seller fee ${ex.seller_fee_pct.toFixed(1)}%, then withdrawal and FX friction ${Math.trunc(ex.friction_pct[0])}–${Math.trunc(ex.friction_pct[1])}% on top of it. `
-                  + (ex.uncovered_mark_cents ? `${usd(ex.uncovered_mark_cents)} of the mark is not listed there. ` : "")
-                  + "No midpoint: the spread is the answer."}
-              </p>
-            ) : <p>No venue board yet.</p>}
-          </div>
-          <div>
-            <h3>Since last snapshot</h3>
-            {change.delta_cents == null ? (
-              <p>Nothing to compare against yet. The change figure needs a second run.</p>
-            ) : (
-              <>
-                <p className={`lg-verdict ${change.verdict === "real move" ? "real" : "noise"}`}>{change.verdict}</p>
-                <p>
-                  {`Against ${usd(change.prev_mark_cents)} on ${change.prev_taken_at}. A move counts as real only past `}<em>{usd(change.band_cents)}</em>
-                  {` ${EM} how far the mark can shift from nothing but which window each item landed on.`}
-                </p>
-              </>
-            )}
-          </div>
-        </div>
+        <div className="lg-scroll"><table className="hub-table lg-tbl cards lg-bt">
+          <thead><tr><th>Mark</th><th>Basis</th><th>Coverage</th><th>Fee or threshold</th></tr></thead>
+          <tbody>
+            <tr>
+              <td className="name">Marketable inventory</td>
+              <td data-l="Basis">sale median x qty</td>
+              <td data-l="Coverage">{`${b.priced_items} of ${b.total_items} priced · ${mix}`}</td>
+              <td data-l="Fee">{`${b.unmarketable_items} untradable at $0`}</td>
+            </tr>
+            <tr>
+              <td className="name">Executable</td>
+              <td data-l="Basis">{ex ? `batched to ${ex.venue}` : "no venue board yet"}</td>
+              <td data-l="Coverage">{ex ? `${ex.covered} items${ex.uncovered_mark_cents ? ` · ${usd(ex.uncovered_mark_cents)} unlisted` : ""}` : EM}</td>
+              <td data-l="Fee">{ex ? `${ex.seller_fee_pct.toFixed(1)}% + ${Math.trunc(ex.friction_pct[0])}–${Math.trunc(ex.friction_pct[1])}% friction` : EM}</td>
+            </tr>
+            <tr>
+              <td className="name">Since last snapshot</td>
+              <td data-l="Basis">{has ? `vs ${usd(change.prev_mark_cents)}` : "needs a second run"}</td>
+              <td data-l="Coverage">{has ? change.prev_taken_at : EM}</td>
+              <td data-l="Fee">{has ? <>{"real past "}<em>{usd(change.band_cents)}</em></> : EM}</td>
+            </tr>
+          </tbody>
+        </table></div>
       </section>
     );
   }
@@ -128,7 +117,7 @@ window.ArmoryUI = window.ArmoryUI || {};
         <Basis b={b} change={change} windows={windows} />
         <section className="gx-slab g-cs2">
           <div className="gx-hd"><p className="k">Holdings</p><p className="k">{`${b.rows.length} rows · top five are ${data.top5_share}% of the mark`}</p></div>
-          <div className="lg-scroll"><table className="lg-tbl cards">
+          <div className="lg-scroll"><table className="hub-table lg-tbl cards lg-hold">
             <thead>
               <tr>
                 <th>Item</th>

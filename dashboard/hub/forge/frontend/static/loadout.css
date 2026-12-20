@@ -20,14 +20,14 @@
 .planpage {
   display: grid;
   grid-template-columns: minmax(340px, 420px) minmax(0, 860px);
-  gap: 16px;
-  margin: 16px 20px 24px;
+  gap: var(--s-4);
+  margin: var(--s-4) var(--s-5) var(--s-6);
   align-content: start;
   align-items: start;
 }
 .planpage > .meta-head { grid-column: 1 / -1; }
 
-.pl-col { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.pl-col { display: grid; gap: var(--s-4); align-content: start; min-width: 0; }
 
 /* One column below the point where the grid column can no longer hold 18 legible
  * cells beside a 340px picker. */
@@ -40,21 +40,21 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
-  padding: 14px 16px 16px;
+  padding: var(--s-4) var(--s-4) var(--s-4);
   min-width: 0;
 }
 .pl-card[hidden] { display: none; }
 .pl-card h3 {
-  margin: 0 0 3px;
+  margin: 0 0 var(--s-1);
   font-size: var(--t-base); font-weight: 600;
   color: var(--ink);
 }
 .pl-why {
-  margin: 0 0 12px;
+  margin: 0 0 var(--s-3);
   font-size: var(--t-xs); color: var(--dim);
   max-width: 74ch; text-wrap: pretty;
 }
-.pl-actions { margin-top: 12px; display: flex; gap: 8px; }
+.pl-actions { margin-top: var(--s-3); display: flex; gap: var(--s-2); }
 .pl-empty { margin: 0; font-size: var(--t-xs); color: var(--dim); }
 
 /* The sequence column carries the densest thing on the page, so it gets the one
@@ -83,11 +83,11 @@
 .pl-opt > button {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr) 42px 34px;
-  gap: 7px;
+  gap: var(--s-2);
   align-items: center;
   width: 100%;
   text-align: left;
-  padding: 4px 8px;
+  padding: var(--s-1) var(--s-2);
   border: 0; border-radius: 0; background: none;
   font-size: var(--t-sm); color: var(--ink-2);
 }
@@ -103,7 +103,7 @@
 
 .pl-notebtn {
   border: 0; border-left: 1px solid var(--line); border-radius: 0;
-  padding: 0 8px;
+  padding: 0 var(--s-2);
   background: none; color: var(--dim);
   font-size: var(--t-sm); line-height: 1;
 }
@@ -120,16 +120,16 @@
  * leaving a 26px hole where one used to be. */
 .pl-opt.solo { grid-template-columns: minmax(0, 1fr); }
 #planBanIn { width: 100%; }
-#planBanSugWrap { margin-top: 13px; }
+#planBanSugWrap { margin-top: var(--s-3); }
 #planBanSugWrap .srcbar { grid-template-columns: 32px minmax(0, 1fr) 42px 34px; }
-#planBanSug { margin-top: 2px; }
+#planBanSug { margin-top: var(--s-0-5); }
 #planBanSug .pl-opt img { border-radius: 50%; }
 
 /* lolalytics publishes one top PAIR and no per-spell figure, so it is printed
  * once under the list rather than given a lane it would misrepresent. */
 .pl-pair {
-  margin: 9px 0 0;
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
+  margin: var(--s-2-5) 0 0;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1-5);
   font-size: var(--t-xs); color: var(--dim);
 }
 .pl-pair b { font: 500 var(--t-xs)/1 var(--mono); font-variant-numeric: tabular-nums; }
@@ -142,14 +142,14 @@
 .pl-skills {
   display: grid;
   grid-template-columns: 22px repeat(18, minmax(0, 1fr));
-  gap: 2px;
+  gap: var(--s-0-5);
   max-width: 780px;
 }
 .pl-sk-lv {
   font: 500 var(--t-xs)/1 var(--mono);
   color: var(--dim);
   text-align: center;
-  padding-bottom: 4px;
+  padding-bottom: var(--s-1);
   font-variant-numeric: tabular-nums;
 }
 .pl-sk-lv.ult { color: var(--gold); }
@@ -191,7 +191,7 @@ button.pl-sk:hover:not(:disabled) { background: var(--raised); border-color: var
 button.pl-sk:disabled { cursor: default; }
 
 .pl-order {
-  margin: 9px 0 0;
+  margin: var(--s-2-5) 0 0;
   font-size: var(--t-xs); color: var(--dim);
 }
 .pl-order b {
@@ -202,10 +202,10 @@ button.pl-sk:disabled { cursor: default; }
 
 /* The level-by-level figure under the grid: lolalytics' own skill order, printed
  * as the thing the grid is being read against rather than as a second grid. */
-.pl-lola-sk { margin: 7px 0 0; display: grid; gap: 3px; }
+.pl-lola-sk { margin: var(--s-2) 0 0; display: grid; gap: var(--s-1); }
 .pl-lola-sk .r {
   display: grid; grid-template-columns: 62px minmax(0, 1fr);
-  gap: 8px; align-items: baseline;
+  gap: var(--s-2); align-items: baseline;
   font-size: var(--t-xs); color: var(--dim);
 }
 .pl-lola-sk .k {
@@ -222,16 +222,16 @@ button.pl-sk:disabled { cursor: default; }
 .pl-edit {
   border: 1px solid var(--line);
   border-radius: var(--r-md);
-  padding: 10px 12px 12px;
+  padding: var(--s-2-5) var(--s-3) var(--s-3);
   background: var(--bg);
 }
-.pl-edit + .pl-edit { margin-top: 10px; }
+.pl-edit + .pl-edit { margin-top: var(--s-2-5); }
 /* The name field is sized to a name and the Delete sits beside the thing it
  * deletes. It used to be a 1500px input with its own delete button a screen
  * away, which is a different button by the time your eye gets there. */
-.pl-edit-head { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+.pl-edit-head { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-2-5); }
 .pl-edit-head .pl-nm { flex: 0 1 clamp(180px, 26ch, 300px); min-width: 0; font-size: var(--t-sm); }
-.pl-edit-head .del { padding: 3px 9px; font-size: var(--t-xs); }
+.pl-edit-head .del { padding: var(--s-1) var(--s-2-5); font-size: var(--t-xs); }
 .pl-edit-head .del:hover { color: var(--danger); border-color: var(--danger); }
 
 /* The route you BUILT and the camps you can add are the same pills, so they used
@@ -239,12 +239,12 @@ button.pl-sk:disabled { cursor: default; }
  * own recessed well under its own label; the pool is a labelled tray below it. */
 .pl-lab {
   display: block;
-  margin: 0 0 5px;
+  margin: 0 0 var(--s-1-5);
   font: 600 var(--fs-caption)/1 var(--mono);
   letter-spacing: .08em; text-transform: uppercase;
   color: var(--dim);
 }
-.pl-route { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.pl-route { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1-5); }
 .pl-route i {
   font-style: normal;
   color: var(--dim);
@@ -252,14 +252,14 @@ button.pl-sk:disabled { cursor: default; }
 }
 .pl-route.built {
   min-height: 26px;
-  padding: 8px 9px;
+  padding: var(--s-2) var(--s-2-5);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
 }
 
 .pl-camp {
-  padding: 3px 9px;
+  padding: var(--s-1) var(--s-2-5);
   font-size: var(--t-xs);
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -281,14 +281,14 @@ button.pl-camp:hover { border-color: var(--danger); color: var(--danger); }
 button.pl-camp.add:hover { border-color: var(--accent); color: var(--accent); background: var(--surface); }
 
 .pl-pool {
-  display: flex; flex-wrap: wrap; gap: 5px;
-  margin-top: 4px;
+  display: flex; flex-wrap: wrap; gap: var(--s-1-5);
+  margin-top: var(--s-1);
 }
-.pl-pool-wrap { margin-top: 11px; }
+.pl-pool-wrap { margin-top: var(--s-3); }
 
 .pl-note {
   display: block;
-  margin: 9px 0 0;
+  margin: var(--s-2-5) 0 0;
   font-size: var(--t-xs); color: var(--dim);
   max-width: 74ch; text-wrap: pretty;
 }
@@ -296,17 +296,17 @@ button.pl-camp.add:hover { border-color: var(--accent); color: var(--accent); ba
 /* ── the read-only twin, inside the saved-build overlay ───────────────────── */
 
 .pl-h {
-  margin: 14px 0 7px;
+  margin: var(--s-4) 0 var(--s-2);
   font: 600 var(--t-xs)/1 var(--mono);
   letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--dim);
 }
 .pl-h:first-child { margin-top: 0; }
 
-.pl-spells { display: flex; flex-wrap: wrap; gap: 8px; }
+.pl-spells { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .pl-spell {
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 3px 11px 3px 3px;
+  display: inline-flex; align-items: center; gap: var(--s-2);
+  padding: var(--s-1) var(--s-3) var(--s-1) var(--s-1);
   font-size: var(--t-sm); color: var(--ink-2);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -315,16 +315,16 @@ button.pl-camp.add:hover { border-color: var(--accent); color: var(--accent); ba
 .pl-spell img { width: 28px; height: 28px; border-radius: 50%; display: block; }
 .pl-spell.noted { border-color: color-mix(in oklch, var(--gold) 45%, transparent); }
 
-.pl-paths { list-style: none; margin: 0; padding: 0; display: grid; gap: 11px; }
+.pl-paths { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-3); }
 .pl-path-nm {
-  display: block; margin-bottom: 5px;
+  display: block; margin-bottom: var(--s-1-5);
   font-size: var(--t-sm); font-weight: 600; color: var(--ink);
 }
 
-.pl-bans { display: flex; flex-wrap: wrap; gap: 6px; }
+.pl-bans { display: flex; flex-wrap: wrap; gap: var(--s-1-5); }
 .pl-ban {
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 3px 11px 3px 3px;
+  display: inline-flex; align-items: center; gap: var(--s-2);
+  padding: var(--s-1) var(--s-3) var(--s-1) var(--s-1);
   font-size: var(--t-sm); color: var(--ink-2);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -336,7 +336,7 @@ button.pl-camp.add:hover { border-color: var(--accent); color: var(--accent); ba
  * about 400px, and below that it scrolls inside its own box rather than crushing
  * the cells into slivers. */
 @media (max-width: 560px) {
-  .planpage { margin: 16px 12px 24px; }
+  .planpage { margin: var(--s-4) var(--s-3) var(--s-6); }
   .pl-skills { max-width: none; }
   .pl-card { overflow-x: auto; }
 }

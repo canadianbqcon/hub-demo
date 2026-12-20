@@ -10,7 +10,7 @@ body{
   background:var(--bg); color:var(--fg);
   font-family:var(--font-body); font-size:var(--fs-body); line-height:1.55;
   -webkit-font-smoothing:antialiased;
-  transition:background 220ms ease-out, color 220ms ease-out;
+  transition:background var(--dur-base, 220ms) ease-out, color var(--dur-base, 220ms) ease-out;
 }
 button,input,select{font:inherit; color:inherit; background:none; border:0;}
 button{cursor:pointer;}
@@ -24,14 +24,16 @@ button{cursor:pointer;}
 .shell{grid-template-rows:auto 1fr var(--status-h,32px);}
 
 /* ===== BODY LAYOUT ===== */
-.finances-body{overflow-y:auto; overflow-x:hidden; padding:var(--s-4,1rem) var(--s-5,1.5rem);}
-.finances-body::-webkit-scrollbar{width:6px;}
-.finances-body::-webkit-scrollbar-thumb{background:var(--line-strong); border-radius:var(--r-pill);}
+/* .finances-body is the tabbed hero 3-pane's inner grid; the pane is the one scroller (origin), so no
+   inner scroller here. Every tab body fills the grid column on the title's left edge. */
+.hub-shell.finances .fin-panel{max-width:none; margin:0; min-width:0;}
 
 .finances-main{
   display:flex; flex-direction:column; gap:var(--s-4,1.25rem);
   max-width:900px; margin:0 auto;
 }
+/* the earnings tab wraps its cards in one toggled div; it carries the panel's card gap on */
+.finances-main > .fin-earn-body{display:flex; flex-direction:column; gap:inherit;}
 
 /* ===== TOTALS STRIP ===== */
 .totals{
@@ -50,7 +52,7 @@ button{cursor:pointer;}
   color:var(--fg-dim); opacity:.8;
 }
 .total-card .figs{
-  display:flex; flex-direction:column; gap:.2rem;
+  display:flex; flex-direction:column; gap:var(--s-1);
   font-variant-numeric:tabular-nums;
 }
 .total-card .figs-loading{
@@ -72,14 +74,14 @@ button{cursor:pointer;}
   padding:var(--s-3,1rem) var(--s-4,1.25rem);
 }
 .expected-head{
-  display:flex; align-items:baseline; gap:.6rem; flex-wrap:wrap;
+  display:flex; align-items:baseline; gap:var(--s-2-5); flex-wrap:wrap;
   margin-bottom:var(--s-3,1rem);
 }
 .expected-head h3{
   font-size:var(--fs-footnote); letter-spacing:.08em; text-transform:lowercase;
   font-family:var(--font-body); font-weight:500; color:var(--fg-dim);
 }
-.expected-note{font-size:var(--fs-footnote); color:var(--fg-dim); opacity:.75;}
+.expected-note{font-size:var(--fs-footnote); color:var(--fg-dim);}
 /* auto-FILL, not auto-fit, the same one-word fix the trips boards carry: auto-fit
    collapses the tracks nothing landed in and the survivors absorb their width, so
    one expected month took the whole 1006px pane. min() on the floor so it never
@@ -94,82 +96,82 @@ button{cursor:pointer;}
 }
 .exp-month{
   border:1px solid var(--line); border-radius:var(--r-card,8px);
-  padding:.7rem .85rem;
+  padding:var(--s-3) var(--s-3);
 }
 .exp-month-head{
-  display:flex; align-items:baseline; justify-content:space-between; gap:.4rem;
-  margin-bottom:.35rem;
+  display:flex; align-items:baseline; justify-content:space-between; gap:var(--s-1-5);
+  margin-bottom:var(--s-1-5);
 }
 .exp-month h4{
   font-size:var(--fs-footnote); font-weight:500; color:var(--fg); margin:0;
 }
 .exp-flag{
   font-size:var(--fs-caption); color:var(--fg-dim); border:1px solid var(--line);
-  border-radius:999px; padding:.05rem .4rem; white-space:nowrap; cursor:help;
+  border-radius:999px; padding:var(--s-0-5) var(--s-1-5); white-space:nowrap; cursor:help;
 }
 /* the other flags qualify a number; this one says the number may be wrong */
-.exp-flag-warn{color:var(--warn); border-color:var(--warn);}
+.exp-flag-warn{color:var(--warn-ink); border-color:var(--warn);}
 .exp-total{
   font-size:var(--fs-title); font-weight:600; color:var(--fg);
   font-variant-numeric:tabular-nums; line-height:1.1;
 }
-.exp-sub{font-size:var(--fs-footnote); color:var(--fg-dim); margin-top:.2rem;}
+.exp-sub{font-size:var(--fs-footnote); color:var(--fg-dim); margin-top:var(--s-1);}
 /* per-job lines only earn their keep when there's more than one job */
-.exp-srcs{display:flex; flex-direction:column; gap:.15rem; margin-top:.5rem;}
+.exp-srcs{display:flex; flex-direction:column; gap:var(--s-0-5); margin-top:var(--s-2);}
 /* wrap: the figures are nowrap by design, so a row that will not fit used to push
    them outside the card border rather than break. Wrapping puts them on their own
    line instead, which keeps the card whole whatever a job is called. */
 .exp-src{
-  display:flex; justify-content:space-between; gap:.5rem; flex-wrap:wrap;
+  display:flex; justify-content:space-between; gap:var(--s-2); flex-wrap:wrap;
   font-size:var(--fs-footnote); font-variant-numeric:tabular-nums;
 }
 .exp-src-name{color:var(--fg-dim);}
-.exp-src-figs{color:var(--fg-dim); opacity:.8; white-space:nowrap;}
+.exp-src-figs{color:var(--fg-dim); white-space:nowrap;}
 .expected-basis{margin-top:var(--s-3,1rem);}
 .expected-basis summary{
   font-size:var(--fs-footnote); color:var(--fg-dim); cursor:pointer;
-  list-style:revert; padding:.15rem 0;
+  list-style:revert; padding:var(--s-0-5) 0;
 }
 .dow-table{
-  width:100%; border-collapse:collapse; margin-top:.5rem;
+  width:100%; border-collapse:collapse; margin-top:var(--s-2);
   font-size:var(--fs-footnote); font-variant-numeric:tabular-nums;
 }
 .dow-table th{
   text-align:left; font-weight:500; font-size:var(--fs-caption); color:var(--fg-dim);
   text-transform:lowercase; letter-spacing:.05em;
-  padding:.25rem .5rem .25rem 0; border-bottom:1px solid var(--line);
+  padding:var(--s-1) var(--s-2) var(--s-1) 0; border-bottom:1px solid var(--line);
 }
 .dow-table td{
-  padding:.25rem .5rem .25rem 0; border-bottom:1px solid var(--line);
+  padding:var(--s-1) var(--s-2) var(--s-1) 0; border-bottom:1px solid var(--line);
   color:var(--fg);
 }
 .dow-table tr:last-child td{border-bottom:0;}
-.dow-table .hub-num{padding-right:1rem;}
+.dow-table .hub-num{padding-right:var(--s-4);}
 .dow-table th.hub-num{text-align:right;}
 .dow-table .win{color:var(--fg-dim); font-size:var(--fs-caption);}
 .dow-table .fb-row td{color:var(--fg-dim);}
-.expected-ui .ui-note{font-size:var(--fs-caption); color:var(--fg-dim); margin:.4rem 0 0;}
+.expected-ui .ui-note{font-size:var(--fs-caption); color:var(--fg-dim); margin:var(--s-1-5) 0 0;}
 
 /* ===== PAYCHECK CALENDAR ===== */
 .paychecks{margin-top:var(--s-4,1.25rem);}
 .paychecks-head{
-  display:flex; align-items:baseline; gap:.6rem; flex-wrap:wrap; margin-bottom:.5rem;
+  display:flex; align-items:baseline; gap:var(--s-2-5); flex-wrap:wrap; margin-bottom:var(--s-2);
 }
 .paychecks-head h4{
   font-size:var(--fs-footnote); letter-spacing:.08em; text-transform:lowercase;
   font-weight:500; color:var(--fg-dim); margin:0;
 }
-.pay-weeks{list-style:none; display:flex; flex-direction:column; gap:.3rem;}
+.pay-weeks{list-style:none; display:flex; flex-direction:column; gap:var(--s-1);}
 .pay-week > details{
   border:1px solid var(--line); border-radius:var(--r-card,8px);
   background:var(--bg);
 }
 .pay-week > details[open]{border-color:var(--line-strong);}
 .pay-week summary{
-  display:grid; align-items:center; gap:.15rem .6rem;
+  display:grid; align-items:center; gap:var(--s-0-5) var(--s-2-5);
   grid-template-columns:.85rem 3.6rem minmax(0,1fr) auto;
   grid-template-areas:"caret date track net" ". sub sub sub";
-  padding:.5rem .8rem; cursor:pointer; list-style:none;
+  padding:var(--s-2) var(--s-3); cursor:pointer; list-style:none;
   border-radius:var(--r-card,8px);
 }
 .pay-week summary::-webkit-details-marker{display:none;}
@@ -190,12 +192,7 @@ details[open] .pw-caret{transform:rotate(90deg);}
    without doing arithmetic across five rows */
 .pw-track{grid-area:track;}
 .hub-track.pw-track{height:5px; background:var(--line);}
-/* scaleX, not width — the bar re-scales live under the buyout slider and a
-   layout property would thrash five rows on every input event */
-.pw-bar{
-  width:100%; border-radius:inherit; transform-origin:left;
-  transform:scaleX(var(--pct,0)); transition:transform 200ms ease-out;
-}
+.pw-bar{ transition:width 200ms ease-out; }
 .pw-net{
   grid-area:net; font-size:var(--fs-subhead); font-weight:600; color:var(--fg);
   font-variant-numeric:tabular-nums; white-space:nowrap;
@@ -203,25 +200,25 @@ details[open] .pw-caret{transform:rotate(90deg);}
 .pw-sub{grid-area:sub; font-size:var(--fs-caption); color:var(--fg-dim);}
 .pw-split{
   font-size:var(--fs-caption); color:var(--fg-dim);
-  padding:0 .8rem .6rem; margin:0; font-variant-numeric:tabular-nums;
+  padding:0 var(--s-3) var(--s-2-5); margin:0; font-variant-numeric:tabular-nums;
 }
-.shift-table{margin:0 .8rem .3rem; width:calc(100% - 1.6rem);}
+.shift-table{margin:0 var(--s-3) var(--s-1); width:calc(100% - 1.6rem);}
 .shift-table .dim{color:var(--fg-dim);}
 .shift-table .strong{font-weight:600;}
 .shift-table .sr-dow{color:var(--fg-dim); font-size:var(--fs-caption);}
 .crew{
   font-size:var(--fs-caption); color:var(--fg-dim); border:1px solid var(--line);
-  border-radius:var(--r-pill,999px); padding:.05rem .4rem;
+  border-radius:var(--r-pill,999px); padding:var(--s-0-5) var(--s-1-5);
   white-space:nowrap; cursor:help;
 }
-.crew-buyout{color:var(--warn); border-color:var(--warn);}
+.crew-buyout{color:var(--warn-ink); border-color:var(--warn);}
 
 /* ===== BUYOUT KNOB ===== */
 .buyout-knob{
-  margin-top:.6rem; padding:.6rem .8rem;
+  margin-top:var(--s-2-5); padding:var(--s-2-5) var(--s-3);
   border:1px solid var(--line); border-radius:var(--r-card,8px);
 }
-.knob-line{display:flex; align-items:center; gap:.7rem; flex-wrap:wrap;}
+.knob-line{display:flex; align-items:center; gap:var(--s-3); flex-wrap:wrap;}
 .knob-line label{
   font-size:var(--fs-caption); letter-spacing:.06em; text-transform:lowercase; color:var(--fg-dim);
 }
@@ -233,7 +230,7 @@ details[open] .pw-caret{transform:rotate(90deg);}
   font-size:var(--fs-footnote); font-weight:600; color:var(--fg);
   font-variant-numeric:tabular-nums; white-space:nowrap;
 }
-.knob-note{font-size:var(--fs-caption); color:var(--fg-dim); margin:.4rem 0 0; max-width:70ch;}
+.knob-note{font-size:var(--fs-caption); color:var(--fg-dim); margin:var(--s-1-5) 0 0; max-width:70ch;}
 
 /* ===== MEASURED VS ASSUMED ===== */
 /* nowrap so the tag sits inline on every row — a ragged mix of inline and
@@ -244,19 +241,16 @@ details[open] .pw-caret{transform:rotate(90deg);}
    them read as the same statement as an assumed pricing input. */
 .shift-table tr.assumed td:first-child{color:var(--fg-dim);}
 .pw-assumed{
-  font-size:var(--fs-caption); color:var(--warn);
-  padding:0 .8rem .6rem; margin:-.4rem 0 0; font-variant-numeric:tabular-nums;
+  font-size:var(--fs-caption); color:var(--warn-ink);
+  padding:0 var(--s-3) var(--s-2-5); margin:calc(var(--s-1-5) * -1) 0 0; font-variant-numeric:tabular-nums;
 }
 .tag-assumed{
   font-size:var(--fs-caption); letter-spacing:.05em; text-transform:uppercase;
-  color:var(--warn); border:1px solid var(--warn); border-radius:var(--r-pill,999px);
-  padding:0 .3rem; margin-left:.3rem; white-space:nowrap;
+  color:var(--warn-ink); border:1px solid var(--warn); border-radius:var(--r-pill,999px);
+  padding:0 var(--s-1); margin-left:var(--s-1); white-space:nowrap;
 }
 
 @media (max-width:560px){
-  /* biome-ignore lint/correctness/noInvalidGridAreas: false positive — both rows are 3 cells;
-     biome mis-tokenizes a "." null cell beside a multi-char name and miscounts. Verified with
-     a minimal repro (single-char names + "." pass, any multi-char name + "." fails every time). */
   .pay-week summary{grid-template-columns:.85rem 3.6rem 1fr; grid-template-areas:"caret date net" ". sub sub";}
   .hub-track.pw-track{display:none;}
   .pw-net{justify-self:end;}
@@ -279,12 +273,12 @@ details[open] .pw-caret{transform:rotate(90deg);}
   color:var(--fg-dim); margin-bottom:var(--s-2,.5rem);
 }
 .by-source ul{
-  list-style:none; padding:0; margin:.25rem 0 0;
+  list-style:none; padding:0; margin:var(--s-1) 0 0;
 }
 .by-source li{
   display:flex; justify-content:space-between; align-items:baseline;
   font-variant-numeric:tabular-nums; font-size:var(--fs-subhead);
-  padding:.25rem 0; border-bottom:1px solid var(--line);
+  padding:var(--s-1) 0; border-bottom:1px solid var(--line);
 }
 .by-source li:last-child{border-bottom:0;}
 .by-source .src-name{color:var(--fg);}
@@ -306,18 +300,6 @@ details[open] .pw-caret{transform:rotate(90deg);}
   font-size:var(--fs-footnote); letter-spacing:.08em; text-transform:lowercase;
   font-family:var(--font-body); font-weight:500; color:var(--fg-dim);
 }
-#add-toggle,
-#owed-add-toggle{
-  font-size:var(--fs-footnote); padding:9px 10px;
-  border:1px solid var(--line); border-radius:var(--r-pill,999px);
-  color:var(--fg-dim); background:var(--bg-elev);
-  transition:border-color 120ms ease-out, color 120ms ease-out;
-}
-#add-toggle:hover,
-#owed-add-toggle:hover{border-color:var(--accent-dim); color:var(--fg);}
-#add-toggle[aria-expanded="true"],
-#owed-add-toggle[aria-expanded="true"]{border-color:var(--accent-dim); color:var(--accent);}
-
 /* source-type dot legend — dots elsewhere on the page are color-only; this pairs each with text */
 .type-legend{
   display:flex; flex-wrap:wrap; gap:var(--s-3,1rem);
@@ -335,7 +317,7 @@ details[open] .pw-caret{transform:rotate(90deg);}
 /* grid-rows 0fr→1fr trick: animates to an intrinsic height without measuring it in JS */
 .manual-wrap{
   display:grid; grid-template-rows:0fr;
-  transition:grid-template-rows 220ms cubic-bezier(.16,1,.3,1);
+  transition:grid-template-rows var(--dur-base, 220ms) cubic-bezier(.16,1,.3,1);
 }
 .manual-wrap.open{grid-template-rows:1fr;}
 /* the collapsing grid item itself must carry no border/padding of its own —
@@ -364,10 +346,10 @@ details[open] .pw-caret{transform:rotate(90deg);}
 #manual-form input,
 #manual-form select,
 #owed-form input{
-  padding:6px 10px; font-size:var(--fs-footnote);
+  padding:var(--s-1-5) var(--s-2-5); font-size:var(--fs-footnote);
   border:1px solid var(--line); border-radius:var(--r-card,6px);
   background:var(--bg); color:var(--fg);
-  transition:border-color 120ms ease-out;
+  transition:border-color var(--dur-fast, 120ms) ease-out;
 }
 #manual-form input:focus,
 #manual-form select:focus,
@@ -379,9 +361,9 @@ details[open] .pw-caret{transform:rotate(90deg);}
 }
 body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 .form-actions button{
-  font-size:var(--fs-footnote); padding:10px 14px;
+  font-size:var(--fs-footnote); padding:var(--s-2-5) var(--s-4);
   border:1px solid var(--line); border-radius:var(--r-pill,999px);
-  transition:border-color 120ms ease-out, color 120ms ease-out, background 120ms ease-out;
+  transition:border-color var(--dur-fast, 120ms) ease-out, color var(--dur-fast, 120ms) ease-out, background var(--dur-fast, 120ms) ease-out;
 }
 .form-actions button[type=submit]{
   border-color:var(--accent-dim); color:var(--accent);
@@ -407,7 +389,7 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 #spend-txn-table th,
 #owed-settled-table th,
 #owed-unassigned-table th{
-  text-align:right; padding:.4rem .6rem;
+  text-align:right; padding:var(--s-1-5) var(--s-2-5);
   font-size:var(--fs-caption); letter-spacing:.06em; text-transform:lowercase;
   color:var(--fg-mute); font-weight:500;
   border-bottom:1px solid var(--line);
@@ -418,7 +400,7 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 #spend-txn-table td,
 #owed-settled-table td,
 #owed-unassigned-table td{
-  text-align:right; padding:.45rem .6rem;
+  text-align:right; padding:var(--s-2) var(--s-2-5);
   border-bottom:1px solid var(--line);
   color:var(--fg);
 }
@@ -442,7 +424,7 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 #owed-unassigned-table td:nth-child(-n+3){text-align:left;}
 .period-row{cursor:pointer; transition:background 80ms ease-out;}
 .period-row:hover td{background:var(--bg-hover);}
-.period-row td:first-child{color:var(--fg-dim); font-size:var(--fs-footnote); padding-left:2.5rem;}
+.period-row td:first-child{color:var(--fg-dim); font-size:var(--fs-footnote); padding-left:var(--s-7);}
 .period-row td.col-net, #by-source-table td.col-net{font-weight:600; color:var(--fg);}
 
 /* year/month group headers — collapsible, click-to-toggle */
@@ -458,7 +440,7 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 .year-row td{
   background:var(--bg-elev-2); border-top:2px solid var(--line-strong);
   font-size:var(--fs-subhead); font-weight:700; color:var(--fg);
-  padding-top:.55rem; padding-bottom:.55rem;
+  padding-top:var(--s-2); padding-bottom:var(--s-2);
 }
 /* tier 2 — month: mid weight, muted + uppercase-tracked so "JULY" can't be read as "2026" or a period date */
 .month-row td{
@@ -466,13 +448,13 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
   font-size:var(--fs-caption); font-weight:600; color:var(--fg-mute);
 }
 /* label cell only: the figures beside it must not pick up the tracking/caps */
-.month-row td:first-child{padding-left:1.7rem; letter-spacing:.07em; text-transform:uppercase;}
+.month-row td:first-child{padding-left:var(--s-6); letter-spacing:.07em; text-transform:uppercase;}
 .year-row td.col-net,.month-row td.col-net{color:var(--fg);}
 /* tier 3 — period leaf rows keep the dimmest/smallest first cell, indented deepest (see .period-row above) */
 
 /* source-type color dot — quick visual grouping across rows */
 .source-dot{
-  display:inline-block; width:6px; height:6px; margin-right:6px;
+  display:inline-block; width:6px; height:6px; margin-right:var(--s-1-5);
   border-radius:50%; background:var(--fg-ghost);
   vertical-align:middle;
 }
@@ -484,41 +466,41 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 
 /* shift detail row — daily breakdown + withholding, click-revealed */
 .shift-detail td{
-  padding:.3rem .6rem .3rem 2rem;
+  padding:var(--s-1) var(--s-2-5) var(--s-1) var(--s-7);
   font-size:var(--fs-footnote); color:var(--fg-dim);
   background:var(--bg-elev,rgba(255,255,255,.02));
   border-bottom:1px solid var(--line);
 }
 .shift-row-line{
-  padding:.15rem 0;
+  padding:var(--s-0-5) 0;
 }
 .shift-table{
   width:100%; border-collapse:collapse; font-size:var(--fs-footnote);
 }
 .shift-table th{
-  text-align:right; padding:.1rem .55rem .3rem;
+  text-align:right; padding:var(--s-0-5) var(--s-2) var(--s-1);
   font-size:var(--fs-caption); font-weight:500; letter-spacing:.04em;
   text-transform:lowercase; color:var(--fg-mute);
 }
 .shift-table th:first-child{text-align:left;}
 .shift-table td{
-  text-align:right; padding:.18rem .55rem;
+  text-align:right; padding:var(--s-0-5) var(--s-2);
   color:var(--fg-dim); border-top:1px solid var(--line);
 }
 .shift-table td:first-child{text-align:left;}
 .shift-table td.st-total{font-weight:600; color:var(--fg);}
-.st-times{margin-left:.4rem; color:var(--fg-dim); font-size:var(--fs-caption);}
+.st-times{margin-left:var(--s-1-5); color:var(--fg-dim); font-size:var(--fs-caption);}
 .table-empty{
-  padding:.75rem .6rem; text-align:center;
+  padding:var(--s-3) var(--s-2-5); text-align:center;
   font-size:var(--fs-footnote); color:var(--fg-dim); font-style:italic;
 }
 .table-empty-cta{font-style:normal;}
 .detail-sep{
-  border-top:1px solid var(--line); margin:.3rem 0 .2rem;
+  border-top:1px solid var(--line); margin:var(--s-1) 0 var(--s-1);
 }
 .detail-label{
   font-size:var(--fs-caption); letter-spacing:.06em; text-transform:lowercase;
-  color:var(--fg-mute); font-weight:500; margin-bottom:.1rem;
+  color:var(--fg-mute); font-weight:500; margin-bottom:var(--s-0-5);
 }
 
 
@@ -529,19 +511,15 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
    both. Stocks styles below are scoped to #panel-stocks so their
    generic class names (.num/.empty/.block/.detail) never leak.
    ============================================================ */
-.fin-tabs,
 .finances-main,
 .spending-main,
 .stocks-main{max-width:1040px;}
 
-.hub-tabs.fin-tabs{gap:var(--s-4,1.25rem); margin:0 auto var(--s-4,1.25rem); overflow-x:auto; scrollbar-width:none;}
-/* the tab row plus the reload button; the tabs scroll sideways on a phone, the button stays put */
-.fin-tabbar{display:flex; flex-wrap:wrap; align-items:center; gap:var(--s-2,.5rem) var(--s-3,.75rem); max-width:min(1040px,100%); min-width:0; margin:0 auto var(--s-4,1.25rem);}
-.fin-tabbar .hub-tabs.fin-tabs{flex:1 1 0; min-width:0; margin:0;}
 .fin-reload{flex:0 0 auto;}
+.fin-sync-line{flex:0 1 auto; min-width:0; font-size:var(--fs-caption); color:var(--fg-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .fin-reload-msg{flex:1 0 100%; margin:0;}
 .hub-tab.fin-tab{
-  position:relative; padding:.85rem .15rem;
+  position:relative; padding:var(--s-3) var(--s-0-5);
   font-family:var(--font-body); font-size:var(--fs-subhead); letter-spacing:.01em;
   text-transform:lowercase; color:var(--fg-dim);
 }
@@ -549,7 +527,7 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
    the underline, and doubling it made the live tab the loudest thing on a page
    whose job is the numbers below it. */
 .hub-tab.fin-tab[aria-selected="true"]{color:var(--fg); border-bottom-color:var(--accent);}
-.hub-tab.fin-tab:focus-visible{outline-offset:3px; border-radius:2px;}
+.hub-tab.fin-tab:focus-visible{outline-offset:3px; border-radius:var(--r-1, 2px);}
 /* [hidden] backstop lives at the top of this file now — see the note there. */
 
 /* ===== SPENDING PANEL (scoped) ===== */
@@ -559,14 +537,13 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 .spending-main{
   display:flex; flex-direction:column; gap:var(--s-4,1.25rem); margin:0 auto;
 }
-#panel-spending .sp-net{color:var(--good);}
+#panel-spending .sp-net{color:var(--good-ink);}
 #panel-spending .sp-under{color:var(--alert,var(--warn));}
 #panel-spending .sp-excl{color:var(--fg-faint);}
 #panel-spending .cat-head{
-  display:flex; align-items:center; justify-content:space-between; gap:.6rem;
+  display:flex; align-items:center; justify-content:space-between; gap:var(--s-2-5);
 }
 #panel-spending .cat-head h3{margin-bottom:0;}
-#panel-spending .cat-head .seg button{font-size:var(--fs-caption); padding:.2rem .55rem;}
 /* not-consumption rows stay legible — they are real money that left the account,
    just not his cost of living — so they dim rather than grey out. */
 #panel-spending .cat-excluded .src-name,
@@ -575,7 +552,7 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 #panel-owed .cat-tag{
   font-size:var(--fs-caption); color:var(--fg-faint);
   border:1px solid var(--line); border-radius:999px;
-  padding:.02rem .35rem; margin-left:.35rem; white-space:nowrap;
+  padding:var(--s-0-5) var(--s-1-5); margin-left:var(--s-1-5); white-space:nowrap;
 }
 #panel-spending .sp-partial td{color:var(--fg-mute);}
 /* a year of outflows is a long table; the header follows the page scroll rather
@@ -596,40 +573,50 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 }
 .sp-committed-fig{
   font-size:var(--fs-large-title); font-weight:600; color:var(--fg);
-  font-variant-numeric:tabular-nums; line-height:1.15; margin-top:.15rem;
+  font-variant-numeric:tabular-nums; line-height:1.15; margin-top:var(--s-0-5);
 }
 .sp-committed-fig span{font-size:var(--fs-subhead); font-weight:500; color:var(--fg-dim);}
-.sp-committed-note{font-size:var(--fs-footnote); color:var(--fg-dim); margin:.3rem 0 0; max-width:70ch;}
+.sp-committed-note{font-size:var(--fs-footnote); color:var(--fg-dim); margin:var(--s-1) 0 0; max-width:70ch;}
 
 /* ── the three bands ── */
 #panel-spending .sp-band-fig{
   font-size:var(--fs-body); font-weight:600; color:var(--fg); font-variant-numeric:tabular-nums;
 }
 #panel-spending .sp-band-unit{font-size:var(--fs-footnote); font-weight:500; color:var(--fg-dim);}
-#panel-spending .sp-band-note{font-size:var(--fs-caption); color:var(--fg-faint); margin:.15rem 0 .4rem;}
-#panel-spending .sp-rest{font-size:var(--fs-caption); color:var(--fg-dim); margin:.5rem 0 0;}
+/* phone: the episodes share takes its own line under the total, so "chosen" never wraps alone;
+   the who-owes-what / trend heads keep the heading whole and drop their buttons or note below it */
+@media (max-width:640px){
+  #panel-spending .sp-band-fig{text-align:right;}
+  #panel-spending .sp-band-share{display:block;}
+  #panel-spending .sp-band-share .sp-sep{display:none;}
+  .periods-head{flex-wrap:wrap; justify-content:flex-start; gap:var(--s-2);}
+  .periods-head h3{flex-basis:100%;}
+  .periods-head #owed-handles-toggle{margin-right:0;} /* the head's gap spaces the pair */
+}
+#panel-spending .sp-band-note{font-size:var(--fs-caption); color:var(--fg-dim); margin:var(--s-0-5) 0 var(--s-1-5);}
+#panel-spending .sp-rest{font-size:var(--fs-caption); color:var(--fg-dim); margin:var(--s-2) 0 0;}
 /* a category head inside a band: its rows sit under it, its subtotal on the right */
-#panel-spending .sp-group + .sp-group{margin-top:.4rem;}
+#panel-spending .sp-group + .sp-group{margin-top:var(--s-1-5);}
 #panel-spending .sp-group-head{
-  display:flex; justify-content:space-between; align-items:baseline; gap:.6rem;
-  padding:.15rem .2rem; border-bottom:1px solid var(--line);
+  display:flex; justify-content:space-between; align-items:baseline; gap:var(--s-2-5);
+  padding:var(--s-0-5) var(--s-1); border-bottom:1px solid var(--line);
   font-size:var(--fs-footnote); font-weight:600; color:var(--fg-dim);
   text-transform:uppercase; letter-spacing:.04em;
 }
 #panel-spending .sp-group-fig{font-variant-numeric:tabular-nums; text-transform:none; letter-spacing:0; white-space:nowrap;}
-#panel-spending .sp-group .sp-row{margin-left:.6rem;}
+#panel-spending .sp-group .sp-row{margin-left:var(--s-2-5);}
 /* grouped rows run tighter than a plain band (mark 2026-11-03 "tighten") */
-#panel-spending .sp-group .sp-row summary{padding:.18rem .2rem; gap:0 .6rem;}
+#panel-spending .sp-group .sp-row summary{padding:var(--s-0-5) var(--s-1); gap:0 var(--s-2-5);}
 #panel-spending .sp-group .sp-sub{line-height:1.25;}
 
 /* one expandable row, shared by every band and by the category list */
 #panel-spending .sp-row{border-bottom:1px solid var(--line);}
 #panel-spending .sp-row:last-child{border-bottom:0;}
 #panel-spending .sp-row summary{
-  display:grid; align-items:baseline; gap:.05rem .6rem;
+  display:grid; align-items:baseline; gap:var(--s-0-5) var(--s-2-5);
   grid-template-columns:.85rem minmax(0,1fr) auto;
   grid-template-areas:"caret name fig" ". sub sub";
-  padding:.4rem .2rem; cursor:pointer; list-style:none;
+  padding:var(--s-1-5) var(--s-1); cursor:pointer; list-style:none;
 }
 #panel-spending .sp-row summary::-webkit-details-marker{display:none;}
 #panel-spending .sp-row summary:hover{background:var(--bg);}
@@ -645,20 +632,20 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
    they dim rather than grey out, same treatment as the excluded rows above */
 #panel-spending .sp-dim .sp-name,
 #panel-spending .sp-dim .sp-fig{color:var(--fg-mute);}
-#panel-spending .sp-txns{margin:0 0 .5rem 1.45rem; width:calc(100% - 1.45rem);}
+#panel-spending .sp-txns{margin:0 0 var(--s-2) var(--s-6); width:calc(100% - 1.45rem);}
 #panel-spending .sp-txns .sp-t-date{white-space:nowrap; color:var(--fg-dim);}
 #panel-spending .sp-txns .sp-t-cat{color:var(--fg-dim);}
 
 /* ── trend ── */
-#panel-spending .sp-movers{display:flex; flex-wrap:wrap; gap:.4rem; margin-bottom:.6rem;}
+#panel-spending .sp-movers{display:flex; flex-wrap:wrap; gap:var(--s-1-5); margin-bottom:var(--s-2-5);}
 #panel-spending .sp-mover{
-  display:flex; flex-direction:column; gap:.05rem;
+  display:flex; flex-direction:column; gap:var(--s-0-5);
   border:1px solid var(--line); border-radius:var(--r-card,8px);
-  padding:.3rem .6rem; font-size:var(--fs-footnote); font-weight:600;
+  padding:var(--s-1) var(--s-2-5); font-size:var(--fs-footnote); font-weight:600;
   font-variant-numeric:tabular-nums;
 }
 #panel-spending .sp-mover.sp-up{color:var(--alert,var(--warn)); border-color:var(--alert,var(--warn));}
-#panel-spending .sp-mover.sp-down{color:var(--good); border-color:var(--good);}
+#panel-spending .sp-mover.sp-down{color:var(--good-ink); border-color:var(--good);}
 #panel-spending .sp-mover-sub{font-size:var(--fs-caption); font-weight:400; color:var(--fg-dim);}
 /* the matrix is as wide as the months it covers; it scrolls itself rather than
    the page */
@@ -666,13 +653,13 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 #panel-spending #spend-trend-table{min-width:30rem;}
 #panel-spending #spend-trend-table tfoot td{
   border-top:1px solid var(--line-strong,var(--line)); border-bottom:0;
-  font-weight:600; padding-top:.35rem;
+  font-weight:600; padding-top:var(--s-1-5);
 }
 
 /* ── transactions, collapsed ── */
 #panel-spending #spend-txns > summary,
 #panel-owed details > summary{
-  display:flex; align-items:baseline; gap:.5rem;
+  display:flex; align-items:baseline; gap:var(--s-2);
   cursor:pointer; list-style:none;
   font-size:var(--fs-footnote); letter-spacing:.08em; text-transform:lowercase; color:var(--fg-dim);
 }
@@ -681,11 +668,13 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 #panel-spending #spend-txns > summary:focus-visible,
 #panel-owed details > summary:focus-visible{outline:2px solid var(--accent); outline-offset:3px;}
 #panel-spending #spend-txns[open] > summary,
-#panel-owed details[open] > summary{margin-bottom:.6rem;}
+#panel-owed details[open] > summary{margin-bottom:var(--s-2-5);}
 
 /* ===== STOCKS PANEL (scoped) ===== */
 .stocks-main{display:flex; flex-direction:column; gap:var(--s-5,1.5rem); margin:0 auto;}
 
+/* the rail leaves the pane narrower than the table between ~640 and ~1240px: the table scrolls in its wrapper, not the pane */
+#panel-stocks .watchlist-scroll{max-width:100%; overflow-x:auto;}
 #panel-stocks table.watchlist{background:var(--bg-elev); border:1px solid var(--line); border-radius:var(--r-card,8px); overflow:hidden;}
 #panel-stocks table.watchlist th,
 #panel-stocks table.watchlist td{padding:var(--s-2) var(--s-3); text-align:left; font-size:var(--fs-footnote); border-bottom:1px solid var(--line-soft,var(--line));}
@@ -694,25 +683,25 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 #panel-stocks table.watchlist tbody tr{cursor:pointer;}
 #panel-stocks table.watchlist tbody tr:hover{background:var(--bg-hover,var(--bg-elev-2));}
 #panel-stocks table.watchlist tbody tr.row-stale .stale-flag{opacity:.55;}
-#panel-stocks .pct-pos{color:var(--good);}
+#panel-stocks .pct-pos{color:var(--good-ink);}
 #panel-stocks .pct-neg{color:var(--alert,var(--warn));}
-#panel-stocks .stale-flag{color:var(--warn); margin-left:4px;}
-#panel-stocks .score-badge{display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: var(--ctl-h, 28px); padding: 0 10px; line-height: 1; border: 0; border-radius: var(--r-card); background: color-mix(in oklab, var(--fg-dim) 22%, transparent); color: var(--fg-dim); font-weight: 600;}
-#panel-stocks .verdict-cell{color:var(--fg-dim); max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+#panel-stocks .stale-flag{color:var(--warn-ink); margin-left:var(--s-1);}
+#panel-stocks .score-badge{display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: var(--ctl-h, 28px); padding: 0 var(--s-2-5); line-height: 1; border: 0; border-radius: var(--r-card); background: color-mix(in oklab, var(--fg-dim) 22%, transparent); color: var(--fg-dim); font-weight: 600;}
+#panel-stocks .verdict-cell{color:var(--fg-dim); max-width:340px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 
 #panel-stocks .detail{display:none; background:var(--bg-elev); border:1px solid var(--line-strong,var(--line)); border-radius:var(--r-card); padding:var(--s-5);}
 #panel-stocks .detail.open{display:block;}
 #panel-stocks .detail-head{display:flex; align-items:baseline; justify-content:space-between; margin-bottom:var(--s-4);}
 #panel-stocks .detail-head h2{font-family:var(--font-display); font-weight:500; font-size:var(--fs-title); margin:0; text-transform:lowercase;}
 #panel-stocks .detail-head .sub{color:var(--fg-dim); font-size:var(--fs-footnote);}
-#panel-stocks .detail-close{border:1px solid var(--line); background:transparent; color:var(--fg-dim); padding:11px 10px; cursor:pointer; border-radius:var(--r-card,6px);}
+#panel-stocks .detail-close{border:1px solid var(--line); background:transparent; color:var(--fg-dim); padding:var(--s-3) var(--s-2-5); cursor:pointer; border-radius:var(--r-card,6px);}
 #panel-stocks .detail-close:hover{color:var(--fg); border-color:var(--accent-dim);}
 #panel-stocks .detail-close:focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
 
 #panel-stocks .case-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:var(--s-3); margin-bottom:var(--s-5);}
-#panel-stocks .case-card{border:1px solid var(--line); border-radius:var(--r-card,6px); padding:var(--s-3); font-size:var(--fs-footnote); line-height:1.5;}
+#panel-stocks .case-card{border:1px solid var(--line); border-radius:var(--r-card,6px); padding:var(--s-3); font-size:var(--fs-body); line-height:1.5;}
 #panel-stocks .case-card h4{margin:0 0 var(--s-2); font-size:var(--fs-caption); letter-spacing:.08em; text-transform:uppercase;}
-#panel-stocks .case-card.bull h4{color:var(--good);}
+#panel-stocks .case-card.bull h4{color:var(--good-ink);}
 #panel-stocks .case-card.base h4{color:var(--fg-dim);}
 #panel-stocks .case-card.bear h4{color:var(--alert,var(--warn));}
 
@@ -721,7 +710,10 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 #panel-stocks .block h3{margin:0 0 var(--s-3); font-size:var(--fs-footnote); letter-spacing:.04em; text-transform:lowercase; color:var(--accent);}
 #panel-stocks .block dl{margin:0;}
 #panel-stocks .block dt{font-size:var(--fs-caption); color:var(--fg-dim); text-transform:uppercase; letter-spacing:.05em; margin-top:var(--s-2);}
-#panel-stocks .block dd{margin:2px 0 0; font-size:var(--fs-footnote); line-height:1.5;}
+#panel-stocks .block dd{margin:var(--s-0-5) 0 0; font-size:var(--fs-body); line-height:1.5;}
+#panel-stocks .wl-co{max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+#panel-stocks .wl-co-m{display:none;}
+.fin-wl-stamp{margin:0; font-size:var(--fs-footnote); color:var(--fg-dim);}
 
 #panel-stocks .hist-head{font-size:var(--fs-footnote); letter-spacing:.04em; text-transform:lowercase; color:var(--accent); margin:0 0 var(--s-3);}
 #panel-stocks .history-list{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--s-2);}
@@ -738,7 +730,10 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 @media (max-width:640px){
   #panel-stocks .case-grid,
   #panel-stocks .block-grid{grid-template-columns:1fr;}
-  #panel-stocks table.watchlist{display:block; overflow-x:auto;}
+  /* phone: ticker (company under it), price, distance; the rest is in the row detail */
+  #panel-stocks table.watchlist{display:table; width:100%;}
+  #panel-stocks table.watchlist :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(4), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(10)){display:none;}
+  #panel-stocks .wl-co-m{display:block; font-size:var(--fs-caption); color:var(--fg-dim); white-space:normal; overflow:hidden; text-overflow:ellipsis;}
   /* required date fields (period start/end) sit in cols 3-4 of the 4-col grid and
      render off-screen at phone widths — stack to 1 column so every field is reachable. */
   #manual-form{grid-template-columns:1fr;}
@@ -751,6 +746,8 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
   /* 490-545px of shift/day-of-week columns inside a 316px <details> — same
      block-scroller fix as #periods-table and .watchlist above. */
   .shift-table, .dow-table{display:block; overflow-x:auto;}
+  /* six owed-payment columns run 20px past a 364px card at 390 */
+  #owed-payments-table{display:block; overflow-x:auto;}
 
   /* display:block + overflow-x:auto makes a table scrollable but does NOT stop it
      shrinking to the container first, so the columns crushed instead of scrolling:
@@ -770,14 +767,11 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
      Same release jobs.css, food.css, recipes.css and trips.css already do; finances
      was the only module that kept the fixed shell at phone widths. */
   html,body{height:auto;}
-  .hub-shell.shell{height:auto; min-height:100vh; grid-template-rows:auto auto auto;}
-  /* min-width:0 is not optional here. .finances-body is a grid item, so its
-     min-width:auto floors the column at the subtree's min-content width (584px
-     against a 390px screen). The old overflow-x:hidden was supplying that floor
-     reset implicitly and clipping the spill; releasing overflow removes both, so
-     the reset has to be stated. The wide descendants (#periods-table, .dow-table,
-     .shift-table, .watchlist) already carry their own overflow-x:auto above. */
-  .finances-body{overflow:visible; min-width:0; padding:var(--s-4,1rem) var(--s-3,1rem);}
+  /* align-content:start: a short tab otherwise stretches the auto rows to 100vh and the
+     top bar row grows (125px around a 56px bar), pushing the title down */
+  .hub-shell.shell{height:auto; min-height:100vh; grid-template-rows:auto auto auto; align-content:start;}
+  /* a grid item's min-width:auto floors the column at its min-content width (584px on a 390px screen);
+     the wide tables carry their own overflow-x:auto */
   .finances-main, .spending-main, .stocks-main, .debt-main, .owed-main{min-width:0;}
 }
 
@@ -802,6 +796,13 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
   border-width:2px; border-color:var(--line-strong);
   box-shadow:4px 4px 0 0 var(--fg);
 }
+/* Plan > Debt's sections had no frame in cobalt (liquid's slab list covers them) */
+[data-theme="cobalt"] :is(.traj, .debt-cards, .scenarios, .payments){
+  border:2px solid var(--line-strong); box-shadow:4px 4px 0 0 var(--fg);
+  background:var(--bg-elev); padding:var(--s-5) var(--s-5); overflow-x:auto;
+}
+/* the stat tiles match Owed's, which already wear the frame */
+[data-theme="cobalt"] .debt-stats{border:2px solid var(--line-strong); box-shadow:4px 4px 0 0 var(--fg);}
 /* blueprint-grid texture under the table, same technique as cobalt's .col */
 [data-theme="cobalt"] .periods{
   background-color:var(--bg-elev);
@@ -821,74 +822,64 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 
 
 /* ── DEBT TAB ──────────────────────────────────────────────────────────────────
-   Series colors are two separate palettes, not one flipped for dark mode: each
-   was validated against its own surface with the dataviz palette validator
-   (lightness band, chroma floor, adjacent-pair CVD separation, normal-vision
-   floor, contrast). Reordering these five breaks the CVD check — the pink and
-   teal slots must stay non-adjacent. Re-run the validator before changing any. */
+   Series colours --series-1..5 live in components.css (shared with the share bar).
+   Here: 1 Juniper & Co, 2 Isshiki LouLou, 3 Isshiki Salud SoHo, 4 unemployment
+   (neutral, drawn hatched), 5 unused (Earnings hero round, 2026-11-23). */
 :root {
-  --series-1: #be7200;  /* amber   */
-  --series-2: #009faa;  /* teal    */
-  --series-3: #7f76dc;  /* violet  */
-  --series-4: #c65b93;  /* pink    */
-  --series-5: #679725;  /* green   */
-}
-:root[data-surface="light"] {
-  --series-1: #b46400;
-  --series-2: #00949f;
-  --series-3: #7368d4;
-  --series-4: #bc4b87;
-  --series-5: #598c00;
+  --fin-ease: cubic-bezier(.16, 1, .3, 1);
 }
 
-.debt-main { display: flex; flex-direction: column; gap: 26px; }
-.debt-main h3 { color: var(--violet-label); font-size: var(--fs-footnote); letter-spacing: .04em; margin: 0 0 10px; }
+.debt-main { display: flex; flex-direction: column; gap: var(--s-6); }
+.debt-main h3 { color: var(--violet-label); font-size: var(--fs-footnote); letter-spacing: .04em; margin: 0 0 var(--s-2-5); }
 
 /* ── headline figures ── */
-/* four across, then two by two, then stacked: never three plus an orphan, and
-   never a display-size figure forced to wrap inside a 170px column */
-.debt-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-@media (max-width: 760px) { .debt-stats { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 400px) { .debt-stats { grid-template-columns: 1fr; } }
-.debt-stats .stat {
-  background: var(--bg-elev); border: 1px solid var(--line-soft);
-  border-radius: 4px; padding: 14px 16px;
+/* one card: total debt leads, the other three sit beside it as a quiet
+   readout behind a hairline; on a phone the readout drops to label/value rows
+   (Workbench set debt-headline-figures, option A) */
+.debt-stats { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); align-items: center; gap: var(--s-6);
+  padding: var(--s-5); background: var(--bg-elev); border: 1px solid var(--line-soft); border-radius: var(--r-1, 4px); }
+.debt-stats .dx-lead { display: flex; flex-direction: column; gap: var(--s-1); }
+.debt-stats .dx-lead h3 { margin: 0; font-size: var(--fs-footnote); font-weight: 600; color: var(--fg-dim); letter-spacing: 0; text-transform: none; }
+.debt-stats .dx-big { font-size: var(--fs-large-title); font-weight: 700; line-height: 1.05; letter-spacing: -.02em; font-variant-numeric: tabular-nums lining-nums; }
+.debt-stats .dx-sub { font-size: var(--fs-caption); color: var(--fg-dim); }
+/* capped at its 1280 width so a 2560 window does not fling the three figures
+   2000px away from the total they belong to */
+.debt-stats .dx-rd { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); margin: 0;
+  max-width: 760px; padding-left: var(--s-6); border-left: 1px solid var(--line); }
+.debt-stats .dx-p { display: flex; flex-direction: column; gap: var(--s-1); }
+.debt-stats .dx-p dt { font-size: var(--fs-footnote); color: var(--fg-dim); }
+.debt-stats .dx-p dd { margin: 0; font-size: var(--fs-headline); font-weight: 600; color: var(--fg); }
+.debt-stats .dx-p.bad dd { color: var(--alert); }
+@media (max-width: 640px) {
+  .debt-stats { grid-template-columns: 1fr; gap: var(--s-4); padding: var(--s-4); }
+  .debt-stats .dx-rd { grid-template-columns: 1fr; gap: var(--s-2); padding: var(--s-3) 0 0; border-left: 0; border-top: 1px solid var(--line); }
+  .debt-stats .dx-p { flex-direction: row; align-items: baseline; justify-content: space-between; gap: var(--s-3); }
+  .debt-stats .dx-p dd { font-size: var(--fs-subhead); }
 }
-.debt-stats .stat h3 { margin: 0 0 6px; }
-.debt-stats .stat-v { font-family: var(--font-display); font-size: var(--fs-title); font-weight: 600; line-height: 1.1; }
-.debt-stats .stat-sub { font-size: var(--fs-caption); color: var(--fg-dim); margin-top: 5px; }
-.debt-stats .stat.bad .stat-v { color: var(--alert); }
 
 /* ── promo cliff callouts ── */
-.cliffs { display: flex; flex-direction: column; gap: 8px; }
+.cliffs { display: flex; flex-direction: column; gap: var(--s-2); }
 /* status reads from the glyph and the rate text, not from a colored slab edge —
    the icon+label pairing is also what keeps this legible without color */
-.cliff { border: 1px solid var(--line-soft); background: var(--bg-elev); padding: 10px 14px; border-radius: 3px; }
+.cliff { border: 1px solid var(--line-soft); background: var(--bg-elev); padding: var(--s-2-5) var(--s-4); border-radius: var(--r-1, 3px); }
 .cliff.serious { border-color: color-mix(in srgb, var(--alert) 45%, var(--line-soft)); }
 .cliff-h { font-size: var(--fs-footnote); color: var(--fg); font-weight: 600; }
-.cliff-h::before { content: "▲ "; color: var(--warn); }
+.cliff-h::before { content: "▲ "; color: var(--warn-ink); }
 .cliff.serious .cliff-h::before { content: "■ "; color: var(--alert); }
-.cliff-b { font-size: var(--fs-footnote); color: var(--fg-mute); margin-top: 3px; }
+.cliff-b { font-size: var(--fs-footnote); color: var(--fg-mute); margin-top: var(--s-1); }
 
 /* ── trajectory ── */
-.traj-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; }
-.traj-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: var(--fs-footnote); color: var(--fg-dim); }
+.traj-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-3); }
+.traj-controls { display: flex; align-items: center; gap: var(--s-2-5); flex-wrap: wrap; font-size: var(--fs-footnote); color: var(--fg-dim); }
 .traj-controls input {
-  width: 100px; padding: 5px 8px; font: inherit; font-size: var(--fs-footnote);
+  width: 100px; padding: var(--s-1-5) var(--s-2); font: inherit; font-size: var(--fs-footnote);
   background: var(--bg-elev); color: var(--fg);
-  border: 1px solid var(--line); border-radius: 3px;
+  border: 1px solid var(--line); border-radius: var(--r-1, 3px);
 }
-.traj-basis { font-size: var(--fs-caption); color: var(--fg-dim); margin: 8px 0 0; line-height: 1.5; max-width: 90ch; }
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
-.seg button {
-  font: inherit; font-size: var(--fs-footnote); padding: 5px 11px; cursor: pointer;
-  background: var(--bg-elev); color: var(--fg-dim); border: 0;
-}
-.seg button + button { border-left: 1px solid var(--line); }
-.seg button.on { background: var(--accent); color: var(--bg); }
+.traj-basis { font-size: var(--fs-caption); color: var(--fg-dim); margin: var(--s-2) 0 0; line-height: 1.5; max-width: 90ch; }
 
-.chart-figure { margin: 12px 0 0; }
-.chart-figure figcaption { font-size: var(--fs-caption); color: var(--fg-faint); margin-top: 8px; max-width: 62ch; }
+.chart-figure { margin: var(--s-3) 0 0; }
+.chart-figure figcaption { font-size: var(--fs-caption); color: var(--fg-faint); margin-top: var(--s-2); max-width: 62ch; }
 .chart-wrap { position: relative; }
 .chart-wrap.chart-empty::after {
   content: attr(data-empty); display: block; padding: 40px 0;
@@ -916,62 +907,73 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 
 .chart-tip {
   position: absolute; top: 12px; pointer-events: none; z-index: 5;
-  transition: left 120ms ease-out;
+  transition: left var(--dur-fast, 120ms) ease-out;
   background: var(--bg-elev-2); border: 1px solid var(--line);
-  border-radius: 4px; padding: 8px 10px; font-size: var(--fs-caption); min-width: 190px;
+  border-radius: var(--r-1, 4px); padding: var(--s-2) var(--s-2-5); font-size: var(--fs-caption); min-width: 190px;
   box-shadow: 0 4px 14px rgba(0,0,0,.35);
 }
-.chart-tip .tip-head { color: var(--fg); font-weight: 600; margin-bottom: 5px; }
-.chart-tip .tip-row { display: flex; align-items: center; gap: 6px; color: var(--fg-mute); padding: 1px 0; }
+.chart-tip .tip-head { color: var(--fg); font-weight: 600; margin-bottom: var(--s-1-5); }
+.chart-tip .tip-row { display: flex; align-items: center; gap: var(--s-1-5); color: var(--fg-mute); padding: 1px 0; }
 .chart-tip .tip-row b { margin-left: auto; color: var(--fg); font-variant-numeric: tabular-nums; }
-.chart-tip .tip-row.total { border-top: 1px solid var(--line-soft); margin-top: 5px; padding-top: 5px; }
+.chart-tip .tip-row.total { border-top: 1px solid var(--line-soft); margin-top: var(--s-1-5); padding-top: var(--s-1-5); }
 
 /* ── tables ── */
 .debt-main table { width: 100%; border-collapse: collapse; font-size: var(--fs-footnote); }
 .debt-main th {
   text-align: left; font-weight: 500; font-size: var(--fs-caption); letter-spacing: .06em;
   text-transform: uppercase; color: var(--fg-faint);
-  border-bottom: 1px solid var(--line); padding: 0 10px 7px 0;
+  border-bottom: 1px solid var(--line); padding: 0 var(--s-2-5) var(--s-2) 0;
 }
-.debt-main td { padding: 9px 10px 9px 0; border-bottom: 1px solid var(--line-soft); color: var(--fg-mute); vertical-align: top; }
-.debt-main th.hub-num { text-align: right; padding-right: 10px; }
-.debt-main .then { font-size: var(--fs-caption); color: var(--fg-faint); margin-top: 2px; }
+.debt-main td { padding: var(--s-2-5) var(--s-2-5) var(--s-2-5) 0; border-bottom: 1px solid var(--line-soft); color: var(--fg-mute); vertical-align: top; }
+.debt-main th.hub-num { text-align: right; padding-right: var(--s-2-5); }
+.debt-main .then { font-size: var(--fs-caption); color: var(--fg-faint); margin-top: var(--s-0-5); }
 .debt-main .rate { color: var(--fg); font-weight: 600; }
-.debt-main .promo { color: var(--good); }
+.debt-main .promo { color: var(--good-ink); }
 .debt-main .bad { color: var(--alert); }
-.debt-main .good { color: var(--good); }
+.debt-main .good { color: var(--good-ink); }
 .debt-main tr.zeroed td { opacity: .5; }
 .debt-main tr.current td { background: var(--bg-elev); }
 .debt-main .tag {
   font-size: var(--fs-caption); letter-spacing: .06em; text-transform: uppercase;
-  background: var(--accent-faint); color: var(--fg); border-radius: 2px;
-  padding: 1px 5px; margin-left: 6px; vertical-align: middle;
+  background: var(--accent-faint); color: var(--fg); border-radius: var(--r-1, 2px);
+  padding: 1px var(--s-1-5); margin-left: var(--s-1-5); vertical-align: middle;
 }
-.debt-main .empty-row { color: var(--fg-faint); text-align: center; padding: 20px 0; }
+.debt-main .empty-row { color: var(--fg-faint); text-align: center; padding: var(--s-5) 0; }
 
-.card-notes { list-style: none; margin: 10px 0 0; padding: 0; font-size: var(--fs-caption); color: var(--fg-dim); }
-.card-notes li { padding: 3px 0 3px 14px; position: relative; }
+.card-notes { list-style: none; margin: var(--s-2-5) 0 0; padding: 0; font-size: var(--fs-caption); color: var(--fg-dim); }
+.card-notes li { padding: var(--s-1) 0 var(--s-1) var(--s-4); position: relative; }
 .card-notes li::before { content: "·"; position: absolute; left: 4px; color: var(--fg-faint); }
 .card-notes b { color: var(--fg-mute); font-weight: 600; }
 
-.payments-head { display: flex; align-items: baseline; gap: 10px; }
+.payments-head { display: flex; align-items: baseline; gap: var(--s-2-5); }
 .payments-head .pay-note,
 #panel-owed .pay-note, #panel-transactions .pay-note { font-size: var(--fs-caption); color: var(--fg-faint); }
 .payments .kind { color: var(--fg-mute); }
-.payments tr.pk-balance_transfer .kind { color: var(--warn); }
-.payments tr.pk-payment .kind { color: var(--good); }
+.payments tr.pk-balance_transfer .kind { color: var(--warn-ink); }
+.payments tr.pk-payment .kind { color: var(--good-ink); }
 
 @media (max-width: 720px) {
   .debt-main table { font-size: var(--fs-caption); }
   .traj-head { flex-direction: column; align-items: stretch; }
+}
+/* phone: the cards, what-if and payments tables become one block per row, each cell labelled, nothing off-screen */
+@media (max-width: 640px) {
+  .debt-main :is(#debt-table, #scenario-table, #payments-table) thead { display: none; }
+  .debt-main :is(#debt-table, #scenario-table, #payments-table) :is(tbody, tr) { display: block; }
+  .debt-main :is(#debt-table, #scenario-table, #payments-table) tr { padding: var(--s-2-5) 0; border-bottom: 1px solid var(--line-soft); }
+  .debt-main :is(#debt-table, #scenario-table, #payments-table) td { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); padding: var(--s-0-5) 0; border: 0; box-shadow: none; text-align: right; }
+  .debt-main :is(#debt-table, #scenario-table, #payments-table) td[data-label]::before { content: attr(data-label); color: var(--fg-dim); text-align: left; margin-right: auto; }
+  .debt-main :is(#debt-table, #scenario-table, #payments-table) td.dt-first { display: block; text-align: left; font-weight: 600; color: var(--fg); }
+  .debt-main #payments-table tr { display: flex; flex-direction: column; } /* card name is column 2 on desktop; it heads the block here */
+  .debt-main #payments-table td.dt-first { order: -1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .chart-tip { transition: none; }
 }
 
 /* the payment column butts against the date beside it without extra breathing room */
-.scenarios td:first-child, .scenarios th:first-child { padding-right: 26px; }
-.debt-main .rate.promo { color: var(--good); }
+.scenarios td:first-child, .scenarios th:first-child { padding-right: var(--s-6); }
+.debt-main .rate.promo { color: var(--good-ink); }
 
 
 /* ===== OWED PANEL ===== */
@@ -979,121 +981,191 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
    .by-source / .manual-wrap wholesale. Only the per-person card is new. */
 .owed-main{display:flex; flex-direction:column; gap:var(--s-4,1.25rem);}
 
-.owed-people{display:flex; flex-direction:column; gap:var(--s-3,1rem);}
+/* who owes what: the people list beside the picked person's pane (Workbench fin-owed-look,
+   "Row actions", 2026-11-26). Under 760px of panel the JSX adds .is-narrow, the pane goes and
+   the person opens under its own row. Colours: never asked --warn, asked --accent, you owe
+   --alert, payment waiting --good. */
+/* the pane stops at 64rem: on a 2560 screen a full-width line put the amount 1800px from its label */
+.owed-people{display:grid; grid-template-columns:minmax(0,23rem) minmax(0,64rem); gap:var(--s-3); align-items:start;}
+.owed-people.is-narrow{grid-template-columns:minmax(0,1fr);}
+.owed-list{list-style:none; margin:0; padding:var(--s-1-5); display:grid; border-radius:var(--r-3, 14px); background:none;}
+.owed-prow{display:grid; grid-template-columns:minmax(0,1fr) auto 6.5rem; gap:var(--s-2-5); align-items:center; width:100%;
+  padding:var(--s-2) var(--s-2-5); border:0; background:none; color:var(--fg); font:inherit; text-align:left; cursor:pointer;}
+.owed-li + .owed-li{margin-top:var(--s-1);}
+.owed-prow:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
+.owed-li.is-on > .owed-prow{background:color-mix(in oklab, var(--accent) 22%, transparent);}
+.owed-who{display:grid; min-width:0; line-height:1.3;}
+.owed-who b{font-weight:600; font-size:var(--fs-subhead); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.owed-who span{font-size:var(--fs-caption); color:var(--fg-faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.owed-flags{display:grid; justify-items:end; font-size:var(--fs-caption); line-height:1.3;}
+.owed-flags .is-never{color:var(--warn-ink);}
+.owed-flags .is-asked{color:var(--accent);}
+.owed-flags .is-pay{color:var(--good-ink);}
+.owed-person-total{font-size:var(--fs-subhead); font-weight:650; color:var(--fg); text-align:right; font-variant-numeric:tabular-nums;}
+.owed-person-total.is-neg, .owed-amt.is-neg{color:var(--alert);}
+.owed-inline{padding:var(--s-3) var(--s-1-5) var(--s-4);}
+.owed-pane{position:sticky; top:12px; min-width:0; padding:var(--s-4) var(--s-5); border-radius:var(--r-3, 14px); background:none;}
 
-.owed-person{
-  border:1px solid var(--line); border-radius:var(--r-card,8px);
-  background:var(--bg); overflow:hidden;
-}
-.owed-person-head{
-  display:flex; align-items:baseline; justify-content:space-between;
-  padding:.5rem .75rem; background:var(--bg-elev-2, var(--bg-elev));
-  border-bottom:1px solid var(--line);
-}
-.owed-person-head h4{margin:0; font-size:var(--fs-subhead); font-weight:600; color:var(--fg);}
-.owed-person-total{
-  font-family:var(--font-display); font-size:var(--fs-body); font-weight:600;
-  color:var(--fg); font-variant-numeric:tabular-nums;
-}
+.owed-detail{display:grid; gap:var(--s-4); min-width:0;}
+.owed-dhead{display:flex; justify-content:space-between; align-items:flex-end; gap:var(--s-3); flex-wrap:wrap;}
+.owed-dname{display:grid;}
+.owed-dname h3{margin:0; font-size:var(--fs-title); font-weight:700; color:var(--fg);}
+.owed-handle{color:var(--fg-faint); font-size:var(--fs-caption);}
+.owed-dnet{display:grid; text-align:right; font-size:var(--fs-caption); color:var(--fg-dim);}
+.owed-dnet b{font-size:var(--fs-title); font-weight:700;}
+.owed-stats{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s-2);}
+.owed-stat{--tone:var(--warn); display:grid; gap:var(--s-0-5); padding:var(--s-2) var(--s-3); border-radius:var(--r-3, 10px); background:color-mix(in oklab, var(--tone) 14%, transparent);}
+.owed-stat.is-asked{--tone:var(--accent);}
+.owed-stat.is-out{--tone:var(--alert);}
+.owed-stat span{font-size:var(--fs-caption); color:var(--fg-dim);}
+.owed-stat b{font-size:var(--fs-headline); font-variant-numeric:tabular-nums; color:color-mix(in oklab, var(--tone) 60%, var(--fg));}
+.owed-stat.is-zero{background:color-mix(in oklab, var(--fg) 4%, transparent);}
+.owed-stat.is-zero b{color:var(--fg-dim); font-weight:500;}
+.owed-person-acts{display:flex; gap:var(--s-1-5); flex-wrap:wrap;}
+.owed-grp + .owed-grp{margin-top:var(--s-1);}
+.owed-grp h4{display:flex; justify-content:space-between; margin:0 0 var(--s-0-5); padding:0 var(--s-1) 0 var(--s-3); font-size:var(--fs-footnote); font-weight:650; color:var(--fg-dim);}
+.owed-grp h4 b{font-variant-numeric:tabular-nums; color:var(--fg); font-weight:600;}
+.owed-grp.is-never h4 span{color:color-mix(in oklab, var(--warn) 70%, var(--fg));}
+.owed-grp.is-asked h4 span{color:color-mix(in oklab, var(--accent) 70%, var(--fg));}
+.owed-grp.is-out h4 span{color:color-mix(in oklab, var(--alert) 70%, var(--fg));}
+/* payment history (mark 193504 #5): read-only rows; the pad stands where the action button sits so amounts line up */
+.owed-grp.is-paid h4 span{color:color-mix(in oklab, var(--good) 70%, var(--fg));}
+.owed-line.is-hist .owed-what{display:flex; flex-wrap:wrap; align-items:baseline; gap:0 var(--s-2);} /* tags drop under a long name rather than cut it */
+.owed-line.is-hist .owed-what > span:first-child{min-width:0; overflow:hidden; text-overflow:ellipsis;}
+.owed-how{flex:none; color:var(--fg-dim); font-size:var(--fs-caption);}
+.owed-part{flex:none; color:var(--warn-ink); font-size:var(--fs-caption);} /* a debt still partly owed (mark 232846 #1) */
+.owed-hist-pad{width:36px;} /* the .owed-ib toggle's rendered width (hub-btn height, square), measured 2026-12-14 */
 
+/* one debt, one line: date | what | amount | one button. The amount column is fixed so figures line
+   up down the pane; the opened action set takes a second line under the row so nothing slides. */
 .owed-lines{list-style:none; margin:0; padding:0;}
-/* date | what | amount | actions — the amount column is fixed so every person's
-   figures line up down the page, not just within one card */
-.owed-line{
-  display:grid; align-items:baseline;
-  grid-template-columns:5.5rem 1fr 7rem auto;
-  gap:.5rem; padding:.4rem .75rem;
-  border-bottom:1px solid var(--line);
-  font-size:var(--fs-footnote); font-variant-numeric:tabular-nums;
-}
-.owed-line:last-child{border-bottom:0;}
-.owed-when{color:var(--fg-mute); font-size:var(--fs-footnote);}
-.owed-what{color:var(--fg); min-width:0;}
+.owed-line{display:grid; grid-template-columns:5.5rem minmax(0,1fr) 6rem auto; gap:0 var(--s-2-5); align-items:center;
+  min-height:40px; padding:var(--s-0-5) var(--s-2) var(--s-0-5) var(--s-3); border-top:1px solid var(--line-soft); font-size:var(--fs-subhead); font-variant-numeric:tabular-nums;
+  /* the close: the set fades first (see .owed-set), then the room closes 60ms later, same curve and length as the open */
+  transition:padding 320ms var(--owed-ease) 60ms, row-gap 320ms var(--owed-ease) 60ms, background-color 320ms var(--owed-ease) 60ms,
+    border-radius 320ms var(--owed-ease) 60ms, border-top-color 320ms var(--owed-ease) 60ms;}
+.owed-lines{--owed-ease:cubic-bezier(.45,0,.2,1);}
+.owed-line:first-child{border-top:0;}
+.owed-when{color:var(--fg-dim); font-size:var(--fs-footnote); white-space:nowrap;}
+.owed-what{min-width:0; color:var(--fg); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.owed-amt{text-align:right; font-weight:600; color:var(--fg);}
+.owed-acts{display:flex; gap:var(--s-0-5); justify-content:flex-end;}
+.owed-ib{width:var(--ctl-h); padding:0; cursor:pointer;}
+/* out-specifies liquid's .hub-btn padding, which squeezed the icon to 0 wide */
+.owed-line .hub-btn.owed-ib:not(.has-text){width:auto; aspect-ratio:1; padding:0;}
+/* the toggle's dots turn into the cross (both drawn, one fades and turns out as the other turns in) */
+.owed-ib.is-toggle path{transform-origin:12px 12px; transition:opacity 240ms ease, transform 320ms var(--owed-ease);}
+.owed-ib.is-toggle .g-close{opacity:0; transform:rotate(-90deg) scale(.6);}
+.owed-ib.is-toggle[aria-expanded="true"] .g-more{opacity:0; transform:rotate(90deg) scale(.6);}
+.owed-ib.is-toggle[aria-expanded="true"] .g-close{opacity:1; transform:none;}
+.owed-ib[aria-expanded="true"]{background:var(--bg-hover);}
+.owed-line.is-open{row-gap:var(--s-2-5); padding-block:var(--s-2-5) var(--s-3); border-top-color:transparent; border-radius:var(--r-3, 12px);
+  transition:padding 320ms var(--owed-ease), row-gap 320ms var(--owed-ease), background-color 320ms var(--owed-ease),
+    border-radius 320ms var(--owed-ease), border-top-color 320ms var(--owed-ease); background:color-mix(in oklab, var(--fg) 5%, transparent);}
+.owed-line.is-open + .owed-line{border-top-color:transparent;}
+.owed-line:not(.is-edit) > .owed-acts{display:contents;}
+.owed-line:not(.is-edit) > .owed-acts > .owed-ib{grid-row:1; grid-column:-2;}
+/* the action set stays mounted; 0fr -> 1fr grows it to its own height with no JS measuring.
+   Open: room first, the buttons fade in 100ms later. Close: the fade starts first and runs the whole
+   close, the room follows 60ms later, then visibility drops it out of tab order once it has left. */
+.owed-set{grid-row:2; grid-column:2 / -1; display:grid; grid-template-rows:0fr; min-width:0; opacity:0; visibility:hidden;
+  transition:grid-template-rows 320ms var(--owed-ease) 60ms, opacity 360ms cubic-bezier(.4,0,.6,1), visibility 0s linear 400ms;}
+.owed-line.is-open .owed-set{grid-template-rows:1fr; opacity:1; visibility:visible;
+  transition:grid-template-rows 320ms var(--owed-ease), opacity 260ms ease 100ms, visibility 0s;}
+.owed-set-in{min-height:0; overflow:hidden; display:flex; flex-wrap:wrap; gap:var(--s-1-5);}
+.owed-line .hub-btn.owed-ib.has-text{width:auto; padding:0 var(--s-2-5);}
+.owed-ib.has-text.is-paid:hover{color:var(--good-ink);}
+.owed-ib.has-text.is-del{margin-left:auto; background:none; color:var(--fg-dim);}
+.owed-ib.has-text.is-del:hover{background:color-mix(in oklab, var(--alert) 14%, transparent); color:var(--alert);}
+.owed-line.is-edit{grid-template-columns:8.5rem minmax(0,1fr) 6rem auto;}
+.owed-in{font:inherit; color:var(--fg); min-width:0; width:100%; padding:var(--s-1-5) var(--s-2); border-radius:var(--r-2, 8px);
+  border:1px solid var(--line); background:color-mix(in oklab, var(--fg) 6%, transparent);}
+.owed-in:focus{outline:none; border-color:var(--accent);}
+.owed-in.is-num{text-align:right;}
 .owed-share{color:var(--fg-mute); font-size:var(--fs-footnote);}
-.owed-note{display:block; color:var(--fg-faint); font-size:var(--fs-caption); margin-top:.1rem;
+.owed-note{display:block; color:var(--fg-faint); font-size:var(--fs-caption); margin-top:var(--s-0-5);
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer;}
 /* notes are audit trails, not descriptions: one line until clicked */
 .owed-note.is-open{white-space:normal;}
-.owed-amt{text-align:right; color:var(--fg); font-weight:500;}
-/* money he owes (dir = -1): same line, signed and tinted like a YNAB outflow */
-.owed-line.is-neg .owed-amt, .owed-person-total.is-neg{color:var(--alert,var(--warn));}
-@media (min-width:641px){ #owed-totals{grid-template-columns:repeat(4,1fr);} }
-/* an asked-for debt is waiting on them, not on him — the accent says so without
-   a legend, and the tag beside it carries the same fact in text */
-.owed-line.is-asked{border-left:2px solid var(--accent-dim); margin-left:-2px;}
+/* an auto table sizes a column to its widest nowrap note (a 2000px column on 2026-11-24); max-width:0 lets
+   the what column take the leftover width so the one-line note ellipsizes inside the card */
+#owed-unassigned-table td:nth-child(2),
+#owed-payments-table td:nth-child(3){max-width:0; width:100%;}
 
-.owed-acts{display:flex; gap:.25rem; justify-content:flex-end;}
-.owed-acts button{
-  font-size:var(--fs-caption); padding:.15rem .5rem;
+/* the unassigned table's claim and delete */
+td.owed-acts{display:flex; gap:var(--s-1); justify-content:flex-end;}
+td.owed-acts button{
+  font-size:var(--fs-caption); padding:var(--s-0-5) var(--s-2);
   border:1px solid var(--line); border-radius:var(--r-pill,999px);
   color:var(--fg-mute); background:transparent; cursor:pointer;
-  transition:border-color 120ms ease-out, color 120ms ease-out;
+  transition:border-color var(--dur-fast, 120ms) ease-out, color var(--dur-fast, 120ms) ease-out;
 }
-.owed-acts button:hover{border-color:var(--accent-dim); color:var(--fg);}
-.owed-acts .owed-del{border-color:transparent; color:var(--fg-faint); padding:.15rem .35rem;}
-.owed-acts .owed-del:hover{border-color:var(--bad, var(--warn)); color:var(--bad, var(--warn));}
+td.owed-acts button:hover{border-color:var(--accent-dim); color:var(--fg);}
+td.owed-acts .owed-del{border-color:transparent; color:var(--fg-faint); padding:var(--s-0-5) var(--s-1-5);}
+td.owed-acts .owed-del:hover{border-color:var(--bad, var(--warn)); color:var(--bad, var(--warn));}
 
 #owed-form{grid-template-columns:repeat(3,1fr);}
 
 @media (max-width:640px){
-  .owed-line{grid-template-columns:1fr auto; row-gap:.15rem;}
-  .owed-when{grid-column:1/-1;}
-  .owed-acts{grid-column:1/-1; justify-content:flex-start;}
+  .owed-line, .owed-line.is-edit{grid-template-columns:minmax(0,1fr) 5rem auto; gap:var(--s-1) var(--s-1-5);}
+  .owed-when, .owed-line.is-edit input[type=date]{display:none;}
+  .owed-set{grid-column:1 / -1;}
+  .owed-stats{gap:var(--s-1-5);}
+  .owed-stat{padding:var(--s-1-5) var(--s-2);}
+  .owed-stat b{font-size:var(--fs-subhead);}
   #owed-form{grid-template-columns:1fr;}
 }
 
-/* ── owed: asking, and the money that comes back ─────────────────────────── */
-
-/* The person header now carries the handle and the two whole-balance asks, so
-   it stops being a two-item baseline row and needs the total pushed right. */
-.owed-person-head{gap:.5rem; flex-wrap:wrap;}
-.owed-person-total{margin-left:auto;}
-.owed-handle{color:var(--fg-faint); font-size:var(--fs-caption);}
-.owed-person-acts{display:flex; gap:.25rem;}
-.owed-person-acts button{
-  font-size:var(--fs-caption); padding:.15rem .5rem;
-  border:1px solid var(--line); border-radius:var(--r-pill,999px);
-  color:var(--fg-mute); background:transparent; cursor:pointer;
-  transition:border-color 120ms ease-out, color 120ms ease-out;
+/* ── owed on the shared parts (hub-band + toggle, hub-share, hub-delta, hub-rank) ── */
+.owed-band-row{display:flex; align-items:center; gap:var(--s-2); flex-wrap:wrap; padding-block:var(--s-1);}
+.owed-band-row .hub-band-toggle{flex:1 1 11rem;}
+.owed-band-name{font-size:var(--fs-subhead); font-weight:600; color:var(--fg); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;}
+.owed-band-row .pay-note{white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;}
+.owed-band-act{font-size:var(--fs-caption); min-height:32px; padding:var(--s-0-5) var(--s-3); border:1px solid var(--line); border-radius:var(--r-pill,999px); color:var(--fg-mute); background:transparent; cursor:pointer;}
+.owed-band-act:hover{border-color:var(--accent-dim); color:var(--fg);}
+#owed-handles-toggle, #owed-add-toggle{min-height:32px;}
+#owed-handles-toggle{margin-left:auto; margin-right:var(--s-2);}
+.owed-band-body{padding:0 var(--s-3) var(--s-2-5);}
+.owed-band-body table{width:100%;}
+.owed-rank-row{grid-template-columns:22px minmax(0,1fr) auto;}
+.owed-rank-total{font-weight:600; font-variant-numeric:tabular-nums;}
+.owed-groups-sec h3{margin:0 0 var(--s-2);}
+@media (max-width:640px){
+  .owed-band-row{padding-inline:var(--s-2);}
+  .owed-band-row .hub-band-toggle{flex-basis:100%;}
+  .owed-band-body{padding-inline:var(--s-2);}
 }
-.owed-person-acts button:hover{border-color:var(--accent-dim); color:var(--fg);}
 
-/* An arrival is a decision, not a row: it sits in its own card until he says
-   which debts it closed. Deliberately louder than a settled line — an unmatched
-   payment is the only thing on this tab that is waiting on him. */
+/* An arrival is a decision, not a row: a matched one sits at the top of its person's pane, an
+   unmatched one in the money in band, until he says which lines it closed (card J). */
 .owed-incoming{display:flex; flex-direction:column; gap:var(--s-2,.5rem);}
-.owed-pay{
-  border:1px solid var(--accent-dim); border-radius:var(--r-card,8px);
-  background:var(--bg-elev, var(--bg)); padding:.6rem .75rem;
+.owed-inc-row{display:flex; justify-content:space-between; align-items:center; gap:var(--s-3); padding:var(--s-1) 0; font-size:var(--fs-subhead); font-variant-numeric:tabular-nums;}
+.owed-pay{display:grid; gap:var(--s-2-5); padding:var(--s-4) var(--s-4); border-radius:var(--r-3, 12px);
+  background:color-mix(in oklab, var(--accent) 12%, var(--lq-tile, var(--bg-elev)));
+  box-shadow:inset 0 0 0 1px color-mix(in oklab, var(--accent) 35%, transparent);}
+.owed-pay-head{display:flex; justify-content:space-between; align-items:flex-start; gap:var(--s-3);}
+.owed-pay-head > div{display:grid; gap:var(--s-0-5); min-width:0;}
+.owed-pay-tag{font-size:var(--fs-caption); font-weight:650; letter-spacing:.04em; text-transform:uppercase; color:color-mix(in oklab, var(--accent) 70%, var(--fg));}
+.owed-pay-who{font-size:var(--fs-headline); font-weight:650; color:var(--fg);}
+.owed-pay-meta{color:var(--fg-dim); font-size:var(--fs-footnote);}
+.owed-pay-amt{font-size:var(--fs-title); font-weight:700; color:var(--fg); font-variant-numeric:tabular-nums;}
+.owed-picks{list-style:none; margin:0; padding:0; display:grid;}
+.owed-pick{display:grid; grid-template-columns:20px 5.5rem minmax(0,1fr) 6rem; gap:var(--s-2-5); align-items:center;
+  min-height:36px; padding:0 var(--s-1-5); border-radius:var(--r-2, 8px); cursor:pointer; font-size:var(--fs-subhead); font-variant-numeric:tabular-nums;}
+.owed-pick:hover{background:var(--bg-hover);}
+.owed-pick input{accent-color:var(--accent); width:16px; height:16px; margin:0;}
+.owed-pick-what{min-width:0; color:var(--fg); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.owed-pick-amt{text-align:right; font-weight:600; color:var(--fg);}
+.owed-pick:not(.is-on) :is(.owed-pick-what, .owed-pick-amt){color:var(--fg-dim);}
+.owed-pay-foot{display:flex; justify-content:space-between; align-items:center; gap:var(--s-3); flex-wrap:wrap; border-top:1px solid var(--line-soft); padding-top:var(--s-2-5);}
+/* The ticked total against what arrived: dim while they agree, flagged the moment they do not. */
+.owed-pay-sum{display:grid; font-size:var(--fs-footnote); color:var(--fg-dim); font-variant-numeric:tabular-nums;}
+.owed-pay-sum b{font-size:var(--fs-subhead); color:var(--fg);}
+.owed-pay-sum .is-off{color:color-mix(in oklab, var(--warn) 70%, var(--fg));}
+.owed-pay-btns{display:flex; gap:var(--s-1-5); flex-wrap:wrap;}
+@media (max-width:640px){
+  .owed-pick{grid-template-columns:20px minmax(0,1fr) 5rem;}
 }
-.owed-pay-head{display:flex; align-items:baseline; justify-content:space-between; gap:.5rem;}
-.owed-pay-who{font-size:var(--fs-subhead); font-weight:600; color:var(--fg);}
-.owed-pay-amt{
-  font-family:var(--font-display); font-size:var(--fs-body); font-weight:600;
-  color:var(--fg); font-variant-numeric:tabular-nums;
-}
-.owed-pay-meta{color:var(--fg-mute); font-size:var(--fs-footnote); margin-top:.15rem;}
-.owed-picks{display:flex; flex-direction:column; margin:.5rem 0 .35rem;}
-.owed-pick{
-  display:grid; grid-template-columns:auto 1fr 7rem; align-items:baseline; gap:.5rem;
-  padding:.25rem 0; font-size:var(--fs-footnote); cursor:pointer;
-  border-top:1px solid var(--line);
-}
-.owed-pick-what{color:var(--fg); min-width:0;}
-.owed-pick-amt{text-align:right; font-variant-numeric:tabular-nums; color:var(--fg);}
-.owed-pay-foot{display:flex; align-items:center; gap:.5rem; justify-content:flex-end;}
-/* The selected total against what actually arrived. Muted while they agree,
-   flagged the moment they do not — applying a $700 payment to $580 of lines is
-   the mistake this line exists to catch, and it is silent afterwards. */
-.owed-pay-sum{margin-right:auto; font-size:var(--fs-footnote); color:var(--fg-mute); font-variant-numeric:tabular-nums;}
-.owed-pay-sum.is-off{color:var(--warn, #d08a3a);}
-.owed-pay-foot button{
-  font-size:var(--fs-caption); padding:.2rem .6rem;
-  border:1px solid var(--line); border-radius:var(--r-pill,999px);
-  color:var(--fg-mute); background:transparent; cursor:pointer;
-}
-.owed-pay-foot button[data-pay="apply"]{border-color:var(--accent-dim); color:var(--fg);}
-.owed-pay-foot button:hover{border-color:var(--accent-dim); color:var(--fg);}
 
 /* The message strip doubles as a confirmation ("copied for Zelle", "1 handle
    saved"), so it needs a non-alarming state — it is the same element the errors
@@ -1105,28 +1177,28 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 
 /* One row per debtor, name and field on one line, so the whole list is a single
    downward pass rather than eight separate dialogs. */
-.owed-handle-rows{display:flex; flex-direction:column; gap:.3rem; margin-bottom:.5rem;}
+.owed-handle-rows{display:flex; flex-direction:column; gap:var(--s-1); margin-bottom:var(--s-2);}
 .owed-handle-row{
-  display:grid; grid-template-columns:11rem auto 1fr; align-items:center; gap:.35rem;
+  display:grid; grid-template-columns:11rem auto 1fr; align-items:center; gap:var(--s-1-5);
   font-size:var(--fs-footnote);
 }
 .owed-handle-who{color:var(--fg); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .owed-handle-at{color:var(--fg-faint);}
 .owed-handle-row input{width:100%;}
 /* transactions tab: the spending ledger's table with editable cells */
-#book-txn-table{width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:var(--fs-footnote);}
-#book-txn-table th, #book-txn-table td{text-align:left; padding:.4rem .5rem; border-bottom:1px solid var(--line); vertical-align:middle;}
+#book-txn-table .book-txn-table{width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:var(--fs-footnote);}
+#book-txn-table th, #book-txn-table td{text-align:left; padding:var(--s-1-5) var(--s-2); border-bottom:1px solid var(--line); vertical-align:middle;}
 #book-txn-table th{font-size:var(--fs-caption); letter-spacing:.06em; text-transform:lowercase; color:var(--fg-mute); font-weight:500;}
 #book-txn-table .book-amt{text-align:right; white-space:nowrap;}
 #panel-transactions input, #panel-transactions select{
-  min-width:0; max-width:100%; padding:4px 8px; font-size:var(--fs-footnote);
+  min-width:0; max-width:100%; padding:var(--s-1) var(--s-2); font-size:var(--fs-footnote);
   border:1px solid var(--line); border-radius:var(--r-card,6px); background:var(--bg);
 }
 #panel-transactions .book-memo-in{width:100%;}
 #panel-transactions .book-leg-amt{width:6rem;}
 @media (max-width:640px){
   #book-txn-table thead{display:none;}
-  #book-txn-table tr.book-row{display:flex; flex-wrap:wrap; gap:.25rem .5rem; padding:.5rem 0; border-bottom:1px solid var(--line);}
+  #book-txn-table tr.book-row{display:flex; flex-wrap:wrap; gap:var(--s-1) var(--s-2); padding:var(--s-2) 0; border-bottom:1px solid var(--line);}
   #book-txn-table tr.book-row td{border:0; padding:0;}
   #book-txn-table .book-payee{flex:1 1 50%;}
   #book-txn-table .book-memo, #book-txn-table .book-catc{flex:1 1 100%;}
@@ -1141,45 +1213,43 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
    sentence-case labels, inset hairlines. --bg is #000 on liquid, so nothing
    here paints with it; nested tiles are fills, never a second outlined card.
    ============================================================ */
-[data-theme="liquid"] .finances-body { --lq-pane-r:26px; --lq-gap:12px; }
+[data-theme="liquid"] .hub-shell.finances { --lq-pane-r:26px; --lq-gap:12px; }
 [data-theme="liquid"] :is(.finances-main, .spending-main, .stocks-main, .debt-main, .owed-main, .book-main) {
   gap: var(--lq-gap);
 }
 /* debt, owed and transactions ran the full body width while the rest held a
    column; one reading width for every tab */
-[data-theme="liquid"] :is(.debt-main, .owed-main, .book-main) { max-width: 1040px; margin: 0 auto; }
+[data-theme="liquid"] :is(.debt-main, .owed-main) { max-width: 1040px; margin: 0 auto; }
 
 /* tabs: the capsule stays inside the body at phone width */
-[data-theme="liquid"] .hub-tabs.fin-tabs { max-width: 100%; }
-[data-theme="liquid"] .hub-tabs.fin-tabs .hub-tab.fin-tab { padding: 0 14px; font-size: var(--fs-subhead); letter-spacing: 0; text-transform: capitalize; flex: 0 0 auto; }
 [data-theme="liquid"] .hub-tab.fin-tab[aria-selected="true"] { border-bottom-color: transparent; }
 
 /* slabs */
 [data-theme="liquid"] :is(.total-card, .expected, .by-source, .periods, .sp-committed,
-  .owed-person, .owed-pay, .debt-stats .stat, .traj, .debt-cards, .scenarios, .payments,
+  .debt-stats, .traj, .debt-cards, .scenarios, .payments,
   #panel-stocks .detail, #panel-stocks table.watchlist) {
-  border: 0; border-radius: var(--lq-pane-r); background: var(--lq-card); box-shadow: var(--lq-slab-shade);   /* liquid.css section 16 card rule */
+  border: 0; border-radius: var(--lq-pane-r); background: var(--lq-card); box-shadow: var(--lq-card-sh);   /* liquid.css section 16 card rule */
 }
-[data-theme="liquid"] :is(.total-card, .expected, .by-source, .periods, .sp-committed) { padding: 16px 20px; }
-[data-theme="liquid"] .debt-stats .stat { padding: 16px 20px; }
-[data-theme="liquid"] :is(.traj, .debt-cards, .scenarios, .payments) { padding: 18px 20px; overflow-x: auto; }
+[data-theme="liquid"] :is(.total-card, .expected, .by-source, .periods, .sp-committed) { padding: var(--s-4) var(--s-5); }
+[data-theme="liquid"] :is(.traj, .debt-cards, .scenarios, .payments) { padding: var(--s-5) var(--s-5); overflow-x: auto; }
 [data-theme="liquid"] .debt-main { gap: var(--lq-gap); }
-[data-theme="liquid"] .owed-person { overflow: hidden; }
-[data-theme="liquid"] #panel-stocks .detail { padding: 20px; }
+[data-theme="liquid"] #panel-stocks .detail { padding: var(--s-5); }
+
+/* the watchlist table is itself the slab: its numeric lanes and header would paint solid tones across it */
+[data-theme="liquid"] #panel-stocks table.watchlist :is(th, td).hub-num,
+[data-theme="liquid"] #panel-stocks table.watchlist thead th { background: none; }
 
 /* tiles inside a slab: fills */
 [data-theme="liquid"] :is(.exp-month, .cliff, #panel-stocks .case-card, #panel-stocks .block) {
-  border: 0; border-radius: 18px; background: var(--lq-tile);
+  border: 0; border-radius: var(--r-4, 18px); background: var(--lq-tile);
 }
 [data-theme="liquid"] .cliff.serious { background: color-mix(in srgb, var(--alert) 14%, transparent); }
-[data-theme="liquid"] .cliff { padding: 12px 16px; }
+[data-theme="liquid"] .cliff { padding: var(--s-3) var(--s-4); }
 /* the paycheck rows were --bg (black) with an outline */
-[data-theme="liquid"] .pay-week > details { border: 0; border-radius: 18px; background: var(--lq-tile); overflow: hidden; }
+[data-theme="liquid"] .pay-week > details { border: 0; border-radius: var(--r-4, 18px); background: var(--lq-tile); overflow: hidden; }
 [data-theme="liquid"] .pay-week > details[open] { background: var(--lq-tile); }
 [data-theme="liquid"] .pay-week summary:hover { background: var(--lg-vib); }
-[data-theme="liquid"] .pay-week summary:focus-visible { outline-offset: -2px; border-radius: 18px; }
-[data-theme="liquid"] .owed-person-head { background: var(--lq-tile); }
-[data-theme="liquid"] :is(.owed-line, .owed-pick) { background: none; }
+[data-theme="liquid"] .pay-week summary:focus-visible { outline-offset: -2px; border-radius: var(--r-4, 18px); }
 [data-theme="liquid"] .debt-main tr.current td { background: var(--lq-tile); }
 [data-theme="liquid"] .exp-flag, [data-theme="liquid"] .debt-main .tag, [data-theme="liquid"] .tag-assumed,
 [data-theme="liquid"] .crew, [data-theme="liquid"] #panel-spending .sp-mover, [data-theme="liquid"] .cat-tag {
@@ -1187,57 +1257,55 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
 }
 
 /* sentence-case labels, size and weight carry rank */
-[data-theme="liquid"] :is(.total-card h3, .expected-head h3, .by-source h3, .periods-head h3, .sp-committed h3,
-  .paychecks-head h4, .debt-stats .stat h3, .debt-main h3, #panel-stocks .block h3, #panel-stocks .hist-head, #panel-stocks .case-card h4) {
+[data-theme="liquid"] :is(.total-card h3, .debt-stats h3, #panel-stocks .block h3, #panel-stocks .hist-head, #panel-stocks .case-card h4) {
   font-size: var(--fs-footnote); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--fg-dim);
 }
-[data-theme="liquid"] :is(.debt-main section > h3, .traj-head h3) { font-size: var(--fs-body); font-weight: 600; color: var(--fg); }
-[data-theme="liquid"] .debt-stats .stat h3 { font-size: var(--fs-footnote); color: var(--fg-dim); }
+/* card heading tier (DESIGN.md): a card's own name, never smaller or dimmer than what it heads */
+[data-theme="liquid"] :is(.expected-head h3, .by-source h3, .periods-head h3, .sp-committed h3, .paychecks-head h4,
+  .debt-main section:not(.debt-stats) h3) {
+  font-size: var(--fs-headline); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--fg);
+}
 [data-theme="liquid"] :is(#panel-stocks table.watchlist thead th, #panel-stocks .block dt, #book-txn-table th,
   #owed-unassigned-table th, .dow-table th, .shift-table th, .debt-main th, #panel-spending #spend-txn-table thead th) {
   font-size: var(--fs-footnote); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--fg-dim);
 }
 [data-theme="liquid"] .month-row td:first-child { letter-spacing: 0; text-transform: none; }
-[data-theme="liquid"] .total-card .net, [data-theme="liquid"] .exp-total, [data-theme="liquid"] .debt-stats .stat-v { font-family: var(--font); letter-spacing: -.01em; }
+[data-theme="liquid"] .total-card .net, [data-theme="liquid"] .exp-total { font-family: var(--font); letter-spacing: -.01em; }
 [data-theme="liquid"] #panel-stocks .detail-head h2 { font-family: var(--font); font-weight: 700; text-transform: none; }
 
 /* rows: inset hairlines, no full-bleed rules */
-[data-theme="liquid"] .by-source li, [data-theme="liquid"] #panel-spending .sp-row, [data-theme="liquid"] .owed-line {
+[data-theme="liquid"] .by-source li, [data-theme="liquid"] #panel-spending .sp-row {
   border-bottom: 0;
   background-image: linear-gradient(var(--line-soft), var(--line-soft));
   background-size: 100% 1px; background-position: 0 100%; background-repeat: no-repeat;
 }
-[data-theme="liquid"] .by-source li:last-child, [data-theme="liquid"] #panel-spending .sp-row:last-child,
-[data-theme="liquid"] .owed-line:last-child { background-image: none; }
-[data-theme="liquid"] #panel-spending .sp-row summary:hover { background: var(--lg-vib); border-radius: 12px; }
+[data-theme="liquid"] .by-source li:last-child, [data-theme="liquid"] #panel-spending .sp-row:last-child { background-image: none; }
+[data-theme="liquid"] #panel-spending .sp-row summary:hover { background: var(--lg-vib); border-radius: var(--r-3, 12px); }
 [data-theme="liquid"] :is(.period-row, .group-row):hover td { background: var(--lg-vib); }
 [data-theme="liquid"] #panel-stocks table.watchlist tbody tr:hover { background: var(--lg-vib); }
 [data-theme="liquid"] #book-txn-table :is(th, td) { border-bottom: 0; box-shadow: inset 0 -1px var(--line-soft); }
 [data-theme="liquid"] .debt-main td { border-bottom: 0; box-shadow: inset 0 -1px var(--line-soft); }
 [data-theme="liquid"] .debt-main tr:last-child td, [data-theme="liquid"] #book-txn-table tr:last-child td { box-shadow: none; }
+@media (max-width:640px){ [data-theme="liquid"] #book-txn-table tr.book-row td { box-shadow: none; } } /* phone rows stack their cells, so the row's own border is the only separator */
 [data-theme="liquid"] .year-row td { background: var(--lq-tile); }
 
 /* controls: gray capsules, accent for the primary */
-[data-theme="liquid"] :is(#owed-add-toggle, .owed-acts button, .owed-person-acts button, .owed-pay-foot button,
-  .form-actions button, #panel-stocks .detail-close, .seg button) {
+[data-theme="liquid"] :is(#owed-add-toggle, #owed-handles-toggle, #add-toggle, td.owed-acts button,
+  .form-actions button, #panel-stocks .detail-close) {
   border: 0; border-radius: 999px; background: var(--lq-fill); color: var(--fg); font-size: var(--fs-footnote); font-weight: 600; letter-spacing: 0;
 }
-[data-theme="liquid"] :is(#owed-add-toggle, .owed-acts button, .owed-person-acts button, .owed-pay-foot button,
+[data-theme="liquid"] :is(#owed-add-toggle, #owed-handles-toggle, #add-toggle, td.owed-acts button,
   .form-actions button, #panel-stocks .detail-close):hover { background: var(--lq-fill-hover); color: var(--fg); }
-[data-theme="liquid"] #owed-add-toggle[aria-expanded="true"] { color: var(--accent); }
-[data-theme="liquid"] .owed-acts .owed-del { background: none; color: var(--fg-faint); }
-[data-theme="liquid"] .owed-acts .owed-del:hover { background: var(--lq-fill); color: var(--alert); }
-[data-theme="liquid"] .form-actions button[type=submit], [data-theme="liquid"] .owed-pay-foot button[data-pay="apply"] { background: var(--accent); color: var(--on-accent); }
-[data-theme="liquid"] .seg { border: 0; border-radius: 999px; background: var(--lq-tile); padding: 2px; }
-[data-theme="liquid"] .seg button { padding: 3px 12px; }
-[data-theme="liquid"] .seg button + button { border-left: 0; }
-[data-theme="liquid"] .seg button.on { background: var(--lq-seg-on); color: var(--fg); }
+[data-theme="liquid"] :is(#owed-add-toggle, #add-toggle)[aria-expanded="true"] { color: var(--accent); }
+[data-theme="liquid"] td.owed-acts .owed-del { background: none; color: var(--fg-faint); }
+[data-theme="liquid"] td.owed-acts .owed-del:hover { background: var(--lq-fill); color: var(--alert); }
+[data-theme="liquid"] .form-actions button[type=submit] { background: var(--accent); color: var(--on-accent); }
 [data-theme="liquid"] .total-card .figs-loading { font-style: normal; }
 
 /* fields: tiles with an inset accent ring on focus, not a 1px frame */
 [data-theme="liquid"] :is(#owed-form input, #manual-form input, #manual-form select, .traj-controls input,
   #panel-transactions input, #panel-transactions select, .owed-handle-row input) {
-  border: 0; border-radius: 12px; background: var(--lq-tile); color: var(--fg);
+  border: 0; border-radius: var(--r-3, 12px); background: var(--lq-tile); color: var(--fg);
 }
 [data-theme="liquid"] :is(#owed-form input, #manual-form input, #manual-form select, .traj-controls input,
   #panel-transactions input, #panel-transactions select, .owed-handle-row input):focus,
@@ -1245,38 +1313,31 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
   #panel-transactions input, #panel-transactions select, .owed-handle-row input):focus-visible {
   outline: 0; box-shadow: inset 0 0 0 2px var(--accent);
 }
-[data-theme="liquid"] #panel-transactions :is(#book-q, #book-f-account, #book-f-category) { border-radius: 999px; padding: 6px 14px; }
+[data-theme="liquid"] #panel-transactions :is(#book-q, #book-f-category) { border-radius: 999px; padding: var(--s-1-5) var(--s-4); }
 
-/* transactions: account chips wrap instead of running off a phone */
-[data-theme="liquid"] #book-chips .hub-btn { height: auto; min-height: 36px; padding: 6px 16px; white-space: normal; text-align: left; max-width: 100%; }
-[data-theme="liquid"] .hub-callout-warn { border: 0; border-radius: 14px; background: color-mix(in srgb, var(--warn) 14%, transparent); }
+[data-theme="liquid"] .hub-callout-warn { border: 0; border-radius: var(--r-3, 14px); background: color-mix(in srgb, var(--warn) 14%, transparent); }
 
 /* stocks: the table stays in its column; the verdict gives way before the numbers */
 [data-theme="liquid"] #panel-stocks table.watchlist { max-width: 100%; clip-path: inset(0 round var(--lq-pane-r)); }
 [data-theme="liquid"] #panel-stocks table.watchlist td { border-bottom: 0; font-size: var(--fs-subhead); }
-[data-theme="liquid"] #panel-stocks table.watchlist :is(th, td) { padding-inline: 8px; }
+[data-theme="liquid"] #panel-stocks table.watchlist :is(th, td) { padding-inline: var(--s-2); }
 [data-theme="liquid"] #panel-stocks table.watchlist :is(th, td):last-child { white-space: nowrap; }
 [data-theme="liquid"] #panel-stocks .verdict-cell { max-width: 150px; }
 [data-theme="liquid"] #panel-stocks .score-badge { background: var(--lq-tile); }
-[data-theme="liquid"] #panel-stocks .history-list li { border: 0; border-radius: 12px; background: var(--lq-tile); }
+[data-theme="liquid"] #panel-stocks .history-list li { border: 0; border-radius: var(--r-3, 12px); background: var(--lq-tile); }
 [data-theme="liquid"] #panel-stocks .not-advice { border-top: 0; }
 
 @media (max-width: 640px) {
-  [data-theme="liquid"] .finances-body { padding: var(--s-3) 8px var(--s-4); }
-  [data-theme="liquid"] :is(.total-card, .expected, .by-source, .periods, .sp-committed, .traj, .debt-cards, .scenarios, .payments) { padding: 14px 14px; }
-  [data-theme="liquid"] .hub-tabs.fin-tabs, [data-theme="liquid"] #panel-stocks table.watchlist { overflow-x: auto; }
+  [data-theme="liquid"] :is(.total-card, .expected, .by-source, .periods, .sp-committed, .traj, .debt-cards, .scenarios, .payments) { padding: var(--s-4) var(--s-4); }
 }
 [data-theme="liquid"] .book-main { display: flex; flex-direction: column; }
 [data-theme="liquid"] #book-txn-table .book-date { white-space: nowrap; }
-[data-theme="liquid"] #book-chips .hub-btn { font-size: var(--fs-subhead); }
 [data-theme="liquid"] #book-filters { flex-wrap: wrap; align-items: center; }
 [data-theme="liquid"] #book-filters #book-q { flex: 1 1 260px; min-width: 0; }
 [data-theme="liquid"] #book-filters label { font-size: var(--fs-footnote); color: var(--fg-dim); }
-[data-theme="liquid"] #panel-transactions .book-memo-in { min-width: 9rem; }
-[data-theme="liquid"] #book-txn-table .book-memo { min-width: 9rem; }
 @media (max-width: 640px) {
   /* the block table shrank to the phone and broke words letter by letter; it scrolls sideways instead */
-  [data-theme="liquid"] #panel-stocks table.watchlist :is(th, td) { white-space: nowrap; }
+  [data-theme="liquid"] #panel-stocks table.watchlist :is(th, td):not(:first-child) { white-space: nowrap; }
   [data-theme="liquid"] #panel-stocks .score-badge { min-width: 36px; }
 }
 /* label halo was painted with --bg, which is black in liquid; match the chart slab */
@@ -1286,3 +1347,829 @@ body.finances .hub-error{margin-bottom:var(--s-2,.5rem);}
    capitalises the first letter of headings, labels, tabs and buttons only. */
 [data-theme="liquid"] :is(h2, h3, h4, th, summary, button, .hub-tab, .fin-tab, .periods-head, .expected-head,
   .paychecks-head, .total-card > :first-child, label:not(.sr-only))::first-letter { text-transform: uppercase; }
+
+/* ── EARNINGS HERO: every week, down to its shifts ────────────────────────────
+   Ported from the approved Workbench preview (finance-hub-hero fin.css, the L and O
+   blocks plus their phone rules), wf- renamed fin-h-. One entrance on first draw
+   (.is-enter, dropped by the component after it plays); shift rows fade up on each
+   week change; all of it off under reduced motion. */
+@keyframes fin-h-rise { from { transform: scaleY(0); } }
+@keyframes fin-h-up { from { opacity: 0; transform: translateY(10px); } }
+.hub-shell.finances .fin-h-hero { padding: var(--s-5) var(--s-6) var(--s-4); gap: var(--s-4); }
+.hub-shell.finances .fin-h-g { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.hub-shell.finances .fin-h-sg { display: block; flex: none; background: var(--c); }
+.hub-shell.finances .fin-h-hx { background: repeating-linear-gradient(135deg, var(--series-4) 0 2px, transparent 2px 5px), color-mix(in oklab, var(--series-4) 28%, transparent); }
+.hub-shell.finances .fin-h-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+.hub-shell.finances .fin-h-dot.fin-h-hx { background: repeating-linear-gradient(135deg, var(--series-4) 0 2px, transparent 2px 5px), color-mix(in oklab, var(--series-4) 28%, transparent); }
+.hub-shell.finances .fin-h-legend { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); font-size: var(--fs-caption); color: var(--fg-mute); }
+.hub-shell.finances .fin-h-legend-i { display: inline-flex; align-items: center; gap: var(--s-1-5); }
+.hub-shell.finances .fin-h-wk-x { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--s-1); margin-top: var(--s-0-5); font-size: var(--fs-caption); color: var(--fg-dim); }
+.hub-shell.finances .fin-h-wk-m { white-space: nowrap; }
+.hub-shell.finances .fin-h-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--s-1) var(--s-4); }
+.hub-shell.finances .fin-h-y { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-0-5) var(--s-2-5); }
+.hub-shell.finances .fin-h-y b { font-family: var(--font-display); font-size: var(--fs-title); font-weight: 600; color: var(--fg); }
+.hub-shell.finances .fin-h-y > span { font-size: var(--fs-footnote); color: var(--fg-mute); }
+.hub-shell.finances .fin-h-hint { margin: 0; font-size: var(--fs-caption); color: var(--fg-dim); }
+.hub-shell.finances .fin-h-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--s-6); align-items: start; }
+.hub-shell.finances .fin-h-chart { display: grid; gap: var(--s-2); min-width: 0; }
+.hub-shell.finances .fin-h-cols { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--s-1); height: 236px; padding-top: var(--s-6); align-items: end; border-bottom: 1px solid var(--line); }
+.hub-shell.finances .fin-h-c { appearance: none; border: 0; padding: 0; margin: 0; background: none; color: inherit; font: inherit; position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; cursor: pointer; border-radius: var(--r-2, 6px) var(--r-2, 6px) 0 0; }
+.hub-shell.finances .fin-h-c::before { content: ""; position: absolute; inset: 0 -1px; border-radius: var(--r-2, 6px) var(--r-2, 6px) 0 0; background: transparent; transition: background .2s; }
+.hub-shell.finances .fin-h-c:hover::before { background: color-mix(in oklab, var(--fg) 6%, transparent); }
+.hub-shell.finances .fin-h-c.is-sel::before { background: color-mix(in oklab, var(--fg) 7%, transparent); }
+.hub-shell.finances .fin-h-c.is-sel::after { content: ""; position: absolute; left: 10%; right: 10%; bottom: -5px; height: 3px; border-radius: var(--r-1, 2px); background: var(--fg); }
+.hub-shell.finances .fin-h-c:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hub-shell.finances .fin-h-stk { position: relative; height: var(--p); display: flex; flex-direction: column-reverse; gap: var(--s-0-5); transform-origin: bottom; transition: opacity .2s; }
+.hub-shell.finances .fin-h-stk .fin-h-sg { height: var(--p); }
+.hub-shell.finances .fin-h-stk .fin-h-sg:last-child { border-radius: var(--r-1, 4px) var(--r-1, 4px) 0 0; }
+.hub-shell.finances .fin-h-c:not(.is-sel) .fin-h-stk { opacity: .6; }
+.hub-shell.finances .fin-h-c:hover .fin-h-stk { opacity: 1; }
+.hub-shell.finances .fin-h-best { position: absolute; left: 50%; transform: translateX(-50%); font-size: var(--fs-caption); font-weight: 600; color: var(--fg-mute); white-space: nowrap; pointer-events: none; }
+.hub-shell.finances .fin-h-best.is-l { left: 0; transform: none; }
+.hub-shell.finances .fin-h-best.is-r { left: auto; right: 0; transform: none; }
+.hub-shell.finances .fin-h-insp { display: grid; gap: var(--s-2-5); align-content: start; padding: var(--s-4) var(--s-4) var(--s-3); border-radius: var(--r-4, 16px); background: color-mix(in oklab, var(--fg) 6%, transparent); }
+.hub-shell.finances .fin-h-ih { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
+.hub-shell.finances .fin-h-when { font-size: var(--fs-subhead); font-weight: 600; color: var(--fg); }
+.hub-shell.finances .fin-h-step { appearance: none; border: 0; padding: 0; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in oklab, var(--fg) 8%, transparent); color: var(--fg); cursor: pointer; transition: background .15s; }
+.hub-shell.finances .fin-h-step:hover { background: color-mix(in oklab, var(--fg) 14%, transparent); }
+.hub-shell.finances .fin-h-step:disabled { opacity: .35; cursor: default; }
+.hub-shell.finances .fin-h-step:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hub-shell.finances .fin-h-big { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-0-5) var(--s-2); }
+.hub-shell.finances .fin-h-big b { font-family: var(--font-display); font-size: var(--fs-large-title); font-weight: 600; line-height: 1.05; color: var(--fg); }
+.hub-shell.finances .fin-h-big span { font-size: var(--fs-subhead); color: var(--fg-mute); }
+.hub-shell.finances .fin-h-meta { margin: -4px 0 var(--s-0-5); font-size: var(--fs-footnote); color: var(--fg-mute); }
+.hub-shell.finances .fin-h-wf { display: grid; gap: var(--s-2); }
+.hub-shell.finances .fin-h-r { display: grid; grid-template-columns: 5rem minmax(0, 1fr) 5.6rem; gap: var(--s-2-5); align-items: center; font-size: var(--fs-footnote); color: var(--fg-mute); transition: opacity .3s; }
+.hub-shell.finances .fin-h-r b { text-align: right; color: var(--fg); font-weight: 600; }
+.hub-shell.finances .fin-h-r.is-zero { opacity: .38; }
+.hub-shell.finances .fin-h-rt { position: relative; height: 10px; border-radius: var(--r-1, 5px); background: color-mix(in oklab, var(--fg) 7%, transparent); }
+.hub-shell.finances .fin-h-rb { position: absolute; top: 0; bottom: 0; left: var(--x, 0); width: var(--w, 0); display: flex; gap: 1px; border-radius: var(--r-1, 5px); overflow: hidden; transition: left .45s var(--fin-ease), width .45s var(--fin-ease); }
+.hub-shell.finances .fin-h-rb .fin-h-sg { flex-basis: 0; min-width: 2px; }
+.hub-shell.finances .fin-h-r.is-wh .fin-h-sg { opacity: .5; }
+.hub-shell.finances .fin-h-r.is-net { padding-top: var(--s-2); border-top: 1px solid var(--line); color: var(--fg); }
+.hub-shell.finances .fin-h-r.is-net .fin-h-rt { height: 14px; border-radius: var(--r-2, 7px); }
+.hub-shell.finances .fin-h-gross { margin: 0; font-size: var(--fs-caption); color: var(--fg-dim); }
+.hub-shell.finances .fin-h-gross b { color: var(--fg-mute); }
+.hub-shell.finances .fin-h-hero.is-enter .fin-h-stk { animation: fin-h-rise 800ms var(--fin-ease) both; animation-delay: calc(var(--i) * 14ms); }
+.hub-shell.finances .fin-h-hero.is-enter .fin-h-insp { animation: fin-h-up 600ms var(--fin-ease) 550ms both; }
+.hub-shell.finances .fin-h-o-dr { display: grid; gap: var(--s-2-5); padding-top: var(--s-4); border-top: 1px solid var(--line); }
+.hub-shell.finances .fin-h-o-hd { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-0-5) var(--s-4); }
+.hub-shell.finances .fin-h-o-t { margin: 0; font-size: var(--fs-headline); font-weight: 600; color: var(--fg); }
+.hub-shell.finances .fin-h-o-s { margin: 0; font-size: var(--fs-footnote); color: var(--fg-mute); }
+.hub-shell.finances .fin-h-o-tab { display: grid; gap: var(--s-1); }
+.hub-shell.finances .fin-h-o-r { display: grid; grid-template-columns: 4.2rem minmax(0, 1fr) 3.6rem 4.6rem 5rem 4.6rem 8rem 4.6rem; gap: var(--s-3); align-items: center; padding: var(--s-2) var(--s-3); border-radius: var(--r-3, 12px); font-size: var(--fs-footnote); color: var(--fg-mute); text-align: right; }
+.hub-shell.finances .fin-h-o-r:not(.is-head) { background: color-mix(in oklab, var(--fg) 4%, transparent); transition: background .15s; } /* a week step swaps rows without a stagger (frequent action) */
+.hub-shell.finances .fin-h-o-r:not(.is-head):hover { background: color-mix(in oklab, var(--fg) 8%, transparent); }
+.hub-shell.finances .fin-h-o-r.is-head { padding-block: 0 var(--s-0-5); font-size: var(--fs-caption); color: var(--fg-dim); }
+.hub-shell.finances .fin-h-o-r > :nth-child(-n+2) { text-align: left; }
+.hub-shell.finances .fin-h-o-d { display: grid; color: var(--fg); font-weight: 600; line-height: 1.2; }
+.hub-shell.finances .fin-h-o-d small { font-size: var(--fs-caption); font-weight: 400; color: var(--fg-dim); }
+.hub-shell.finances .fin-h-o-ax { position: relative; height: 1.2em; }
+.hub-shell.finances .fin-h-o-ax > span { position: absolute; transform: translateX(-50%); }
+.hub-shell.finances .fin-h-o-ax > span:first-child { transform: none; }
+.hub-shell.finances .fin-h-o-ax > span:last-child { transform: translateX(-100%); }
+.hub-shell.finances .fin-h-o-tl { position: relative; height: 28px; }
+.hub-shell.finances .fin-h-o-tl::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--line); }
+.hub-shell.finances .fin-h-o-tl > i { position: absolute; top: 2px; bottom: 2px; display: flex; align-items: center; border-radius: var(--r-2, 7px); background: color-mix(in oklab, var(--series-1) 34%, transparent); box-shadow: inset 0 0 0 1px var(--series-1); overflow: hidden; }
+.hub-shell.finances .fin-h-o-tm { padding: 0 var(--s-2); font-size: var(--fs-caption); font-style: normal; color: var(--fg); white-space: nowrap; }
+.hub-shell.finances .fin-h-o-tm.is-none { position: absolute; left: 0; top: 50%; transform: translateY(-50%); padding: 0 var(--s-1-5); background: var(--bg); color: var(--fg-dim); }
+.hub-shell.finances .fin-h-o-tot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2); align-items: center; color: var(--fg); font-weight: 600; }
+.hub-shell.finances .fin-h-o-tx { display: none; }
+.hub-shell.finances .fin-h-o-tot > i { justify-self: end; height: 6px; width: var(--w); border-radius: var(--r-1, 3px); background: var(--series-1); }
+body .fin-h-tip { position: fixed; z-index: 200; max-width: 320px; padding: var(--s-1-5) var(--s-2-5); border-radius: var(--r-3, 10px); background: var(--bg-elev-2, var(--bg-elev)); color: var(--fg); font-size: var(--fs-caption); line-height: 1.4; box-shadow: 0 8px 24px rgba(0,0,0,.35); pointer-events: none; transform: translate(-50%, calc(-100% - 8px)); }
+@media (prefers-reduced-motion: reduce) {
+  .hub-shell.finances .fin-h-hero.is-enter, .hub-shell.finances .fin-h-hero.is-enter *, .hub-shell.finances .fin-h-o-r { animation: none !important; }
+  .hub-shell.finances .fin-h-rb { transition: none; }
+}
+@media (max-width: 900px) {
+  .hub-shell.finances .fin-h-hero { padding: var(--s-4) var(--s-3) var(--s-3); }
+  .hub-shell.finances .fin-h-big b { font-size: var(--fs-title); }
+  .hub-shell.finances .fin-h-grid { grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+  .hub-shell.finances .fin-h-cols { height: 170px; gap: 1px; }
+  .hub-shell.finances .fin-h-wk-x { gap: 1px; }
+  .hub-shell.finances .fin-h-wk-m > span { display: none; }
+  .hub-shell.finances .fin-h-wk-m::after { content: attr(data-s); }
+  .hub-shell.finances .fin-h-o-r.is-head { display: none; }
+  .hub-shell.finances .fin-h-o-r { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s-3); row-gap: var(--s-1); text-align: left; }
+  .hub-shell.finances .fin-h-o-r::after { content: ""; flex-basis: 100%; order: 2; }
+  .hub-shell.finances .fin-h-o-d { width: 3.4rem; order: 1; }
+  .hub-shell.finances .fin-h-o-tl { flex: 1 1 0; min-width: 0; order: 1; }
+  .hub-shell.finances .fin-h-o-tot { order: 1; grid-template-columns: auto; }
+  .hub-shell.finances .fin-h-o-tot > i { display: none; }
+  .hub-shell.finances .fin-h-o-r > [data-l] { order: 3; font-size: var(--fs-caption); }
+  .hub-shell.finances .fin-h-o-r > [data-l]::before { content: attr(data-l) " "; color: var(--fg-dim); }
+  .hub-shell.finances .fin-h-o-tl .fin-h-o-tm { display: none; }
+  .hub-shell.finances .fin-h-o-r > .fin-h-o-tx { display: inline; margin-left: calc(3.4rem + 12px); }
+}
+
+/* ===== TRANSACTIONS: account tabs above a full-width feed ===== */
+/* the sub-tab row is the account display: each tab a name over its balance. Every tab is the same two
+   one-line rows (name, figure) from the same left edge, so figures share one baseline across the row. */
+/* Classic ledger (Workbench fin-tx-tab-colors): red owed, green held, amber old date; tabs and Overview table */
+.hub-shell.finances { --fin-owed-ink: oklch(0.70 0.19 25); --fin-held-ink: oklch(0.78 0.17 148); --fin-stale-ink: oklch(0.85 0.14 85); }
+:root[data-surface="light"] .hub-shell.finances { --fin-owed-ink: oklch(0.55 0.20 25); --fin-held-ink: oklch(0.52 0.15 148); --fin-stale-ink: oklch(0.58 0.13 70); }
+.hub-shell.finances .fin-acct-tabs {
+  display: flex; flex-wrap: wrap; gap: var(--s-0-5); padding: var(--s-1); border-radius: var(--r-card);
+  background: var(--lq-tile, var(--bg-elev)); justify-self: start; max-width: 100%; box-sizing: border-box;
+}
+:root:not([data-theme="liquid"]) .hub-shell.finances .fin-acct-tabs { border: 1px solid var(--line); }
+.hub-shell.finances .fin-acct-tab {
+  flex: 1 1 auto; min-width: 0; display: grid; grid-template-rows: auto auto; align-content: start; gap: 1px;
+  padding: var(--s-2) var(--s-3) var(--s-2); border: 0; border-radius: calc(var(--r-card) - 3px); background: none;
+  font: inherit; color: var(--fg); text-align: left; white-space: nowrap; cursor: pointer;
+}
+.hub-shell.finances .fin-acct-tab:hover { background: var(--bg-hover); }
+.hub-shell.finances .fin-acct-tab.active, .hub-shell.finances .fin-acct-tab.active:hover { background: var(--lg-row-on, color-mix(in oklab, var(--accent) 14%, var(--bg-elev))); }
+.hub-shell.finances .fin-acct-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.hub-shell.finances .fin-acct-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-caption); font-weight: 500; line-height: 1.3; color: var(--fg-dim); }
+.hub-shell.finances .fin-acct-tab.active .fin-acct-name { color: var(--fg); }
+.hub-shell.finances .fin-acct-fig { display: flex; align-items: baseline; gap: var(--s-1-5); font-size: var(--fs-headline); font-weight: 650; letter-spacing: -.01em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.hub-shell.finances .fin-acct-fig b { font-weight: inherit; }
+.hub-shell.finances .fin-acct-tab.is-owed .fin-acct-fig b { color: var(--fin-owed-ink); }
+.hub-shell.finances .fin-acct-tab.is-held .fin-acct-fig b { color: var(--fin-held-ink); }
+.hub-shell.finances .fin-acct-stale { font-size: var(--fs-caption); font-weight: 500; letter-spacing: 0; color: var(--fin-stale-ink); }
+@media (max-width: 640px) {
+  .hub-shell.finances .fin-acct-tabs { display: grid; grid-template-columns: 1fr 1fr; justify-self: stretch; }
+}
+.hub-shell.finances .book-main { display: flex; flex-direction: column; gap: var(--hub-th3p-gap, 12px); }
+.hub-shell.finances .book-main > .periods { margin: 0; }
+.hub-shell.finances #book-sync-errors { display: grid; gap: var(--s-2); }
+.hub-shell.finances .fin-tx-card { display: grid; gap: var(--s-2-5); padding: var(--s-4) var(--s-5); align-content: start; }
+.hub-shell.finances .fin-tx-card h3 { margin: 0; font-size: var(--fs-headline); font-weight: 600; color: var(--fg); }
+.hub-shell.finances .fin-tx-dl { display: grid; gap: var(--s-1-5); margin: 0; }
+.hub-shell.finances .fin-tx-row { display: flex; justify-content: space-between; gap: var(--s-3); font-size: var(--fs-subhead); }
+.hub-shell.finances .fin-tx-row dt { color: var(--fg-dim); }
+.hub-shell.finances .fin-tx-row dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.hub-shell.finances .fin-tx-asof { font-size: var(--fs-caption); color: var(--fg-dim); }
+/* fixed columns so the table fits its card; the card scrolls sideways as a last resort */
+.hub-shell.finances #panel-transactions .fin-tx-feed { overflow-x: auto; }
+/* Spending's sub-tabs: each wrapper drops out of the box tree, so the panel's own gap spaces its sections */
+.hub-shell.finances .fin-sub { display: contents; }
+.hub-shell.finances .fin-sub[hidden] { display: none; }
+
+/* ===== PLAN: the money waterfall (Task 7) ===== */
+.hub-shell.finances .fin-plan-steps { list-style: none; margin: 0; padding: 0; }
+.hub-shell.finances .fin-plan-step { display: grid; gap: var(--s-2-5); padding: var(--s-4) var(--s-5); }
+.hub-shell.finances .fin-plan-head { display: flex; align-items: center; gap: var(--s-2-5); min-width: 0; }
+.hub-shell.finances .fin-plan-head h3 { margin: 0; flex: 1 1 auto; font-size: var(--fs-headline); font-weight: 600; color: var(--fg); }
+.hub-shell.finances .fin-plan-n { flex: 0 0 auto; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-size: var(--fs-footnote); font-weight: 600; background: color-mix(in oklab, var(--fg) 8%, transparent); color: var(--fg-dim); }
+.hub-shell.finances .fin-plan-state { flex: 0 0 auto; padding: var(--s-0-5) var(--s-2-5); border-radius: 999px; font-size: var(--fs-caption); background: color-mix(in oklab, var(--fg) 8%, transparent); color: var(--fg-dim); }
+.hub-shell.finances .fin-plan-step.is-done .fin-plan-state { background: color-mix(in oklab, var(--good) 18%, transparent); color: var(--fg); }
+.hub-shell.finances .fin-plan-step.is-needs_review .fin-plan-state { background: color-mix(in oklab, var(--warn) 22%, transparent); color: var(--fg); }
+.hub-shell.finances .fin-plan-step.is-current .fin-plan-n,
+.hub-shell.finances .fin-plan-step.is-current .fin-plan-state { background: var(--accent); color: var(--on-accent, #fff); }
+.hub-shell.finances .fin-plan-step.is-done { opacity: .72; }
+:root body .hub-shell.finances .hub-th3p-in .fin-plan-step.is-current { box-shadow: var(--lq-slab-shade, none), inset 0 0 0 2px color-mix(in oklab, var(--accent) 55%, transparent); }
+.hub-shell.finances .fin-plan-alert { margin: 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-3, 12px); font-size: var(--fs-subhead); background: color-mix(in oklab, var(--warn) 16%, transparent); color: var(--fg); }
+.hub-shell.finances .fin-plan-figs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s-2-5) var(--s-4); margin: 0; }
+.hub-shell.finances .fin-plan-fig dt { font-size: var(--fs-caption); color: var(--fg-dim); }
+.hub-shell.finances .fin-plan-fig dd { margin: var(--s-0-5) 0 0; font-size: var(--fs-body); font-weight: 600; font-variant-numeric: tabular-nums; }
+.hub-shell.finances .hub-track.fin-plan-bar { grid-column: 1 / -1; display: block; height: 8px; border-radius: var(--r-1, 4px); background: color-mix(in oklab, var(--fg) 8%, transparent); }
+.hub-shell.finances .fin-plan-bar .hub-bar { border-radius: var(--r-1, 4px); }
+/* the split's cash walk as week columns (fin-plan-cash-look d, picked 2026-11-26) */
+.hub-shell.finances .fin-plan-weeks { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s-2); min-width: 0; }
+.hub-shell.finances .fin-plan-wk { display: grid; grid-template-rows: auto 1fr auto; gap: var(--s-1-5); padding: var(--s-3) var(--s-4); border-radius: var(--r-3, 14px); background: var(--lq-tile, var(--bg-elev)); min-width: 0; }
+.hub-shell.finances .fin-plan-wk.is-due { background: color-mix(in oklab, var(--fin-owed-ink) 12%, var(--lq-tile, var(--bg-elev))); }
+.hub-shell.finances .fin-plan-wk-h { margin: 0; display: grid; font-size: var(--fs-subhead); font-weight: 600; }
+.hub-shell.finances .fin-plan-wk small { font-size: var(--fs-caption); font-weight: 400; color: var(--fg-dim); }
+.hub-shell.finances .fin-plan-wk ul { list-style: none; margin: 0; padding: 0; align-self: start; }
+.hub-shell.finances .fin-plan-wk li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-2); padding: var(--s-1) 0; border-top: 1px solid var(--line-soft); font-size: var(--fs-footnote); }
+.hub-shell.finances .fin-plan-wk li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.hub-shell.finances .fin-plan-wk li small { display: block; }
+.hub-shell.finances .fin-plan-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hub-shell.finances .fin-plan-num.is-owed { color: var(--fin-owed-ink); }
+.hub-shell.finances .fin-plan-num.is-held { color: var(--fin-held-ink); }
+.hub-shell.finances .fin-plan-wk-end { margin: 0; padding-top: var(--s-1-5); border-top: 1.5px solid var(--line); display: grid; }
+.hub-shell.finances .fin-plan-wk-end b { font-size: var(--fs-headline); font-weight: 600; }
+@media (max-width: 640px) {
+  .hub-shell.finances .fin-plan-weeks { grid-template-columns: minmax(0, 1fr); gap: var(--s-1-5); }
+  .hub-shell.finances .fin-plan-wk { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: var(--s-1) var(--s-3); padding: var(--s-2-5) var(--s-3); }
+  .hub-shell.finances .fin-plan-wk-h, .hub-shell.finances .fin-plan-wk ul { grid-column: 1; }
+  .hub-shell.finances .fin-plan-wk ul { grid-row: 2; }
+  .hub-shell.finances .fin-plan-wk-end { grid-column: 2; grid-row: 1 / 3; align-self: end; border: 0; text-align: right; }
+}
+.hub-shell.finances .fin-plan-tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-subhead); font-variant-numeric: tabular-nums; }
+.hub-shell.finances .fin-plan-tbl td { padding: var(--s-1) 0; }
+.hub-shell.finances .fin-plan-tbl td + td { text-align: right; padding-left: var(--s-3); white-space: nowrap; }
+.hub-shell.finances .fin-plan-tbl td:nth-child(2) { color: var(--fg-dim); }
+.hub-shell.finances .fin-plan-inc-tbl thead tr, .hub-shell.finances .fin-plan-inc-tbl th { background: transparent; }
+.hub-shell.finances .fin-plan-inc-tbl th { padding: 0 0 var(--s-1); font-size: var(--fs-caption); font-weight: 400; color: var(--fg-dim); text-align: right; }
+.hub-shell.finances .fin-plan-inc-tbl th:first-child { text-align: left; }
+.hub-shell.finances .fin-plan-inc-tbl td:nth-child(3) { font-weight: 600; }
+.hub-shell.finances .fin-plan-inc-tbl tr.is-total td { border-top: 1px solid color-mix(in oklab, var(--fg) 12%, transparent); padding-top: var(--s-1-5); font-weight: 600; }
+.hub-shell.finances .fin-plan-line { margin: 0; font-size: var(--fs-subhead); color: var(--fg); }
+.hub-shell.finances .fin-plan-src { margin: 0; font-size: var(--fs-caption); color: var(--fg-dim); }
+
+/* ===== OVERVIEW: the landing page (Task 8) ===== */
+.hub-shell.finances .fin-ov-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.hub-shell.finances .fin-ov-go { font-size: var(--fs-footnote); text-decoration: none; white-space: nowrap; }
+.hub-shell.finances .fin-ov-go::after { content: " \203A"; }
+.hub-shell.finances .fin-ov-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--hub-th3p-gap); }
+@media (max-width: 640px) {
+  .hub-shell.finances .fin-ov-pair { grid-template-columns: minmax(0, 1fr); }
+}
+.hub-shell.finances .fin-ov-fig { margin: 0; font-size: var(--fs-title); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--fg); }
+.hub-shell.finances .fin-ov-txs { width: 100%; border-collapse: collapse; font-size: var(--fs-subhead); }
+.hub-shell.finances .fin-ov-txs td { padding: var(--s-1-5) 0; vertical-align: top; border-top: 1px solid color-mix(in oklab, var(--fg) 8%, transparent); }
+.hub-shell.finances .fin-ov-txs tr:first-child td { border-top: 0; }
+.hub-shell.finances .fin-ov-date { width: 4.5rem; color: var(--fg-dim); white-space: nowrap; }
+.hub-shell.finances .fin-ov-payee { display: block; overflow-wrap: anywhere; }
+.hub-shell.finances .fin-ov-amt { text-align: right; padding-left: var(--s-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hub-shell.finances .fin-ov-step { display: flex; align-items: center; gap: var(--s-2-5); margin: 0; font-size: var(--fs-body); font-weight: 600; color: var(--fg); }
+.hub-shell.finances .fin-ov-step .fin-plan-n { background: var(--accent); color: var(--on-accent, #fff); }
+.hub-shell.finances .fin-ov-step .fin-plan-state { margin-left: auto; font-weight: 400; }
+.hub-shell.finances .fin-ov-due dt { display: grid; grid-template-columns: 3.6rem minmax(0, 1fr); gap: var(--s-1-5); }
+.hub-shell.finances .fin-ov-due dt time { font-variant-numeric: tabular-nums; }
+.hub-shell.finances .fin-ov-due dt span { color: var(--fg); }
+/* Overview accounts: card tiles (picked on Workbench fin-overview-look, option A), full width above the two columns; a tile opens its Transactions tab */
+.hub-shell.finances .fin-overview:not([hidden]) { display: flex; flex-direction: column; gap: var(--hub-th3p-gap, 12px); }
+.hub-shell.finances .fin-ov { container: fin-ov / inline-size; }
+.hub-shell.finances .fin-ov-tiles { display: grid; gap: var(--s-5); }
+.hub-shell.finances .fin-ov-tgroup { display: grid; gap: var(--s-2); }
+.hub-shell.finances .fin-ov-tsum { margin: 0; display: flex; align-items: baseline; gap: var(--s-2-5); font-size: var(--fs-subhead); color: var(--fg-dim); }
+.hub-shell.finances .fin-ov-tsum b { font-size: var(--fs-headline); font-weight: 600; font-variant-numeric: tabular-nums; }
+.hub-shell.finances .fin-ov-tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--s-2-5); }
+.hub-shell.finances .fin-ov-tile { display: grid; gap: var(--s-2); align-content: start; padding: var(--s-4) var(--s-4); border-radius: var(--r-3, 14px); background: var(--lq-tile, var(--bg-elev)); cursor: pointer; transition: background .15s ease-out; }
+.hub-shell.finances .fin-ov-tile:hover { background: var(--lq-card-hi, var(--bg-hover)); }
+.hub-shell.finances .fin-ov-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hub-shell.finances .fin-ov-ttop { display: flex; justify-content: space-between; gap: var(--s-2); align-items: baseline; }
+.hub-shell.finances .fin-ov-tname { font-size: var(--fs-subhead); font-weight: 500; color: var(--fg); }
+.hub-shell.finances .fin-ov-upd { font-size: var(--fs-caption); white-space: nowrap; }
+.hub-shell.finances .fin-ov-tbal { font-size: var(--fs-title); font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hub-shell.finances .fin-ov-tlim { display: grid; gap: var(--s-1); }
+.hub-shell.finances .fin-ov-tlimtx { font-size: var(--fs-caption); color: var(--fg-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hub-shell.finances .fin-ov-tterms { margin: var(--s-0-5) 0 0; display: grid; gap: var(--s-1); font-size: var(--fs-footnote); }
+.hub-shell.finances .fin-ov-tterms div { display: flex; justify-content: space-between; gap: var(--s-2); }
+.hub-shell.finances .fin-ov-tterms dt { color: var(--fg-dim); }
+.hub-shell.finances .fin-ov-tterms dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.hub-shell.finances .fin-ov-tile.is-bank { padding: var(--s-2-5) var(--s-4); gap: var(--s-0-5); grid-template-rows: 1fr auto auto; }
+.hub-shell.finances .fin-ov-tile.is-bank .fin-ov-tbal { font-size: var(--fs-headline); }
+.hub-shell.finances .fin-ov-tiles .is-owed { color: var(--fin-owed-ink); }
+.hub-shell.finances .fin-ov-tiles .is-held { color: var(--fin-held-ink); }
+.hub-shell.finances .fin-ov-tiles .is-stale { color: var(--fin-stale-ink); }
+.hub-shell.finances .fin-ov-tiles .is-soon { color: var(--alert); }
+.hub-shell.finances .fin-ov-tiles .fin-ov-na { color: var(--fg-faint, var(--fg-dim)); font-size: var(--fs-caption); }
+.hub-shell.finances .fin-ov-track { height: 8px; }
+/* two tiles per row when the block's own card is narrow (the preview used a 640px viewport) */
+@container fin-ov (max-width: 640px) {
+  .hub-shell.finances .fin-ov-tgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); }
+  .hub-shell.finances .fin-ov-tile { padding: var(--s-3); }
+  .hub-shell.finances .fin-ov-tbal { font-size: var(--fs-headline); }
+  .hub-shell.finances .fin-ov-tterms div { display: grid; gap: 0; }
+  .hub-shell.finances .fin-ov-tterms dd { text-align: left; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Earnings history, Glass bands (ported from the picked Workbench preview esr-history-look, option a).
+   Prefix fin-eh-*; the root carries .fin-eh, plus .fin-eh-spend for the Spending ledger twin.
+   ═══════════════════════════════════════════════════════════════════════════ */
+.hub-shell.finances .fin-eh {
+  --tail: 52px 68px 92px 100px 108px;
+  --chip: 124px;
+  --stail: 108px 108px 116px 76px;
+  --ease: var(--fin-ease, cubic-bezier(.16, 1, .3, 1));
+  display: flex; flex-direction: column; gap: var(--s-4);
+  padding: var(--s-5) var(--s-6) var(--s-6); margin-top: var(--s-4, 16px);
+  color: var(--fg); font-variant-numeric: tabular-nums;
+}
+.hub-shell.finances .fin-eh * { box-sizing: border-box; }
+.hub-shell.finances .fin-eh h3,
+.hub-shell.finances .fin-eh h4,
+.hub-shell.finances .fin-eh h5,
+.hub-shell.finances .fin-eh p,
+.hub-shell.finances .fin-eh ul { margin: 0; }
+.hub-shell.finances .fin-eh ul { padding: 0; list-style: none; }
+.hub-shell.finances .fin-eh .dim { color: var(--fg-mute); }
+.hub-shell.finances .fin-eh ::selection { background: color-mix(in oklab, var(--accent) 35%, transparent); }
+
+.hub-shell.finances .fin-eh-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2-5) var(--s-4); }
+.hub-shell.finances .fin-eh-head h3 { font-size: var(--fs-headline); font-weight: 600; letter-spacing: -.01em; margin-right: auto; }
+.hub-shell.finances .fin-eh-partial { font-size: var(--fs-caption); color: var(--fg-mute); font-weight: 400; }
+
+.hub-shell.finances .fin-eh-sbtn,
+.hub-shell.finances .fin-eh-all {
+  transition: background 160ms var(--ease), color 160ms var(--ease);
+}
+
+.hub-shell.finances .fin-eh-legend { gap: var(--s-1-5) var(--s-4); }
+.hub-shell.finances .fin-eh-key { display: inline-flex; align-items: center; gap: var(--s-1-5); font-size: var(--fs-caption); color: var(--fg-mute); }
+.hub-shell.finances .fin-eh-sw { display: inline-block; width: 10px; height: 10px; border-radius: var(--r-1, 3px); background: var(--c); flex: none; }
+
+.hub-shell.finances .fin-eh-caret { transition: transform 200ms var(--ease); }
+
+.hub-shell.finances .fin-eh-lab { font-size: var(--fs-subhead); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-shell.finances .fin-eh-n { font-size: var(--fs-footnote); color: var(--fg-dim); text-align: right; white-space: nowrap; }
+.hub-shell.finances .fin-eh-n.fin-eh-net { color: var(--fg); font-weight: 600; font-size: var(--fs-subhead); }
+.hub-shell.finances .fin-eh-n.neg { color: var(--alert); }
+.hub-shell.finances .fin-eh-n.pos { color: var(--good-ink); }
+.hub-shell.finances .fin-eh-n::before { content: attr(data-l); display: none; color: var(--fg-mute); font-size: var(--fs-caption); font-weight: 400; }
+.hub-shell.finances .fin-eh-spend .fin-eh-n::before { display: inline; margin-right: var(--s-1-5); }
+
+.hub-shell.finances .fin-eh-src { display: inline-flex; align-items: center; gap: var(--s-1-5); min-width: 0; font-size: var(--fs-footnote); color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.hub-shell.finances .fin-eh-left,
+.hub-shell.finances .fin-eh-kept {
+  font-weight: 600;
+}
+.hub-shell.finances .fin-eh-left.none { color: var(--fg-mute); font-weight: 400; }
+
+.hub-shell.finances .fin-eh .fin-eh-track,
+.hub-shell.finances .fin-sp .fin-sp-track { height: 6px; background: var(--lq-fill, var(--bg-elev)); min-width: 24px; }
+
+.hub-shell.finances .fin-eh [role=button] { cursor: pointer; }
+.hub-shell.finances .fin-eh [role=button]:focus-visible,
+.hub-shell.finances .fin-eh button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-3, 10px); }
+
+.hub-shell.finances .fin-eh-brow,
+.hub-shell.finances .fin-eh-prow,
+.hub-shell.finances .fin-eh-pay { transition: background 160ms var(--ease); }
+.hub-shell.finances .fin-eh-prow:hover,
+.hub-shell.finances .fin-eh-pay:hover { background: color-mix(in oklab, var(--fg) 5%, transparent); }
+
+.hub-shell.finances .fin-eh-period { padding: var(--s-1-5) 0 var(--s-2-5) var(--s-6); }
+.hub-shell.finances .fin-eh-card-in {
+  display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, .9fr); gap: var(--s-4) var(--s-6);
+  padding: var(--s-4) var(--s-5); border-radius: var(--r-4, 20px); clip-path: var(--lg-corner-20, none);
+  background: var(--lq-tile, var(--bg-elev-2));
+}
+.hub-shell.finances .fin-eh-cc { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.hub-shell.finances .fin-eh-cc h4 { font-size: var(--fs-subhead); font-weight: 600; }
+.hub-shell.finances .fin-eh-cc h5 { font-size: var(--fs-footnote); font-weight: 600; color: var(--fg-mute); }
+.hub-shell.finances .fin-eh-cfig { font-size: var(--fs-caption); color: var(--fg-dim); }
+.hub-shell.finances .fin-eh-note { font-size: var(--fs-footnote); color: var(--fg-dim); }
+.hub-shell.finances .fin-eh-wfall { display: grid; gap: var(--s-1-5); }
+.hub-shell.finances .fin-eh-wf { display: grid; grid-template-columns: 74px minmax(0, 1fr) 92px; align-items: center; gap: var(--s-2-5); font-size: var(--fs-footnote); }
+.hub-shell.finances .fin-eh-wf > span { color: var(--fg-dim); }
+.hub-shell.finances .fin-eh-wf > b { text-align: right; font-weight: 500; }
+.hub-shell.finances .fin-eh-wf > b.dim { font-weight: 400; font-size: var(--fs-caption); }
+.hub-shell.finances .fin-eh-wf.neg > b { color: var(--alert); }
+.hub-shell.finances .fin-eh-wf.tot { padding-top: var(--s-1-5); border-top: 1px solid var(--line); }
+.hub-shell.finances .fin-eh-wf.tot > span,
+.hub-shell.finances .fin-eh-wf.tot > b { color: var(--fg); font-weight: 600; }
+.hub-shell.finances .fin-eh-wf.tot > b { color: var(--good-ink); }
+.hub-shell.finances .fin-eh-wt { position: relative; height: 8px; border-radius: var(--r-pill); background: var(--lq-fill, var(--bg-elev)); }
+.hub-shell.finances .fin-eh-wt > i { position: absolute; top: 0; bottom: 0; left: calc(var(--l) * 100%); width: calc(var(--w) * 100%); border-radius: var(--r-pill); background: var(--c); transform-origin: left; }
+.hub-shell.finances .fin-eh-list { display: grid; gap: 1px; font-size: var(--fs-footnote); }
+.hub-shell.finances .fin-eh-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2-5); padding: var(--s-1) 0; }
+.hub-shell.finances .fin-eh-list li > b { text-align: right; font-weight: 500; }
+.hub-shell.finances .fin-eh-cc .fin-eh-list li:has(> :nth-child(4)) { grid-template-columns: minmax(0, 1fr) 48px 64px 76px; }
+.hub-shell.finances .fin-eh-list li > span:not(:first-child) { color: var(--fg-dim); text-align: right; }
+.hub-shell.finances .fin-eh-list em { display: block; font-style: normal; color: var(--fg-mute); font-size: var(--fs-caption); margin-left: 0; }
+.hub-shell.finances .fin-eh-list li.dim { display: block; }
+
+.hub-shell.finances .fin-eh-pays { padding: var(--s-0-5) 0 var(--s-1-5) var(--s-6); display: grid; gap: 1px; }
+.hub-shell.finances .fin-eh-pay { display: grid; grid-template-columns: 16px minmax(0, 1fr) 84px 100px; align-items: center; gap: var(--s-2-5); min-height: 32px; padding: 0 var(--s-2); border-radius: var(--r-3, 10px); font-size: var(--fs-footnote); }
+.hub-shell.finances .fin-eh-pay .fin-eh-lab { font-size: var(--fs-footnote); font-weight: 400; color: var(--fg-dim); }
+.hub-shell.finances .fin-eh-pay > .dim,
+.hub-shell.finances .fin-eh-pay > b { text-align: right; }
+.hub-shell.finances .fin-eh-pay > b { font-weight: 500; }
+.hub-shell.finances .fin-eh-charges { margin: var(--s-0-5) 0 var(--s-1-5) 34px; padding: var(--s-1-5) var(--s-3); border-radius: var(--r-3, 12px); background: color-mix(in oklab, var(--fg) 4%, transparent); }
+.hub-shell.finances .fin-eh-charges li { grid-template-columns: 56px minmax(0, 1fr) 96px; }
+.hub-shell.finances .fin-eh-charges li > span.dim { text-align: left !important; }
+.hub-shell.finances .fin-eh-out { padding: var(--s-1-5) var(--s-2) var(--s-1) 34px; font-size: var(--fs-caption); color: var(--fg-mute); }
+.hub-shell.finances .fin-eh-err { color: var(--alert); font-size: var(--fs-subhead); }
+
+@keyframes fin-eh-open { from { opacity: 0; transform: translateY(-6px); filter: blur(3px); } }
+@keyframes fin-eh-grow-x { from { transform: scaleX(0); } }
+.hub-shell.finances .fin-eh-in { animation: fin-eh-open 240ms var(--ease) both; }
+.hub-shell.finances .fin-eh-boot .fin-eh-track .hub-bar,
+.hub-shell.finances .fin-eh-in .fin-eh-track .hub-bar { transform-origin: left; animation: fin-eh-grow-x 520ms var(--ease) both; }
+.hub-shell.finances .fin-eh-in .fin-eh-wt > i { animation: fin-eh-grow-x 420ms var(--ease) both; }
+.hub-shell.finances .fin-eh-in .fin-eh-wf:nth-child(2) > .fin-eh-wt > i { animation-delay: 50ms; }
+.hub-shell.finances .fin-eh-in .fin-eh-wf:nth-child(3) > .fin-eh-wt > i { animation-delay: 100ms; }
+.hub-shell.finances .fin-eh-in .fin-eh-wf:nth-child(4) > .fin-eh-wt > i { animation-delay: 150ms; }
+.hub-shell.finances .fin-eh-in .fin-eh-wf:nth-child(5) > .fin-eh-wt > i { animation-delay: 200ms; }
+
+.hub-shell.finances .fin-eh-yband {
+  display: grid; grid-template-columns: 16px 128px minmax(0, 1fr) var(--tail) var(--chip); gap: var(--s-1) var(--s-2-5); align-items: end;
+  padding: var(--s-1) var(--s-2-5) var(--s-3); border-bottom: 1px solid var(--line);
+}
+.hub-shell.finances .fin-eh-ybig { grid-column: 1 / 4; display: flex; flex-direction: column; gap: var(--s-0-5); min-width: 0; }
+.hub-shell.finances .fin-eh-ybig b { font-size: var(--fs-large-title); font-weight: 600; letter-spacing: -.02em; line-height: 1.1; }
+.hub-shell.finances .fin-eh-ybig span { font-size: var(--fs-footnote); color: var(--fg-dim); }
+.hub-shell.finances .fin-eh-ystats { display: contents; }
+.hub-shell.finances .fin-eh-ystats .fin-eh-n { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-0-5); }
+.hub-shell.finances .fin-eh-ystats .fin-eh-n::before { display: block; }
+.hub-shell.finances .fin-eh-spend .fin-eh-yband { grid-template-columns: minmax(0, 1fr) auto; }
+.hub-shell.finances .fin-eh-spend .fin-eh-ybig { grid-column: 1; }
+.hub-shell.finances .fin-eh-body { display: flex; flex-direction: column; gap: var(--s-1-5); }
+.hub-shell.finances .fin-eh-yband + .fin-eh-band { margin-top: var(--s-1-5); }
+.hub-shell.finances .fin-eh-band { transition: background 200ms var(--ease); }
+.hub-shell.finances .fin-eh-brow,
+.hub-shell.finances .fin-eh-prow {
+  display: grid; grid-template-columns: 16px 128px minmax(0, 1fr) var(--tail) var(--chip); align-items: center; gap: var(--s-2-5);
+}
+.hub-shell.finances .fin-eh-prow { min-height: 46px; padding: 0 var(--s-2-5); border-radius: var(--r-4, 16px); }
+.hub-shell.finances .fin-eh-prow { min-height: 38px; }
+.hub-shell.finances .fin-eh-prow .fin-eh-lab { font-size: var(--fs-footnote); font-weight: 400; color: var(--fg-dim); }
+.hub-shell.finances .fin-eh-bbody > .fin-eh-prow { background: var(--lq-hair, none); }
+.hub-shell.finances .fin-eh-brow.sp { grid-template-columns: 16px 128px minmax(0, 1fr) var(--stail); }
+.hub-shell.finances .fin-eh-prow.sp { grid-template-columns: 16px minmax(0, 200px) minmax(0, 1fr) 96px 108px; padding-right: calc(116px + 76px + 30px); }
+.hub-shell.finances .fin-eh-prow.sp > .dim { text-align: right; font-size: var(--fs-footnote); }
+.hub-shell.finances .fin-eh-prow.sp > b { text-align: right; font-weight: 600; font-size: var(--fs-subhead); }
+.hub-shell.finances .fin-eh-pays { padding-right: calc(116px + 76px + 30px); }
+
+.hub-shell.finances .fin-eh .fin-eh-hx.fin-eh-hx { background: repeating-linear-gradient(135deg, var(--series-4) 0 2px, transparent 2px 5px), color-mix(in oklab, var(--series-4) 28%, transparent); }
+
+@media (max-width: 600px) {
+
+  .hub-shell.finances .fin-eh { padding: var(--s-4) var(--s-4) var(--s-5); gap: var(--s-3); }
+  .hub-shell.finances .fin-eh-head h3 { width: 100%; }
+  .hub-shell.finances .fin-eh .fin-eh-n::before { display: inline; margin-right: var(--s-1); }
+  .hub-shell.finances .fin-eh-brow,
+.hub-shell.finances .fin-eh-prow,
+.hub-shell.finances .fin-eh-pay {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); padding: var(--s-2-5) var(--s-2); min-height: 0;
+    grid-template-columns: none !important; padding-right: var(--s-2) !important;
+  }
+  .hub-shell.finances .fin-eh-brow .fin-eh-lab,
+.hub-shell.finances .fin-eh-prow .fin-eh-lab,
+.hub-shell.finances .fin-eh-pay .fin-eh-lab,
+.hub-shell.finances .fin-eh-prow.sp .fin-eh-src { flex: 1 1 auto; min-width: 0; }
+  /* phone: name and chip own line one; a zero-height break pushes the figures to line two */
+  .hub-shell.finances .fin-eh-brow::after,
+.hub-shell.finances .fin-eh-prow::after { content: ""; order: 9; flex: 1 1 100%; height: 0; }
+  .hub-shell.finances .fin-eh-brow .fin-eh-track { order: 20; flex: 1 1 100%; }
+  .hub-shell.finances .fin-eh-prow.sp .fin-eh-track { order: 20; flex: 1 1 100%; }
+  .hub-shell.finances .fin-eh-brow .fin-eh-n,
+.hub-shell.finances .fin-eh-prow .fin-eh-n { order: 10; font-size: var(--fs-caption); }
+  .hub-shell.finances .fin-eh-brow .fin-eh-left,
+.hub-shell.finances .fin-eh-brow .fin-eh-kept { order: 5; }
+  .hub-shell.finances .fin-eh-yband { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); align-items: flex-end; }
+  .hub-shell.finances .fin-eh-ybig { flex: 1 1 100%; }
+  .hub-shell.finances .fin-eh-period { padding-left: 0; }
+  .hub-shell.finances .fin-eh-card-in { grid-template-columns: 1fr; padding: var(--s-4); }
+  .hub-shell.finances .fin-eh-pays { padding-left: var(--s-2); padding-right: 0; }
+  .hub-shell.finances .fin-eh-charges { margin-left: var(--s-2); }
+  .hub-shell.finances .fin-eh-charges li { grid-template-columns: 56px minmax(0, 1fr) auto; }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .hub-shell.finances .fin-eh *,
+.hub-shell.finances .fin-eh { animation: none !important; transition: none !important; }
+
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Spending overview, Heat strip (ported from the picked Workbench preview esr-rest-look, look c).
+   Prefix fin-sp-*; the root carries .fin-sp. Hub classes (fin-h-*, hub-*) keep their names.
+   ═══════════════════════════════════════════════════════════════════════════ */
+.hub-shell.finances .fin-sp {
+  --ease: var(--fin-ease, cubic-bezier(.16, 1, .3, 1));
+  --band: color-mix(in oklab, var(--fg) 3%, transparent);
+  --band-hi: color-mix(in oklab, var(--fg) 6%, transparent);
+  display: flex; flex-direction: column; gap: var(--s-4, 16px); margin-bottom: var(--s-4, 16px);
+  color: var(--fg); font-variant-numeric: tabular-nums;
+}
+.hub-shell.finances .fin-sp * { box-sizing: border-box; }
+.hub-shell.finances .fin-sp h2,
+.hub-shell.finances .fin-sp h3,
+.hub-shell.finances .fin-sp h4,
+.hub-shell.finances .fin-sp p,
+.hub-shell.finances .fin-sp ul { margin: 0; }
+.hub-shell.finances .fin-sp ul { padding: 0; list-style: none; }
+.hub-shell.finances .fin-sp a { color: inherit; text-decoration: none; }
+.hub-shell.finances .fin-sp button:focus-visible,
+.hub-shell.finances .fin-sp a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hub-shell.finances .fin-sp ::selection { background: color-mix(in oklab, var(--accent) 35%, transparent); }
+.hub-shell.finances .fin-sp-hero { display: flex; flex-direction: column; }
+.hub-shell.finances .fin-sp-err { color: var(--alert); font-size: var(--fs-subhead); }
+
+.hub-shell.finances .fin-sp-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); padding: 0 var(--s-1); }
+.hub-shell.finances .fin-sp-title .fin-sp-note { margin-left: auto; }
+.hub-shell.finances .fin-sp-note { font-size: var(--fs-footnote); color: var(--fg-dim); }
+.hub-shell.finances .fin-sp-pos { color: var(--good-ink); }
+.hub-shell.finances .fin-sp-neg { color: var(--alert); }
+
+
+.hub-shell.finances .fin-sp-hr.none { color: var(--fg-ghost); }
+
+.hub-shell.finances .fin-sp-commit {
+  display: grid; grid-template-columns: auto auto; align-items: baseline; justify-content: start; gap: var(--s-0-5) var(--s-2-5);
+  padding: var(--s-2) var(--s-4); border-radius: var(--r-4, 16px); clip-path: var(--lg-corner-16, none);
+  background: var(--lq-tile, var(--bg-elev-2)); transition: background 160ms var(--ease);
+}
+.hub-shell.finances .fin-sp-commit:hover { background: var(--lq-fill, var(--bg-hover)); }
+.hub-shell.finances .fin-sp-commit > span { font-size: var(--fs-footnote); color: var(--fg-mute); }
+.hub-shell.finances .fin-sp-commit > b { font-size: var(--fs-title); font-weight: 600; }
+.hub-shell.finances .fin-sp-commit > small { grid-column: 1 / -1; font-size: var(--fs-caption); color: var(--fg-dim); }
+.hub-shell.finances .fin-sp-commit.is-slim { display: flex; flex-wrap: wrap; padding: var(--s-1-5) var(--s-3); }
+.hub-shell.finances .fin-sp-commit.is-slim > b { font-size: var(--fs-headline); }
+.hub-shell.finances .fin-sp-commit.is-slim > small { flex: 1 1 100%; }
+
+.hub-shell.finances .fin-sp-reads { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-2) var(--s-6); align-items: start; }
+.hub-shell.finances .fin-sp-movers { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1-5); }
+.hub-shell.finances .fin-sp-movers li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); font-size: var(--fs-subhead); color: var(--fg); }
+.hub-shell.finances .fin-sp-rd { margin: 0; display: grid; gap: var(--s-1-5); }
+.hub-shell.finances .fin-sp-rd > div { display: flex; justify-content: space-between; gap: var(--s-3); font-size: var(--fs-subhead); }
+.hub-shell.finances .fin-sp-rd dt { color: var(--fg-dim); }
+.hub-shell.finances .fin-sp-rd dd { margin: 0; color: var(--fg); }
+.hub-shell.finances .fin-sp-rd a { color: var(--warn-ink, var(--accent)); text-decoration: none; }
+@media (max-width: 640px) { .hub-shell.finances .fin-sp-reads { grid-template-columns: minmax(0, 1fr); } }
+
+.hub-shell.finances .fin-sp-sec { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-5) var(--s-6) var(--s-6); }
+.hub-shell.finances .fin-sp-sh { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); }
+.hub-shell.finances .fin-sp-sh h3 { font-size: var(--fs-headline); font-weight: 600; margin-right: auto; }
+.hub-shell.finances .fin-sp-more { align-self: flex-start; margin-top: var(--s-0-5); }
+
+
+.hub-shell.finances .fin-sp-rkh,
+.hub-shell.finances .fin-sp-rr {
+  grid-template-columns: 22px minmax(0, 1.4fr) minmax(48px, 1fr) 56px 84px 92px 70px 100px;
+}
+.hub-shell.finances .fin-sp-rkh > span:nth-child(n+4) { text-align: right; }
+.hub-shell.finances .fin-sp-rr { transition: background 160ms var(--ease); }
+.hub-shell.finances .fin-sp-ul { display: flex; flex-direction: column; gap: var(--s-0-5); min-width: 0; }
+.hub-shell.finances .fin-sp-ul b { font-size: var(--fs-subhead); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-shell.finances .fin-sp-rl small > .fin-h-dot,
+.hub-shell.finances .fin-sp-cc > .fin-h-dot { margin-right: var(--s-1-5); vertical-align: 0; }
+.hub-shell.finances .fin-sp-ul small { display: block; min-width: 0; font-size: var(--fs-caption); color: var(--fg-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-shell.finances .fin-sp-rr > .hub-num { font-size: var(--fs-footnote); color: var(--fg-dim); text-align: right; white-space: nowrap; }
+.hub-shell.finances .fin-sp-rr > b.hub-num { font-size: var(--fs-subhead); font-weight: 600; color: var(--fg); }
+.hub-shell.finances .fin-sp-rr > [data-l]::before { content: attr(data-l) " "; display: none; color: var(--fg-mute); font-size: var(--fs-caption); }
+.hub-shell.finances .fin-sp-wbig .fin-h-r { grid-template-columns: 7.6rem minmax(0, 1fr) 5.6rem; }
+.hub-shell.finances .fin-sp-wbig .fin-h-rl { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.hub-shell.finances .fin-sp-ups { display: grid; gap: var(--s-1); }
+.hub-shell.finances .fin-sp-ur {
+  display: grid; grid-template-columns: 96px minmax(0, 1fr) minmax(48px, 160px) 100px; align-items: center; gap: var(--s-4);
+  min-height: 50px; padding: var(--s-1-5) var(--s-3); border-radius: var(--r-4, 16px); clip-path: var(--lg-corner-16, none); background: var(--band);
+  transition: background 160ms var(--ease);
+}
+.hub-shell.finances .fin-sp-ur:hover { background: var(--band-hi); }
+.hub-shell.finances .fin-sp-ur:not(:has(.fin-sp-ud)) { grid-template-columns: minmax(0, 1fr) auto 100px; }
+.hub-shell.finances .fin-sp-ur > b.hub-num:last-child { grid-column: -2 / -1; }
+.hub-shell.finances .fin-sp-ur > b.hub-num { text-align: right; font-size: var(--fs-subhead); font-weight: 600; white-space: nowrap; }
+.hub-shell.finances .fin-sp-ur > b.hub-num small { margin-left: var(--s-0-5); font-size: var(--fs-caption); font-weight: 400; color: var(--fg-mute); }
+.hub-shell.finances .fin-sp-ur.is-und { background: color-mix(in oklab, var(--fg) 1.5%, transparent); }
+.hub-shell.finances .fin-sp-ur.is-late { background: color-mix(in oklab, var(--alert) 9%, transparent); }
+.hub-shell.finances .fin-sp-pace { justify-self: end; }
+.hub-shell.finances .fin-sp-uh { padding: var(--s-1-5) var(--s-3) 0; font-size: var(--fs-caption); color: var(--fg-mute); }
+
+.hub-shell.finances .fin-sp-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--s-1-5); }
+.hub-shell.finances .fin-sp-day { display: grid; gap: var(--s-1-5); padding: var(--s-2-5); border-radius: var(--r-3, 12px); background: color-mix(in oklab, var(--fg) 4%, transparent); transition: opacity .3s; }
+.hub-shell.finances .fin-sp-day.is-zero { opacity: .45; }
+.hub-shell.finances .fin-sp-day > span { display: flex; align-items: baseline; gap: var(--s-1-5); font-size: var(--fs-caption); color: var(--fg-mute); }
+.hub-shell.finances .fin-sp-day > span small { color: var(--fg-dim); }
+.hub-shell.finances .fin-sp-day > b { font-size: var(--fs-footnote); font-weight: 600; white-space: nowrap; }
+.hub-shell.finances .fin-sp-dbar { display: flex; align-items: flex-end; height: 40px; border-radius: var(--r-2, 6px); background: color-mix(in oklab, var(--fg) 5%, transparent); overflow: hidden; }
+.hub-shell.finances .fin-sp-dbar > i { display: block; width: 100%; height: var(--p); border-radius: var(--r-2, 6px) var(--r-2, 6px) 0 0; background: var(--accent); transform-origin: bottom; }
+.hub-shell.finances .fin-sp-crs { display: grid; gap: var(--s-1); }
+.hub-shell.finances .fin-sp-cr {
+  display: grid; grid-template-columns: 4rem minmax(0, 1.3fr) minmax(0, 1fr) minmax(40px, 140px) 6rem; align-items: center; gap: var(--s-3);
+  padding: var(--s-2) var(--s-3); border-radius: var(--r-3, 12px); background: color-mix(in oklab, var(--fg) 4%, transparent);
+  font-size: var(--fs-footnote); color: var(--fg-mute);
+  transition: background .15s;
+}
+.hub-shell.finances .fin-sp-cr:hover { background: color-mix(in oklab, var(--fg) 8%, transparent); }
+.hub-shell.finances .fin-sp-cd { color: var(--fg); font-weight: 600; white-space: nowrap; }
+.hub-shell.finances .fin-sp-cp { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-shell.finances .fin-sp-cc { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-shell.finances .fin-sp-ca { display: block; height: 6px; border-radius: var(--r-1, 3px); background: color-mix(in oklab, var(--fg) 6%, transparent); overflow: hidden; }
+.hub-shell.finances .fin-sp-ca > i { display: block; height: 100%; width: var(--p); border-radius: var(--r-1, 3px); background: var(--c); }
+.hub-shell.finances .fin-sp-cr > b { text-align: right; color: var(--fg); font-weight: 600; white-space: nowrap; }
+
+.hub-shell.finances .fin-sp-cell {
+  transition: transform .15s var(--ease), box-shadow .15s;
+}
+.hub-shell.finances .fin-sp-wide { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: var(--s-6, 24px); align-items: start; }
+.hub-shell.finances .fin-sp-wide > .fin-h-o-dr { padding-top: 0; border-top: 0; }
+.hub-shell.finances .fin-sp-wide .fin-sp-cr { grid-template-columns: 3.6rem minmax(0, 1.2fr) minmax(0, 1fr) 5.4rem; }
+.hub-shell.finances .fin-sp-wide .fin-sp-ca { display: none; }
+.hub-shell.finances .fin-sp-wbig { display: grid; gap: var(--s-2-5); align-content: start; padding: var(--s-4) var(--s-4) var(--s-3); border-radius: var(--r-4, 16px); background: color-mix(in oklab, var(--fg) 6%, transparent); }
+.hub-shell.finances .fin-sp-share { transform-origin: left; }
+.hub-shell.finances .fin-sp-share > i.fin-h-hx span { color: var(--fg); }
+.hub-shell.finances .fin-sp-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--s-1); }
+.hub-shell.finances .fin-sp-cal-h { display: contents; }
+.hub-shell.finances .fin-sp-cal-h > span { padding: 0 var(--s-1-5) var(--s-0-5); font-size: var(--fs-caption); color: var(--fg-mute); }
+.hub-shell.finances .fin-sp-cal-d { display: flex; flex-direction: column; gap: var(--s-1); min-height: 68px; padding: var(--s-1-5); border-radius: var(--r-3, 10px); background: var(--band); min-width: 0; }
+.hub-shell.finances .fin-sp-cal-d > span { font-size: var(--fs-caption); color: var(--fg-dim); }
+.hub-shell.finances .fin-sp-cal-d.is-past { opacity: .45; }
+.hub-shell.finances .fin-sp-cal-d.is-today { background: color-mix(in oklab, var(--accent) 14%, transparent); }
+.hub-shell.finances .fin-sp-cal-d.is-today > span { color: var(--fg); font-weight: 600; }
+.hub-shell.finances .fin-sp-cal-d > b { display: grid; gap: 1px; padding: var(--s-1) var(--s-1-5); border-radius: var(--r-2, 6px); font-size: var(--fs-caption); font-weight: 600; background: color-mix(in oklab, var(--accent) 20%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-shell.finances .fin-sp-cal-d > b small { font-weight: 400; color: var(--fg-dim); }
+.hub-shell.finances .fin-sp-cal-d > b.is-late { background: color-mix(in oklab, var(--alert) 22%, transparent); }
+
+.hub-shell.finances .fin-sp .fin-sp-track .hub-bar.fin-h-hx,
+.hub-shell.finances .fin-sp .fin-sp-share > i.fin-h-hx { background: repeating-linear-gradient(135deg, var(--series-4) 0 2px, transparent 2px 5px), color-mix(in oklab, var(--series-4) 28%, transparent); }
+
+@keyframes fin-sp-up { from { opacity: 0; transform: translateY(8px); } }
+@keyframes fin-sp-gy { from { transform: scaleY(0); } }
+@keyframes fin-sp-fade { from { opacity: 0; filter: blur(3px); } }
+.hub-shell.finances .fin-sp-hero.is-enter .fin-sp-commit {
+  animation: fin-sp-up 460ms var(--ease) both; animation-delay: calc(min(var(--i, 0), 12) * 35ms + 250ms);
+}
+.hub-shell.finances .fin-sp-fade .fin-sp-track .hub-bar { transform-origin: left; animation: fin-eh-grow-x 640ms var(--ease) both; animation-delay: calc(min(var(--i, 0), 12) * 35ms + 300ms); }
+.hub-shell.finances .fin-sp-hero.is-enter .fin-sp-cell { animation: fin-sp-up 420ms var(--ease) both; animation-delay: calc(var(--i, 0) * 12ms); }
+.hub-shell.finances .fin-sp-hero.is-enter .fin-sp-wbig { animation: fin-h-up 600ms var(--ease) 550ms both; }
+.hub-shell.finances .fin-sp-fade { animation: fin-sp-fade 280ms var(--ease) both; }
+
+@media (max-width: 1100px) {
+
+  .hub-shell.finances .fin-sp-wide .fin-sp-cr { grid-template-columns: 3.6rem minmax(0, 1fr) 5.4rem; }
+  .hub-shell.finances .fin-sp-wide .fin-sp-cr > .fin-sp-cc { grid-column: 1 / -1; grid-row: 2; }
+
+}
+
+@media (max-width: 900px) {
+
+  .hub-shell.finances .fin-sp-wide { grid-template-columns: minmax(0, 1fr); }
+  .hub-shell.finances .fin-sp-heat { gap: 1px; height: 48px; }
+  .hub-shell.finances .fin-sp-cell { border-radius: var(--r-1, 3px); }
+
+}
+
+@media (max-width: 600px) {
+
+  .hub-shell.finances .fin-sp { gap: var(--s-3); }
+  .hub-shell.finances .fin-sp-sec { padding: var(--s-4) var(--s-4) var(--s-5); }
+  .hub-shell.finances .fin-sp-title .fin-sp-note { margin-left: 0; flex: 1 1 100%; }
+  .hub-shell.finances .fin-sp-hero .fin-h-wk-x { font-size: var(--fs-caption); }
+  .hub-shell.finances .fin-sp-rkh { display: none; }
+  .hub-shell.finances .fin-sp-rr {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); padding: var(--s-2-5) var(--s-3); min-height: 0;
+  }
+  .hub-shell.finances .fin-sp-rr > .fin-sp-rn { display: none; }
+  .hub-shell.finances .fin-sp-rr > .fin-sp-rl { flex: 1 1 0; }
+  .hub-shell.finances .fin-sp-rr > b.hub-num { order: 2; }
+  .hub-shell.finances .fin-sp-rr > .fin-sp-track { order: 3; flex: 1 1 100%; display: flex !important; }
+  .hub-shell.finances .fin-sp-rr > .hub-num:not(b),
+.hub-shell.finances .fin-sp-rr > .fin-sp-hr { order: 4; font-size: var(--fs-caption); display: inline-flex !important; }
+  .hub-shell.finances .fin-sp-rr > [data-l]::before { display: inline; margin-right: var(--s-1); }
+  .hub-shell.finances .fin-sp-ur,
+.hub-shell.finances .fin-sp-ur:not(:has(.fin-sp-ud)) { grid-template-columns: 64px minmax(0, 1fr) auto; gap: var(--s-1) var(--s-2-5); }
+  .hub-shell.finances .fin-sp-ur > .fin-sp-track { grid-column: 1 / -1; grid-row: 2; display: flex !important; }
+  .hub-shell.finances .fin-sp-ur > .fin-sp-pace { display: none; }
+  .hub-shell.finances .fin-sp-ur:not(:has(.fin-sp-ud)) > .fin-sp-hr { display: none; }
+  .hub-shell.finances .fin-sp-ur:not(:has(.fin-sp-ud)) { grid-template-columns: minmax(0, 1fr) auto; }
+  .hub-shell.finances .fin-sp-days { gap: var(--s-1); }
+  .hub-shell.finances .fin-sp-day { padding: var(--s-1-5) var(--s-1); gap: var(--s-1); }
+  .hub-shell.finances .fin-sp-day > span { flex-direction: column; gap: 0; align-items: center; }
+  .hub-shell.finances .fin-sp-day > b { display: none; }
+  .hub-shell.finances .fin-sp-dbar { height: 28px; }
+  .hub-shell.finances .fin-sp-cr,
+.hub-shell.finances .fin-sp-wide .fin-sp-cr { display: flex; flex-wrap: wrap; gap: var(--s-0-5) var(--s-2-5); }
+  .hub-shell.finances .fin-sp-cr > .fin-sp-cp { flex: 1 1 0; min-width: 0; }
+  .hub-shell.finances .fin-sp-cr > b { order: 2; }
+  .hub-shell.finances .fin-sp-cr > .fin-sp-cc { order: 3; flex: 1 1 100%; }
+  .hub-shell.finances .fin-sp-cr > .fin-sp-ca { display: none; }
+  .hub-shell.finances .fin-sp-cal { gap: var(--s-0-5); }
+  .hub-shell.finances .fin-sp-cal-h > span { padding: 0 var(--s-0-5); }
+  .hub-shell.finances .fin-sp-cal-d { min-height: 48px; padding: var(--s-1) var(--s-1); }
+  .hub-shell.finances .fin-sp-cal-d > b { padding: var(--s-0-5) var(--s-1); font-size: var(--fs-caption); }
+  .hub-shell.finances .fin-sp-cal-d > b small { display: none; }
+  .hub-shell.finances .fin-sp-heatk > i { width: 72px; }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .hub-shell.finances .fin-sp,
+.hub-shell.finances .fin-sp * { animation: none !important; transition: none !important; }
+
+}
+
+/* By source: the year's weekday $/hr strip and its scroll wrapper (Earnings history, Glass bands) */
+.by-source-scroll { overflow-x: auto; }
+.by-source-wk-wrap { margin-top: var(--s-3, 1rem); }
+.by-source-wk-wrap h4 { margin: 0 0 var(--s-2); font-size: var(--fs-caption); font-weight: 500; color: var(--fg-mute); letter-spacing: .06em; }
+.by-source-wk { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--s-2); align-items: end; max-width: 520px; }
+.by-source-wk > div { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); font-size: var(--fs-caption); color: var(--fg-mute); }
+.by-source-wk > div b { font-weight: 500; color: var(--fg-dim); font-variant-numeric: tabular-nums; }
+.by-source-wk > div i { display: block; width: 100%; max-width: 40px; height: calc(var(--h) * 56px); min-height: 2px; border-radius: var(--r-2, 6px); background: var(--series-1); }
+
+/* Transactions (Workbench fin-tx-look, picked "Moves close the day", 2026-11-26). Each day is a rail beside a
+   tile of its rows. The rail: a dot tinted by the day's net on one line down the list, weekday over date, the
+   net, net worth at the end of that day (mark 2026-11-26-115505 #1), what is left to review. The rows: 40px, one 8px cell gutter, payee, category and memo
+   sharing what Amount (7rem) and actions (8.5rem) leave. A split row houses its parts (a tie from the payee
+   column, each part with its own category, memo, amount); card payments and transfers close the day under
+   "Between your accounts", one line each on the same columns. */
+.hub-shell.finances #panel-transactions .fin-tx-feed {
+  --tx-in: var(--fin-held-ink); --tx-out: var(--fin-owed-ink); --tx-todo: var(--warn, var(--fin-stale-ink));
+  --tx-tile: var(--lq-tile, var(--bg-elev));
+}
+.hub-shell.finances .fin-tx-range { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-bottom: var(--s-2); }
+.hub-shell.finances #book-dates[hidden] { display: none; }
+.hub-shell.finances #book-txn-table { display: grid; margin-top: var(--s-2); font-variant-numeric: tabular-nums; }
+.hub-shell.finances .book-txn-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.hub-shell.finances .fin-tx-band { position: relative; display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); column-gap: var(--s-3); align-items: start; padding-bottom: var(--s-4); }
+.hub-shell.finances .fin-tx-band::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 2px; background: var(--line); }
+.hub-shell.finances .fin-tx-band:first-child::before { top: 16px; }
+.hub-shell.finances .fin-tx-band:last-child::before { bottom: auto; height: 16px; }
+.hub-shell.finances .fin-tx-band:only-child::before { display: none; }
+.hub-shell.finances .fin-tx-rail { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); padding: var(--s-2) 0 0 var(--s-6); }
+.hub-shell.finances .fin-tx-rail::before { content: ""; position: absolute; left: 1px; top: 11px; width: 10px; height: 10px; border-radius: 50%; background: var(--tx-out); }
+.hub-shell.finances .fin-tx-rail[data-sign="in"]::before { background: var(--tx-in); }
+.hub-shell.finances .fin-tx-rail[data-sign="zero"]::before { background: var(--fg-mute); }
+.hub-shell.finances .fin-tx-day { display: grid; gap: var(--s-0-5); line-height: 1.15; font-size: var(--fs-subhead); font-weight: 600; color: var(--fg); }
+.hub-shell.finances .fin-tx-day small { font-size: var(--fs-caption); font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-dim); }
+.hub-shell.finances .fin-tx-net { font-size: var(--fs-footnote); font-weight: 600; color: var(--fg); }
+.hub-shell.finances .fin-tx-net[data-sign="in"] { color: var(--tx-in); }
+.hub-shell.finances .fin-tx-worth { display: grid; gap: 1px; margin-top: var(--s-1); padding-top: var(--s-1-5); border-top: 1px solid var(--line); }
+.hub-shell.finances .fin-tx-worth small { font-size: var(--fs-caption); color: var(--fg-dim); }
+.hub-shell.finances .fin-tx-worth b { font-size: var(--fs-footnote); font-weight: 600; color: var(--tx-out); }
+.hub-shell.finances .fin-tx-worth b[data-sign="in"] { color: var(--tx-in); }
+.hub-shell.finances .fin-tx-worth b[data-sign="zero"] { color: var(--fg-dim); }
+.hub-shell.finances .fin-tx-more { justify-self: center; display: block; margin: var(--s-1) auto 0; }
+.hub-shell.finances .fin-tx-todo { display: flex; align-items: baseline; gap: var(--s-1-5); font-size: var(--fs-caption); color: var(--fg-dim); }
+.hub-shell.finances .fin-tx-todo b { font-weight: 600; color: var(--tx-todo); }
+.hub-shell.finances .fin-tx-rows { min-width: 0; padding: var(--s-1) var(--s-2); border-radius: var(--r-4, 16px); background: var(--tx-tile); }
+
+.hub-shell.finances #book-txn-table .book-txn-table { width: 100%; table-layout: fixed; }
+.hub-shell.finances #book-txn-table td { height: 40px; padding: 0 var(--s-2); vertical-align: middle; font-size: var(--fs-footnote); }
+.hub-shell.finances #book-txn-table .book-payee { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+.hub-shell.finances #book-txn-table .book-catc { color: var(--fg-dim); }
+.hub-shell.finances #book-txn-table .book-amt { font-weight: 600; text-align: right; white-space: nowrap; color: var(--fg); }
+.hub-shell.finances #book-txn-table :is(.book-cat, .book-memo-in, .book-leg-amt) {
+  width: calc(100% + 8px); height: 28px; min-height: 28px; margin-left: -8px; padding: 0 var(--s-2); border-radius: var(--r-2, 8px); font-size: var(--fs-footnote); color: var(--fg);
+}
+.hub-shell.finances #book-txn-table .book-leg-amt { width: 100%; margin: 0; text-align: right; }
+@media (pointer: coarse) { .hub-shell.finances #book-txn-table :is(.book-cat, .book-memo-in, .book-leg-amt) { height: 44px; min-height: 44px; } }   /* phone: finger-sized fields */
+.hub-shell.finances #book-txn-table .book-act { white-space: nowrap; text-align: right; }
+.hub-shell.finances #book-txn-table .book-act .hub-btn { height: 26px; min-height: 26px; margin: 0; padding: 0 var(--s-2-5); font-size: var(--fs-caption); }
+.hub-shell.finances #book-txn-table .book-act .hub-btn[data-approve] { background: color-mix(in oklab, var(--accent) 26%, transparent); color: var(--fg); }
+.hub-shell.finances #book-txn-table .book-act .hub-btn:is([data-split], [data-leg-drop]) { background: none; color: var(--fg-dim); }
+.hub-shell.finances #book-txn-table .book-act .hub-btn:is([data-split], [data-leg-drop]):hover { background: var(--bg-hover); color: var(--fg); }
+
+/* a split: the housing row and its parts read as one unit, no rules between them */
+.hub-shell.finances #book-txn-table :is(tr.book-split-parent, tr.book-leg-row:has(+ tr:is(.book-leg-row, .book-split-row))) > td { border-bottom: 0; box-shadow: none; }
+.hub-shell.finances #book-txn-table .book-split-tag { font-size: var(--fs-caption); color: var(--fg-dim); }
+.hub-shell.finances #book-txn-table tr.book-leg-row > td { height: 36px; }
+.hub-shell.finances #book-txn-table tr.book-leg-row .book-amt { font-weight: 500; color: var(--fg-dim); }
+/* the tie: a trunk at the payee column's right edge, under the housing's "split in N", with a 16px elbow into
+   each part's category; fixed size, so it reads the same at 1280 and 2560 however wide the payee column runs */
+.hub-shell.finances #book-txn-table .book-leg-tie { position: relative; --tie: color-mix(in oklab, var(--fg-mute) 70%, transparent); }
+.hub-shell.finances #book-txn-table tr.book-leg-row > .book-leg-tie::before {
+  content: ""; position: absolute; right: 20px; top: -6px; bottom: 0; border-left: 1.5px solid var(--tie);
+}
+.hub-shell.finances #book-txn-table tr.book-leg-row > .book-leg-tie::after {
+  content: ""; position: absolute; right: 4px; width: 16px; top: 50%; border-top: 1.5px solid var(--tie);
+}
+.hub-shell.finances #book-txn-table tr.book-leg-row:not(:has(+ tr.book-leg-row)) > .book-leg-tie::before { bottom: 50%; }
+.hub-shell.finances #book-txn-table .book-split-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); }
+.hub-shell.finances #book-txn-table .book-split-foot .hub-btn { height: 26px; min-height: 26px; margin: 0; padding: 0 var(--s-2-5); font-size: var(--fs-caption); }
+.hub-shell.finances #book-txn-table .book-left { margin-right: auto; font-size: var(--fs-caption); color: var(--tx-todo); }
+.hub-shell.finances #book-txn-table .book-left.is-even { color: var(--fg-dim); }
+
+/* moves close the day: a label row over one line per move, no rules between them; grey = nets to zero */
+.hub-shell.finances #book-txn-table :is(tr.fin-mv-head, tr.fin-mv, tr:has(+ tr.fin-mv-head)) > td { border-bottom: 0; box-shadow: none; }
+.hub-shell.finances #book-txn-table tr.fin-mv-head > td { height: 28px; padding-top: var(--s-1); border-top: 1px dashed var(--line); font-size: var(--fs-caption); color: var(--fg-dim); }
+.hub-shell.finances #book-txn-table tr.fin-mv-head:first-child > td { border-top: 0; }
+.hub-shell.finances #book-txn-table tr.fin-mv-head > td:first-child { letter-spacing: .06em; text-transform: uppercase; font-weight: 500; }
+.hub-shell.finances #book-txn-table tr.fin-mv-head .book-amt { font-size: var(--fs-caption); color: var(--fg-dim); }
+.hub-shell.finances #book-txn-table tr.fin-mv .book-amt { font-weight: 500; color: var(--fg-dim); }
+.hub-shell.finances .fin-mv-who { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.hub-shell.finances .fin-mv-ico { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--r-2, 8px);
+  background: color-mix(in oklab, var(--fg-mute) 18%, transparent); color: var(--fg-dim); }
+.hub-shell.finances .fin-mv-ico svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.hub-shell.finances .fin-mv-route { display: inline-flex; align-items: baseline; gap: var(--s-1-5); min-width: 0; overflow: hidden; white-space: nowrap; }
+.hub-shell.finances .fin-mv-route > span:not(.fin-mv-arrow) { overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+.hub-shell.finances .fin-mv-arrow { flex: none; color: var(--fg-mute); }
+.hub-shell.finances #book-txn-table .fin-mv-what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-dim); }
+
+@media (max-width: 640px) {
+  .hub-shell.finances .book-txn-table col { display: none; }
+  .hub-shell.finances .fin-tx-band { grid-template-columns: minmax(0, 1fr); row-gap: var(--s-1-5); }
+  .hub-shell.finances .fin-tx-rail { flex-direction: row; align-items: center; gap: var(--s-3); padding: var(--s-1-5) 0 0 var(--s-6); }
+  .hub-shell.finances .fin-tx-rail::before { top: 50%; margin-top: -2px; }
+  .hub-shell.finances .fin-tx-day { display: block; }
+  .hub-shell.finances .fin-tx-day small { margin-right: var(--s-1); font-size: inherit; font-weight: inherit; letter-spacing: 0; text-transform: none; color: inherit; }
+  .hub-shell.finances .fin-tx-net { margin-left: auto; }
+  .hub-shell.finances .fin-tx-worth { margin: 0; padding: 0 0 0 var(--s-3); border-top: 0; border-left: 1px solid var(--line); text-align: right; }
+  .hub-shell.finances .fin-tx-todo { order: -1; }
+  .hub-shell.finances .fin-tx-rows { margin-left: var(--s-6); padding: var(--s-0-5) var(--s-1); }
+  .hub-shell.finances #book-txn-table tr:is(.book-row, .book-leg-row, .fin-mv, .fin-mv-head, .book-split-row) { display: grid; gap: var(--s-1) var(--s-3); align-items: center; padding: var(--s-2-5) var(--s-2); }
+  .hub-shell.finances #book-txn-table tr:is(.book-row, .book-leg-row, .fin-mv, .fin-mv-head, .book-split-row) > td { height: auto; padding: 0; border: 0; box-shadow: none; }
+  .hub-shell.finances #book-txn-table tr.book-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "payee amt" "cat act" "memo memo"; border-bottom: 1px solid var(--line-soft, var(--line)); }
+  .hub-shell.finances #book-txn-table tr.book-row .book-payee { grid-area: payee; }
+  .hub-shell.finances #book-txn-table tr:is(.book-row, .book-leg-row) .book-amt { grid-area: amt; }
+  .hub-shell.finances #book-txn-table tr:is(.book-row, .book-leg-row) .book-catc { grid-area: cat; padding-left: var(--s-2); }
+  .hub-shell.finances #book-txn-table tr:is(.book-row, .book-leg-row) .book-memo { grid-area: memo; padding-left: var(--s-2); }
+  .hub-shell.finances #book-txn-table tr:is(.book-row, .book-leg-row) .book-act { grid-area: act; }
+  .hub-shell.finances #book-txn-table tr.book-split-parent { grid-template-areas: "payee amt" "cat act"; border-bottom: 0; }
+  .hub-shell.finances #book-txn-table tr.book-split-parent .book-memo { display: none; }
+  .hub-shell.finances #book-txn-table tr.book-leg-row { grid-template-columns: minmax(0, 1fr) 6rem auto; grid-template-areas: "cat amt act" "memo memo memo";
+    margin-left: var(--s-3); padding: var(--s-1-5) var(--s-2) var(--s-1-5) var(--s-3); border-left: 1.5px solid var(--line); }
+  .hub-shell.finances #book-txn-table tr.book-leg-row > .book-leg-tie, .hub-shell.finances #book-txn-table tr.book-split-row > .book-leg-tie { display: none; }
+  .hub-shell.finances #book-txn-table tr.book-leg-row:not(:has(+ tr:is(.book-leg-row, .book-split-row))) { border-bottom: 1px solid var(--line-soft, var(--line)); }
+  .hub-shell.finances #book-txn-table tr.book-split-row { display: block; margin-left: var(--s-3); border-bottom: 1px solid var(--line-soft, var(--line)); }
+  .hub-shell.finances #book-txn-table .book-split-foot { flex-wrap: wrap; }
+  .hub-shell.finances #book-txn-table tr.fin-mv { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who amt" "what act"; row-gap: var(--s-0-5); padding: var(--s-2); }
+  .hub-shell.finances #book-txn-table tr.fin-mv > td:first-child { grid-area: who; }
+  /* both account names whole: the route wraps at its spaces instead of cutting each name */
+  .hub-shell.finances .fin-mv-route { display: block; white-space: normal; }
+  .hub-shell.finances .fin-mv-route > span:not(.fin-mv-arrow) { overflow: visible; }
+  .hub-shell.finances .fin-mv-arrow { margin: 0 var(--s-1); }
+  .hub-shell.finances #book-txn-table tr.fin-mv .fin-mv-what { grid-area: what; padding-left: var(--s-7); }
+  .hub-shell.finances #book-txn-table tr.fin-mv .book-amt { grid-area: amt; }
+  .hub-shell.finances #book-txn-table tr.fin-mv .book-act { grid-area: act; }
+  .hub-shell.finances #book-txn-table tr.fin-mv-head { grid-template-columns: minmax(0, 1fr) auto auto; padding: var(--s-2) var(--s-2) 0; border-top: 1px dashed var(--line); }
+  .hub-shell.finances #book-txn-table tr.fin-mv-head:first-child { border-top: 0; }
+  .hub-shell.finances #book-txn-table tr.fin-mv-head > td { border-top: 0; }
+  .hub-shell.finances #book-txn-table tr.fin-mv-head > td:last-child { display: none; }
+  .hub-shell.finances #book-txn-table tr.book-row:has(+ tr.fin-mv-head) { border-bottom: 0; }
+}

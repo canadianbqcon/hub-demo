@@ -95,7 +95,7 @@ def cmd_embed_backfill(argv: list[str]) -> int:
             failed += len(todo) - i
             break
         with db._cache() as conn:  # one short write per chunk, so a rerun resumes
-            for (item_id, _), vec in zip(chunk, vecs):
+            for (item_id, _), vec in zip(chunk, vecs, strict=False):
                 if vec is None:
                     failed += 1
                 else:

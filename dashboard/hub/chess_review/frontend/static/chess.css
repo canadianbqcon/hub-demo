@@ -1,0 +1,69 @@
+/* /chess/ page: option A of the chess-page-look set (pv.css), page rules qualified by .cx-page; spacing from the scale only */
+.cx-page .hub-t3p-tab { flex-direction: column; align-items: flex-start; gap: var(--s-0-5); }
+.cx-page .cx-rail-sub { font-size: var(--fs-caption); color: var(--fg-dim); }
+.cx-page .cx-head { flex-direction: row; justify-content: space-between; align-items: flex-end; gap: var(--s-2); }
+.cx-page .cx-title { display: flex; flex-direction: column; gap: var(--s-0-5); min-width: 0; }
+.cx-page .cx-title h1 { font-family: var(--font-display); font-size: var(--fs-large-title); margin: 0; }
+.cx-page .cx-title .hub-text-muted, .cx-page .cx-pull { font-size: var(--fs-footnote); }
+.cx-page .hub-t3p-list { display: flex; flex-direction: column; gap: var(--s-3); }
+.cx-page .hub-text-alert { color: var(--alert); font-weight: 600; }
+.cx-page .hub-section-head-sum { display: inline-flex; align-items: center; gap: var(--s-1-5); flex-wrap: wrap; }
+.cx-page .cx-run { margin: 0 0 var(--s-2); font-size: var(--fs-footnote); }
+
+/* colour of the pieces he played */
+.cx-page .cx-col { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: var(--s-1-5); vertical-align: -1px; box-shadow: 0 0 0 1px var(--line-strong); }
+.cx-page .cx-col-W { background: #f2efe6; }
+.cx-page .cx-col-B { background: #1b1b1f; }
+
+/* ---- ranked lists (A) ---- */
+.cx-page .hub-rank-head.cx-r1, .cx-page .hub-rank-row.cx-r1 { grid-template-columns: 20px minmax(0, 1.3fr) minmax(80px, 1fr) 40px 44px; }
+.cx-page .hub-rank-head.cx-r2, .cx-page .hub-rank-row.cx-r2 { grid-template-columns: 20px minmax(0, 1.1fr) minmax(120px, 1fr) 64px 44px; }
+.cx-page .hub-rank-row { cursor: pointer; }
+.cx-page .hub-rank-row.is-sel { background: color-mix(in oklab, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 45%, transparent); }
+.cx-page .hub-rank-row .hub-num small { color: var(--fg-dim); font-weight: 400; }
+.cx-page .hub-rank-head .hub-num, .cx-page .hub-rank-row .hub-num { text-align: right; }
+
+/* folded rows under the gate */
+.cx-page .cx-fold { margin-top: var(--s-2); }
+.cx-page .cx-fold > summary { cursor: pointer; font-size: var(--fs-caption); color: var(--fg-dim); padding: var(--s-1) var(--s-3); list-style: none; }
+.cx-page .cx-fold > summary::before { content: "▸ "; }
+.cx-page .cx-fold[open] > summary::before { content: "▾ "; }
+.cx-page .cx-fold .hub-rank { margin-top: var(--s-1); opacity: .7; }
+
+/* game rows (side rail) */
+.cx-page .cx-gh { margin: 0 0 var(--s-2); font-size: var(--fs-footnote); }
+.cx-page .cx-glist { display: flex; flex-direction: column; gap: var(--s-1); }
+.cx-page .cx-g { text-decoration: none; color: inherit; }
+.cx-page .cx-g .hub-row-title, .cx-page .cx-g .hub-row-sub { white-space: normal; }
+.cx-page .cx-g .hub-row-sub b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.cx-page .hub-detail-card-head { display: flex; align-items: center; gap: var(--s-1-5); flex-wrap: wrap; }
+.cx-page button.cx-more { all: unset; cursor: pointer; margin: var(--s-1-5) 0 0; font-size: var(--fs-caption); color: var(--fg-dim); }
+.cx-page button.cx-more:hover, .cx-page button.cx-more:focus-visible { background: none; color: var(--fg); text-decoration: underline; }  /* liquid's .hub-btn:hover fill stays off: a text link */
+.cx-page .hub-rank-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* rail tabs that come later: shown as what exists, not clickable */
+.cx-page .cx-tab-later { cursor: default; opacity: .55; }
+.cx-page .cx-tab-later:hover { background: none; }
+
+/* touch: the two text controls get a 44px press area */
+@media (pointer: coarse) {
+  .cx-page button.cx-more, .cx-page .cx-fold > summary { display: flex; align-items: center; min-height: 44px; }
+}
+
+/* ---- phone ---- */
+@media (max-width: 640px) {
+  .cx-page .hub-rank-head.cx-r1, .cx-page .hub-rank-row.cx-r1 { grid-template-columns: 16px minmax(0, 1fr) 56px 36px; }
+  .cx-page .hub-rank-head.cx-r2, .cx-page .hub-rank-row.cx-r2 { grid-template-columns: 16px minmax(0, 1fr) 64px 40px; }
+  .cx-page .cx-r1 > :nth-child(5), .cx-page .cx-r2 > :nth-child(4) { display: none; }
+  .cx-page .hub-rank-head.cx-r2 > :nth-child(3) { font-size: 0; }
+  .cx-page .hub-rank-head.cx-r2 > :nth-child(3)::after { content: "95% range"; font-size: var(--fs-caption); }
+  .cx-page .hub-rank-head.cx-r1 > :nth-child(3) { font-size: 0; }
+  .cx-page .hub-rank-head.cx-r1 > :nth-child(3)::after { content: "share"; font-size: var(--fs-caption); }
+  .cx-page .hub-rank-head { padding: 0 var(--s-2); gap: var(--s-2); }
+  .cx-page .hub-rank-row { padding-inline: var(--s-2); gap: var(--s-2); }
+  .cx-page .cx-head { flex-direction: column; align-items: flex-start; }
+  .cx-page .cx-title h1 { font-size: var(--fs-title); }
+  .cx-page .hub-rank { padding-inline: var(--s-3); }   /* rows share the card title's left edge (12 + the row's 8 = 20) */
+  .cx-page .hub-section-head { flex-direction: column; align-items: flex-start; gap: var(--s-0-5); }
+}
+

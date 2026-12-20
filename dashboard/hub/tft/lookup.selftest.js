@@ -1,4 +1,4 @@
-const assert = require("assert");
+const assert = require("node:assert");
 const L = require("./frontend/static/lookup.js");
 const gd = {
   champs: { K: { n: "Karma" }, A: { n: "Ahri" }, Z: { n: "Zyra" }, X: { n: "Xin" } },

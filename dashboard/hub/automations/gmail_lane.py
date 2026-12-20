@@ -29,6 +29,7 @@ import re
 import sqlite3
 import sys
 import tempfile
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -50,6 +51,17 @@ AUTO_OK = ("IV. Job Apps/a. Job Alerts",)  # job board digests, not application 
 
 def review_only(label) -> bool:
     return (label or "").split("/")[0].strip() in REVIEW_ONLY and not (label or "").startswith(AUTO_OK)
+
+
+# Flights and long-distance trains, hotels and Airbnb (CLAUDE-gmail.md "Travel vs. Housing"): their
+# trips.db rows and calendar events need /email, so a move there waits in the inbox instead.
+TRIP_LABELS = ("VI. Finances/B. Invoices/2. Services/a. Transportation/ii. Travel",
+               "VI. Finances/B. Invoices/2. Services/c. Housing")
+TRIP_TAG = "trip booking; "
+
+
+def trip_label(label) -> bool:
+    return bool(label) and any(label == t or label.startswith(t + "/") for t in TRIP_LABELS)
 BODY_MAX = 8000
 STREAK_N = 3
 BEGIN, END = "<<<EMAIL_DATA_BEGIN>>>", "<<<EMAIL_DATA_END>>>"
@@ -69,12 +81,12 @@ def _contacts_dir():
 
 
 def _decisions_path():
-    return _vault() / ".claude" / "skills" / "gmail" / "gmail-decisions.jsonl"
+    return _vault() / ".claude" / "skills" / "email" / "gmail-decisions.jsonl"
 
 
 @functools.cache
 def _streak_mod():
-    p = _vault() / ".claude" / "skills" / "gmail" / "test_correction_streak.py"
+    p = _vault() / ".claude" / "skills" / "email" / "test_correction_streak.py"
     spec = importlib.util.spec_from_file_location("gmail_correction_streak", p)
     assert spec and spec.loader, p
     mod = importlib.util.module_from_spec(spec)
@@ -92,7 +104,7 @@ def _decode_part(part, data):
 
 
 def _clean_body(payload):
-    """Lifted from .claude/skills/gmail/references/code-patterns.md (get_clean_body)."""
+    """Lifted from .claude/skills/email/references/code-patterns.md (get_clean_body)."""
     mime = payload.get("mimeType", "")
     data = payload.get("body", {}).get("data", "")
     if mime == "text/plain" and data:
@@ -110,6 +122,25 @@ def _clean_body(payload):
         if result and len(result.strip()) > 20:
             return result
     return ""
+
+
+# Code labels from the /email skill's discount sweep (code-patterns.md CODE_PATTERN). The label is
+# case-blind, the token is not, so "see promo codes" never reads as a code named "s".
+_CODE = re.compile(r"(?i:use\s+(?:code|promo(?:\s+code)?|coupon(?:\s+code)?)|(?:promo|coupon|discount|offer)\s+code"
+                   r"|your\s+(?:code|coupon|promo)|enter\s+(?:code|coupon|promo)|(?:with|using)\s+code)"
+                   r"[:.\s]+\[?([A-Z0-9][A-Z0-9_-]{2,19})\b")
+
+
+def _fit_body(text: str) -> str:
+    """Cut to BODY_MAX, carrying any promo code stated past the cut (JetBlue puts its codes in the
+    fine print 30k characters down, 2026-11-30), so the no-code delete rule never sees a coded promo as bare."""
+    if len(text) <= BODY_MAX:
+        return text
+    codes = list(dict.fromkeys(m.group(1) for m in _CODE.finditer(text, BODY_MAX - 200)))[:5]
+    if not codes:
+        return text[:BODY_MAX]
+    note = "\n[codes stated later in this email: " + ", ".join(codes) + "]"
+    return text[:BODY_MAX - len(note)] + note
 
 
 def _html_parts(payload):
@@ -169,7 +200,7 @@ def extract(msg: dict) -> dict:
         "sender": addr, "name": name.strip(), "domain": addr.rsplit("@", 1)[-1] if "@" in addr else "",
         "subject": h.get("subject", ""),
         "received_at": datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(timespec="seconds"),
-        "body": _clean_body(payload)[:BODY_MAX],
+        "body": _fit_body(_clean_body(payload)),
         "unsub_url": hdr_url or _body_unsub_link(payload),
         # one-click only for an https URL that came from the List-Unsubscribe header itself
         "unsub_one_click": bool(hdr_url and hdr_url.lower().startswith("https://") and "list-unsubscribe-post" in h),
@@ -236,7 +267,7 @@ def learned(domain, kind, conn=None):
     if not streak:
         streak = len(json.loads(got["evidence_json"] or "[]"))
     action = (got["action"] or "").upper().replace(" ", "_")
-    action = {"UNSUB": "UNSUBSCRIBE"}.get(action, action)  # /gmail writes UNSUB
+    action = {"UNSUB": "UNSUBSCRIBE"}.get(action, action)  # /email writes UNSUB
     if got["rule_key"].startswith("*|"):
         streak = len(json.loads(got["evidence_json"] or "[]")) or streak
     who = f" on {kind} from any sender" if got["rule_key"].startswith("*|") else ""
@@ -245,7 +276,7 @@ def learned(domain, kind, conn=None):
 
 
 def _approved_path():
-    return _vault() / ".claude" / "skills" / "gmail" / "approved-senders.txt"
+    return _vault() / ".claude" / "skills" / "email" / "approved-senders.txt"
 
 
 def _approved_rules(conn=None) -> dict:
@@ -467,6 +498,15 @@ def _delete_guard(item, pred, contact, label_ids):
     return None
 
 
+def pick_target(earned, model_label):
+    """A MOVE rule whose target lists several folders ("A | B | C", his ask 2026-11-28) lets the
+    model pick one of them: its own label when it is in the list, else the rule does not apply."""
+    if not earned or earned["action"] != "MOVE" or " | " not in (earned["label"] or ""):
+        return earned
+    allowed = [x.strip() for x in earned["label"].split(" | ")]
+    return {**earned, "label": model_label} if model_label in allowed else None
+
+
 def decide(item, pred, earned, contact, auto_move, label_ids):
     """Pure: (verb, why) with verb move | trash | keep | wait. `earned` is learned() or None;
     label_ids are the message's live label names (the caller maps Gmail ids to names).
@@ -508,7 +548,7 @@ VALUES (:msg_id, :thread_id, :received_at, :sender, :domain, :subject, :summary,
 
 
 def _known_inbox_path():
-    return _vault() / ".claude" / "skills" / "gmail" / "known-inbox.json"
+    return _vault() / ".claude" / "skills" / "email" / "known-inbox.json"
 
 
 def _known_inbox_ids():
@@ -552,6 +592,7 @@ def sweep_keeps(gmail, conn, inbox, run_id, today=None, task_status=_task_status
     trigger_date, or STALE_DAYS after `processed` when it has none: a proposed row on the page,
     where a keep click resets `processed`. A keep waiting on an open to-do is left alone."""
     from datetime import date, timedelta
+    from automations import decisions
     from automations.gmail_actions import _atomic_write
     out = {"kept_filed": 0, "kept_resurfaced": 0}
     p = _known_inbox_path()
@@ -559,7 +600,7 @@ def sweep_keeps(gmail, conn, inbox, run_id, today=None, task_status=_task_status
         return out
     data = json.loads(p.read_text())
     today = today or date.today()
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    now = decisions.token()  # stamps updated_at (and judged_at through INSERT_SQL)
     waiting = {r[0] for r in conn.execute("SELECT msg_id FROM gmail_item WHERE state IN ('proposed', 'unconfirmed')")}
     labels, changed = None, False
     for mid, e in list(data.items()):
@@ -578,25 +619,31 @@ def sweep_keeps(gmail, conn, inbox, run_id, today=None, task_status=_task_status
                 labels = {lb["name"]: lb["id"] for lb in
                           gmail.users().labels().list(userId="me").execute().get("labels", [])
                           if lb.get("type") == "user"}
-            if dest in labels:  # a "trash" keep asks instead: deletes stay a page click
-                from automations import decisions
-                row = _keep_row(gmail, mid, e, "MOVE", dest, f"to-do done: {e.get('reason', '')}",
-                                "moved", run_id, now)
+            row = _keep_row(gmail, mid, e, "MOVE", dest, f"to-do done: {e.get('reason', '')}",
+                            "moved", run_id, now) if dest in labels else None  # a "trash" keep asks: deletes stay a page click
+            blocked = True  # no row: asked below
+            if row:
+                k = conn.execute("SELECT kind FROM gmail_item WHERE msg_id=?", (mid,)).fetchone()
+                row["kind"] = _kind(k[0] if k else None)  # the key his page answers on this email train
                 before = row["label_ids"]
                 after = [lb for lb in before if lb != "INBOX"] + [labels[dest]]
                 with decisions.locked():  # logged like any auto move, so it shows and undoes on the page
-                    did = decisions.begin(conn, "gmail", mid, "MOVE", {"labels": [before, after]},
-                                          made_by="auto", undo="reversible", reason=row["reason"])
-                    try:
-                        gmail.users().messages().modify(userId="me", id=mid, body={
-                            "addLabelIds": [labels[dest]], "removeLabelIds": ["INBOX"]}).execute()
-                    except Exception as ex:  # left in known-inbox: the next sweep tries again
-                        decisions.finish(conn, did, "failed" if _status(ex) else "unknown", str(ex)[:200])
-                        continue
-                    conn.execute(UPSERT_SQL, row)
-                    conn.execute("UPDATE decision SET item_id=(SELECT id FROM gmail_item WHERE msg_id=?) WHERE id=?",
-                                 (mid, did))
-                    decisions.finish(conn, did, "applied")
+                    blocked = _blocked(conn, row["domain"], row["kind"], "move", labels[dest])  # under the lock
+                    if not blocked:  # blocked by his undo: asked below
+                        did = decisions.begin(conn, "gmail", mid, "MOVE", {"labels": [before, after]},
+                                              made_by="auto", undo="reversible", reason=row["reason"],
+                                              rule_key=f"{row['domain']}|{row['kind']}")  # so his undo can block it
+                        try:
+                            gmail.users().messages().modify(userId="me", id=mid, body={
+                                "addLabelIds": [labels[dest]], "removeLabelIds": ["INBOX"]}).execute()
+                        except Exception as ex:  # left in known-inbox: the next sweep tries again
+                            decisions.finish(conn, did, "failed" if _status(ex) else "unknown", str(ex)[:200])
+                            continue
+                        conn.execute(UPSERT_SQL, row)
+                        conn.execute("UPDATE decision SET item_id=(SELECT id FROM gmail_item WHERE msg_id=?) WHERE id=?",
+                                     (mid, did))
+                        decisions.finish(conn, did, "applied")
+            if not blocked:
                 del data[mid]
                 changed = True
                 out["kept_filed"] += 1
@@ -617,6 +664,52 @@ def sweep_keeps(gmail, conn, inbox, run_id, today=None, task_status=_task_status
     return out
 
 
+SECURITY_KEEP_HOURS = 24
+DAY_KINDS = ("service notice",)  # his rule 2026-11-28: shown a day, then captured to the Brief and trashed
+
+
+def expire_security(conn, gmail, now=None) -> int:
+    """His standing rules: a security alert (2026-11-24) or a service notice (2026-11-28), every
+    sender, waits a day in the inbox, then is trashed; a service notice is captured to the Brief
+    first (security mail never is: it holds codes). Only rows still waiting on him; a contact's mail,
+    a row with his note, mail he filed and a key his undo blocked are left. Returns how many were trashed."""
+    from datetime import timedelta
+    from automations import brief
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(hours=SECURITY_KEEP_HOURS)
+    rows = [r for r in conn.execute(
+        "SELECT id, msg_id, sender, domain, kind, subject, action, received_at FROM gmail_item"
+        " WHERE state='proposed'").fetchall()
+        if (r["action"] == "SECURITY_ALERT" or security_like(r["kind"], r["subject"])
+            or archetype(r["kind"]) in DAY_KINDS)
+        and _ts(r["received_at"]) <= cutoff
+        and not contact_match(parseaddr(r["sender"] or "")[1], parseaddr(r["sender"] or "")[0])]
+    n = 0
+    for r in rows:
+        to_brief = (archetype(r["kind"]) in DAY_KINDS and r["action"] != "SECURITY_ALERT"
+                    and not security_like(r["kind"], r["subject"]))
+        try:
+            msg = gmail.users().messages().get(userId="me", id=r["msg_id"],
+                                               format="full" if to_brief else "minimal").execute()
+        except Exception as e:  # a failed read skips this row; the next run looks again
+            print(f"  gmail read failed: {e}", file=sys.stderr)
+            continue
+        have = msg.get("labelIds", [])
+        if "INBOX" not in have or any(lb.startswith("Label_") for lb in have):
+            continue  # he filed it himself
+        if to_brief and brief.sender_choice(conn, r["domain"]) != "unsub":
+            x = extract({"id": r["msg_id"], **msg})
+            brief.capture(conn, {"msg_id": r["msg_id"], "sender": r["sender"], "name": x["name"],
+                                 "domain": r["domain"], "subject": r["subject"], "received_at": r["received_at"],
+                                 "body": x["body"], "links": x["links"]}, r["id"])
+        it = {"msg_id": r["msg_id"], "domain": r["domain"], "kind": r["kind"], "label_ids": have}
+        why = "service notice older than a day (standing rule)" if to_brief else "security alert older than a day (standing rule)"
+        if _dispatch(conn, gmail, it, r["id"], "trash", None, why):
+            conn.execute("UPDATE gmail_item SET action='DELETE' WHERE id=?", (r["id"],))
+            conn.commit()
+            n += 1
+    return n
+
+
 VERB_ACTION = {"move": "MOVE", "trash": "DELETE", "keep": "KEEP"}
 VERB_STATE = {"move": "moved", "trash": "done", "keep": "done"}
 VERB_COUNT = {"move": "moved", "trash": "trashed", "keep": "kept"}
@@ -626,9 +719,10 @@ def _status(e):
     return getattr(e, "status_code", None) or getattr(getattr(e, "resp", None), "status", None)
 
 
-def _dispatch(conn, gmail, it, iid, verb, label_id, reason, from_state="proposed", refs=()):
+def _dispatch(conn, gmail, it, iid, verb, label_id, reason, from_state="proposed", refs=(), base=None):
     """Claim the proposed row, log the intent, make the one Gmail call, log the result. The lock
-    covers only this, never the model call. Returns True when the effect happened."""
+    covers only this, never the model call. Returns True when the effect happened. `base` is the
+    model's own reason, stored on a block (rejudge feeds it back in: the composed one would stack)."""
     from automations import decisions
     before = list(it["label_ids"])
     rest = [lb for lb in before if lb != "INBOX"]
@@ -640,6 +734,14 @@ def _dispatch(conn, gmail, it, iid, verb, label_id, reason, from_state="proposed
             conn.execute("UPDATE gmail_item SET reason='rule changed' WHERE id=? AND state=?", (iid, from_state))
             conn.commit()
             return False  # the rule went off or was edited after the verdict
+        if _blocked(conn, it["domain"], it["kind"], verb, label_id):  # an undo landed after the verdict
+            b = (reason if base is None else base) or ""
+            conn.execute("UPDATE gmail_item SET reason=? WHERE id=? AND state='proposed'",
+                         (b if b.startswith(BLOCK_TAG) else BLOCK_TAG + b, iid))
+            conn.commit()
+            return False
+        if from_state == "proposed" and conn.execute("SELECT note FROM gmail_item WHERE id=?", (iid,)).fetchone()[0]:
+            return False  # he typed a note after the verdict: his answer, read by the next /email run
         if not decisions.claim(conn, iid, from_state, VERB_STATE[verb]):
             return False  # a page click got there first
         did = decisions.begin(conn, "gmail", it["msg_id"], VERB_ACTION[verb],
@@ -673,7 +775,7 @@ def _approve(p, domain, ok_senders):
             p["reason"] += " (sender files without asking)"
 
 
-def _verdict(it, p, conn, auto_move, names, label_ids, gmail=None, dry=False):
+def _judge(it, p, conn, auto_move, names, label_ids, gmail=None, dry=False):
     """(verb, why, label, reason, refs) for one classified email: a typed note follow-up, else
     learned, decide, label check. refs are the (rule id, rev) pairs it used; [] for a model-only call.
     Security and contact mail never takes the follow-up path. Text aimed at an AI waits, before anything."""
@@ -692,12 +794,17 @@ def _verdict(it, p, conn, auto_move, names, label_ids, gmail=None, dry=False):
             prefix = f"{got[1]}; "  # rejudge feeds the stored reason back in: never stack the prefix
             reason = p["reason"] if p["reason"].startswith(prefix) else prefix + p["reason"]
             return got[0], got[1], p["label"] if got[0] == "wait" else None, reason, [ref]
-    earned = learned(it["domain"], p["kind"], conn)
+    earned = pick_target(learned(it["domain"], p["kind"], conn), p.get("label"))
     verb, why = decide(it, p, earned, it["contact"], auto_move, [names[i] for i in it["label_ids"] if i in names])
     label = earned["label"] if earned and earned["action"] == "MOVE" else p["label"]
     if verb == "move" and label not in label_ids:
         verb, why = "wait", "label not found in Gmail"
+    trip = verb == "move" and trip_label(label)
+    if trip:
+        verb, why = "wait", "trip booking: /email writes trips.db and the calendar"
     reason = p["reason"] if not earned or verb == "wait" else f"{why}; {p['reason']}"
+    if trip and not reason.startswith(TRIP_TAG):  # rejudge feeds the stored reason back in
+        reason = TRIP_TAG + reason
     refs = []
     if earned and earned.get("rule") and earned["action"] in ("MOVE", "DELETE", "KEEP") and p["action"] != "SECURITY_ALERT":
         refs.append(earned["rule"])
@@ -706,8 +813,28 @@ def _verdict(it, p, conn, auto_move, names, label_ids, gmail=None, dry=False):
     return verb, why, label, reason, refs
 
 
+BLOCK_TAG = "blocked by your undo; "
+
+
+def _blocked(conn, domain, kind, verb, label_id) -> bool:
+    """His undo blocked (domain, kind): no auto act until three of his answers agree on this one."""
+    from automations import gmail_actions
+    want = f"MOVE:{label_id}" if verb == "move" else VERB_ACTION[verb]
+    return gmail_actions._key_blocked(conn, {"domain": domain, "kind": kind}, want)
+
+
+def _verdict(it, p, conn, auto_move, names, label_ids, gmail=None, dry=False):
+    """_judge's verdict, held as a wait when his undo blocked the key (the follow-up path included)."""
+    verb, why, label, reason, refs = _judge(it, p, conn, auto_move, names, label_ids, gmail, dry)
+    if verb in VERB_ACTION and _blocked(conn, it["domain"], p.get("kind"), verb, label_ids.get(label)):
+        base = p["reason"]  # the stored reason, not the composed one: rejudge feeds it back in every run
+        return ("wait", "blocked by your undo until three of your answers agree", label or p["label"],
+                base if base.startswith(BLOCK_TAG) else BLOCK_TAG + base, refs)
+    return verb, why, label, reason, refs
+
+
 def _ts(s):
-    t = datetime.fromisoformat(s)
+    t = datetime.fromisoformat(s.replace("Z", "+00:00"))  # decisions.token() ends in Z; py<3.11 cannot read it
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 
@@ -740,7 +867,7 @@ def rejudge(conn, gmail, client, domain=None, kind=None, dry_run=False, auto_mov
     A dry run prints would-* lines and writes nothing."""
     from automations import brief, decisions
     out = {"rejudged": 0, "stale": 0, "moved": 0, "trashed": 0, "kept": 0, "cost_usd": 0.0}
-    # a row he answered with a note is the next /gmail run's to carry out, never re-decided here
+    # a row he answered with a note is the next /email run's to carry out, never re-decided here
     q, args = "SELECT * FROM gmail_item WHERE state='proposed' AND (note IS NULL OR note='')", []
     if domain is not None:
         if domain == "*":  # a kind-wide rule: that kind from every sender
@@ -772,18 +899,18 @@ def rejudge(conn, gmail, client, domain=None, kind=None, dry_run=False, auto_mov
             continue
         it["contact"] = contact_match(it["sender"], it["name"])
         it["domain"] = r["domain"] or it["domain"]  # the stored row's key is what training is filed under
-        if _trained_since(conn, it["domain"], r["kind"], r["judged_at"]):
+        fresh = _trained_since(conn, it["domain"], _kind(r["kind"]), r["judged_at"])  # the block's key says other
+        if fresh:
             if sys_text is None:
                 sys_text = build_system(labels)
             p = predict(client, it, sys_text, labels, narrowed=it["contact"],
                         notes=standing_notes(conn, it["domain"], r["kind"]))
             if p is None:
                 continue
-            out["rejudged"] += 1
             out["cost_usd"] += p["cost_usd"]
         else:  # ponytail: serial model calls; a thread pool if a backlog of waiting rows ever needs it
             p = {k: r[k] for k in ("action", "label", "confidence", "reason", "summary", "details")}
-            p.update(kind=_kind(r["kind"]), brief=bool(r["brief"]), cost_usd=0.0)
+            p.update(kind=_kind(r["kind"]), brief=bool(r["brief"]), cost_usd=0.0, reason=r["reason"] or "")
         _approve(p, it["domain"], ok_senders)
         it["kind"] = p["kind"]
         verb, why, label, reason, refs = _verdict(it, p, conn, auto_move, names, label_ids, gmail, dry_run)
@@ -791,6 +918,7 @@ def rejudge(conn, gmail, client, domain=None, kind=None, dry_run=False, auto_mov
             print(f"{it['received_at'][:16]} {it['sender'][:30]:30} {it['subject'][:40]:40} -> "
                   f"{p['action']} {p['label'] or ''} ({p['confidence']}) kind={p['kind']} brief={p['brief']}"
                   f" | {p['reason']} | " + (f"would-{verb} ({why})" if verb != "wait" else f"wait ({why})"))
+            out["rejudged"] += fresh  # a dry run reports what it would store
             continue
         if verb == "trash" and p["brief"] and brief.sender_choice(conn, it["domain"]) != "unsub":
             try:  # captured in the same transaction as the UPDATE below, before the trash call
@@ -799,13 +927,23 @@ def rejudge(conn, gmail, client, domain=None, kind=None, dry_run=False, auto_mov
                 conn.rollback()
                 print(f"brief capture failed for {r['msg_id']}: {e}", file=sys.stderr)
                 verb, why = "wait", "brief capture failed"
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        conn.execute("UPDATE gmail_item SET action=?, label=?, confidence=?, reason=?, summary=?, kind=?,"
-                     " details=COALESCE(?, details), brief=?, judged_at=?, updated_at=? WHERE id=? AND state='proposed'",
-                     (VERB_ACTION.get(verb, p["action"]), label if verb != "trash" else None, p["confidence"],
-                      reason, p["summary"], p["kind"], p.get("details") or None, int(p["brief"]), now, now, r["id"]))
+        now = decisions.token()
+        new = (VERB_ACTION.get(verb, p["action"]), label if verb != "trash" else None, p["confidence"],
+               reason, p["summary"], p["kind"], p.get("details") or r["details"], int(p["brief"]))
+        # updated_at is the page's and skill's staleness token: bump it only when what an act would do
+        # changed (action, label, kind = half the rule key, brief = whether a trash captures); new
+        # wording of the same proposal would send the skill's batch back to ask him
+        same = (new[0], new[1], new[5], new[7]) == (r["action"], r["label"], r["kind"], r["brief"])
+        # the model call above held no lock: a note or click that landed meanwhile wins, and this row waits
+        if not conn.execute("UPDATE gmail_item SET action=?, label=?, confidence=?, reason=?, summary=?, kind=?,"
+                            " details=?, brief=?, judged_at=?, updated_at=? WHERE id=? AND state='proposed'"
+                            " AND updated_at IS ?",
+                            (*new, now, r["updated_at"] if same else now, r["id"], r["updated_at"])).rowcount:
+            conn.rollback()  # drops the brief capture with it
+            continue
         conn.commit()
-        if verb != "wait" and _dispatch(conn, gmail, it, r["id"], verb, label_ids.get(label), reason, refs=refs):
+        out["rejudged"] += fresh  # counted once the verdict is stored, not when the model answered
+        if verb != "wait" and _dispatch(conn, gmail, it, r["id"], verb, label_ids.get(label), reason, refs=refs, base=p["reason"]):
             out[VERB_COUNT[verb]] += 1
     return out
 
@@ -874,21 +1012,29 @@ def _inbox_ids(gmail):
             return ids
 
 
-def run(gmail=None, client=None, dry_run=False, auto_move=None, conn=None) -> dict:
+def run(gmail=None, client=None, dry_run=False, auto_move=None, conn=None, block=False, timeout=600) -> dict:
     """One lane pass. A dry run uses the read-only credential, prints one line per email
-    and writes nothing; a real run holds LOCK (non-blocking, a second run is `skipped`)."""
+    and writes nothing; a real run holds LOCK (a second run is `skipped`, or with block=True
+    waits up to `timeout` seconds for it)."""
     if dry_run:
         return _run(gmail, client, True, False, conn)
     with open(LOCK, "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return {"outcome": "skipped", "reason": "another gmail-lane run is in progress", "cost_usd": 0.0}
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if not block:
+                    return {"outcome": "skipped", "reason": "another gmail-lane run is in progress", "cost_usd": 0.0}
+                if time.monotonic() >= deadline:
+                    return {"outcome": "skipped", "reason": "lane lock wait timed out", "cost_usd": 0.0}
+                time.sleep(1)
         return _run(gmail, client, False, _config_auto_move() if auto_move is None else auto_move, conn)
 
 
 def _run(gmail, client, dry_run, auto_move, conn):  # noqa: C901 - the sweep's phases in order; splitting would only thread shared state
-    from automations import brief, db
+    from automations import brief, db, decisions
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     out = {"outcome": "ok", "run_id": uuid.uuid4().hex[:12], "considered": 0, "moved": 0,
            "trashed": 0, "kept": 0, "proposed": 0, "failed": 0, "rejudged": 0, "stale": 0,
@@ -907,6 +1053,7 @@ def _run(gmail, client, dry_run, auto_move, conn):  # noqa: C901 - the sweep's p
         if not dry_run:
             reconcile(conn, gmail)
             out.update(sweep_keeps(gmail, conn, set(inbox), out["run_id"]))
+            out["security_trashed"] = expire_security(conn, gmail)
             from automations import followups
             followups.judge_pending(conn, client)  # retries notes a lost recheck thread never judged
         for k, v in rejudge(conn, gmail, client, dry_run=dry_run, auto_move=auto_move).items():
@@ -949,7 +1096,7 @@ def _run(gmail, client, dry_run, auto_move, conn):  # noqa: C901 - the sweep's p
             if all(p is None for p in preds):  # e.g. a 400 or 404 on every call: red, not a green "ok"
                 out.update(outcome="failed", reason=f"every model call failed (status {st})")
 
-        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        now = decisions.token()  # stamps updated_at (and judged_at through INSERT_SQL)
         names = {v: k for k, v in label_ids.items()}
         for it in items:
             p = it["pred"]
@@ -964,12 +1111,12 @@ def _run(gmail, client, dry_run, auto_move, conn):  # noqa: C901 - the sweep's p
                       f"{p['action']} {p['label'] or ''} ({p['confidence']}) kind={p['kind']} brief={p['brief']}"
                       f" | {p['reason']} | " + (f"would-{verb} ({why})" if verb != "wait" else f"wait ({why})"))
                 continue
-            def insert(verb):
-                return conn.execute(INSERT_SQL, {**{k: it[k] for k in (
+            def insert(verb, p=p):  # p bound now: it is not None here, and the loop rebinds it
+                return conn.execute(INSERT_SQL, {**{k: it[k] for k in (  # noqa: B023  # called within the same iteration
                     "msg_id", "thread_id", "received_at", "sender", "domain", "subject", "unsub_url", "kind")},
-                    "unsub_one_click": int(it["unsub_one_click"]), "summary": p["summary"], "details": p.get("details") or None,
-                    "brief": int(p["brief"]), "action": VERB_ACTION.get(verb, p["action"]), "label": label if verb != "trash" else None,
-                    "confidence": p["confidence"], "reason": reason, "state": "proposed",
+                    "unsub_one_click": int(it["unsub_one_click"]), "summary": p["summary"], "details": p.get("details") or None,  # noqa: B023  # called within the same iteration
+                    "brief": int(p["brief"]), "action": VERB_ACTION.get(verb, p["action"]), "label": label if verb != "trash" else None,  # noqa: B023  # called within the same iteration
+                    "confidence": p["confidence"], "reason": reason, "state": "proposed",  # noqa: B023  # called within the same iteration
                     "run_id": out["run_id"], "cost_usd": round(p["cost_usd"], 6), "updated_at": now}).lastrowid
             iid = insert(verb)
             if verb == "trash" and p.get("brief") and brief.sender_choice(conn, it["domain"]) != "unsub":
@@ -984,7 +1131,7 @@ def _run(gmail, client, dry_run, auto_move, conn):  # noqa: C901 - the sweep's p
             if verb == "wait":
                 out["proposed"] += 1
                 continue
-            if _dispatch(conn, gmail, it, iid, verb, label_ids.get(label), reason, refs=refs):
+            if _dispatch(conn, gmail, it, iid, verb, label_ids.get(label), reason, refs=refs, base=p["reason"]):
                 out[VERB_COUNT[verb]] += 1
             else:
                 out["proposed"] += 1
@@ -996,11 +1143,36 @@ def _run(gmail, client, dry_run, auto_move, conn):  # noqa: C901 - the sweep's p
     finally:
         if not dry_run:
             try:  # a Brief failure never fails the run; unfilled entries retry next run
-                r = brief.fill(conn, client, gmail)
+                mail_conn = None
+                if own:  # the live databases go together; a caller's own conn never reads the live mail copy
+                    try:
+                        from mail import db as mail_db
+                        mail_conn = mail_db.connect()
+                    except Exception as e:
+                        print(f"brief: mail copy unavailable: {e}", file=sys.stderr)
+                try:
+                    r = brief.fill(conn, client, gmail, mail_conn=mail_conn)
+                finally:
+                    if mail_conn is not None:
+                        mail_conn.close()
                 out.update(brief_filled=r["filled"] + r["fallback"], brief_purged=r["purged"])
                 out["cost_usd"] += r["cost_usd"]
             except Exception as e:
                 print(f"brief.fill failed: {e}", file=sys.stderr)
+            try:  # tickets and deadlines in mail filed without /email; a failure never fails the run
+                from automations import mail_calendar
+                r = mail_calendar.run(conn, gmail, client)
+                out["calendar_created"] = r["created"]
+                out["cost_usd"] += r["cost_usd"]
+            except Exception as e:
+                print(f"mail_calendar failed: {e}", file=sys.stderr)
+            try:  # order and shipping mail into Orders (mark 2026-12-09-143921 #1); never fails the run
+                from automations import mail_orders
+                r = mail_orders.run(conn, gmail, client)
+                out.update(orders_created=r["orders_created"], orders_updated=r["orders_updated"])
+                out["cost_usd"] += r["cost_usd"]
+            except Exception as e:
+                print(f"mail_orders failed: {e}", file=sys.stderr)
         out["cost_usd"] = round(out["cost_usd"], 4)
         if not dry_run:
             try:  # new streaks become proposals; a book.db or jsonl failure never fails the run
@@ -1008,8 +1180,8 @@ def _run(gmail, client, dry_run, auto_move, conn):  # noqa: C901 - the sweep's p
                 rules.discover(conn)
             except Exception as e:
                 print(f"rules.discover failed: {e}", file=sys.stderr)
-            counts = {k: out[k] for k in ("considered", "moved", "trashed", "kept", "proposed", "failed", "rejudged", "stale", "kept_filed", "brief_filled", "brief_purged",
-                                          "kept_resurfaced") if k in out}
+            counts = {k: out[k] for k in ("considered", "moved", "trashed", "kept", "proposed", "failed", "rejudged", "stale", "kept_filed", "brief_filled", "brief_purged", "security_trashed",
+                                          "kept_resurfaced", "calendar_created", "orders_created", "orders_updated") if k in out}
             conn.execute("INSERT INTO lane_run VALUES (?, 'gmail-lane', ?, ?, ?, ?, ?)",
                          (out["run_id"], started, datetime.now(timezone.utc).isoformat(timespec="seconds"),
                           out["outcome"], json.dumps(counts), out["cost_usd"]))

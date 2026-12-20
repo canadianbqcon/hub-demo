@@ -5,7 +5,7 @@
    stocks do not. A response that answers a request no longer current (an older debt payment, an
    older stock) is dropped. Assigns into window.FinancesUI; declares nothing else at top level. */
 (() => {
-  const { useState, useEffect, useRef, useLayoutEffect } = React;
+  const { useState, useEffect, useRef, useLayoutEffect, useMemo } = React;
   const U = window.FinancesUI;
   const { moneyC, money0, fmtShortDate, fmtMonth, ordinal, pct, pct0, daysUntil, share, plural, dateRange,
           Payee } = U;
@@ -16,8 +16,6 @@
   // consumes: /finances/api/spending
   // Sister to earnings. YNAB is the ledger, so there is no local store to read ,
   // one fetch carries the whole tab and nothing here refetches on interaction.
-
-  const SCOPE_LABEL = { week: "past week", month: "past month", ytd: "this year" };
 
   // The charges behind one row. Every band, and every category, opens to this.
   function SpendTxns({ txns }) {
@@ -77,41 +75,435 @@
 
   const unit = (v) => <span className="sp-band-unit">{v}</span>;
 
-  function SpendTotals({ d }) {
+  // ── Spending overview top: the Heat strip (hero, week cells, week panel, drawer, chips, Committed) ──
+  // One reply per year: today's reply serves the current year, a past year is fetched from ?year= once and
+  // kept. Replies are keyed by year, so a late answer for a year he stepped away from lands in its own slot
+  // and can never replace the year on screen (stepping 2026, 2025, 2026 ends on 2026 whatever order they return).
+  // The hook is the shared per-year state: Task 6's Where it goes, Upcoming and ledger read the same `model`.
+  const reducedMotion = () => !!(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  const DOW3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const addDays = (s, n) => { const x = new Date(`${s}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const dowOf = (s) => new Date(`${s}T00:00:00Z`).getUTCDay();
+  const weekSpan = (a, b) => a.slice(5, 7) === b.slice(5, 7) ? `${fmtShortDate(a)} – ${Number(b.slice(8))}` : `${fmtShortDate(a)} – ${fmtShortDate(b)}`;
+  const pc = (v) => `${(Math.max(0, Math.min(1, v || 0)) * 100).toFixed(2)}%`;
+  const OTHER_C = "var(--series-4)";
+  const hxOf = (c) => c === OTHER_C ? " fin-h-hx" : "";
+
+  // Returns { cyear, year, setYear, years, firstYear, earn, reply, status, model }.
+  // status: "loading" | "failed" | "ready". model is U.esr.spendModel for the shown year (null until ready).
+  function useSpendYear(d, active) {
+    const [earn, setEarn] = useState(null);
+    const [yr, setYr] = useState(null);
+    const [byYear, setByYear] = useState({});      // past year -> reply | "failed"
+    const cyear = d ? d.today.slice(0, 4) : null;
+    const year = yr || cyear;
+
+    useEffect(() => {
+      if (!active) return;
+      let live = true;
+      fetch("/finances/api/earnings").then(r => r.json()).then(e => { if (live) setEarn(e.earnings || []); })
+        .catch(err => { console.error("[spending] earnings fetch failed", err); if (live) setEarn([]); });
+      return () => { live = false; };
+    }, [active]);
+
+    useEffect(() => {
+      if (!d || !year || year === cyear) return;
+      if (byYear[year] && byYear[year] !== "failed") return;     // kept; a failed year retries when stepped to again
+      fetch(`/finances/api/spending?year=${year}`).then(r => r.ok ? r.json() : Promise.reject(new Error(String(r.status)))).then(r => {
+        if (!r.configured || !Array.isArray(r.transactions)) throw new Error("no data");
+        setByYear(p => Object.assign({}, p, { [year]: r }));
+      }).catch(err => {
+        console.error("[spending] year fetch failed", year, err);
+        setByYear(p => Object.assign({}, p, { [year]: "failed" }));
+      });
+    }, [d, year]);
+
+    // every Earnings year from the book's first year on, newest first: a year before the book has no spending record
+    const bookYear = d?.book_from ? d.book_from.slice(0, 4) : null;
+    const years = useMemo(() => {
+      const ys = earn?.length ? U.esr.earnYears(earn).map(y => y.year).filter(y => !bookYear || y >= bookYear) : [];
+      if (cyear && !ys.includes(cyear)) ys.unshift(cyear);
+      return ys.sort().reverse();
+    }, [earn, cyear, bookYear]);
+    const firstYear = bookYear || years[years.length - 1];
+    const reply = !d ? null : year === cyear ? d : byYear[year];
+    const model = useMemo(() => reply && reply !== "failed" ? U.esr.spendModel(reply, d.today, earn || [], firstYear) : null,
+      [reply, earn, firstYear]);
+    const status = !reply ? "loading" : reply === "failed" ? "failed" : "ready";
+    return { cyear, year, setYear: setYr, years, firstYear, earn, reply, status, model };
+  }
+
+  // A money figure that counts to its new value (300 ms), except under prefers-reduced-motion.
+  function CountUp({ v }) {
+    const [shown, setShown] = useState(v);
+    const prev = useRef(v);
+    useEffect(() => {
+      const from = prev.current; prev.current = v;
+      if (from === v || reducedMotion()) { setShown(v); return; }
+      let raf; const t0 = performance.now();
+      const step = (t) => {
+        const p = Math.min(1, (t - t0) / 300);
+        setShown(p >= 1 ? v : from + (v - from) * (1 - (1 - p) ** 3));
+        if (p < 1) raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+      return () => cancelAnimationFrame(raf);
+    }, [v]);
+    return <b className="hub-num">{moneyC(reducedMotion() ? v : shown)}</b>;
+  }
+
+  const Chev = ({ d }) => <svg className="fin-h-g" viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
+
+  function WeekPanel({ m, w, j, onGo }) {
+    const keys = [...m.top4, "other"], colorOf = m.colorOf;
+    const scale = Math.max(w.pay, w.spent, 1), lf = w.pay - w.spent;
+    const ranked = m.weeks.filter(x => x.spent > 0).map(x => x.spent).sort((a, b) => b - a);
+    const rank = ranked.indexOf(w.spent) + 1, pays = new Set(w.tx.map(t => t.payee)).size;
+    const meta = !w.tx.length ? "No charges this week"
+      : `${plural(w.tx.length, "charge")} · ${plural(pays, "payee")}${rank ? ` · ${ordinal(rank)} biggest of ${ranked.length} weeks` : ""}`;
+    let at = 0;
     return (
-      <section className="totals" id="spend-totals">
-        {[["week", "past week"], ["month", "past month"], ["ytd", "year to date"]].map(([scope, title]) => {
-          const s = d ? d.scopes[scope] : null;
-          let figs = null;
-          if (s) {
-            // Spent is the headline because this is the spending tab, but it is useless
-            // alone, the earned/left pair underneath is the whole reason the tab is a
-            // sister to earnings rather than a standalone ledger view.
-            const negative = s.net < 0;
-            // A window with neither side in it yet is empty, not balanced. Printing a
-            // green "left $0.00" on the 1st of a month reads as a month going well.
-            const empty = !s.spent && !s.earned;
-            figs = (
-              <React.Fragment>
-                <span className="net">{moneyC(s.spent)}</span>
-                {empty
-                  ? <span className="sub sp-excl">nothing recorded yet</span>
-                  : <React.Fragment>
-                      <span className="sub">{`earned ${moneyC(s.earned)}`}</span>
-                      <span className={`sub ${negative ? "sp-under" : "sp-net"}`}>
-                        {`${negative ? "over by " : "left "}${moneyC(Math.abs(s.net))}`}</span>
-                    </React.Fragment>}
-                {s.excluded ? <span className="sub sp-excl">{`+ ${moneyC(s.excluded)} not spending`}</span> : null}
-                {s.card_payments ? <span className="sub sp-excl">{`card payments not counted: ${moneyC(s.card_payments)}`}</span> : null}
-              </React.Fragment>
-            );
-          }
+      <div className="fin-sp-wbig" id="spend-inspector" aria-live="polite">
+        <div className="fin-h-ih">
+          <button type="button" className="hub-btn fin-h-step" aria-label="Earlier week" disabled={j === 0} onClick={() => onGo(j - 1)}><Chev d="M15 5l-7 7 7 7" /></button>
+          <span className="fin-h-when">{weekSpan(w.start, w.end)}</span>
+          <button type="button" className="hub-btn fin-h-step" aria-label="Later week" disabled={j === m.weeks.length - 1} onClick={() => onGo(j + 1)}><Chev d="M9 5l7 7-7 7" /></button>
+        </div>
+        <p className="fin-h-big"><CountUp v={w.spent} /> <span>spent</span></p>
+        <p className="fin-h-meta">{meta}</p>
+        <div className="fin-h-wf">
+          {keys.map(k => {
+            const v = w.by[k] || 0, c = colorOf(k), x = at / scale; at += v;
+            return (
+              <div className={`fin-h-r${v ? "" : " is-zero"}`} key={k}>
+                <span className="fin-h-rl">{k}</span>
+                <span className="fin-h-rt"><span className="fin-h-rb" style={{ "--x": pc(x), "--w": pc(v / scale) }}>
+                  <i className={`fin-h-sg${hxOf(c)}`} style={{ "--c": c, flexGrow: 1 }} /></span></span>
+                <b className="hub-num">{v ? moneyC(v) : "none"}</b>
+              </div>);
+          })}
+          <div className="fin-h-r is-wh">
+            <span className="fin-h-rl">pay</span>
+            <span className="fin-h-rt"><span className="fin-h-rb" style={{ "--x": "0%", "--w": pc(w.pay / scale) }}>
+              <i className="fin-h-sg" style={{ "--c": "var(--good)", flexGrow: 1 }} /></span></span>
+            <b className="hub-num">{w.pay ? moneyC(w.pay) : "none"}</b>
+          </div>
+          <div className="fin-h-r is-net" title="that week's take-home minus what went out">
+            <span className="fin-h-rl">{lf < 0 ? "over" : "left"}</span>
+            <span className="fin-h-rt"><span className="fin-h-rb" style={{ "--x": pc(Math.min(w.pay, w.spent) / scale), "--w": pc(Math.abs(lf) / scale) }}>
+              <i className="fin-h-sg" style={{ "--c": lf < 0 ? "var(--alert)" : "var(--good)", flexGrow: 1 }} /></span></span>
+            <b className={`hub-num ${lf < 0 ? "fin-sp-neg" : "fin-sp-pos"}`}>{moneyC(Math.abs(lf))}</b>
+          </div>
+        </div>
+        {w.pay ? null : <p className="fin-h-gross">no pay this week</p>}
+      </div>
+    );
+  }
+
+  function WeekDrawer({ m, w }) {
+    const byDay = [0, 0, 0, 0, 0, 0, 0], max = Math.max(...w.tx.map(t => t.amount), 1);
+    for (const t of w.tx) byDay[(dowOf(t.date) + 6) % 7] += t.amount;
+    const dmax = Math.max(...byDay, 1);
+    const rows = [...w.tx].sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
+    return (
+      <div className="fin-h-o-dr" id="spend-drawer" aria-live="polite">
+        <div className="fin-h-o-hd">
+          <p className="fin-h-o-t">{`${w.tx.length ? plural(w.tx.length, "charge") : "No charges"}, ${weekSpan(w.start, w.end)}`}</p>
+          <p className="fin-h-o-s" title="banks post weekend charges on Monday">by posting date · Mon to Sun</p>
+        </div>
+        <div className="fin-sp-days">{byDay.map((v, i) => (
+          <div className={`fin-sp-day${v ? "" : " is-zero"}`} key={i}>
+            <span>{DOW3[(i + 1) % 7]}<small>{Number(addDays(w.start, i).slice(8))}</small></span>
+            <i className="fin-sp-dbar"><i style={{ "--p": pc(v / dmax) }} /></i>
+            <b className="hub-num">{v ? moneyC(v) : "none"}</b>
+          </div>))}</div>
+        {rows.length ? <div className="fin-sp-crs">{rows.map((t, i) => {
+          const c = m.colorOf(t.g);
           return (
-            <div className="total-card" data-scope={scope} key={scope}>
-              <h3>{title}</h3>
-              <div className="figs">{figs}</div>
-            </div>
-          );
+            <div className="fin-sp-cr" style={{ "--i": i }} key={i}>
+              <span className="fin-sp-cd">{`${DOW3[dowOf(t.date)]} ${Number(t.date.slice(8))}`}</span>
+              <span className="fin-sp-cp"><Payee name={t.payee} /></span>
+              <span className="fin-sp-cc"><i className={`fin-h-dot${hxOf(c)}`} style={{ "--c": c }} />{t.category || "Uncategorized"}</span>
+              <span className="fin-sp-ca"><i style={{ "--p": pc(t.amount / max), "--c": c }} /></span>
+              <b className="hub-num">{moneyC(t.amount)}</b>
+            </div>);
+        })}</div> : null}
+      </div>
+    );
+  }
+
+  // sy: the useSpendYear() result. d: today's reply (committed and movers are current-year only).
+  function SpendTop({ d, sy, children }) {
+    const { year, cyear, years, status, model: m, reply } = sy;
+    const [pick, setPick] = useState(null);                // { year, j }
+    const [enter, setEnter] = useState(true);              // the entrance plays once, on first draw
+    const focusJ = useRef(null);
+    useEffect(() => { const t = setTimeout(() => setEnter(false), 1600); return () => clearTimeout(t); }, []);
+    useEffect(() => {
+      if (focusJ.current == null) return;
+      const el = document.querySelector(`#spend-weeks [data-i="${focusJ.current}"]`);
+      focusJ.current = null;
+      if (el) el.focus();
+    }, [pick]);
+
+    const isCur = year === cyear;
+    let body;
+    if (status !== "ready") {
+      body = <section className="hub-th3p-surface hub-th3p-hero fin-h-hero fin-sp-hero" id="spend-hero">
+        {status === "failed" ? <p className="fin-sp-err" title="step to another year and back to retry">{`${year} could not load`}</p> : <p className="figs-loading">loading...</p>}</section>;
+    } else {
+      const W = m.weeks, n = W.length, max = Math.max(...W.map(w => w.spent), 1);
+      let def = n - 1;
+      // an empty week (the current one, early) opens the latest week with charges instead
+      if (W[def].spent <= 0) { const k = W.map(w => w.spent > 0).lastIndexOf(true); if (k >= 0) def = k; }
+      const j = Math.max(0, Math.min(n - 1, pick && pick.year === year ? pick.j : def)), w = W[j];
+      const go = (k) => { if (k >= 0 && k < n) setPick({ year, j: k }); };
+      const ax = [];
+      for (let mo = 0; mo < 12; mo++) {
+        const at = W.findIndex(x => Number(x.end.slice(5, 7)) === mo + 1);
+        if (at >= 0) ax.push(<span className="fin-h-wk-m" key={mo} style={{ gridColumn: `${at + 1} / span 4` }}>{U.MONTH_ABBR[mo]}</span>);
+      }
+      const onKey = (e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        const k = j + (e.key === "ArrowLeft" ? -1 : 1);
+        if (k < 0 || k >= n) return;
+        e.preventDefault(); focusJ.current = k; go(k);
+      };
+      const movers = isCur && d.trend ? (d.trend.movers || []).slice(0, 3) : [];
+      const closedMo = d.trend?.latest_closed ? U.MONTH_ABBR[Number(d.trend.latest_closed.slice(5, 7)) - 1] : "";
+      const toUpcoming = (e) => { const el = document.getElementById("spend-upcoming"); if (el) { e.preventDefault(); el.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" }); } };
+      body = (
+        <section className={`hub-th3p-surface hub-th3p-hero fin-h-hero fin-sp-hero${enter ? " is-enter" : ""}`} id="spend-hero">
+          <div className="fin-h-top">
+            <p className="fin-h-y"><CountUp v={m.spent} /> <span>{`spent in ${year} · `}<span className="hub-num">{m.tx.length}</span>{" charges · "}
+              <span className={m.left < 0 ? "fin-sp-neg" : "fin-sp-pos"}>{`${moneyC(Math.abs(m.left))} ${m.left < 0 ? "over" : "left"}`}</span>{` of ${moneyC(m.earned)} earned`}</span></p>
+            {isCur ? (
+              // biome-ignore lint/a11y/useValidAnchor: a real in-page link (href="#spend-upcoming"); onClick only smooths the jump
+              <a className="fin-sp-commit is-slim" id="spend-committed" href="#spend-upcoming" onClick={toUpcoming}>
+              <span>committed</span><b className="hub-num">{moneyC(d.committed_monthly)}</b>
+              <small>{`/mo · ${moneyC(d.subscriptions.monthly)} subscriptions + ${moneyC(d.recurring.monthly)} recurring`}</small></a>
+            ) : null}
+          </div>
+          <div className="fin-sp-heat hub-heat" id="spend-weeks" style={{ "--n": n }} role="group" aria-label={`${year} spending weeks, darker is more`} onKeyDown={onKey}>
+            {W.map((x, i) => (
+              <button type="button" className={`fin-sp-cell hub-heat-cell${i === j ? " is-sel" : ""}`} key={x.start} data-start={x.start} data-end={x.end} data-i={i}
+                      style={{ "--i": i, "--a": (0.08 + 0.92 * x.spent / max).toFixed(3) }} aria-pressed={i === j} tabIndex={i === j ? 0 : -1}
+                      aria-label={`${weekSpan(x.start, x.end)}, ${moneyC(x.spent)} spent`} title={`${weekSpan(x.start, x.end)} · ${moneyC(x.spent)}`}
+                      onClick={() => go(i)} />))}
+          </div>
+          <div className="fin-h-wk-x" style={{ "--n": n }}>{ax}</div>
+          <div className="fin-sp-heatk hub-heat-key"><span>less</span><i /><span>more spent</span></div>
+          <div className="fin-sp-wide">
+            <WeekPanel m={m} w={w} j={j} onGo={go} />
+            <WeekDrawer m={m} w={w} />
+          </div>
+          <div className="fin-sp-reads">
+            {movers.length ? <ul className="fin-sp-movers" id="spend-movers" aria-label={`${closedMo} against your usual month`}>{movers.map((v, i) => (
+              <li key={i} title={`${closedMo} against your usual month: ${moneyC(v.now)} vs ${moneyC(v.baseline)}`}>
+                <span>{v.group}</span>
+                <span className={`hub-delta ${v.delta > 0 ? "is-alert" : "is-good"}`}>{`${v.delta > 0 ? "+" : "−"}${moneyC(Math.abs(v.delta))} vs usual`}</span></li>))}</ul> : null}
+            <dl className="fin-sp-rd">
+              <div id="spend-fees" title="categories Fees & Interest and Sapphire Pref. Fee"><dt>Interest and fees</dt>
+                <dd className="hub-num">{`${moneyC(m.fees.total)} · ${plural(m.fees.n, "charge")}`}</dd></div>
+              {m.uncategorized > 0.004 ? <div><dt>Uncategorized</dt>
+                <dd className="hub-num"><a id="spend-unc" href="#transactions">{`${moneyC(m.uncategorized)} to sort · ${m.spent ? Math.round(m.uncategorized / m.spent * 100) : 0}%`}</a></dd></div> : null}
+            </dl>
+          </div>
+        </section>);
+    }
+    return (
+      <div className="fin-sp" id="spend-top">
+        <div className="fin-sp-title">
+          <div id="spend-year" style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+            <U.YearStepper years={years} year={year} all={false} onStep={sy.setYear} partialFrom={status === "ready" ? m.partialFrom : null}
+                           tip="the book's first charge in that year" />
+          </div>
+          <span className="fin-sp-note">{reply && reply !== "failed" ? `from your bank book · since ${fmtShortDate(reply.since)}` : ""}</span>
+        </div>
+        {body}
+        {status === "ready" ? children : null}
+      </div>
+    );
+  }
+
+  // ── Where it goes: every payee (or category) of the shown year, ranked, with what it costs in hours of work ──
+  function HoursTag({ v, rate }) {
+    const t = U.esr.hoursTag(v, rate);
+    const tip = t ? `at ${moneyC(rate)}/h, what you took home per hour at your current job over the last 8 weeks` : "no hours in the last 8 weeks";
+    return <span className={`fin-sp-hr hub-num${t ? "" : " none"}`} role="img" title={tip} aria-label={`${t || "--"}, ${tip}`}>{t || "--"}</span>;
+  }
+
+  function SpendWhere({ m, year, rate }) {
+    const [mode, setMode] = useState("payee");
+    const [all, setAll] = useState(false);
+    const [fade, setFade] = useState(false);
+    useEffect(() => { if (!fade) return; const t = setTimeout(() => setFade(false), 900); return () => clearTimeout(t); }, [fade]);
+    const pick = (k) => { if (k === mode) return; setMode(k); if (!reducedMotion()) setFade(true); };
+    const isP = mode === "payee", list = isP ? m.payees : m.cats, N = 10;
+    const shown = all ? list : list.slice(0, N), max = list[0] ? list[0].total : 1;
+    const keys = [...m.top4, "other"];
+    const kv = (k) => m.groups.filter(g => (m.top4.includes(g.name) ? g.name : "other") === k).reduce((a, g) => a + g.total, 0);
+    const kc = m.colorOf;
+    return (
+      <section className="hub-th3p-surface fin-sp-sec" id="spend-where">
+        <div className="fin-sp-sh">
+          <h3>Where it goes</h3>
+          <div className="hub-tabs hub-tabs--segmented" role="group" aria-label="where it goes by">
+            <button type="button" className={`hub-tab${isP ? " active" : ""}`} aria-pressed={isP} onClick={() => pick("payee")}>payees</button>
+            <button type="button" className={`hub-tab${isP ? "" : " active"}`} aria-pressed={!isP} onClick={() => pick("cat")}>categories</button>
+          </div>
+        </div>
+        <div className="fin-sp-share hub-share" role="group" aria-label={`${year} by group`}>{keys.filter(k => kv(k) > 0).map(k => (
+          <i className={hxOf(kc(k)).trim() || undefined} key={k} style={{ "--c": kc(k), flexGrow: kv(k).toFixed(2) }} title={`${k} ${moneyC(kv(k))}`}>
+            <span>{`${k} ${m.spent ? Math.round(kv(k) / m.spent * 100) : 0}%`}</span></i>))}</div>
+        <div className={`fin-sp-rk hub-rank${fade ? " fin-sp-fade" : ""}`} key={mode}>
+          <div className="fin-sp-rkh hub-rank-head"><span></span><span>{isP ? "payee" : "category"}</span><span></span><span>charges</span>
+            <span>{isP ? "per charge" : "share"}</span><span>a month</span><span>work</span><span>total</span></div>
+          {shown.map((r, j) => (
+            <div className="fin-sp-rr hub-rank-row hub-stagger-item" style={{ "--i": j }} key={r.name}>
+              <span className="fin-sp-rn hub-rank-n">{j + 1}</span>
+              <span className="fin-sp-rl hub-rank-label"><b>{isP ? <Payee name={r.name} /> : r.name}</b>
+                <small><i className={`fin-h-dot${hxOf(r.color)}`} style={{ "--c": r.color }} />{isP ? r.category : r.group}</small></span>
+              <HubCharts.BarTrack className="fin-sp-track" barClass={hxOf(r.color).trim() || undefined} color={hxOf(r.color) ? undefined : r.color} value={r.total} max={max} />
+              <span className="hub-num" data-l="charges">{r.n}</span>
+              <span className="hub-num" data-l={isP ? "per charge" : "share"}>{isP ? moneyC(r.avg) : `${Math.round(r.share * 1000) / 10}%`}</span>
+              <span className="hub-num" data-l="a month" title={`${moneyC(r.total)} over ${plural(r.months, "month")} with a charge`}>{moneyC(r.perMonth)}</span>
+              <HoursTag v={r.perMonth} rate={rate} />
+              <b className="hub-num">{moneyC(r.total)}</b>
+            </div>))}
+        </div>
+        {list.length > N ? <button type="button" className="hub-btn fin-sp-more" onClick={() => setAll(!all)}>
+          {all ? `show the top ${N}` : `show all ${list.length} ${isP ? "payees" : "categories"}`}</button> : null}
+      </section>
+    );
+  }
+
+  // ── Upcoming: five Monday-first weeks from this week, each live plan on its next-charge day ──
+  function SpendUpcoming({ d, rate }) {
+    const up = useMemo(() => U.esr.upcoming(d, d.today), [d]);
+    const days = up.weeks5.flatMap(w => w.days);
+    const nSubs = d.subscriptions.lines.filter(l => l.live).length;
+    const rec = d.recurring.rows;
+    return (
+      <section className="hub-th3p-surface fin-sp-sec" id="spend-upcoming">
+        <div className="fin-sp-sh">
+          <h3>Upcoming</h3>
+          <span className="fin-sp-note">{`${plural(nSubs, "subscription")} · ${plural(up.paced.length, "recurring payee")}`}</span>
+        </div>
+        <div className="fin-sp-cal">
+          <div className="fin-sp-cal-h">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(x => <span key={x}>{x}</span>)}</div>
+          {days.map((x, k) => (
+            <div className={`fin-sp-cal-d${x.date === d.today ? " is-today" : ""}${x.date < d.today ? " is-past" : ""}`} key={x.date}>
+              <span>{x.date.endsWith("-01") || k === 0 ? fmtShortDate(x.date) : Number(x.date.slice(8))}</span>
+              {x.subs.map(s => <b className={s.overdue ? "is-late" : undefined} key={s.name} title={s.overdue ? `overdue since ${fmtShortDate(s.next)}` : undefined}>
+                {s.name}<small>{moneyC(s.charge)}</small></b>)}
+            </div>))}
+        </div>
+        {up.later.length ? <React.Fragment>
+          <p className="fin-sp-uh">later</p>
+          <div className="fin-sp-ups">{up.later.map(s => (
+            <div className="fin-sp-ur is-und" key={s.name}>
+              <span className="fin-sp-ul"><b>{s.name}</b><small>{`${s.cadence} · ${fmtShortDate(s.next)}, in ${plural(s.days, "day")}`}</small></span>
+              <b className="hub-num">{moneyC(s.charge)}</b>
+            </div>))}</div>
+        </React.Fragment> : null}
+        <p className="fin-sp-uh">recurring, paced not dated</p>
+        <div className="fin-sp-ups">{up.paced.map((r, i) => (
+          <div className="fin-sp-ur is-und is-undated" key={r.name}>
+            <span className="fin-sp-ul"><b>{r.name}</b><small>{rec[i] ? `${r.category} · ${plural(rec[i].count, "charge")} over ${plural(rec[i].months, "month")}` : r.category}</small></span>
+            <span className="fin-sp-pace"><HoursTag v={r.monthly} rate={rate} /></span>
+            <b className="hub-num">{moneyC(r.monthly)}<small>/mo</small></b>
+          </div>))}</div>
+      </section>
+    );
+  }
+
+  // ── Ledger: month > group > payee > charges for the shown year, the Spending twin of the Earnings bands ──
+  const hxe = (c) => c === OTHER_C ? " fin-eh-hx" : "";
+  const rowKeys = (go) => (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
+  const toggled = (set, k) => { const n = new Set(set); n.has(k) ? n.delete(k) : n.add(k); return n; };
+  const ECaret = ({ o }) => <span className={`fin-eh-caret hub-band-caret${o ? " o is-open" : ""}`}><Chev d="M9 5l7 7-7 7" /></span>;
+
+  function SpendLedger({ sy }) {
+    const { reply, model: m, year } = sy;
+    const [openM, setOpenM] = useState({});               // year -> Set of month keys the user has set
+    const [openG, setOpenG] = useState(() => new Set());   // "month|group"
+    const [openP, setOpenP] = useState(() => new Set());   // "month|group|payee"
+    const months = useMemo(() => {
+      if (!m || !reply) return [];
+      const ex = new Set(reply.not_spend || []);
+      return [...reply.months].filter(x => x.month.startsWith(year)).sort((a, b) => b.month.localeCompare(a.month)).map(x => {
+        const gs = {};
+        for (const t of m.tx) {
+          if (t.date.slice(0, 7) !== x.month) continue;
+          const g = gs[t.g] || (gs[t.g] = { name: t.g, color: m.colorOf(t.g), total: 0, n: 0, pay: {} });
+          g.total += t.amount; g.n++;
+          (g.pay[t.payee] || (g.pay[t.payee] = { name: t.payee, total: 0, tx: [] })).tx.push(t);
+          g.pay[t.payee].total += t.amount;
+        }
+        const groups = Object.values(gs).sort((a, b) => b.total - a.total)
+          .map(g => Object.assign(g, { pay: Object.values(g.pay).sort((a, b) => b.total - a.total) }));
+        const out = reply.transactions.filter(t => t.date.slice(0, 7) === x.month && ex.has(t.category));
+        return { k: x.month, spend: x.spend, earned: x.earnings, net: x.net, complete: x.complete,
+          kept: x.earnings > 0 ? x.net / x.earnings : null, groups, out };
+      });
+    }, [reply, m, year]);
+
+    if (!m) return null;
+    const open = openM[year] || new Set(months[0] ? [months[0].k] : []);
+    const flip = (k) => setOpenM(p => Object.assign({}, p, { [year]: toggled(open, k) }));
+    const best = Math.max(...months.map(x => x.spend), 1), left = m.left;
+    return (
+      <section className="periods fin-eh fin-eh-spend" id="spend-ledger">
+        <div className="fin-eh-yband">
+          <div className="fin-eh-ybig"><b>{moneyC(m.spent)}</b><span>{`spent in ${year} · earned ${moneyC(m.earned)}`}</span></div>
+          <div className="fin-eh-ystats"><span className={`fin-eh-left hub-delta ${left < 0 ? "neg is-alert" : "pos is-good"}`}>{left < 0 ? `over ${moneyC(-left)}` : `left ${moneyC(left)}`}</span></div>
+        </div>
+        {months.length ? null : <p className="fin-eh-note">no months in range</p>}
+        {months.map(x => {
+          const o = open.has(x.k), gmax = x.groups[0] ? x.groups[0].total : 1;
+          return (
+            <div className={`fin-eh-band hub-band${o ? " o is-open" : ""}`} key={x.k}>
+              <div className="fin-eh-brow hub-band-row sp" data-month={x.k} role="button" tabIndex={0} aria-expanded={o}
+                   onClick={() => flip(x.k)} onKeyDown={rowKeys(() => flip(x.k))}>
+                <ECaret o={o} /><span className="fin-eh-lab" title={x.complete ? undefined : "month not finished"}>{U.MONTH_FULL[Number(x.k.slice(5)) - 1]}</span>
+                <HubCharts.BarTrack className="fin-eh-track" tone="warn" value={x.spend} max={best} />
+                <span className="fin-eh-n" data-l="earned">{moneyC(x.earned)}</span>
+                <span className="fin-eh-n fin-eh-net" data-l="spent">{moneyC(x.spend)}</span>
+                <span className={`fin-eh-n ${x.net < 0 ? "neg" : "pos"}`} data-l={x.net < 0 ? "over" : "left"}>{moneyC(Math.abs(x.net))}</span>
+                {x.kept == null ? null : <span className={`fin-eh-kept hub-delta ${x.net < 0 ? "neg is-alert" : "pos is-good"}`}>{x.net < 0 ? "over" : `${Math.round(x.kept * 100)}% kept`}</span>}
+              </div>
+              {o ? <div className="fin-eh-bbody hub-band-body">
+                {x.groups.map(g => {
+                  const gk = `${x.k}|${g.name}`, go = openG.has(gk);
+                  return (
+                    <React.Fragment key={gk}>
+                      <div className="fin-eh-prow sp" role="button" tabIndex={0} aria-expanded={go}
+                           onClick={() => setOpenG(toggled(openG, gk))} onKeyDown={rowKeys(() => setOpenG(toggled(openG, gk)))}>
+                        <ECaret o={go} />
+                        <span className="fin-eh-src"><i className={`fin-eh-sw${hxe(g.color)}`} style={{ "--c": g.color }} />{g.name}</span>
+                        <HubCharts.BarTrack className="fin-eh-track" barClass={hxe(g.color).trim() || undefined} color={hxe(g.color) ? undefined : g.color} value={g.total} max={gmax} />
+                        <span className="dim">{plural(g.n, "charge")}</span>
+                        <span className="fin-eh-n fin-eh-net" data-l="spent">{moneyC(g.total)}</span>
+                      </div>
+                      {go ? <div className="fin-eh-pays">{g.pay.map(p => {
+                        const pk = `${gk}|${p.name}`, po = openP.has(pk);
+                        return (
+                          <React.Fragment key={pk}>
+                            <div className="fin-eh-pay" role="button" tabIndex={0} aria-expanded={po}
+                                 onClick={() => setOpenP(toggled(openP, pk))} onKeyDown={rowKeys(() => setOpenP(toggled(openP, pk)))}>
+                              <ECaret o={po} /><span className="fin-eh-lab"><Payee name={p.name} /></span>
+                              <span className="dim">{plural(p.tx.length, "charge")}</span><b>{moneyC(p.total)}</b>
+                            </div>
+                            {po ? <ul className="fin-eh-list fin-eh-charges">{[...p.tx].sort((a, b) => a.date.localeCompare(b.date)).map((t, i) => (
+                              <li key={i}><span>{fmtShortDate(t.date)}</span><span className="dim">{t.category || "Uncategorized"}</span><b>{moneyC(t.amount)}</b></li>))}</ul> : null}
+                          </React.Fragment>);
+                      })}</div> : null}
+                    </React.Fragment>);
+                })}
+                {x.out.length ? <div className="fin-eh-out">{`not spending: ${plural(x.out.length, "row")}, ${moneyC(x.out.reduce((a, t) => a + t.amount, 0))} (${[...new Set(x.out.map(t => t.category))].join(", ")})`}</div> : null}
+              </div> : null}
+            </div>);
         })}
       </section>
     );
@@ -152,11 +544,12 @@
     );
   }
 
-  function SpendingPanel({ active }) {
+  // sub (the shell's sub-tab row): overview, subs, recurring or episodes; each band is its own sub-tab.
+  function SpendingPanel({ active, sub }) {
     const [d, setD] = useState(null);
     const [err, setErr] = useState(null);
-    const [scope, setScope] = useState("month");
     const started = useRef(false);
+    const sy = useSpendYear(d, active);
 
     useEffect(() => {
       if (!active || started.current) return;
@@ -177,30 +570,28 @@
       });
     }, [active]);
 
-    const cats = d ? (d.by_category[scope] || []) : null;
+    const rate = useMemo(() => d && sy.earn ? U.esr.hoursRate(sy.earn, d.today) : null, [d, sy.earn]);
+    const ov = !sub || sub === "overview";
     return (
       <div className="spending-main fin-panel" role="tabpanel" id="panel-spending" aria-labelledby="tab-spending" tabIndex={0} hidden={!active}>
 
         <div className="hub-error" id="spend-error" aria-live="polite" hidden={!err}>{err}</div>
 
-        {/* ─── TOTALS STRIP: mirrors earnings, but each card carries the pair: out, in, left ─── */}
-        <SpendTotals d={d} />
-
-        {/* ─── COMMITTED: what a month costs before he decides anything ─── */}
-        <section className="sp-committed" id="spend-committed" hidden={!d}>{d ? <React.Fragment>
-          <h3>committed</h3>
-          <div className="sp-committed-fig">{moneyC(d.committed_monthly)}<span>/mo</span></div>
-          <p className="sp-committed-note">{`what a month costs before any decision: ` +
-            `${moneyC(d.subscriptions.monthly)} of subscriptions + ` +
-            `${moneyC(d.recurring.monthly)} of recurring charges across ` +
-            `${plural(d.recurring.rows.length, "payee")}.`}</p>
-        </React.Fragment> : null}</section>
+        <div className="fin-sub" hidden={!ov}>
+        {/* ─── HEAT STRIP: hero, weeks, the picked week, chips, Committed; one reply per year ─── */}
+        {d ? <SpendTop d={d} sy={sy}>
+          {sy.model ? <SpendWhere m={sy.model} year={sy.year} rate={rate} /> : null}
+          {sy.model && sy.year === sy.cyear ? <SpendUpcoming d={d} rate={rate} /> : null}
+        </SpendTop> : null}
+        {d ? <SpendLedger sy={sy} /> : null}
+        </div>
 
         {/* ─── THE THREE BANDS: descending order of how little say he has ───
             Each row opens to the charges behind it: no figure on this page is one
             he has to take on faith. */}
+        <div className="fin-sub" hidden={sub !== "subs"}>
         <Band id="spend-subs" title="subscriptions"
-              note={<React.Fragment>the YNAB <em>Subscriptions</em> group, priced at the most recent charge of each</React.Fragment>}
+              note="YNAB Subscriptions · last charge"
               fig={d ? <React.Fragment>{moneyC(d.subscriptions.monthly)}{unit("/mo")}</React.Fragment> : null}
               empty={d ? `nothing in the ${d.floor_group} group yet` : ""}
               rows={d ? d.subscriptions.lines.map(r => ({
@@ -217,9 +608,11 @@
                      `${plural(r.count, "charge")} · ${moneyC(r.total)} so far · last ${fmtShortDate(r.last)}`,
                 txns: r.txns,
               })) : null} />
+        </div>
 
+        <div className="fin-sub" hidden={sub !== "recurring"}>
         <Band id="spend-recurring" title="recurring"
-              note="a payee seen in three or more months that is still charging; no single charge is a decision, the total is"
+              note="3+ months · still charging"
               fig={d ? <React.Fragment>{moneyC(d.recurring.monthly)}{unit("/mo")}</React.Fragment> : null}
               empty="no payee has charged in three separate months yet"
               groupUnit="/mo"
@@ -232,10 +625,12 @@
                      (r.categories.length > 1 ? ` · also ${r.categories.filter(c => c !== r.category).join(", ")}` : ""),
                 txns: r.txns,
               })) : null} />
+        </div>
 
-        <Band id="spend-episodes" title="episodes" note="the one-off decisions, grouped by payee"
+        <div className="fin-sub" hidden={sub !== "episodes"}>
+        <Band id="spend-episodes" title="episodes" note="one-offs · by payee"
               fig={d ? <React.Fragment>{moneyC(d.episodes.total)}
-                {d.episodes.share != null ? unit(` · ${share(d.episodes.share)} of everything chosen`) : null}</React.Fragment> : null}
+                {d.episodes.share != null ? <span className="sp-band-unit sp-band-share"><span className="sp-sep"> · </span>{share(d.episodes.share)} of everything chosen</span> : null}</React.Fragment> : null}
               empty="no single decision big enough to name yet"
               rows={d ? d.episodes.rows.map(r => ({
                 name: r.name,
@@ -250,94 +645,13 @@
               // The tail is a number, not a list: 200-odd payees below the threshold say
               // nothing individually and everything in aggregate.
               rest={d?.rest.payees ? `plus ${moneyC(d.rest.total)} spread across ${plural(d.rest.payees, "smaller payee")}` : ""} />
+        </div>
+
+        <div className="fin-sub" hidden={!ov}>
 
         {/* ─── TREND: group by month, plus what moved against his own baseline ─── */}
         <SpendTrend d={d} />
-
-        {/* ─── BY CATEGORY: this month, biggest first ─── */}
-        <section className="by-source" id="by-category">
-          <div className="cat-head">
-            <h3>by category</h3>
-            {/* Every window is already in the payload, so switching is a re-render, not a fetch. */}
-            <div className="seg" role="group" aria-label="category window">
-              {["week", "month", "ytd"].map(s => (
-                <button type="button" id={`cat-${s}`} className={s === scope ? "on" : undefined}
-                        aria-pressed={s === scope} key={s} onClick={() => setScope(s)}>{s}</button>))}
-            </div>
-          </div>
-          <div className="sp-rows">{!cats ? null : !cats.length
-            ? <p className="by-source-empty">{`nothing spent ${SCOPE_LABEL[scope]} yet`}</p>
-            : cats.map((c, i) => <SpendRow key={scope + i} r={{
-              name: c.category,
-              tag: c.excluded ? catTag("not spending") : null,
-              dim: c.excluded,
-              fig: moneyC(c.amount),
-              sub: (c.share != null ? `${share(c.share)} · ` : "") +
-                   `${plural(c.count, "charge")}${c.group ? ` · ${c.group}` : ""}`,
-              txns: c.txns,
-            }} />)}</div>
-        </section>
-
-        {/* ─── MONTH BY MONTH: the sister view: earned against spent, and what was left ─── */}
-        <section className="periods">
-          <div className="periods-head">
-            <h3>month by month</h3>
-          </div>
-          <table id="spend-months-table">
-            <thead><tr>
-              <th>month</th>
-              <th>earned</th>
-              <th>spent</th>
-              <th>left</th>
-              <th>kept</th>
-            </tr></thead>
-            <tbody>{!d ? null : !d.months.length
-              ? <tr><td colSpan="5" className="table-empty">no months in range</td></tr>
-              : d.months.map(m => {
-                // A month still running has spent less simply because it is not over. Saying
-                // so beats letting the current month read as a good one every time it starts.
-                const partial = !m.complete;
-                const kept = m.earnings ? m.net / m.earnings : null;
-                return (
-                  <tr className={partial ? "sp-partial" : undefined} key={m.month}>
-                    <td>{fmtMonth(m.month)}{partial ? catTag("in progress") : null}</td>
-                    <td>{moneyC(m.earnings)}</td>
-                    <td>{moneyC(m.spend)}</td>
-                    <td className={m.net < 0 ? "sp-under" : "sp-net"}>{moneyC(m.net)}</td>
-                    <td>{kept == null ? "--" : share(kept)}</td>
-                  </tr>);
-              })}</tbody>
-          </table>
-        </section>
-
-        {/* ─── TRANSACTIONS: collapsed by design: 62% of the rows are 9% of the
-            money, so the ledger is the last resort, not the view. ─── */}
-        <section className="periods">
-          <details id="spend-txns">
-            <summary>
-              <span className="pw-caret"></span>
-              <span>transactions</span>
-              <span className="pay-note" id="spend-window">{d ? `since ${fmtShortDate(d.since)}, from YNAB · ${d.transactions.length} rows` : ""}</span>
-            </summary>
-            <table id="spend-txn-table">
-              <thead><tr>
-                <th>date</th>
-                <th>payee</th>
-                <th>category</th>
-                <th>amount</th>
-              </tr></thead>
-              <tbody>{!d ? null : !d.transactions.length
-                ? <tr><td colSpan="4" className="table-empty">no outflows in range</td></tr>
-                : d.transactions.map((t, i) => (
-                  <tr className={d.not_spend.includes(t.category) ? "sp-excluded-row" : undefined} key={i}>
-                    <td>{fmtShortDate(t.date)}</td>
-                    <td><Payee name={t.payee} /></td>
-                    <td>{t.category || "(uncategorized)"}</td>
-                    <td>{moneyC(t.amount)}</td>
-                  </tr>))}</tbody>
-            </table>
-          </details>
-        </section>
+        </div>
 
       </div>
     );
@@ -420,9 +734,13 @@
     let tip = null;
     if (d && !empty) {
       const W = Math.max(320, cw || 720);
-      const labelW = W < 640 ? 150 : 230;
+      // phone: the card name sits over its bar (full width), not in a side column that clips it
+      const narrow = W < 640;
+      const labelW = narrow ? 4 : 230;
+      const padR = narrow ? 100 : PAD.r;
+      const LN = narrow ? 52 : LANE;
       const n = timeline.length;
-      const iw = W - labelW - PAD.r;
+      const iw = W - labelW - padR;
       // Month i occupies the column [x(i), x(i+1)); the plot spans the whole projection.
       const x = (i) => labelW + i / n * iw;
       const monthIdx = (iso) => timeline.findIndex(m => m.month.slice(0, 7) === iso.slice(0, 7));
@@ -451,7 +769,7 @@
         const text = `${shortName(c.name)} ${pct0(c.promo_apr)} ends ${fmtShortDate(c.promo_end)}` +
           `${owed ? `, ${pct0(c.apr)} after` : ", cleared before"}`;
         const w = text.length * 5.8;
-        const flip = cx > W - PAD.r - 190;
+        const flip = cx > W - padR - 190;
         // On a phone the flipped label would start left of the chart; slide it back in.
         const x0 = Math.max(0, Math.min(flip ? cx - 6 - w : cx + 6, W - w));
         return { cx, owed, text, x0, x1: x0 + w };
@@ -464,7 +782,7 @@
         l.row = r;
       });
       const top = PAD.t + Math.max(0, rowEnds.length - 1) * 13;
-      const laneY = (li) => top + li * (LANE + GAP);
+      const laneY = (li) => top + li * (LN + GAP);
       const totalY = laneY(cards.length) + 12;
       const plotBottom = totalY + TOTAL_H;
       const H = plotBottom + PAD.b;
@@ -490,11 +808,13 @@
         const xEnd = endX(c);
         const cx = cliffX(c);
         const crosses = cx != null && xEnd > cx + 0.5;
-        const barY = y0 + 4, barH = LANE - 8;
+        const barY = narrow ? y0 + 20 : y0 + 4, barH = narrow ? 24 : LANE - 8;
 
+        const balTxt = `${moneyC(c.balance)}${c.kind === "loan" ? " · loan" : ""}`;
         parts.push(<text className="lane-name" x="0" y={y0 + 14} key={`ln${li}`}>{c.name}</text>);
-        parts.push(<text className="lane-bal" x="0" y={y0 + 28} key={`lb${li}`}>{`${moneyC(c.balance)}` +
-          `${c.kind === "loan" ? " · loan" : ""}`}</text>);
+        parts.push(narrow
+          ? <text className="lane-bal" x={W} y={y0 + 14} textAnchor="end" key={`lb${li}`}>{balTxt}</text>
+          : <text className="lane-bal" x="0" y={y0 + 28} key={`lb${li}`}>{balTxt}</text>);
         parts.push(<rect className="bar" x={x(0)} y={barY} width={(crosses ? cx : xEnd) - x(0)} height={barH} rx="2" key={`b${li}`} />);
         if (crosses) {
           parts.push(<rect className="bar after-cliff" x={cx} y={barY} width={xEnd - cx} height={barH} rx="2" key={`ac${li}`} />);
@@ -502,9 +822,9 @@
         const end = c.never_pays_off ? "never"
           : `${fmtMonth(c.payoff_date)}${c.months_to_payoff ? ` · ${c.months_to_payoff} mo` : ""}`;
         if (xEnd - x(0) >= 120) {
-          parts.push(<text className="bar-end" x={xEnd - 8} y={y0 + LANE / 2 + 4} textAnchor="end" key={`be${li}`}>{end}</text>);
+          parts.push(<text className="bar-end" x={xEnd - 8} y={barY + barH / 2 + 4} textAnchor="end" key={`be${li}`}>{end}</text>);
         } else {
-          parts.push(<text className="bar-end-out" x={xEnd + 8} y={y0 + LANE / 2 + 4} key={`bo${li}`}>{end}</text>);
+          parts.push(<text className="bar-end-out" x={xEnd + 8} y={barY + barH / 2 + 4} key={`bo${li}`}>{end}</text>);
         }
       });
 
@@ -529,8 +849,10 @@
       const line = pts.map(([px, py]) => `${px},${py}`).join("L");
       parts.push(<path className="total-area" d={`M${line}L${x(n)},${base}L${x(0)},${base}Z`} key="ta" />);
       parts.push(<path className="total-line" d={`M${line}`} key="tl" />);
-      parts.push(<text className="lane-name" x="0" y={totalY + 18} key="tn">total owed</text>);
-      parts.push(<text className="lane-bal" x="0" y={totalY + 32} key="tb">{moneyC(d.totals.debt)}</text>);
+      parts.push(<text className="lane-name" x="0" y={narrow ? totalY - 2 : totalY + 18} key="tn">total owed</text>);
+      parts.push(narrow
+        ? <text className="lane-bal" x={W} y={totalY - 2} textAnchor="end" key="tb">{moneyC(d.totals.debt)}</text>
+        : <text className="lane-bal" x="0" y={totalY + 32} key="tb">{moneyC(d.totals.debt)}</text>);
 
       // Hover layer: a crosshair on the month under the pointer plus a capture rect.
       const at = (evt) => {
@@ -688,26 +1010,25 @@
 
     const d = data;
     const t = d ? d.totals : null;
-    const stats = d ? {
-      debt: [moneyC(t.debt), `${(d.cards || []).filter(c => c.balance > 0.005).length} accounts carrying a balance`],
-      interest: [moneyC(t.monthly_interest), `${moneyC(t.annual_interest_at_current_rates)}/yr at today's rates`],
-      apr: [pct(t.blended_apr), "balance-weighted, at the rate charged today"],
-      free: [t.debt_free ? fmtMonth(t.debt_free) : "never",
-             t.months ? `${t.months} months · ${moneyC(t.total_interest)} interest from here`
-                      : "payments don't cover the interest"],
-    } : {};
-    const STATS = [["debt", "total debt"], ["interest", "interest this month"], ["apr", "blended apr"], ["free", "debt free"]];
+    // Total debt leads; the other three sit beside it as a quiet readout
+    // (Workbench set debt-headline-figures, option A, 2026-12-07).
+    const debtSub = d ? `${(d.cards || []).filter(c => c.balance > 0.005).length} accounts carrying a balance` : "";
+    const READOUT = [
+      ["interest", "Interest this month", d ? moneyC(t.monthly_interest) : "--"],
+      ["apr", "Blended apr", d ? pct(t.blended_apr) : "--"],
+      ["free", "Debt free", !d ? "--" : t.debt_free ? fmtMonth(t.debt_free) : "never"],
+    ];
 
     // Show the chain, not just the number. A seeded figure with no visible
     // derivation is how $250 and $1,200 both got mistaken for his real capacity.
     const dv = derived;
-    const mins = d ? `minimums total ${moneyC(d.minimums_total)}/mo` : "";
+    const mins = d ? `min ${money0(d.minimums_total)}` : "";
     const minsLine = !d ? "" : dv?.budget != null
-      ? `${mins} · derived ${moneyC(dv.budget)} for ${dv.budget_month} = ` +
-        `${moneyC(dv.projection[0].earnings)} earned − ${moneyC(dv.typical_spend)} spent ` +
-        `(${dv.typical_spend_source}; ${dv.assumed_shifts_per_week} shifts/wk assumed past ` +
-        `${dv.roster_horizon})`
+      ? `${mins} · budget ${moneyC(dv.budget)} = ${money0(dv.projection[0].earnings)} earned − ${money0(dv.typical_spend)} spent`
       : mins;
+    // the full derivation lives in the hover title, not on the page
+    const minsWhy = dv?.budget != null
+      ? `${dv.budget_month}: ${dv.typical_spend_source}; ${dv.assumed_shifts_per_week} shifts/wk assumed past ${dv.roster_horizon}` : undefined;
 
     const cliffs = d ? (d.cards || []).filter(c => c.promo_end && c.balance > 0.005 && c.promo_monthly_needed != null) : [];
     // Cards table, highest rate first, which is also the order to attack them in.
@@ -724,14 +1045,17 @@
 
         {/* ─── HEADLINE FIGURES: the four numbers worth knowing without reading anything else ─── */}
         <section className="debt-stats" id="debt-stats">
-          {STATS.map(([k, title]) => {
-            const [v, sub] = stats[k] || ["--", ""];
-            return (
-              <div className={`stat${k === "free" && d && !t.debt_free ? " bad" : ""}`} data-k={k} key={k}>
-                <h3>{title}</h3>
-                <div className="stat-v hub-stat-v">{v}</div><div className="stat-sub">{sub}</div>
-              </div>);
-          })}
+          <div className="dx-lead" data-k="debt">
+            <h3>Total debt</h3>
+            <div className="dx-big hub-stat-v">{d ? moneyC(t.debt) : "--"}</div>
+            <div className="dx-sub">{debtSub}</div>
+          </div>
+          <dl className="dx-rd">
+            {READOUT.map(([k, label, v]) => (
+              <div className={`dx-p${k === "free" && d && !t.debt_free ? " bad" : ""}`} data-k={k} key={k}>
+                <dt>{label}</dt><dd className="hub-stat-v">{v}</dd>
+              </div>))}
+          </dl>
         </section>
 
         {/* promo cards that revert to full APR on a fixed date; empty when none are close */}
@@ -760,14 +1084,11 @@
           </div>
           {/* where the seeded figure came from: its own line, so the chain is readable
               instead of wrapping around the input it explains */}
-          <p className="traj-basis" id="debt-mins">{minsLine}</p>
+          <p className="traj-basis" id="debt-mins" title={minsWhy}>{minsLine}</p>
 
           <figure className="chart-figure">
             <DebtChart d={d} />
-            <figcaption>
-              A bar runs until the month that card is paid off at this monthly payment; the part past
-              a dashed line is still owed after that card's 0% window ends. Exact figures are in the table below.
-            </figcaption>
+            {/* bar = months until the card is paid off at this payment; red past the dashed line = still owed after its 0% ends */}
           </figure>
         </section>
 
@@ -778,7 +1099,7 @@
             <thead><tr>
               <th>card</th>
               <th className="hub-num">balance</th>
-              <th className="hub-num">apr</th>
+              <th className="hub-num">APR</th>
               <th className="hub-num">used</th>
               <th className="hub-num">min</th>
               <th className="hub-num">interest/mo</th>
@@ -792,18 +1113,18 @@
               const zero = c.balance <= 0.005;
               return (
                 <tr className={zero ? "zeroed" : ""} key={c.name}>
-                  <td>{c.name}{c.kind === "loan" ? <span className="tag">loan</span> : null}
+                  <td className="dt-first">{c.name}{c.kind === "loan" ? <span className="tag">loan</span> : null}
                     {c.due_day ? <div className="then">{`due the ${ordinal(c.due_day)}`}</div> : null}</td>
-                  <td className="hub-num">{c.balance < -0.005
+                  <td className="hub-num" data-label="balance">{c.balance < -0.005
                     ? <React.Fragment>{moneyC(-c.balance)}<div className="then">credit</div></React.Fragment> : moneyC(c.balance)}</td>
-                  <td className="hub-num"><span className={`rate${inPromo ? " promo" : ""}`}>{pct(c.current_apr)}</span>
+                  <td className="hub-num" data-label="APR"><span className={`rate${inPromo ? " promo" : ""}`}>{pct(c.current_apr)}</span>
                     {inPromo ? <div className="then">{`until ${fmtShortDate(c.promo_end)}, then ${pct(c.apr)}`}</div> : null}</td>
-                  <td className="hub-num">{c.utilization != null
+                  <td className="hub-num" data-label="used">{c.utilization != null
                     ? <React.Fragment>{`${zero ? 0 : c.utilization}%`}<div className="then">{`of ${money0(c.credit_limit)}`}</div></React.Fragment> : "--"}</td>
-                  <td className="hub-num">{moneyC(c.min_payment)}</td>
-                  <td className="hub-num">{moneyC(c.monthly_interest)}</td>
-                  <td className="hub-num">{moneyC(c.total_interest)}</td>
-                  <td>{zero ? <span className="good">clear</span>
+                  <td className="hub-num" data-label="min">{moneyC(c.min_payment)}</td>
+                  <td className="hub-num" data-label="interest/mo">{moneyC(c.monthly_interest)}</td>
+                  <td className="hub-num" data-label="total interest">{moneyC(c.total_interest)}</td>
+                  <td data-label="paid off">{zero ? <span className="good">clear</span>
                     : c.never_pays_off ? <span className="bad">never</span>
                     : c.payoff_date ? <React.Fragment>{fmtMonth(c.payoff_date)}<div className="then">{`${c.months_to_payoff} mo`}</div></React.Fragment> : "--"}</td>
                 </tr>);
@@ -815,7 +1136,7 @@
 
         {/* ─── WHAT-IF: the same debt at several payment levels ─── */}
         <section className="scenarios">
-          <h3>what another $100/mo buys you</h3>
+          <h3>at a higher monthly payment</h3>
           <table id="scenario-table">
             <thead><tr>
               <th className="hub-num">monthly payment</th>
@@ -828,11 +1149,11 @@
               const saved = baseInt - s.total_interest;
               return (
                 <tr className={i === 0 ? "current" : ""} key={i}>
-                  <td className="hub-num">{moneyC(s.monthly_budget)}{i === 0 ? <span className="tag">now</span> : null}</td>
-                  <td>{s.debt_free ? fmtMonth(s.debt_free) : "never"}</td>
-                  <td className="hub-num">{s.months != null ? s.months : "--"}</td>
-                  <td className="hub-num">{moneyC(s.total_interest)}</td>
-                  <td className={`hub-num ${saved > 0 ? "good" : ""}`}>{i === 0 ? "--" : `saves ${moneyC(saved)}`}</td>
+                  <td className="hub-num dt-first">{moneyC(s.monthly_budget)}{i === 0 ? <span className="tag">now</span> : null}</td>
+                  <td data-label="debt free">{s.debt_free ? fmtMonth(s.debt_free) : "never"}</td>
+                  <td className="hub-num" data-label="months">{s.months != null ? s.months : "--"}</td>
+                  <td className="hub-num" data-label="total interest">{moneyC(s.total_interest)}</td>
+                  <td data-label="vs. now" className={`hub-num ${saved > 0 ? "good" : ""}`}>{i === 0 ? "--" : `saves ${moneyC(saved)}`}</td>
                 </tr>);
             })}</tbody>
           </table>
@@ -858,11 +1179,11 @@
                 const [label, why] = PAY_KIND[p.kind] || [p.kind, ""];
                 return (
                   <tr className={`pk-${p.kind}`} key={i}>
-                    <td>{fmtShortDate(p.date)}</td>
-                    <td>{p.card}</td>
-                    <td className="hub-num">{moneyC(p.amount)}</td>
-                    <td><Payee name={p.source || p.payee} /></td>
-                    <td><span className="kind">{label}</span>{p.kind === "payment" ? "" : <div className="then">{why}</div>}</td>
+                    <td data-label="date">{fmtShortDate(p.date)}</td>
+                    <td className="dt-first">{p.card}</td>
+                    <td className="hub-num" data-label="amount">{moneyC(p.amount)}</td>
+                    <td data-label="from"><Payee name={p.source || p.payee} /></td>
+                    <td data-label="kind"><span className="kind">{label}</span>{p.kind === "payment" ? "" : <div className="then">{why}</div>}</td>
                   </tr>);
               })}</tbody>
           </table>
@@ -877,7 +1198,7 @@
   // Reads /stocks/api/* (stocks.db stays its own file). Ported from the standalone /stocks page into
   // the finances umbrella.
 
-  const sMoney = (n) => (n == null) ? "\u2014" : `$${Number(n).toFixed(2)}`;
+  const sMoney = (n) => (n == null) ? "\u2014" : `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const sPct = (n) => {
     if (n == null) return "\u2014";
     const cls = n >= 0 ? "pct-pos" : "pct-neg";
@@ -950,6 +1271,10 @@
       }).catch(e => console.error("[stocks] detail fetch failed", e));
     }
 
+    // one analysis date and one stale state for every row is said once, in a stamp, not per row
+    const dates = rows?.length ? [...new Set(rows.map(r => sDate(r.last_analyzed)))] : [];
+    const oneDate = dates.length === 1;
+    const allStale = !!rows?.length && rows.every(r => r.stale);
     const s = detail;
     const latest = (s?.history?.[0]) || {};
     const v = (x) => x || "\u2014";
@@ -967,6 +1292,8 @@
     return (
       <div className="stocks-main fin-panel" role="tabpanel" id="panel-stocks" aria-labelledby="tab-stocks" tabIndex={0} hidden={!active}>
 
+        {oneDate ? <p className="fin-wl-stamp">{`analyzed ${fmtShortDate(dates[0])}${allStale ? " · all stale" : ""}`}</p> : null}
+        <div className="watchlist-scroll">
         <table className="hub-table watchlist" id="watchlist-table">
           <thead>
             <tr>
@@ -979,7 +1306,7 @@
               <th className="hub-num">target</th>
               <th className="hub-num">stop</th>
               {th("distance", "dist. to entry", true)}
-              {th("recency", "last analyzed")}
+              {oneDate ? null : th("recency", "last analyzed")}
             </tr>
           </thead>
           <tbody id="watchlist-body">{rows?.length ? sortRows(rows, sortKey).map(r => {
@@ -987,8 +1314,9 @@
             return (
               <tr data-ticker={r.ticker} tabIndex={0} className={r.stale ? "row-stale" : ""} key={r.ticker}
                   onClick={() => openDetail(r.ticker)} onKeyDown={enterSpace(() => openDetail(r.ticker))}>
-                <td>{r.ticker}{r.stale ? <span className="stale-flag" title="stale &mdash; 30d+ since last analysis, or earnings has passed">⚠</span> : null}</td>
-                <td>{r.company}</td>
+                <td>{r.ticker}{r.stale && !allStale ? <span className="stale-flag" title="stale &mdash; 30d+ since last analysis, or earnings has passed">⚠</span> : null}
+                  <small className="wl-co-m">{r.company}</small></td>
+                <td className="wl-co" title={r.company}>{r.company}</td>
                 <td><span className="score-badge">{r.latest_viability_score ?? "\u2014"}</span></td>
                 <td className="verdict-cell" title={verdict}>{verdict}</td>
                 <td className="hub-num">{sMoney(r.current_price)}{r.price_stale ? " *" : ""}</td>
@@ -996,10 +1324,11 @@
                 <td className="hub-num">{sMoney(r.trade_target_num)}</td>
                 <td className="hub-num">{sMoney(r.trade_stop_num)}</td>
                 <td className="hub-num">{sPct(r.distance_to_entry_pct)}</td>
-                <td>{sDate(r.last_analyzed)}</td>
+                {oneDate ? null : <td>{sDate(r.last_analyzed)}</td>}
               </tr>);
           }) : null}</tbody>
         </table>
+        </div>
         <div className="hub-empty-state empty" id="watchlist-empty" style={{ display: rows && !rows.length ? "block" : "none" }}>no tickers analyzed yet &mdash; run <code>/stock &lt;TICKER&gt;</code> to add one.</div>
 
         <div className={`detail${open ? " open" : ""}`} id="detail" ref={detailRef}>

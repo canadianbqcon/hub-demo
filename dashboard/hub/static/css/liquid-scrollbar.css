@@ -3,6 +3,8 @@
 :root:not([data-theme="liquid"]) #sb-layer { display:none; }
 :root[data-theme="liquid"] .sb-host, :root[data-theme="liquid"].sb-host { scrollbar-width:none; }
 :root[data-theme="liquid"] .sb-host::-webkit-scrollbar, :root[data-theme="liquid"].sb-host::-webkit-scrollbar { display:none; }
+/* room for the groove (2-16px in from the pane's edge), so it never sits on content; set by liquid-scrollbar.js */
+:root[data-theme="liquid"] .sb-pad { padding-right:var(--s-5, 20px) !important; }
 #sb-layer { position:fixed; inset:0; pointer-events:none; z-index:60; }
 /* the permanent frosted groove the full height of the pane */
 .sb-rail { position:fixed; width:14px; margin-left:-2px; border-radius:999px; pointer-events:auto; --sb-v:0;
@@ -12,6 +14,13 @@
   background:rgba(255,255,255,.22); backdrop-filter:blur(6px) saturate(220%) brightness(1.35); box-shadow:inset 0 0 0 .5px rgba(255,255,255,.5), 0 2px 8px rgba(0,0,0,.3);
   scale:calc(1 - var(--sb-v) * .3) calc(1 + var(--sb-v) * .4); }
 .sb-hover .sb-thumb, .sb-drag .sb-thumb { background:rgba(255,255,255,.34); }
+/* touch screens: the page itself scrolls under the top bar and over full-width content, and no padding can clear a
+   fixed groove there (Workbench 390: it sat on the group heads' counts). It shows only while the page moves, as the
+   phone's own indicator does. Pane grooves keep their padded room and stay. */
+@media (hover: none) {
+  .sb-rail.sb-doc { opacity:0; pointer-events:none; transition:opacity .5s ease .3s; }
+  .sb-rail.sb-doc:is(.sb-live, .sb-drag) { opacity:1; pointer-events:auto; transition-delay:0s; transition-duration:.15s; }
+}
 .sb-spec { position:absolute; inset:1px 1px auto 1px; height:40%; border-radius:999px; background:linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,0)); }
 /* a scroller inside a card: no groove, just a 2px lit stretch of the card's rim, nearly dark at rest and lit
    while the card scrolls (.sb-live) or the pointer is on the card (.sb-near). The rail is an 18px grip

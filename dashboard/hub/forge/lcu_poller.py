@@ -95,6 +95,7 @@ class Client:
             raise ValueError("the poller never deletes anything in the client")
         if self.base is None and not self._load():
             return None, None
+        assert self.base is not None and self.auth is not None  # _load set both
         data = None if body is None else json.dumps(body).encode()
         headers = {"Authorization": self.auth, "Accept": "application/json"}
         if data is not None:
@@ -252,7 +253,7 @@ def toast(message: str) -> None:
           f"[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{POWERSHELL_AUMID}')"
           ".Show([Windows.UI.Notifications.ToastNotification]::new($x))")
     try:
-        subprocess.Popen(["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand",
+        subprocess.Popen(["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand",  # noqa: S607  # fixed argv; tool resolved from PATH
                           base64.b64encode(ps.encode("utf-16-le")).decode()],
                          creationflags=0x08000008,   # CREATE_NO_WINDOW | DETACHED_PROCESS
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -319,6 +320,7 @@ class RuneJob:
 
     def step(self, lcu: Client, now: float) -> str:
         if self.state == "write":
+            assert self.body is not None  # state "write" is only set with a body
             ok, reason = write_page(lcu, self.body)
             if ok:
                 self.state = "done"
@@ -383,7 +385,7 @@ def ranked(lcu: Client) -> dict | None:
     if not isinstance(q, dict) or q.get("tier") in (None, "", "NONE", "UNRANKED"):
         log.warning("no Solo / Duo standing in ranked stats (keys %s)", sorted(body)[:8])
         return None
-    return {"tier": q["tier"], "division": _DIVISIONS.get(q.get("division")),
+    return {"tier": q["tier"], "division": _DIVISIONS.get(q.get("division") or ""),
             "lp": q.get("leaguePoints"), "wins": q.get("wins"), "losses": q.get("losses")}
 
 
@@ -407,7 +409,7 @@ def _single_instance():
     HOME.mkdir(parents=True, exist_ok=True)
     fh = open(HOME / "poller.lock", "a+")
     try:
-        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)  # pyright: ignore[reportAttributeAccessIssue]  (msvcrt locking is Windows only)
     except OSError:
         sys.exit("another forge poller is running")
     return fh
@@ -417,7 +419,7 @@ def tick(lcu: Client, st: dict, job: RuneJob, now: float) -> dict:
     """One poll: post the reading (change or heartbeat), advance the rune job, and
     while no draft is live read the game and the ranked standing."""
     snap = snapshot(lcu)
-    h = hashlib.md5(json.dumps(snap, sort_keys=True).encode()).hexdigest()
+    h = hashlib.md5(json.dumps(snap, sort_keys=True).encode(), usedforsecurity=False).hexdigest()
     if h != st["sent_hash"] or now - st["sent_at"] >= HEARTBEAT:
         st["seq"] += 1
         if post({"pollerId": st["pid"], "seq": st["seq"], "capturedAt": now, **snap}):

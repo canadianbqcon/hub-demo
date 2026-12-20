@@ -36,7 +36,7 @@ def init(vault_path) -> None:
 def local_machine() -> str:
     if platform.system() == "Darwin":
         try:
-            out = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True, timeout=5)
+            out = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True, timeout=5)  # noqa: S607  # fixed argv; tool resolved from PATH
             if out.returncode == 0 and out.stdout.strip():
                 return out.stdout.strip()
         except (OSError, subprocess.SubprocessError):

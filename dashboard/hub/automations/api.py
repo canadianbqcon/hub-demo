@@ -70,23 +70,33 @@ def _finance(since: str) -> list[dict]:
 
 
 def _finance_waiting(since: str) -> list[dict]:
-    """Unreviewed book rows minus pending holds, each with its stored memo draft (if any)."""
+    """The Automations page's queue: no holds."""
+    return finance_queue(since)
+
+
+def finance_queue(since=None, include_pending=False) -> list[dict]:
+    """Unreviewed book rows (every fetch_unreviewed key) with their stored memo draft and its evidence.
+    Holds are dropped unless include_pending; a row whose only need was a memo he waived is done."""
     from finances import book
-    rows = [r for r in book.fetch_unreviewed(since_date=since) if not r["pending"]]
+    rows = [r for r in book.fetch_unreviewed(since_date=since) if include_pending or not r["pending"]]
     conn = db.connect()
     try:
-        drafts = dict(conn.execute("SELECT txn_uid, memo FROM memo_draft"))
+        drafts = {r[0]: r[1:] for r in conn.execute("SELECT txn_uid, memo, evidence_json FROM memo_draft")}
         skipped = {r[0] for r in conn.execute("SELECT txn_uid FROM memo_skip")}
     finally:
         conn.close()
-    keep = ("date", "payee", "amount_str", "direction", "needs", "category_name",
-            "suggested_category_name", "memo")
     out = []
     for r in rows:
         needs = [n for n in r["needs"] if not (n == "memo" and r["id"] in skipped)]
-        if needs:  # a row whose only need was the memo he waived is done
-            out.append({"lane": "finance", "uid": r["id"], **{k: r[k] for k in keep}, "needs": needs,
-                        "memo_draft": drafts.get(r["id"])})
+        if not needs:
+            continue
+        memo, ev = drafts.get(r["id"], (None, None))
+        try:
+            ev = json.loads(ev) if ev else {}
+        except ValueError:
+            ev = {}
+        out.append({**r, "lane": "finance", "uid": r["id"], "needs": needs, "memo_draft": memo,
+                    "draft_evidence": ev if isinstance(ev, dict) else {}})
     return out
 
 
@@ -129,12 +139,48 @@ def _labels() -> tuple:
         return ()
 
 
+@functools.lru_cache(maxsize=1)
+def _label_ids_live() -> dict:
+    import os
+    sys.path.insert(0, os.path.expanduser("~/.config/vault-api"))
+    import services
+    got = services.gmail_readonly().users().labels().list(userId="me").execute().get("labels", [])
+    return {lb["id"]: lb["name"] for lb in got}
+
+
+def _label_ids() -> dict:
+    try:
+        return _label_ids_live()
+    except Exception:  # not cached, so the next page load tries again
+        return {}
+
+
+def _show_done(conn, items: list) -> None:
+    """A done row shows the applied decision (his answer may differ from the lane's verdict); the db keeps the verdict."""
+    done = {i["id"]: i for i in items if i["state"] == "done"}
+    if not done:
+        return
+    names = None
+    for d in conn.execute("SELECT item_id, action, changed_json FROM decision WHERE lane='gmail' AND state='applied'"
+                          " AND item_id IS NOT NULL ORDER BY id"):  # last applied wins
+        i = done.get(d["item_id"])
+        if not i:
+            continue
+        label = None
+        if d["action"] == "MOVE":
+            target = json.loads(d["changed_json"] or "{}").get("target")
+            names = _label_ids() if names is None else names
+            label = names.get(target, i["label"])
+        i["action"], i["label"] = d["action"], label
+
+
 def feed(now: datetime | None = None) -> dict:
     now = now or datetime.now()
     week = (now - timedelta(days=7)).isoformat(timespec="seconds")
     conn = db.connect()
     try:
         items = [_item(r) for r in conn.execute("SELECT * FROM gmail_item ORDER BY received_at")]
+        _show_done(conn, items)
         for i in items:  # the page shows a Read button where his note said "trash once read"
             i["wants_read"] = i["state"] == "proposed" and (followups.op_for(conn, i["domain"], i["kind"]) or ("",))[0] == "ack_then_trash"
         # a note leaves waiting only once judged to act on this email; standing-only or unjudged notes stay
@@ -157,7 +203,8 @@ def feed(now: datetime | None = None) -> dict:
     events += [_event(d["created_at"], "digest", date=d["date"],
                       bullets=sum(line.startswith("- ") for line in d["markdown"].splitlines()))
                for d in _digests(days)]
-    events += [_event(r["date"], "run", r.get("status") != "ok", run=r)
+    # skipped = the lock was held, the next slot runs it: not a failure
+    events += [_event(r["date"], "run", r.get("status") not in ("ok", "skipped"), run=r)
                for r in _runs((now - timedelta(hours=48)).isoformat(timespec="seconds"))]
     events.sort(key=lambda e: e["t"], reverse=True)
     today = now.date().isoformat()
@@ -173,7 +220,7 @@ def feed(now: datetime | None = None) -> dict:
 
 # ---- rules tab ----
 
-SOURCE_VIEW = {"approved_sender": "sender", "payee_history": "payee"}
+SOURCE_VIEW = {"approved_sender": "sender", "payee_history": "payee", "skill": "Claude suggested"}
 
 
 def _split_key(r):
@@ -400,7 +447,7 @@ def api_rule_act(rid, verb):
                     fields["target"] = None
             res = rules.edit(conn, rid, data["rev"], **fields)
         elif verb == "sendback":
-            note = data.get("note").strip() if isinstance(data.get("note"), str) else ""
+            note = data["note"].strip() if isinstance(data.get("note"), str) else ""
             if not note:
                 return jsonify({"error": "say what is wrong with the rule"}), 400
             res = rules.send_back(conn, rid, data["rev"], note[:500])
@@ -512,14 +559,27 @@ def api_finance_act():
     return jsonify(body), code
 
 
-def finance_apply(data, *, made_by="sam", reason="") -> tuple[dict, int]:
+def _fill(uid, sets, args, where, wargs=()):
+    """One conditional book UPDATE: True when it wrote, None when the guard no longer held."""
+    from finances import book
+    with book._conn() as c:
+        n = c.execute(f"UPDATE txn SET {sets} WHERE uid=? AND {where}", (*args, uid, *wargs)).rowcount  # noqa: S608
+    return True if n else None
+
+
+def finance_apply(data, *, made_by="sam", reason="", fill_only=False) -> tuple[dict, int]:
     """A finance write plus one decision per changed field. Shared by the page, decisions.fix()
     and the /finance skill, which passes made_by='auto' for its own confident calls so rule
     discovery does not count them as his answers and the decisions tab can undo them.
-    made_by is a Python argument only, never read from the request body."""
+    made_by is a Python argument only, never read from the request body.
+    Keys are read by presence: category_id "" clears, approve False un-approves, absent leaves alone.
+    fill_only=True makes each field one conditional UPDATE that only fills a still-empty field or
+    approves the category he saw; a lost race reports "changed" and leaves no decision row.
+    made_by='auto' never changes the category of a payee whose rule is blocked ("blocked").
+    The result's "fields" maps each attempted field to applied, changed, blocked or failed."""
     if made_by not in ("sam", "auto"):
         raise ValueError(f"made_by must be sam or auto, not {made_by!r}")
-    from finances import book
+    from finances import autocat, book
     if not isinstance(data, dict) or not isinstance(data.get("uid"), str):
         return {"error": "uid must be a transaction uid"}, 404
     with book._conn() as c:
@@ -528,7 +588,7 @@ def finance_apply(data, *, made_by="sam", reason="") -> tuple[dict, int]:
         if not before:
             return {"error": "no such transaction"}, 404
         cat = data.get("category_id")
-        if cat is not None:
+        if cat is not None and cat != "":
             try:
                 book._check_category(c, cat)
             except (ValueError, TypeError) as e:
@@ -545,38 +605,82 @@ def finance_apply(data, *, made_by="sam", reason="") -> tuple[dict, int]:
             c.close()
         memo = None
     uid, key = data["uid"], None if before["payee_id"] is None else str(before["payee_id"])
-    approve = bool(data.get("approve")) and not before["approved"]
-    new_cat = int(cat) if cat is not None and int(cat) != before["category_id"] else None
+    cur_cat, cur_app = before["category_id"], bool(before["approved"])
+    want_app = None if data.get("approve") is None else bool(data["approve"])
+    app = want_app if want_app is not None and want_app != cur_app else None  # the approval that changes
+    new_cat = None  # None leaves the category alone; "" clears it
+    if cat == "":
+        new_cat = "" if cur_cat is not None else None
+    elif cat is not None and int(cat) != cur_cat:
+        new_cat = int(cat)
     new_memo = memo if memo is not None and memo != (before["memo"] or "") else None
+    fields = {}
+    cat_names = ("category", "approve") if app is not None else ("category",)
+    if fill_only:  # he never overwrites, clears or un-approves here: those come back "changed"
+        if new_cat is not None and (new_cat == "" or cur_cat is not None):
+            fields.update({n: "changed" for n in cat_names})
+            new_cat = None
+            app = None
+        elif app is False:
+            fields["approve"] = "changed"
+            app = None
+        if new_memo is not None and (before["memo"] or "") != "":
+            fields["memo"] = "changed"
+            new_memo = None
     conn = db.connect()
     try:
-        steps = []  # (lane, action, changed, write)
+        if made_by == "auto" and (new_cat is not None or app is not None) and autocat._payee_blocked(conn, before["payee_id"]):
+            fields.update({n: "blocked" for n in (cat_names if new_cat is not None else ("approve",))})
+            new_cat = app = None
+        steps = []  # (lane, action, changed, write, field names it reports)
         if new_cat is not None:
-            ch = {"category_id": [before["category_id"], new_cat]}
-            if approve:
-                ch["approved"] = [0, 1]
-            steps.append(("finance-category", "categorize", ch,
-                          lambda: book.update_transaction(uid, category_id=str(new_cat), approved=True if approve else None)))
-        elif approve:  # approving the current category is his answer too; the payee gate counts it
+            ch = {"category_id": [cur_cat, new_cat or None]}
+            if app is not None:
+                ch["approved"] = [int(cur_app), int(app)]
+            def set_category():
+                if fill_only:
+                    return (_fill(uid, "category_id=?, approved=MAX(approved, ?), suggested_confidence=NULL, updated_at=?",
+                                  (new_cat, int(want_app is True), decisions._now()), "deleted=0 AND category_id IS NULL"))
+                return book.update_transaction(uid, category_id=str(new_cat), approved=app)
+            steps.append(("finance-category", "categorize", ch, set_category, cat_names))
+        elif app is not None:  # approving the current category is his answer too; the payee gate counts it
+            def approve():
+                if fill_only:
+                    return (_fill(uid, "approved=1, suggested_confidence=NULL, updated_at=?", (decisions._now(),),
+                                  "category_id IS ? AND approved=0 AND pending=0", (cur_cat,)))
+                return book.update_transaction(uid, approved=app)
             steps.append(("finance-category", "categorize",
-                          {"category_id": [before["category_id"]] * 2, "approved": [0, 1]},
-                          lambda: book.update_transaction(uid, approved=True)))
+                          {"category_id": [cur_cat] * 2, "approved": [int(cur_app), int(app)]}, approve, ("approve",)))
         if new_memo is not None:
-            steps.append(("finance-memo", "memo", {"memo": [before["memo"] or "", new_memo]},
-                          lambda: book.update_transaction_memo(uid, new_memo)))
-        failed = False
-        for lane, action, changed, write in steps:
+            def set_memo():
+                if fill_only:
+                    return _fill(uid, "memo=?, updated_at=?", (new_memo, decisions._now()), "COALESCE(memo,'')=''")
+                return book.update_transaction_memo(uid, new_memo)
+            steps.append(("finance-memo", "memo", {"memo": [before["memo"] or "", new_memo]}, set_memo, ("memo",)))
+        bad = None
+        for lane, action, changed, write, names in steps:
             did = decisions.begin(conn, lane, uid, action, changed, made_by=made_by, undo="reversible",
                                    rule_key=key, reason=reason)
             try:
                 ok = write()
+            except ValueError as e:  # a category on a split row: refused before any write
+                ok, bad = False, str(e)
             except Exception:
                 ok = False
+            if fill_only and ok is None:  # rowcount 0: someone else got there first
+                conn.execute("DELETE FROM decision WHERE id=?", (did,))
+                conn.commit()
+                fields.update({n: "changed" for n in names})
+                continue
             decisions.finish(conn, did, "applied" if ok else "failed")
-            failed = failed or not ok
+            fields.update({n: "applied" if ok else "failed" for n in names})
+            if bad:
+                return {"error": bad, "fields": fields}, 400
     finally:
         conn.close()
-    return ({"error": "write failed"}, 500) if failed else ({"ok": True}, 200)
+    if "failed" in fields.values():
+        return {"error": "write failed", "fields": fields}, 500
+    return {"ok": True, "fields": fields}, 200
 
 
 @bp.get("/api/decisions")

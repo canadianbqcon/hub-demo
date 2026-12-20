@@ -253,7 +253,7 @@ def restart_when_stuck(units: tuple[str, ...], busy=lambda: False) -> None:
         marker.touch()
         logger.error("%s has failed to open for %.0fs; restarting %s", key, secs, " ".join(units))
         try:
-            if subprocess.run(["systemctl", "--user", "--no-block", "restart", *units],
+            if subprocess.run(["systemctl", "--user", "--no-block", "restart", *units],  # noqa: S607  # fixed argv; tool resolved from PATH
                               timeout=15).returncode == 0:
                 return True
         except (OSError, subprocess.SubprocessError):
@@ -264,11 +264,32 @@ def restart_when_stuck(units: tuple[str, ...], busy=lambda: False) -> None:
     _on_stuck = restart
 
 
+# The one switch point for offline saves (wheel/offline.py, spec point 3). On the machine without the
+# wheel, while a live copy of the three offline-capable files exists, resolve() hands back the live
+# copy's file instead. Default: the path itself. `read_only(key)` says whether a connection to a
+# redirected file must refuse writes (PRAGMA query_only); _entry re-checks it on every call, so a
+# connection opened earlier in a request follows the save guard's switch.
+_resolver = None
+_read_only = None
+
+
+def set_resolver(fn, read_only=None) -> None:
+    global _resolver, _read_only
+    _resolver, _read_only = fn, read_only
+
+
+def resolve(path):
+    """The file a read or write of `path` goes to: `path` unless a resolver redirects it."""
+    if _resolver is None or path is None:
+        return path
+    return _resolver(path)
+
+
 def _entry(db_path: Path | str | None, module: str) -> dict:
     """This thread's cache entry for one database, opening it on first use."""
     if db_path is None:
         raise RuntimeError(f"{module}.init() must be called before any query")
-    key = str(db_path)
+    key = str(resolve(db_path))
     conns = _scoped_conns()
     entry = conns.get(key)
     if entry is None:
@@ -278,6 +299,11 @@ def _entry(db_path: Path | str | None, module: str) -> dict:
             note_failure(key, exc)
             raise
         note_ok(key)
+    if key != str(db_path) and _read_only is not None:
+        ro = bool(_read_only(key))
+        if entry.get("ro") is not ro and not entry["conn"].in_transaction:
+            entry["conn"].execute(f"PRAGMA query_only = {int(ro)}")
+            entry["ro"] = ro
     return entry
 
 
@@ -368,3 +394,73 @@ def row_strict(r: sqlite3.Row | None) -> dict:
 
 def rows(rs) -> list[dict]:
     return [dict(r) for r in rs]
+
+
+def db_stamp(path) -> tuple | None:
+    """A version key for a SQLite file: (mtime_ns, size, inode) of the db, plus the
+    same three of its -wal plus the first 48 bytes of its -shm (the wal-index header,
+    whose change counter moves on every commit) when the -wal is over 0 bytes (absent
+    and empty read the same). Read it before the query it guards, so a write between
+    the two is a miss next time. The header matters because a commit lands in the
+    -wal before SQLite publishes it in the -shm: a stamp read in that gap has the new
+    -wal but the old header, so its reader's old snapshot is never served once the
+    header moves. The header is read through a handle that is never closed (see
+    _shm_fds below): closing one drops this process's SQLite locks on the -shm. None when the db cannot be stat'ed or the header cannot be read:
+    the caller then skips its memo and runs the uncached path, errors included.
+    Measured on /mnt/c: the stat part moved on 450 of 450 commits
+    (.pending/hub-load-speed-tools/stamp9p.py) and a plain read of the header on 300
+    of 300 commits from another process, across a checkpoint reset (shm9p.py).
+
+    Shared memo rule (every Hub memo that cites it): the key is this stamp of each
+    file the result reads and nothing else; the stamp is read before the read it
+    guards; a None stamp skips the memo; a hit hands out a copy wherever a caller
+    could mutate it; no age ceiling.
+    """
+    path = resolve(path)
+    try:
+        s = os.stat(path)
+    except OSError:
+        return None
+    key = (s.st_mtime_ns, s.st_size, s.st_ino)
+    try:
+        w = os.stat(f"{path}-wal")
+    except OSError:
+        return key
+    if not w.st_size:
+        return key
+    hdr = _shm_header(f"{path}-shm")
+    if hdr is None:
+        return None
+    return key + (w.st_mtime_ns, w.st_size, w.st_ino, hdr)
+
+
+# Read-only handles on -shm files, opened once and NEVER closed.
+#
+# POSIX drops every fcntl lock a process holds on a file the moment the process
+# closes ANY descriptor to it. SQLite's shared-memory locks (the "still in use"
+# DMS byte, the read marks, the write lock) are fcntl locks on the -shm, so the
+# old `with open(-shm) as f: f.read(48)` here released all of the Hub's locks on
+# every stamp. The next outside opener (the autosave checkpoint, a Claude script)
+# then saw the file as abandoned and truncated it under the Hub's mapping: SIGBUS,
+# 26 times from 2026-12-10 (the day this read shipped) to 2026-12-15. Measured:
+# the DMS byte reads held before one plain open/close and free right after
+# (scratchpad lockprobe.py, ext4 and /mnt/c alike).
+#
+# ponytail: a handle whose file was replaced (new inode) is left open, not
+# closed, since closing is the bug; one leaked fd per replacement, and a
+# replacement only happens with the Hub stopped (vault-autosync pull).
+_shm_fds: dict[str, int] = {}
+_shm_lock = threading.Lock()
+
+
+def _shm_header(shm: str) -> bytes | None:
+    """The first 48 bytes of a -shm (the wal-index header), read without ever closing a descriptor."""
+    try:
+        ino = os.stat(shm).st_ino
+        with _shm_lock:
+            fd = _shm_fds.get(shm)
+            if fd is None or os.fstat(fd).st_ino != ino:
+                fd = _shm_fds[shm] = os.open(shm, os.O_RDONLY)
+        return os.pread(fd, 48, 0)
+    except OSError:
+        return None

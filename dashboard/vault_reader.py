@@ -31,6 +31,7 @@ class Node:
     email: str = ""
     aliases: list[str] = field(default_factory=list)
     travel_prefs: dict = field(default_factory=dict)
+    card_read: dict = field(default_factory=dict)
 
 
 class VaultReader:
@@ -82,6 +83,10 @@ class VaultReader:
             elif not isinstance(raw_aliases, list):
                 raw_aliases = [raw_aliases]
             raw_prefs = post.metadata.get("travel_prefs", {}) or {}
+            # contact cards: {trait, line}, hand-written; anything else reads as no read
+            raw_read = post.metadata.get("card_read") or {}
+            card_read = {k: str(raw_read[k]).strip() for k in ("trait", "line")
+                         if isinstance(raw_read, dict) and str(raw_read.get(k) or "").strip()}
 
             node = Node(
                 path=rel_path,
@@ -99,6 +104,7 @@ class VaultReader:
                 email=str(post.metadata.get("email", "")),
                 aliases=[str(a) for a in raw_aliases],
                 travel_prefs=raw_prefs if isinstance(raw_prefs, dict) else {},
+                card_read=card_read,
             )
             with self._lock:
                 self._index[rel_path] = node

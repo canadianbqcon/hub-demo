@@ -21,6 +21,7 @@ from flask import Blueprint, Response, jsonify, render_template, request
 from automations import db as auto_db
 from automations import brief, decisions, gmail_actions
 from automations.api import _cross_site
+from automations.gmail_lane import archetype
 from mail import claude_actions
 from mail import db as mail_db
 from mail import gmail_sync
@@ -34,6 +35,8 @@ ACTIONS = {"archive": ([], ["INBOX"]), "read": ([], ["UNREAD"]), "unread": (["UN
 MAX_IDS = 500
 WAITING = ("proposed", "unconfirmed")
 SYSTEM_ALIASES = {"INBOX", "UNREAD", "SENT", "DRAFT", "SPAM", "TRASH"}
+FOCUS_HIDE = {"promotion", "newsletter", "product announcement", "survey request", "rewards notice", "job alert"}
+GMAIL_FLUFF = {"CATEGORY_PROMOTIONS", "CATEGORY_FORUMS"}  # Gmail's tabs, used where the sorter never judged
 claude_client = None  # tests inject a stub; None builds the real Anthropic client
 _inflight: set[str] = set()  # thread ids with a summary running
 _inflight_lock = threading.Lock()
@@ -92,13 +95,35 @@ def _waiting_items():
         c.close()
 
 
+def _focus_kinds():
+    """The sorter's verdict per message id (True = fluff) for Focus; None when automations.db is
+    unreadable, which drops every message to Gmail's tabs.
+    ponytail: re-read on every Focus request, page two included (991 rows on 2026-12-07); cache it on
+    automations.db's data_version if the sorter table grows an order of magnitude."""
+    try:
+        c = auto_db.connect()
+        try:
+            rows = c.execute("SELECT msg_id, kind, brief, domain FROM gmail_item"
+                             " WHERE kind IS NOT NULL AND trim(kind) != ''").fetchall()
+        finally:
+            c.close()
+    except Exception:
+        return None
+    out = {}
+    for r in rows:
+        a = archetype(r["kind"])
+        out[r["msg_id"]] = (a in FOCUS_HIDE or (a == "release notice" and r["domain"] == "github.com")
+                            or (a == "account notice" and r["brief"] == 1))
+    return out
+
+
 def _fts_query(q):
     """Each token quoted, so FTS syntax in the text cannot error."""
     return " ".join('"' + t.replace('"', '""') + '"' for t in q.split())
 
 
 _scan_cache = None  # (connection, data_version, threads)
-_INTERNAL = ("labels", "unread_labels")
+_INTERNAL = ("labels", "unread_labels", "gmail_fluff", "own_ids")
 
 
 def _scan(conn):
@@ -122,8 +147,13 @@ def _scan(conn):
         labs = json.loads(r["label_ids"] or "[]")
         t = (out_bin if gmail_sync.BIN_LABELS & set(labs) else out).setdefault(r["thread_id"], {"thread_id": r["thread_id"], "message_ids": [], "unread": False,
                                             "sender_addr": "", "sender_name": "",
-                                            "labels": set(), "unread_labels": set()})
+                                            "labels": set(), "unread_labels": set(),
+                                            "gmail_fluff": set(), "own_ids": set()})
         t["message_ids"].append(r["id"])
+        if GMAIL_FLUFF & set(labs):
+            t["gmail_fluff"].add(r["id"])
+        if own and (r["from_addr"] or "").lower() == own:  # a blank account address never makes a message his
+            t["own_ids"].add(r["id"])
         t["labels"].update(labs)
         if "UNREAD" in labs:
             t["unread"] = True
@@ -162,13 +192,15 @@ def warm():
     threading.Thread(target=run, daemon=True).start()
 
 
-def _threads(conn, label="", q="", frm=None):
-    """All matching threads, newest first, as fresh dicts (the cached scan is never handed out)."""
+def _threads(conn, label="", q="", frm=None, focus=False):
+    """All matching threads, newest first, as fresh dicts (the cached scan is never handed out).
+    With focus, each carries "fluff": True only when no message in it is his or kept, and the open folder is not Waiting."""
+    verdicts = _focus_kinds() if focus else None
     sets = []
     waiting = _waiting_items()
     wait_msgs = {w["msg_id"] for w in waiting}
     wait_threads = {w["thread_id"] for w in waiting if w["thread_id"]}
-    wait_threads |= {r[0] for r in conn.execute("SELECT thread_id FROM message WHERE account_id = 1 AND id IN (%s)"
+    wait_threads |= {r[0] for r in conn.execute("SELECT thread_id FROM message WHERE account_id = 1 AND id IN (%s)"  # noqa: S608  # only ? placeholders are interpolated, values bound
                                                 % ",".join("?" * len(wait_msgs)), list(wait_msgs))} if wait_msgs else set()
     if label.upper() == "ALL":  # All mail: everything but Spam and Trash, as in Gmail
         label = ""
@@ -192,6 +224,11 @@ def _threads(conn, label="", q="", frm=None):
             continue
         d = {k: v for k, v in t.items() if k not in _INTERNAL}
         d["waiting"] = t["thread_id"] in wait_threads
+        if focus:
+            v = verdicts or {}
+            # a waiting promotion is fluff too (his call 2026-12-07); the Waiting folder itself still lists all
+            d["fluff"] = not (label == "waiting" or t["own_ids"] or any(
+                not v[m] if m in v else m not in t["gmail_fluff"] for m in t["message_ids"]))
         out.append(d)
     return out
 
@@ -248,12 +285,18 @@ def api_threads():
     except (ValueError, IndexError):
         return _err("bad cursor", 400)
     with mail_db.reader() as conn:
-        threads = _threads(conn, request.args.get("label", ""), request.args.get("q", ""), _from_arg())
+        threads = _threads(conn, request.args.get("label", ""), request.args.get("q", ""), _from_arg(),
+                           focus := request.args.get("focus") == "1")
+    hidden = 0
+    if focus:  # counted before paging, so every page reports the same total
+        hidden = sum(t["fluff"] for t in threads)
+        threads = [t for t in threads if not t["fluff"]]
     if after:
         threads = [t for t in threads if (t["newest_date"], t["thread_id"]) < after]
     page = threads[:PAGE]
     more = len(threads) > PAGE
-    return jsonify({"threads": page, "cursor": f"{page[-1]['newest_date']}|{page[-1]['thread_id']}" if more else None})
+    return jsonify({"threads": page, "cursor": f"{page[-1]['newest_date']}|{page[-1]['thread_id']}" if more else None,
+                    "hidden": hidden})
 
 
 @bp.get("/api/thread/<thread_id>")
@@ -307,7 +350,7 @@ def _do_act(conn, data, thread_id=None):
         return _err("message_ids must be a non-empty list of ids", 400)
     ids = list(dict.fromkeys(ids))
     have = {r["id"]: r["thread_id"] for r in conn.execute(
-        "SELECT id, thread_id FROM message WHERE account_id = 1 AND id IN (%s)" % ",".join("?" * len(ids)), ids)}
+        "SELECT id, thread_id FROM message WHERE account_id = 1 AND id IN (%s)" % ",".join("?" * len(ids)), ids)}  # noqa: S608  # only ? placeholders are interpolated, values bound
     if len(have) != len(ids) or (thread_id and any(t != thread_id for t in have.values())):
         return _err("unknown message id for this view", 400)
     label = data.get("label")
@@ -336,12 +379,14 @@ def _do_act(conn, data, thread_id=None):
     # a get per id (that refetch was most of the click's wait); the 5-minute sync catches anything else
     for i in ids:
         row = conn.execute("SELECT label_ids FROM message WHERE account_id = 1 AND id = ?", (i,)).fetchone()
-        labs = [x for x in json.loads(row["label_ids"] or "[]") if x not in rem]
+        before = json.loads(row["label_ids"] or "[]")
+        labs = [x for x in before if x not in rem]
         labs += [x for x in add if x not in labs]
         conn.execute("UPDATE message SET label_ids = ? WHERE account_id = 1 AND id = ?", (json.dumps(labs), i))
+        mail_db.mark_left(conn, i, before, labs)
     conn.commit()
     return jsonify({"ok": True, "labels": {r["id"]: json.loads(r["label_ids"] or "[]") for r in conn.execute(
-        "SELECT id, label_ids FROM message WHERE account_id = 1 AND id IN (%s)" % ",".join("?" * len(ids)), ids)}}), 200
+        "SELECT id, label_ids FROM message WHERE account_id = 1 AND id IN (%s)" % ",".join("?" * len(ids)), ids)}}), 200  # noqa: S608  # only ? placeholders are interpolated, values bound
 
 
 @bp.post("/api/thread/<thread_id>/act")
@@ -477,9 +522,15 @@ def api_summary(thread_id):
 
 @bp.post("/api/message/<msg_id>/translate")
 def api_translate(msg_id):
+    """{texts: [...]}: the email's text pieces as the page shows them; English comes back per piece."""
+    data = request.get_json(silent=True)
+    texts = data.get("texts") if isinstance(data, dict) else None
+    if (not isinstance(texts, list) or not texts or len(texts) > 3000
+            or not all(isinstance(t, str) for t in texts) or sum(map(len, texts)) > 60_000):
+        return _err("texts must be a list of up to 3000 strings, 60000 chars in all", 400)
     with _db() as conn:
         try:
-            return jsonify(claude_actions.translate(conn, msg_id, client=claude_client))
+            return jsonify(claude_actions.translate(conn, msg_id, texts, client=claude_client))
         except LookupError:
             return _err("no such message", 404)
         except Exception as e:

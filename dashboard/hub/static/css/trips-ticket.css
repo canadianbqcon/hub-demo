@@ -1,0 +1,88 @@
+/* Shared Event ticket look (white admission ticket on the liquid page).
+   Shared classes, reused by the forms page (Task 3): .tk (white tokens), .tk-shadow
+   (drop shadow lives on this PARENT: masks clip outer shadows, and filter on a
+   .gate kills child backdrop blur), .tk-pass (paper, side notches, barcode column
+   grid), .tk-main, .tk-tag (ADMIT ONE pill), .tk-name, .tk-sub, .tk-l, .tk-v,
+   .tk-boxes + .tk-box (ruled boxes), .tk-facts + .tk-f, .tk-bar (barcode column,
+   dashed fold), .tk-code, .tk-no, and .tk-torn (zigzag bottom edge, plus a
+   .tk-punch hole inside the pass). Keypad-only parts keep .ox-* names.
+   Its big type (64/54/30px, the forms page's 26/24px) is printed-ticket type from the
+   Event ticket pick, off the Hub's six tiers on purpose like the trips brochures, so
+   tests/test_type_tiers.py skips this file. */
+.tk { --n: 16px; --tooth: 12px; --fg: #111; --fg-dim: #5c6068; --accent: #111; --alert: #b42318;
+  --line: rgba(17,17,17,.18); --lg-vib: #f2f3f5; --lg-edge: rgba(17,17,17,.14); --lg-rim: none;
+  --lg-row-on: #e6e8eb; --bg-hover: #e6e8eb; --bg-elev: #f2f3f5; color: #111; }
+.tk-shadow { filter: drop-shadow(0 22px 40px rgba(0,0,0,.5)); }
+
+.tk-pass, .ox-stubpc { position: relative; background: #fff; transition: transform .7s cubic-bezier(.2,.7,.2,1); }
+.tk-pass { --seam-b: linear-gradient(#000 0 0); display: grid; grid-template-columns: minmax(0, 1fr) 64px; text-align: left; border-radius: var(--r-5, 24px) var(--r-5, 24px) 0 0;
+  mask: radial-gradient(circle var(--n) at 0 100%, #0000 98%, #000), radial-gradient(circle var(--n) at 100% 100%, #0000 98%, #000), var(--seam-b); mask-composite: intersect; }
+.tk-holes { --seam-b: radial-gradient(circle 3px at 50% 100%, #0000 95%, #000) 50% 0 / 12px 100% repeat-x; }
+.tk-torn { --seam-b: conic-gradient(from -45deg at 50% 100%, #0000, #000 1deg 89deg, #0000 90deg) 50% 0 / var(--tooth) 100%; }
+.tk-punch { position: absolute; right: 92px; top: 24px; width: 22px; height: 22px; border-radius: 50%; background: #0a1a33; box-shadow: inset 0 2px 3px rgba(0,0,0,.6); }
+
+.tk-main { padding: var(--s-6) var(--s-5) var(--s-6) var(--s-6); min-width: 0; }
+.tk-tag { display: inline-block; padding: var(--s-1) var(--s-2-5); border-radius: var(--r-2, 8px); background: #111; color: #fff; font-size: var(--fs-caption); font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+.tk-name { margin: var(--s-4) 0 0; font-family: var(--font-display); font-weight: 900; font-size: 64px; line-height: .9; letter-spacing: -.035em; text-transform: uppercase; color: #111; overflow-wrap: anywhere; }
+.tk-sub { margin: var(--s-2) 0 0; font-size: var(--fs-footnote); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #5c6068; }
+.tk-l { font-size: var(--fs-caption); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #5c6068; }
+.tk-boxes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-top: var(--s-6); border: 2px solid #111; border-radius: var(--r-3, 12px); overflow: hidden; }
+.tk-box { display: flex; flex-direction: column; align-items: center; gap: var(--s-0-5); padding: var(--s-2-5) var(--s-1); text-align: center; }
+.tk-box + .tk-box { border-left: 2px solid #111; }
+.tk-box .tk-l { color: #111; }
+.tk-v { display: flex; align-items: center; font-family: var(--font-display); font-size: 30px; font-weight: 800; line-height: 1.1; white-space: nowrap; }
+.tk-facts { display: flex; justify-content: space-between; gap: var(--s-4); margin-top: var(--s-5); }
+.tk-f { display: flex; flex-direction: column; gap: var(--s-0-5); min-width: 0; }
+.tk-f:last-child:not(:first-child) { align-items: flex-end; text-align: right; }
+.tk-f b { font-size: var(--fs-subhead); font-weight: 700; color: #111; }
+.tk-bar { position: relative; border-left: 2px dashed rgba(17,17,17,.25); padding: var(--s-7) var(--s-3) var(--s-6); display: flex; gap: var(--s-1-5); color: #111; }
+.tk-code { width: 30px; height: 100%; flex: none; }
+.tk-no { writing-mode: vertical-rl; font-size: var(--fs-caption); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #5c6068; white-space: nowrap; }
+
+/* keypad stub (keypad page only) */
+.ox-stubpc { --seam-t: linear-gradient(#000 0 0); display: flow-root; border-radius: 0 0 var(--r-5, 24px) var(--r-5, 24px); padding: var(--s-1) var(--s-5) var(--s-5);
+  mask: radial-gradient(circle var(--n) at 0 0, #0000 98%, #000), radial-gradient(circle var(--n) at 100% 0, #0000 98%, #000), var(--seam-t); mask-composite: intersect; }
+.tk-holes ~ .ox-stubpc, .ox-stubpc.ox-holes { --seam-t: radial-gradient(circle 3px at 50% 0, #0000 95%, #000) 50% 0 / 12px 100% repeat-x; }
+.ox-stubpc.ox-ripped { --seam-t: conic-gradient(from 135deg at 50% 0, #0000, #000 1deg 89deg, #0000 90deg) calc(50% + var(--tooth) / 2) 0 / var(--tooth) 100%; }
+.ox-stubhd { display: flex; justify-content: space-between; gap: var(--s-3); padding: var(--s-4) 0 0; }
+.ox-stubhd .tk-l { color: #5c6068; }
+.ox-stubpc .gate-title { margin: var(--s-2) 0 var(--s-1-5); color: #111; }
+.ox-stubpc .gate-sub { margin: var(--s-4) 0 var(--s-5); }
+.ox-stubpc .gate-title:not([hidden]) + .gate-sub { margin-top: 0; }
+.ox-stubpc .gate-name { margin: 0; }
+.ox-stubpc .gate-name::placeholder { color: #6b6f76; }
+.ox-stubpc .slots { margin-bottom: var(--s-5); }
+.ox-stubpc .slot { width: 3.6rem; height: 4.25rem; border: 2px solid #111; border-radius: var(--r-4, 16px); background: #fff; box-shadow: none; }
+.ox-stubpc .slot.filled { background: #111; color: #fff; }
+.ox-stubpc .keys { gap: var(--s-2-5); }
+.ox-stubpc .keys button { min-height: 58px; padding: 0; color: #111; font-weight: 700; background: #f2f3f5; border: 0; box-shadow: none; border-radius: var(--r-3, 12px); display: inline-flex; align-items: center; justify-content: center; }
+.ox-stubpc .keys button:hover { background: #e6e8eb; }
+.ox-stubpc .keys button[data-d="0"] { grid-column: 2; grid-row: 4; }
+.ox-stubpc .keys #back { grid-column: 3; grid-row: 4; }
+.ox-stubpc .keys #go { grid-column: 1; grid-row: 4; }
+.ox-stubpc .gate-msg { min-height: 1.2rem; margin: var(--s-4) 0 0; }
+.ox-stubpc .gate-msg.ox-ok { color: #111; font-weight: 600; }
+.ox-stubpc .gate-alt { margin-top: var(--s-5); }
+.ox-stubpc .gate-alt button { color: #111; border-color: rgba(17,17,17,.2); background: transparent; }
+.ox-stubpc .gate-alt button:hover { background: #f2f3f5; color: #111; }
+.ox-stubpc .gate-alt.quiet button { color: #5c6068; border: none; background: none; }
+
+/* the tear: stub drops off clockwise only (counter-clockwise widened the phone page) */
+.gate.ox-tearing .ox-stubpc { transform: translate(0, 40px) rotate(4deg); transform-origin: 0 0; }
+.gate.ox-tearing .tk-pass { transform: rotate(-1.5deg); }
+.gate.ox-tearing .gate-alt { visibility: hidden; }
+
+/* forms page (Will call): smaller box values and its action line */
+.acct-ticket .tk-v { font-size: 26px; }
+.acct-ticket .tk-say b { font-size: 24px; }
+
+@media (max-width: 700px) {
+  .acct-ticket .tk-v { font-size: 20px; }
+  .acct-ticket .tk-say b { font-size: 21px; }
+  .tk-pass { grid-template-columns: minmax(0, 1fr) 54px; }
+  .tk-main { padding: var(--s-5) var(--s-4) var(--s-5) var(--s-5); }
+  .tk-name { font-size: 54px; }
+  .tk-bar { padding: var(--s-5) var(--s-2-5); }
+  .tk-code { width: 22px; }
+  .tk-punch { right: 76px; }
+}

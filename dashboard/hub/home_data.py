@@ -20,12 +20,14 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time as dt_time, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 import briefing_snapshot
 import cards
 import gcal
 import gmail
 import schedule_logic
+import sqlite_helpers
 import tasks
 from finances import book
 from hub_modules import MODULES as _MODULES
@@ -88,7 +90,7 @@ def _cache_read() -> dict:
 # app.py) drops the copies so a change made through the Hub shows on the next load.
 _FRESH_S = 30
 _STALE_S = 600
-_MEM: dict[str, tuple[float, object]] = {}
+_MEM: dict[str, tuple[float, Any]] = {}
 _REFRESHING: set[str] = set()
 _BROKEN: set[str] = set()  # last refresh came back empty: fetch live so blank shows
 _INVALID_AT = 0.0          # copies taken before the last Hub write are never served
@@ -153,9 +155,9 @@ def _last_good(key: str, fetch):
     if held and (held[0] <= _INVALID_AT or key in _BROKEN):
         held = None
     age = time.time() - held[0] if held else None
-    if age is not None and age < _FRESH_S:
+    if held and age is not None and age < _FRESH_S:
         return held[1]
-    if age is not None and age < _STALE_S:
+    if held and age is not None and age < _STALE_S:
         _refresh_in_background(key, fetch)
         return held[1]
     data = fetch()
@@ -195,7 +197,7 @@ _DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "su
 
 
 def _db(path: Path):
-    con = sqlite3.connect(str(path))
+    con = sqlite3.connect(str(sqlite_helpers.resolve(path)))
     con.row_factory = sqlite3.Row
     return con
 
@@ -752,7 +754,8 @@ def _sub_charges(charges: list[dict], mailed: list[date]) -> tuple[list[dict], i
     for i, t in enumerate(ts):
         dom = abs(when[i].day - day)
         if i in anchors:
-            out.append(t); day = when[i].day
+            out.append(t)
+            day = when[i].day
         elif (out and min(dom, 31 - dom) <= _CHARGE_WINDOW
               and abs(t["amount"] - out[-1]["amount"]) <= abs(out[-1]["amount"]) / 4):
             out.append(t)
@@ -808,7 +811,7 @@ def _email_subs(skip_tokens: set[str], today: date | None = None) -> list[dict]:
     except Exception:
         pass
     out = []
-    for brand, r in live.items():
+    for brand, _r in live.items():
         name = named.get(brand) or brand.title()
         sub ={"name": _SUBS_RENAME.get(name, name), "cycle": "monthly", "_brand": brand}
         # ponytail: a one-off order that is the nearest charge to an email, or that
@@ -823,7 +826,8 @@ def _email_subs(skip_tokens: set[str], today: date | None = None) -> list[dict]:
             # landed after the iCloud+ receipt and priced the row at $118.67 (mark
             # 2026-11-10-112647 #1). Price from the newest charge on the billing day of
             # the last one counted, or of the next one (a real move of billing day).
-            near = lambda a, b: min(abs(a.day - b.day), 31 - abs(a.day - b.day)) <= _CHARGE_WINDOW
+            def near(a, b):
+                return min(abs(a.day - b.day), 31 - abs(a.day - b.day)) <= _CHARGE_WINDOW
             days = [date.fromisoformat(t["date"]) for t in hits]
             beat = [0]
             for i in range(1, len(hits)):
@@ -886,8 +890,11 @@ def _cards_synced_at() -> int | None:
 def _cards_live() -> list:
     raw = (_last_good("ynab_cards", book.fetch_credit_cards)
            if book.is_configured() else _CARDS_FALLBACK)
-    # YNAB has no due dates — merge in the stored payment-due days from cards.db.
-    return cards.enrich(raw)
+    # YNAB has no due dates — merge in the stored payment-due days from cards.db;
+    # card payments let a cycle whose minimum is already paid roll to the next.
+    pays = (book.fetch_card_payments() + book.fetch_unsynced_card_credits()
+            if book.is_configured() else [])
+    return cards.enrich(raw, payments=pays)
 
 
 def _build_home_data() -> dict:

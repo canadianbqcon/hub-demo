@@ -12,49 +12,7 @@
 <link rel="apple-touch-icon" href="/static/assets/apple-touch-icon.png">
 <link rel="manifest" href="/static/assets/manifest-trips.webmanifest">
 <meta name="apple-mobile-web-app-title" content="trips">
-<script>
-  /* no-flash theme init — sets data-theme/data-surface before first paint.
-     Mirrors the jobs page so trips inherits the same theming contract. */
-  (function () {
-    var r = document.documentElement;
-    try {
-      var t = localStorage.getItem("hub.theme");
-      if (t === "glass") t = "liquid";
-      r.setAttribute("data-theme", (["cobalt","liquid"].indexOf(t) >= 0) ? t : "liquid");
-      if (t === "liquid") r.setAttribute("data-glass", localStorage.getItem("hub.glass") === "solid" ? "solid" : "frost");
-      var s = localStorage.getItem("hub.surface"); /* unified key across every hub page */
-      if (s !== "light" && s !== "dark") {
-        var old = localStorage.getItem("hub:surface"); /* migrate legacy colon key once */
-        if (old === "light" || old === "dark") { s = old; try { localStorage.setItem("hub.surface", s); } catch (e) {} }
-      }
-      if (s !== "light" && s !== "dark") {
-        s = (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
-      }
-      r.setAttribute("data-surface", s);
-    } catch (e) { r.setAttribute("data-theme", "liquid"); r.setAttribute("data-surface", "dark"); }
-
-    /* Preload the active theme's two latin faces, right here, because this is the
-       first code that knows which theme is active. Without it the faces are not
-       discovered until fonts.css has parsed AND layout has reached text that uses
-       them — late enough on a slow link to paint a frame in the fallback stack and
-       reflow, which is the load flash this whole change is about. Two files, ~40 KB. */
-    var FACES = {
-      cobalt: ["/static/vendor/fonts/archivo-black-normal-latin.woff2",
-               "/static/vendor/fonts/space-grotesk-normal-latin.woff2"]
-    };
-    /* whole paths, not a prefix plus a name: test_trips_public scrapes every
-       static-asset literal out of this template and asserts the public mirror
-       serves it, so spelling them out is what puts these four behind that
-       check. (It also means a quoted partial path anywhere in this file reads
-       as an asset and fails there — keep prose out of quotes.) */
-    (FACES[r.getAttribute("data-theme")] || []).forEach(function (href) {
-      var l = document.createElement("link");
-      l.rel = "preload"; l.as = "font"; l.type = "font/woff2"; l.crossOrigin = "anonymous";
-      l.href = href;
-      document.head.appendChild(l);
-    });
-  })();
-</script>
+<script src="/static/js/hub-boot.js?v=1"></script>
 <title>HUB · trips</title>
 <!-- webfonts: one same-origin, render-blocking stylesheet carrying BOTH themes'
      faces. Replaces the Google Fonts <link> each head used to inject from JS:
@@ -69,19 +27,19 @@
      "map unavailable" note if it can't load, the rest of the day view never depends on it.
      Only the stylesheet lives up here; the script sits with the body scripts that use it. -->
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="/trips/static/trips.css?v=145">
+<link rel="stylesheet" href="/trips/static/trips.css?v=181">
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=6">
-<link rel="stylesheet" href="/static/css/origins/tabbed-3-pane.css?v=1">
+<link rel="stylesheet" href="/static/css/origins/tabbed-3-pane.css?v=3">
 <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
-<link rel="stylesheet" href="/static/css/themes/liquid.css?v=11">
+<link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <link rel="stylesheet" href="/static/css/map.css?v=5">
 <!-- the food tab is the /food area renderer, mounted into this shell — same script and
      same stylesheet the /food module loads, so the two surfaces cannot drift apart. -->
 <link rel="stylesheet" href="/static/css/food-view.css?v=5">
-<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=42"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
+<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 </head>
-<body class="trips{% if guest %} guest{% endif %}">
+<body class="trips{% if guest %} guest{% endif %}{% if watching %} watching{% endif %}">
 
 <div class="hub-shell hub-t3p shell">
 
@@ -106,16 +64,15 @@
          so it renders as a crew member with no way back. Hidden inside
          the overlay's own iframe, where the bar above already carries the
          button and two of them read as two different exits. -->
-    <a data-slot="right" class="launcher" id="previewOut" href="/trips/preview/off">exit preview · {{ preview }}</a>
+    <a data-slot="right" class="launcher" id="previewOut" href="/trips/preview/off"><span class="pv-label">exit<span class="pv-wide"> preview</span> · {{ preview.split(" ")[0] }}<span class="pv-wide"> {{ preview.split(" ")[1:] | join(" ") }}</span></span></a>
     <script>if (window.self !== window.top) document.getElementById("previewOut").remove();</script>
     {% elif guest %}
     <!-- The way back into the two preference forms once the completion wall has
          been passed. Without it "change your answers" means hunting for your own
          card in a grid of seven. Inside the guest branch, so Hub never renders a
          link to a route that only exists on the mirror. -->
-    <a data-slot="right" class="launcher launcher-icon" href="/gate/prefs" title="your preferences" aria-label="your preferences"><svg class="launcher-g" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.4" r="3.6"/><path d="M4.8 20.4 C4.8 15.9 8 13.8 12 13.8 C16 13.8 19.2 15.9 19.2 20.4"/></svg></a>
-    {% if trip_id %}<a data-slot="right" class="launcher" href="/trips/{{ trip_id }}/intake" title="plan or change this trip">edit trip</a>{% endif %}
-    <a data-slot="right" class="launcher" href="/gate/logout" title="sign out">sign out</a>
+    {% if not watching %}<a data-slot="right" class="launcher launcher-icon" href="/gate/prefs" title="your preferences" aria-label="your preferences"><svg class="launcher-g" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.4" r="3.6"/><path d="M4.8 20.4 C4.8 15.9 8 13.8 12 13.8 C16 13.8 19.2 15.9 19.2 20.4"/></svg></a>
+    {% if trip_id %}<a data-slot="right" class="launcher" href="/trips/{{ trip_id }}/intake" title="plan or change this trip">edit trip</a>{% endif %}{% endif %}
     {% else %}
     <!-- Hub's own way in, and the only one there was never a link to: the same
          account page, at the blueprint route rather than the mirror's /gate one.
@@ -123,6 +80,11 @@
          anyone else's, which is how a crew member's typo gets fixed without
          borrowing their passcode. -->
     <a data-slot="right" class="launcher launcher-icon" href="/trips/preferences" title="preferences — yours, or anyone's" aria-label="preferences"><svg class="launcher-g" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.4" r="3.6"/><path d="M4.8 20.4 C4.8 15.9 8 13.8 12 13.8 C16 13.8 19.2 15.9 19.2 20.4"/></svg></a>
+    <!-- Admin on the mirror keeps the guest bar and adds to it (his mark
+         2026-12-15). Sign out is in the gear panel for both (hub-modules.js
+         sets __TRIPS_SIGNOUT__). No "edit trip": that form is a guest's
+         proposal for him to approve, and he edits the board directly
+         (api_intake._guard refuses him). -->
     {% endif %}
   </header>
 
@@ -157,6 +119,7 @@
         <!-- weather sits beside packing because it is the question packing is
              answering: what the five days are actually going to be like. -->
         <button class="fnav hub-t3p-tab hub-nav-item" data-mode="weather"><span class="fnav-l hub-t3p-tab-label hub-nav-label"><svg class="fnav-g hub-t3p-tab-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.4" r="3.6"/><path d="M9 1.8 V3.3 M9 13.5 V15 M3.3 8.4 H1.8 M16.2 8.4 H14.7 M4.95 4.35 L3.9 3.3 M14.05 13.45 L13 12.4 M13.05 4.35 L14.1 3.3 M4.95 12.45 L3.9 13.5"/><path d="M8.4 20.4 A3.6 3.6 0 0 1 8.4 13.2 A5.4 5.4 0 0 1 18.6 14.7 A3 3 0 0 1 18.6 20.4 Z"/></svg>weather</span></button>
+        <button class="fnav hub-t3p-tab hub-nav-item" data-mode="briefing"><span class="fnav-l hub-t3p-tab-label hub-nav-label"><svg class="fnav-g hub-t3p-tab-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5 H14.5 L18.5 7.5 V20.5 H6 Z M14.5 3.5 V7.5 H18.5 M9 11.5 H15.5 M9 14.5 H15.5 M9 17.5 H13"/></svg>briefing</span></button>
         <button class="fnav hub-t3p-tab hub-nav-item" data-mode="crew"><span class="fnav-l hub-t3p-tab-label hub-nav-label"><svg class="fnav-g hub-t3p-tab-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9.6" cy="8.4" r="3"/><path d="M4.2 19.8 C4.2 16.2 6.6 14.4 9.6 14.4 C12.6 14.4 15 16.2 15 19.8"/><path d="M16.2 6.6 A3 3 0 0 1 16.2 12.6"/><path d="M17.4 14.7 C19.8 15.3 21 17.1 21 19.8"/></svg>crew</span></button>
         <!-- the section covers flights AND everything that moves you around on the
              ground, so it reads "transport". data-mode stays "flights": it is
@@ -266,7 +229,12 @@
 
 <script>window.TRIP_ID = {{ trip_id | tojson }};
 /* who is reading this page, as a crew member key. Empty on Hub. */
-window.TRIP_VIEWER = {{ viewer | default("") | tojson }};</script>
+window.TRIP_VIEWER = {{ viewer | default("") | tojson }};
+/* his first name when a view-only reader holds his key; "" for everyone else */
+window.TRIP_WATCHING = {{ watching | default("") | tojson }};
+/* that reader's PreCheck answer ("yes" | "no" | "") and owed account answers; "" / 0 for Sam */
+window.TRIP_VIEWER_PRECHECK = {{ (nudge or ("", 0))[0] | tojson }};
+window.TRIP_VIEWER_OWED = {{ (nudge or ("", 0))[1] | tojson }};</script>
 <!-- leaflet, NOT deferred and ahead of its consumers. It used to be a `defer`
      tag in <head>, which runs AFTER every parser-inserted script below — so
      boot() could reach the day view before `window.L` existed and the liftoff
@@ -276,10 +244,10 @@ window.TRIP_VIEWER = {{ viewer | default("") | tojson }};</script>
 <!-- the shared basemap helper: defines hubBasemap(), so it is a consumer of L and
      a dependency of every map script under it. Same ordering guarantee as above. -->
 <script src="/static/js/basemap.js?v=3"></script>
-<script src="/static/js/food-view.js?v=5"></script>
-<script src="/trips/static/crewcard.js?v=2"></script>
+<script src="/static/js/food-view.js?v=6"></script>
+<script src="/trips/static/crewcard.js?v=3"></script>
 <script src="/trips/static/triptime.js?v=3"></script>
-<script src="/trips/static/trips-cost.js?v=7"></script>
+<script src="/trips/static/trips-cost.js?v=8"></script>
 <script src="/trips/static/flightchain.js?v=1"></script>
 <!-- The day-of ride card's stop rows are address fields, so they get the same
      combobox the account page uses. Same file, no second implementation. -->
@@ -288,21 +256,11 @@ window.TRIP_VIEWER = {{ viewer | default("") | tojson }};</script>
      to be here and not on a CDN: the one place the code is needed is a house with
      the wifi you do not have yet. -->
 <script src="/trips/static/qr.js?v=1"></script>
-<script defer src="/jsx/trips/frontend/static/trips-cost.jsx?v=1"></script>
-<script defer src="/jsx/trips/frontend/static/trips-core.jsx?v=1"></script>
-<script defer src="/jsx/trips/frontend/static/trips-nav.jsx?v=2"></script>
-<script defer src="/jsx/trips/frontend/static/trips-transit.jsx?v=1"></script>
-<script defer src="/jsx/trips/frontend/static/trips-money.jsx?v=3"></script>
-<script defer src="/jsx/trips/frontend/static/trips-daymap.jsx?v=1"></script>
-<script defer src="/jsx/trips/frontend/static/trips-flights.jsx?v=3"></script>
-<script defer src="/jsx/trips/frontend/static/trips-tickets.jsx?v=4"></script>
-<script defer src="/jsx/trips/frontend/static/trips-housing.jsx?v=4"></script>
-<script defer src="/jsx/trips/frontend/static/trips-crew.jsx?v=4"></script>
-<script defer src="/jsx/trips/frontend/static/trips-context.jsx?v=2"></script>
-<script defer src="/jsx/trips/frontend/static/trips-board.jsx?v=4"></script>
-<script defer src="/jsx/trips/frontend/static/trips-editors.jsx?v=1"></script>
-<script defer src="/jsx/trips/frontend/static/trips-selfcheck.jsx?v=1"></script>
-<script defer src="/jsx/trips/frontend/static/trips.jsx?v=1"></script>
+<!-- The board's React scripts come from trips/api.py BOARD_SCRIPTS (load order and cache-busts
+     live there), the same list the public mirror serves. charts.jsx is first: costChart's bar
+     placeholders are mounted from it. -->
+{% for src in board_scripts %}<script defer src="{{ src }}"></script>
+{% endfor %}
 <script>
 /* load fallback: trips.jsx mounts React and marks div.hub-shell.hub-t3p */
 window.addEventListener("load", function () {

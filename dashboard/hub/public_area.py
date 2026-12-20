@@ -28,14 +28,17 @@ CONTENT_TYPES = {
 SHARED_STATIC = frozenset({
     "css/base.css",
     "css/components.css",
+    "css/trips-ticket.css",  # the shared Event ticket look the keypad page draws
     "css/themes/cobalt.css",
     "css/themes/liquid.css",
     "assets/brand-mark.svg",
     "assets/brand-mark-liquid.svg",
     "js/theme-switch.js",
+    "js/hub-boot.js",  # pre-paint theme + surface bootstrap, blocking in every <head>
     "css/liquid-scrollbar.css",  # theme-switch.js injects both on every page, login included
     "js/liquid-scrollbar.js",
     "js/liquid-select.js",  # theme-switch.js injects it on every page (liquid select menu)
+    "js/tab-glide.js",  # theme-switch.js injects it on every page (liquid tab pill)
     "js/hub-tooltip.js",  # theme-switch.js injects it on every page (hover tooltip)
     "js/early-fetch.js",      # injected into every head, login included; holds no data
     "vendor/react.production.min.js",
@@ -56,6 +59,8 @@ SHARED_STATIC = frozenset({
     "vendor/fonts/cormorant-garamond-normal-latin.woff2",
     "vendor/fonts/fraunces-normal-latin-ext.woff2",
     "vendor/fonts/fraunces-normal-latin.woff2",
+    "vendor/fonts/inter-normal-latin-ext.woff2",  # the Hub's body font; the keypad ticket fell back without it
+    "vendor/fonts/inter-normal-latin.woff2",
     "vendor/fonts/space-grotesk-normal-latin-ext.woff2",
     "vendor/fonts/space-grotesk-normal-latin.woff2",
 })

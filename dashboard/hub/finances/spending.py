@@ -423,16 +423,25 @@ def by_category(txns: list[dict], lo: str, hi: str,
     return sorted(agg.values(), key=lambda r: (r["excluded"], -r["amount"]))
 
 
-def months(txns: list[dict], today: str, since: str) -> list[dict]:
+def months(txns: list[dict], today: str, since: str, until: str | None = None,
+           book_from: str | None = None) -> list[dict]:
     """Month by month: earned, spent, and what was left of it.
 
     Both halves come from the modules that already own them -- spend from
     `budget.spend_by_month`, earnings from `budget.earnings_by_month` -- so the
     monthly table here and the history the debt tab budgets off are one
     computation, not two that drift.
+
+    A month before `book_from` (the book's first charge) is left out: the book
+    has no record of it, so its spend is unknown, not 0, and "left" would be
+    the whole pay.
     """
     spend = budget.spend_by_month(txns, today)
     earned = budget.earnings_by_month(since)
+    if until:
+        earned = {m: v for m, v in earned.items() if m <= until[:7]}
+    if book_from:
+        earned = {m: v for m, v in earned.items() if m >= book_from[:7]}
     out = []
     for month in sorted(set(spend) | set(earned), reverse=True):
         s = spend.get(month, {"spend": 0.0, "excluded": 0.0, "complete": False})
@@ -450,8 +459,15 @@ def months(txns: list[dict], today: str, since: str) -> list[dict]:
 
 # ── assembly ──────────────────────────────────────────────────────────────────
 
-def snapshot(today: str | None = None, since: str | None = None) -> dict:
-    """The whole tab in one response."""
+def snapshot(today: str | None = None, since: str | None = None,
+             until: str | None = None) -> dict:
+    """The whole tab in one response.
+
+    `until` is for a past year: charges and earnings months after it are dropped
+    before anything reads them, and only the reduced payload comes back. The
+    now-shaped fields (scopes, subscriptions, trend) would be wrong as of a past
+    Dec 31, so they are left out rather than computed.
+    """
     today = today or date.today().isoformat()
     since = since or f"{today[:4]}-01-01"
     if not book.is_configured():
@@ -463,9 +479,21 @@ def snapshot(today: str | None = None, since: str | None = None) -> dict:
     # other band is sliced to `since`, because widening those would fold last
     # year's charges into this year's episodes and trend.
     wide = book.fetch_spend(since_date=min(since, budget._add_months(today, -14)))
+    if until:
+        wide = [t for t in wide if t["date"] <= until]
     wide.sort(key=lambda t: t["date"], reverse=True)
     txns = [t for t in wide if t["date"] >= since]
     groups = {c["name"]: c["group_name"] for c in book.fetch_categories()}
+    book_from = book.first_date()
+
+    if until:
+        return {
+            "configured": True, "since": since, "until": until, "today": today,
+            "not_spend": sorted(budget.NOT_SPEND), "book_from": book_from,
+            "months": months(txns, today, since, until, book_from),
+            "transactions": _txns(txns),
+            "by_category": {"year": by_category(txns, since, until, groups)},
+        }
 
     floor_txns, _ = split_floor(wide, groups)
     _, choice_txns = split_floor(txns, groups)
@@ -494,7 +522,8 @@ def snapshot(today: str | None = None, since: str | None = None) -> dict:
         "trend": trend(txns, groups, today),
         "by_category": {s: by_category(txns, v["start"], v["end"], groups)
                         for s, v in scopes.items()},
-        "months": months(txns, today, since),
+        "book_from": book_from,
+        "months": months(txns, today, since, book_from=book_from),
         "transactions": _txns(txns),
     }
 
@@ -625,6 +654,30 @@ def _self_check() -> None:
     # Every band row opens to its charges, newest first.
     assert [t["date"] for t in b["recurring"]["rows"][0]["txns"]] == [
         "2026-07-27", "2026-06-02", "2026-05-02"]
+
+    # ── past year: nothing after `until` reaches the response ──
+    from unittest import mock
+    late = [
+        {"date": "2025-12-30", "category": "Dining", "amount": 5.0, "payee": "in"},
+        {"date": "2026-01-02", "category": "Dining", "amount": 7.0, "payee": "late charge"},
+        {"date": "2026-02-02", "category": "Spotify", "amount": 11.0, "payee": "late sub"},
+    ]
+    with mock.patch.object(book, "is_configured", return_value=True), \
+         mock.patch.object(book, "fetch_spend", return_value=list(late)), \
+         mock.patch.object(book, "fetch_categories",
+                           return_value=[{"name": "Spotify", "group_name": FLOOR_GROUP},
+                                         {"name": "Dining", "group_name": "Food"}]), \
+         mock.patch.object(book, "first_date", return_value="2025-12-01"), \
+         mock.patch.object(budget, "earnings_by_month",
+                           return_value={"2025-11": 50.0, "2025-12": 100.0, "2026-01": 900.0}):
+        y = snapshot(today="2026-11-20", since="2025-01-01", until="2025-12-31")
+    assert [t["payee"] for t in y["transactions"]] == ["in"]          # charge after until
+    assert [m["month"] for m in y["months"]] == ["2025-12"]           # after until, and 2025-11 is before the book
+    assert y["book_from"] == "2025-12-01"
+    assert y["by_category"]["year"][0]["count"] == 1
+    assert "Spotify" not in str(y)                                    # subscription charge after until
+    assert not {"scopes", "subscriptions", "recurring", "episodes", "rest",
+                "committed_monthly", "trend"} & set(y)
 
     print("spending.py self-check passed")
 

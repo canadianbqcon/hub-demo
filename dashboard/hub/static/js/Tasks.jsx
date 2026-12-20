@@ -23,7 +23,7 @@ const URGENCY_OPTIONS = [
 ];
 
 // Input pip: how much of Sam a task needs before Claude can finish it.
-// green = zero questions (the /tasks auto-queue), yellow = up to 3, red = full
+// green = zero questions (the /burn tasks auto-queue), yellow = up to 3, red = full
 // back-and-forth. Untriaged rows render a hollow pip so a miss stays visible.
 const INPUT_LABEL = {
   none: "no input needed — Claude can finish this alone",
@@ -178,7 +178,7 @@ function countBy(rows, keyFn) {
   return m;
 }
 
-function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title }) {
+function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title, narrow, onTasks, onView }) {
   const [tasks, setTasks] = tasksUseState(initial || []);
   const [completed, setCompleted] = tasksUseState(initialCompleted || []);
 
@@ -189,15 +189,19 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title }) {
   // complete/reopen on later re-renders.
   tasksUseEffect(() => { if (initial) setTasks(initial); }, [initial]);
   tasksUseEffect(() => { if (initialCompleted) setCompleted(initialCompleted); }, [initialCompleted]);
+  tasksUseEffect(() => { if (onTasks) onTasks(tasks); }, [tasks]); // Planner counts from the live list
 
   // Today's due/scheduled tasks live in the today zone (right column cap), so the
   // backlog panel hides active tasks due today or earlier — otherwise they'd
   // double-list. Completed tasks are unaffected (the completed tab stays a full
   // historical record). Falls back to the full list when no hideDueThrough is set.
+  // `narrow` (Home's collapsed planner) is applied at render to the active tab's rows only, so
+  // state holds the full list, a refetch keeps the view narrowed, and progress counts stay whole.
   const BL = window.BriefingLogic;
   const activeTasks = (hideDueThrough && BL)
-    ? tasks.filter((t) => !(t.due_target && BL.localDayString(t.due_target) <= hideDueThrough))
+    ? tasks.filter((t) => !(t.due_target && BL.taskDay(t) <= hideDueThrough))
     : tasks;
+  const activeShown = narrow ? narrow(activeTasks) : activeTasks;
 
   const [tab, setTab] = tasksUseState("active");
   const [selected, setSelected] = tasksUseState(new Set());
@@ -257,7 +261,8 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title }) {
   const sectionCount = (sec) =>
     [...activeTasks, ...completed].filter((t) => t.section === sec).length;
 
-  const visibleTasks = (tab === "active" ? activeTasks : completed).filter(
+  tasksUseEffect(() => { if (onView) onView({ tab, selected }); }, [tab, selected]); // Planner's toggle follows the tab and section filter
+  const visibleTasks = (tab === "active" ? activeShown : completed).filter(
     (t) => selected.size === 0 || selected.has(t.section)
   );
 
@@ -306,7 +311,7 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title }) {
     setTasks(data.TASKS || []);
   }
 
-  const activeCount = activeTasks.length;
+  const activeCount = activeShown.length;
   const doneCount = completed.length;
   const source = tab === "completed" ? "completed" : "active";
 
@@ -481,7 +486,7 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title }) {
         <button type="button" className="task-dd-trigger" onClick={() => setDdOpen((v) => !v)}>
           <span className="task-dd-label">{ddLabel}</span>
           <span className="task-dd-arrow" aria-hidden="true">
-            <svg viewBox="0 0 10 14" width="8" height="12"><path d="M2 5l3-3 3 3M2 9l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            <svg aria-hidden="true" viewBox="0 0 10 14" width="8" height="12"><path d="M2 5l3-3 3 3M2 9l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
           </span>
         </button>
 
@@ -513,7 +518,7 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title }) {
       <div className="panel-body scroll">
         <div className="task-list">
           {visibleTasks.length === 0 && (
-            <div className="task-empty">no tasks</div>
+            <div className="task-empty">{narrow && tab === "active" && activeTasks.some((t) => selected.size === 0 || selected.has(t.section)) ? "nothing critical or due soon" : "no tasks"}</div>
           )}
           {blocks.map(({ sec, items }) => {
             const isScheduled = sec === SCHEDULED;
@@ -548,3 +553,36 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title }) {
 }
 
 Object.assign(window, { Tasks });
+
+// Home's planner opens collapsed (picked "Inset grouped lists", 2026-12-09): critical tasks and
+// tasks due after today within 7 days; due-today-and-earlier sit in the hero's due rows.
+function plannerSplit(tasks, todayIso, hide = true) {
+  const BL = window.BriefingLogic;
+  const d = new Date(`${todayIso}T12:00:00`);
+  d.setDate(d.getDate() + 7);
+  const until = BL.localDayString(d);
+  const day = (t) => (t.due_target ? BL.taskDay(t) : null);
+  const rest = hide ? tasks.filter((t) => !(day(t) && day(t) <= todayIso)) : tasks; // due-today-and-earlier sit in the hero while today is shown
+  const few = rest.filter((t) => t.urgency === "critical" || (day(t) && day(t) <= until));
+  return { few, total: rest.length };
+}
+
+// biome-ignore lint/correctness/noUnusedVariables: shared global; App.jsx renders <Planner>
+function Planner({ tasks, completed, todayIso, showingToday = true }) {
+  const [all, setAll] = tasksUseState(false);
+  const [live, setLive] = tasksUseState(tasks); // Tasks' own list, so a complete inside it updates the count
+  tasksUseEffect(() => setLive(tasks), [tasks]);
+  const [v, setV] = tasksUseState({ tab: "active", selected: new Set() });
+  const inView = (t) => v.selected.size === 0 || v.selected.has(t.section);
+  const { few, total } = React.useMemo(() => plannerSplit(live.filter(inView), todayIso, showingToday), [live, todayIso, showingToday, v]);
+  const narrow = React.useCallback((xs) => plannerSplit(xs, todayIso, showingToday).few, [todayIso, showingToday]);
+  return (
+    <>
+      <Tasks initial={tasks} initialCompleted={completed} narrow={all ? null : narrow}
+        hideDueThrough={showingToday ? todayIso : null} title="planner" onTasks={setLive} onView={setV} />
+      {v.tab === "active" && few.length < total && <button type="button" className="hub-btn planner-more" onClick={() => setAll(!all)} aria-expanded={all}>
+        {all ? `show ${few.length} soon and critical` : `show all ${total}`}
+      </button>}
+    </>
+  );
+}

@@ -129,7 +129,7 @@ const { ghostStops, trailPath, addRecenter, renderContext, routeText, groceryRun
     // different group has no owner left to remove it.
     markers.forEach((m) => { if (m.badge) { map.removeLayer(m.badge); m.badge = null; } });
     const wide = map.getContainer().classList.contains("is-wide");
-    const live = [];
+    const live = [], avoid = [];   // avoid: the count badges, which a chip must not sit under
     clusterByPixel(map, markers, PIN_PX).forEach((g) => {
       const alone = g.members.length === 1;
       // In the wide frame the ground day and the airport it leaves from land
@@ -165,10 +165,11 @@ const { ghostStops, trailPath, addRecenter, renderContext, routeText, groceryRun
         ? g.members.map((m) => `${m.item.time} · ${m.item.title}`).join("<br>")
         : `${g.members.length} places here — zoom in`);
       g.members[0].badge = badge;
+      avoid.push(map.latLngToContainerPoint(anchor));
       const ll = L.latLng(anchor);
       if (merged) live.push({ marker: badge, item: { lat: ll.lat, lng: ll.lng } });
     });
-    liftChips(map, live.map((m) => ({ marker: m.marker, lat: m.item.lat, lng: m.item.lng })));
+    liftChips(map, live.map((m) => ({ marker: m.marker, lat: m.item.lat, lng: m.item.lng, sel: m.item.sel })), { max: CHIP_MAX, avoid });
   }
 
   // The whole Denver end of a flight day; four ground stops and the airport they
@@ -185,6 +186,7 @@ const { ghostStops, trailPath, addRecenter, renderContext, routeText, groceryRun
   // stays on its coordinate and the label climbs: --lift raises the chip and
   // stretches its leader to match, so a crowded block stacks top to bottom without
   // any mark lying about where it stands.
+  const CHIP_MAX = 6;        // a day map past this many chips is a pile; the open one and the first few keep a label, the rest are tooltips
   const CHIP_H = 22;         // a chip is ~19px tall; the rest is the gap between two
   /* `marks` is `[{ marker, lat, lng }]`; the marker to lift and where it stands.
      It used to read the day map's own `{ item: {lat, lng} }` rows, which is what
@@ -193,8 +195,17 @@ const { ghostStops, trailPath, addRecenter, renderContext, routeText, groceryRun
      "G · Bergen St" drawn through the pickup chip beside it. One ladder, both maps
      (Sam 2026-08-31 on the transit pins); the day map shims its rows at the
      call site. */
-  function liftChips(map, live) {
+  function liftChips(map, live, opts) {
     const w = map.getSize().x;
+    // Past `max` labelled marks only the open one and the first few (the list's own order) keep
+    // a chip; the dot stays and its tooltip names it. Without a max (the ride map) all compete.
+    const max = opts && opts.max;
+    const keep = new Set();
+    if (max && live.length > max) {
+      const pick = String(state.selId == null ? "" : state.selId);
+      live.forEach((m, i) => { if (m.sel != null && String(m.sel) === pick) keep.add(i); });
+      for (let i = 0; i < live.length && keep.size < max; i++) keep.add(i);
+    }
     // Clustering the chips and laddering each group independently is what put two
     // labels on one row: `q.c` is the group's FIRST member, never a running centre,
     // so a run of marks spread across the frame split into groups whose ladders
@@ -203,13 +214,16 @@ const { ghostStops, trailPath, addRecenter, renderContext, routeText, groceryRun
     // south to north, so the ladder keeps the order the dots are already in and no
     // leader crosses the dot above it.
     const at = live.map((m) => map.latLngToContainerPoint([m.lat, m.lng]));
-    const placed = [];
+    // the zoom bar and the recenter button own the top-left corner; a chip never sits under them
+    const placed = [{ l: 0, r: 56, t: 0, b: 112 }];
+    ((opts && opts.avoid) || []).forEach((q) => placed.push({ l: q.x - 14, r: q.x + 14, t: q.y - 14, b: q.y + 14 }));
     live.map((_m, i) => i).sort((a, b) => at[b].y - at[a].y).forEach((i) => {
       const mark = markOf(live[i]);
       if (!mark) return;
       // A chip centred on a dot near the frame edge hangs half of itself off the
       // map, so near an edge it anchors to the dot instead of centring on it.
       const chip = mark.querySelector(".mchip");
+      if (max && live.length > max && !keep.has(i)) { if (chip) chip.style.visibility = "hidden"; return; }
       const edgeL = at[i].x < 90, edgeR = at[i].x > w - 90;
       if (chip) { chip.classList.toggle("at-l", edgeL); chip.classList.toggle("at-r", edgeR); }
       const cw = (chip?.offsetWidth) || CHIP_PX;
@@ -551,7 +565,7 @@ const { ghostStops, trailPath, addRecenter, renderContext, routeText, groceryRun
         : T.parseStamp(x.departure, t.start_date);
       addLogi(put, days, idx, p, T.parseStamp(x.arrival, t.start_date), {
         sel: `transportation:${x.id}`, kind: "move",
-        title: x.description || x.type || "transport", sub: x.type || "",
+        title: x.description || x.type || "transport", sub: String(x.type || "").replace(/_/g, " ").replace(/^car rental$/, "rental car"),
         raw: x.scheduled_date || x.departure,
       });
     });
@@ -685,7 +699,8 @@ const { ghostStops, trailPath, addRecenter, renderContext, routeText, groceryRun
         ? `<div class="hub-timeline-now" style="top:${(nowMin / 1440 * 100).toFixed(3)}%"></div>` : "";
       return `<div class="hub-timeline-col">${gridLines()}${marker}${d.blocks.map(blockHTML).join("")}</div>`;
     }).join("");
-    return `<div class="hub-timeline" style="--tl-days:${model.length}">
+    const late = Math.min(1, ...model.flatMap((d) => d.blocks.filter((b) => !b.inst).map((b) => (1440 - b.pos) / 1440)));
+    return `<div class="hub-timeline" style="--tl-days:${model.length};--tl-late:${late.toFixed(4)}">
       <div class="hub-timeline-corner"></div>
       <div class="hub-timeline-heads">${heads}</div>
       <div class="hub-timeline-tray-l">anytime</div>

@@ -141,9 +141,11 @@ plan: `docs/plans/2026-10-26-hub-viewer-page.md`.
   `<tab label> · <topic> · <idle|busy>` (`claude agents --json`; pane and tab
   from the process's `HERDR_PANE_ID`/`HERDR_TAB_ID` in `/proc/<pid>/environ`;
   label from `herdr tab list`; topic from `~/.claude/terminal-title-state/`).
-  Picking one (`POST /viewer/api/send {item, pane}`, same-site only) types
+  Picking one (`POST /viewer/api/send {item, pane}` or `{items: [...], pane}`, same-site only) types
   `Look at what I sent you from the Hub Viewer (<title>): "<path>" ...` (a web
-  item sends its URL) into that pane with `herdr pane run`, so an idle session
+  item sends its URL; several items send `(N items)` and every path on one line,
+  413 past `MAX_LINE` 100k bytes since Linux caps one argv string at 128 KiB, and
+  one unknown id refuses the whole send) into that pane with `herdr pane run`, so an idle session
   starts on it and a busy one queues it. The pane must be in the live list at
   send time (409 otherwise) and control characters are stripped so Enter comes
   once. Nothing is auto-claimed: an upload reaches a session only when he picks
@@ -156,7 +158,12 @@ plan: `docs/plans/2026-10-26-hub-viewer-page.md`.
   with kind filters" (build from that title, not its card letter). Phone layout
   below 900 px (the origin's own breakpoint). Full-screen overlay: click to 100%
   on the clicked spot, flip between versions at the same zoom. New items arrive
-  by polling the feed. `viewer.css` is listed in `blueprints.json`
+  by polling the feed. **Select mode** (2026-12-08, his ask to send a pile of
+  images to one session): the list head's Select button, or Ctrl/Cmd/Shift-click
+  on any card, makes a click toggle a card (Shift adds the range from the last
+  toggled card); the bar under the head shows the count, `select all N` (the
+  current kind filter), `done` (clears), and `send N to Claude`, the same
+  SendTo menu with every chosen id. `viewer.css` is listed in `blueprints.json`
   `baselines.page_css_files`.
 - **Wiring in `app.py`:** `from viewer import api as viewer_api`;
   `app.register_blueprint(viewer_api.bp)` (Blueprint carries

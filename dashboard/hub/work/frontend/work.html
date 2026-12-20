@@ -4,22 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <link rel="icon" type="image/png" href="/static/assets/favicon.png">
-  <script>
-    (function () {
-      var r = document.documentElement;
-      try {
-        var t = localStorage.getItem("hub.theme");
-        if (t === "glass") t = "liquid";
-        r.setAttribute("data-theme", (["cobalt","liquid"].indexOf(t) >= 0) ? t : "liquid");
-        if (t === "liquid") r.setAttribute("data-glass", localStorage.getItem("hub.glass") === "solid" ? "solid" : "frost");
-        var s = localStorage.getItem("hub.surface");
-        if (s !== "light" && s !== "dark") {
-          s = (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
-        }
-        r.setAttribute("data-surface", s);
-      } catch (e) { r.setAttribute("data-theme", "liquid"); r.setAttribute("data-surface", "dark"); }
-    })();
-  </script>
+  <script src="/static/js/hub-boot.js?v=1"></script>
   <script>window.MODULES = {{ modules|tojson }};</script>
   <script>window.CONNECTORS = {{ connectors|tojson }};</script>
   <title>HUB · work</title>
@@ -57,8 +42,8 @@
   <link rel="stylesheet" href="/static/css/base.css?v=6">
   <link rel="stylesheet" href="/static/css/components.css?v=5">
   <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2" />
-  <link rel="stylesheet" href="/static/css/themes/liquid.css?v=10" />
-  <script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=42"></script>
+  <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12" />
+  <script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script>
 </head>
 <body>
   <div id="root"></div>

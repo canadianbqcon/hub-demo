@@ -76,7 +76,7 @@ def meter(beats, downbeats, s, e):
     beats = np.asarray(beats, dtype=float)
     db = np.asarray(downbeats, dtype=float)
     db = db[(db >= s) & (db < e)]
-    bars = [(float(a), [float(t) for t in beats[(beats >= a) & (beats < b)]]) for a, b in zip(db, db[1:])]
+    bars = [(float(a), [float(t) for t in beats[(beats >= a) & (beats < b)]]) for a, b in zip(db, db[1:], strict=False)]
     if not bars:
         return {"beats_per_bar": None, "bar_share": None, "bars_used": 0, "bars_other": 0, "bars": []}
     counts = Counter(len(b) for _, b in bars)
@@ -100,9 +100,11 @@ def slot_facts(times, bars, per_beat):
     for bi, (start, bt) in enumerate(bars):
         # ponytail: the bar's last beat borrows the previous beat's length (bars carry no next-bar start)
         ivs = list(np.diff(bt)) + [np.diff(bt)[-1] if len(bt) > 1 else 0.5]
-        for t0, iv in zip(bt, ivs):
+        for t0, iv in zip(bt, ivs, strict=False):
             for j in range(per_beat):
-                st.append(t0 + j * iv / per_beat); sw.append(iv / per_beat); sb.append(bi)
+                st.append(t0 + j * iv / per_beat)
+                sw.append(iv / per_beat)
+                sb.append(bi)
         sl += labels
         spans.append((start, bt[-1] + ivs[-1]))
     st, sw = np.array(st), np.array(sw)
@@ -153,7 +155,7 @@ def swing(hat_times, snare_times, beats, s, e):
     def ratios(times):
         times = np.asarray(times, dtype=float)
         out = []
-        for a, b in zip(beats, beats[1:]):
+        for a, b in zip(beats, beats[1:], strict=False):
             if a < s or b >= e:
                 continue
             p = (times[(times > a) & (times < b)] - a) / (b - a)
@@ -219,7 +221,7 @@ def vocal_facts(vocal_slice, sr, song_peak_db):
     on = (db >= song_peak_db + VOCAL_REL_DB) & (db > VOCAL_ABS_DB)
     idx = np.flatnonzero(on)
     if len(idx):  # fill gaps shorter than VOCAL_GAP_S between on frames
-        for a, b in zip(idx, idx[1:]):
+        for a, b in zip(idx, idx[1:], strict=False):
             if 1 < b - a and (b - a - 1) * fs < VOCAL_GAP_S:
                 on[a:b] = True
     runs, k = [], 0
@@ -307,7 +309,7 @@ def snap_sections(raw_bounds, beats, downbeats, duration):
         else:
             drop = i if lens[i - 1] <= lens[i + 1] else i + 1  # merge into the shorter neighbour
         del edges[drop]
-    return list(zip(edges, edges[1:]))
+    return list(zip(edges, edges[1:], strict=False))
 
 
 def section_tempo(beats_a, beats_b, s, e):
@@ -371,7 +373,7 @@ def _key(extractor, y):
 def measure(path):
     import librosa
     from beat_this.inference import File2Beats
-    from essentia.standard import KeyExtractor
+    from essentia.standard import KeyExtractor  # pyright: ignore[reportAttributeAccessIssue]  (essentia is only in the listener venv)
     y, _ = librosa.load(path, sr=SR, mono=True)
     duration = len(y) / SR
     beats, downbeats = File2Beats(checkpoint_path="final0", device="cpu", dbn=False)(path)

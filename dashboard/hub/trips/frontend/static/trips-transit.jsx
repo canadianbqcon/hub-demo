@@ -5,10 +5,10 @@
 (() => {
 const U = window.TripsUI;
 const { esc, setHTML, money, rowCost, isGuest, viewerKey, state, T } = U;
-const { absDate, dayOfSel, checkpointRead, terminalOf, rideMode, soloRide, ridePref, saveRidePref,
+const { absDate, dayOfSel, checkpointLiveHTML, bindCheckpointLive, cpSetLeave, cpCar, terminalOf, rideMode, soloRide, ridePref, saveRidePref,
   blankStop, chainable, ridePlan, savePlan, shortAddr, liftChips, osrmRoute, airportLead, driveMin, absOf,
   groundOptions, readerMember, dayReadHTML, legKey, dayLong, flightLegBlock, viewerFlightMissing,
-  daysAway, bindPanel, ctxLink } = U.fwd("absDate", "dayOfSel", "checkpointRead", "terminalOf", "rideMode",
+  daysAway, bindPanel, ctxLink } = U.fwd("absDate", "dayOfSel", "checkpointLiveHTML", "bindCheckpointLive", "cpSetLeave", "cpCar", "terminalOf", "rideMode",
   "soloRide", "ridePref", "saveRidePref", "blankStop", "chainable", "ridePlan", "savePlan", "shortAddr",
   "liftChips", "osrmRoute", "airportLead", "driveMin", "absOf", "groundOptions", "readerMember",
   "dayReadHTML", "legKey", "dayLong", "flightLegBlock", "viewerFlightMissing", "daysAway", "bindPanel",
@@ -82,24 +82,37 @@ const hubBasemap = (map) => window.hubBasemap(map);
     , the pickup pauses are the card's own either way, because no router knows how
      long somebody takes to find their shoes. Which one produced the number is put
      on the pill's tooltip rather than left for the reader to assume. */
-  function leaveBy(_t, sel, stops, sec) {
+  function leaveBy(t, sel, stops, sec) {
     const dep = absOf(sel.row.departure_time);
     if (dep == null) return null;
     const pauses = Math.max(0, stops.length - 2) * PICKUP_PAUSE;
     const mins = sec == null ? rideMinutes(stops) : Math.round(sec / 60) + pauses;
     if (mins == null) return null;
-    const door = dep - airportLead(sel.row);
-    return { clock: T.fmtClock((((door - mins) % 1440) + 1440) % 1440), mins: mins, measured: sec != null };
+    // a settled car time (cpCar) is the leave time; otherwise it is the airport rule minus the ride
+    const car = cpCar(t, sel), at = car != null ? car : dep - airportLead(sel.row) - mins;
+    return { clock: T.fmtClock(((at % 1440) + 1440) % 1440), mins: mins, measured: sec != null, at: at, car: car != null };
   }
   // `kind` is what produced the number, because "measured" means a different thing
   // on each tab and a train time under the label "road time" reads as a bug.
-  const leavePill = (l, kind) => (l
-    ? `<span class="hub-pill ridepill" data-ridepill title="${esc(l.measured
-        ? (kind === "transit"
-            ? `timetabled · ${l.mins} min door to terminal`
-            : `measured road time · ${l.mins} min door to kerb`)
-        : `estimated · ${l.mins} min door to kerb`)}">leave by <b>${esc(l.clock)}</b></span>`
-    : "");
+  // The reader can set the car time: saved to them (not view-as) and not the train tab.
+  const carEdit = (t, k) => U.readerTicks.where(t) === "saved to you" && k !== "transit";
+  const PEN = `<svg class="ridepill-pen" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`;
+  // Editable, it is drawn as the segmented track's own family (capsule track, raised
+  // thumb) so it reads as a control beside the tabs, with a pencil on the time
+  // (Sam 2026-12-15, mark 144521 #1: "make this more obvious you can edit it").
+  const leavePill = (l, kind, edit) => {
+    if (!l) return "";
+    const tip = esc(l.measured
+      ? (kind === "transit"
+          ? `timetabled · ${l.mins} min door to terminal`
+          : `measured road time · ${l.mins} min door to kerb`)
+      : `estimated · ${l.mins} min door to kerb`);
+    const word = l.car ? "car at" : "leave by";
+    return edit
+      ? `<button type="button" class="hub-pill ridepill ridepill-edit" data-ridepill title="${tip} · tap to set when you call the car"
+          aria-label="${word} ${esc(l.clock)}, change the time"><span>${word}</span><span class="ridepill-thumb"><b>${esc(l.clock)}</b>${PEN}</span></button>`
+      : `<span class="hub-pill ridepill" data-ridepill title="${tip}">${word} <b>${esc(l.clock)}</b></span>`;
+  };
   function rideMinutes(stops) {
     if (stops.length < 2) return null;
     let m = 0;
@@ -147,7 +160,18 @@ const hubBasemap = (map) => window.hubBasemap(map);
       ${pos === 0
         ? `<button class="ridestop-x ridestop-loc" type="button" data-stoploc="${i}"
              title="use where I am right now"
-             aria-label="start from where I am right now">\u2316</button>`
+             aria-label="start from where I am right now"><svg class="ico-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"/></svg></button>`
+        // Every door after the start carries a grip: drag it up or down to put the
+        // ride in any order, the way Uber's own stop list works; dropped at the top
+        // it becomes the start (Sam 2026-12-15, mark 040414 #2: "I should be able
+        // to drag the addresses up and down"). It replaced a swap-with-the-one-above
+        // button, which took several taps to move a stop across five. The terminal is
+        // what the ride IS, so it stays last and has no grip.
+        : i > 0 && pos !== -2
+        ? `<button class="ridestop-x ridestop-grip" type="button" data-stopgrip="${i}"
+             title="drag up or down to reorder"
+             aria-label="move ${esc(label)}: drag, or press the up and down arrow keys"
+             ><svg class="ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg></button>`
         // the same slot, empty, so every field ends at the same x as the start row's
         : `<span class="ridestop-x is-off" aria-hidden="true"></span>`}
       ${pos !== -2
@@ -155,7 +179,7 @@ const hubBasemap = (map) => window.hubBasemap(map);
              aria-pressed="${x.off ? "true" : "false"}"
              title="${x.off ? "put this stop back in the ride" : "leave this stop out of this ride"}"
              aria-label="${x.off ? "put this stop back in the ride" : "leave this stop out of this ride"}"
-             >${x.off ? "+" : "×"}</button>`
+             ><svg class="ico-line" viewBox="0 0 24 24" aria-hidden="true"><path d="${x.off ? "M12 5v14M5 12h14" : "M6 6l12 12M18 6L6 18"}"/></svg></button>`
         : `<span class="ridestop-x is-off" aria-hidden="true"></span>`}
     </div>`;
     }).join("");
@@ -214,13 +238,13 @@ const hubBasemap = (map) => window.hubBasemap(map);
       <div class="ridemap" data-ridemap><div class="dayv-map-note">loading map…</div></div>
       <div class="ridebar">
         <div class="hub-tabs hub-tabs--segmented ridetabs" role="tablist">${tabs}</div>
-        <span class="hub-infocard-r" data-ridepillhost>${leavePill(leave)}</span>
+        <span class="hub-infocard-r" data-ridepillhost>${leavePill(leave, "road", carEdit(t, mode.k))}</span>
       </div>
       <div class="ridebody">
         <div class="rideplan">
           <div class="ridestops" data-ridestops>${rideStopsHTML(plan)}</div>
           ${can ? `<label class="hub-chip-toggle ridechain" data-ridechainrow${mode.solo ? " hidden" : ""}><input type="checkbox" data-ridechain${chained ? " checked" : ""}>
-            <span>one car for all ${can} of you — pick up furthest first</span></label>` : ""}
+            <span>one car for all ${can} of ${window.TripCost.say("you", "them")} — pick up furthest first</span></label>` : ""}
         </div>
         <div class="rideout" data-rideout></div>
       </div>
@@ -241,7 +265,7 @@ const hubBasemap = (map) => window.hubBasemap(map);
     const fare = boardFare(t, sel), stops = plan.placed, rows = [];
     const est = fare ? `${money(fare)} est.` : "";
     if (mode.k === "ride") {
-      // Both apps, side by side, always. Uber's deep link carries every stop in
+      // Every app, side by side, always. Uber's deep link carries every stop in
       // one ride; Lyft's carries exactly one pickup and one destination and there
       // are no waypoints in it, so a chain can only ever be handed its FIRST hop.
       // That is the hop to hand it: Lyft lets you add a stop inside the app, and
@@ -250,10 +274,14 @@ const hubBasemap = (map) => window.hubBasemap(map);
       // opens three ride apps, they open one and add the stop (Sam 2026-08-31).
       const chain = stops.length > 2;
       rows.push(`<div class="ridebtns">${
-        ctxLink("Open Uber", uberURL(stops), est || "every stop in one ride")}${
-        ctxLink("Open Lyft", lyftURL(stops.length > 1 ? stops[0] : null,
+        ctxLink("Uber", uberURL(stops), est || "every stop")}${
+        ctxLink("Lyft", lyftURL(stops.length > 1 ? stops[0] : null,
           stops.length > 1 ? stops[1] : plan.dest),
-          chain ? "first leg — add the rest in the app" : (est || "set and ready"))}</div>`);
+          chain ? "first stop only" : (est || "set and ready"))}${
+        // Empower publishes no deep link (no URL scheme, no app-link file on its
+        // site, checked 2026-12-12), so this opens the app's store page, which
+        // reads Open when it is installed, and the airport is typed in the app.
+        ctxLink("Empower", "https://apps.apple.com/app/id1454849875", "airport in app")}</div>`);
     } else {
       // The trains land here when the router answers, above the Maps link, because
       // the card's own answer outranks the button that sends you off to get one.
@@ -283,10 +311,10 @@ const hubBasemap = (map) => window.hubBasemap(map);
     const notes = [];
     if (mode.k === "ride") {
       if (plan.over.length) notes.push("no room in the car for " + plan.over.join(", ")
-        + " — a ride holds four stops");
+        + " — one car stops at five doors at most");
       notes.push(stops.length > 2
         ? "one car for the lot: Uber holds every stop, Lyft is set to the first one — add the rest in the app"
-        : "neither app's link can carry a pickup time; open it now, or reserve in the app for the time above");
+        : "no app's link can carry a pickup time; open it now, or reserve in the app for the time above");
     }
     // The missing-address prompt belongs to every tab, not just the car: a crew
     // member with no address on file is absent from the map and the walk to the
@@ -295,12 +323,14 @@ const hubBasemap = (map) => window.hubBasemap(map);
     const gone = plan.noHome || [];
     const fix = gone.length
       ? `<div class="hub-note is-warn">${esc(gone.length === 1 ? `${gone[0]} has` : `${gone.join(", ")} have`)
-          } no address on file, so they are not on this route —`
-        + ` <a class="hub-infocard-note-a" href="${isGuest() ? "/gate/prefs" : "/trips/preferences"}">add ${
-            gone.length === 1 ? "it" : "them"} in preferences</a></div>`
+          } no address on file, so they are not on this route`
+        + (window.TRIP_WATCHING ? "." : ` — <a class="hub-infocard-note-a" href="${isGuest() ? "/gate/prefs" : "/trips/preferences"}">add ${
+            gone.length === 1 ? "it" : "them"} in preferences</a>`) + `</div>`
       : "";
+    // -note, not -fine: under liquid -fine is a list footer with a divider on top,
+    // which drew a stray rule under the app buttons (Sam's mark 2026-12-12).
     return rows.join("") + notes.map((n) =>
-      `<div class="hub-infocard-fine">${esc(n)}</div>`).join("") + fix;
+      `<div class="hub-infocard-note">${esc(n)}</div>`).join("") + fix;
   }
 
   /* ── RECENTER ───────────────────────────────────────────────────────────────
@@ -324,7 +354,7 @@ const hubBasemap = (map) => window.hubBasemap(map);
     b.className = "map-recenter";
     b.title = "back to the whole route";
     b.setAttribute("aria-label", "recenter the map");
-    b.textContent = "⌖";
+    b.innerHTML = '<svg class="ico-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"/></svg>';
     b.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); refit(); };
     // Leaflet listens on the container for drag and wheel; without this a click
     // on the button starts a map drag under it and the press never registers.
@@ -476,9 +506,11 @@ const hubBasemap = (map) => window.hubBasemap(map);
        same integer and draws the route at exactly the size it already was. Giving
        this card a taller box bought nothing until this line: 420 -> 589px is a 1.4x
        gain, and a whole-step zoom throws all of it away. */
+    // No zoom animation either: nothing moves this frame, and a redraw (the live
+    // flight read, a tick sync) that removed it mid-transition threw _leaflet_pos.
     const map = L.map(el, { attributionControl: false, zoomSnap: 0, zoomControl: false,
       dragging: false, scrollWheelZoom: false, doubleClickZoom: false,
-      boxZoom: false, keyboard: false, touchZoom: false });
+      boxZoom: false, keyboard: false, touchZoom: false, zoomAnimation: false });
     rideMap = map;
     hubBasemap(map);
     const pts = stops.map((p) => [p.lat, p.lng]);
@@ -772,7 +804,10 @@ const hubBasemap = (map) => window.hubBasemap(map);
             esc(T.fmtClock(it.end_min))}</span>`;
       const rest = esc((it.transfers ? `${it.transfers} transfer${it.transfers > 1 ? "s" : ""}`
                                      : "direct")
-        + (first?.from ? ` · from ${first.from.toLowerCase()}` : ""));
+        + (first?.from ? ` · from ${first.from.toLowerCase()}` : "")
+        // The AirTrain has no timetable, so its leg is a published ride time plus a
+        // typical wait (api_transit._via_airtrain), and the row says so.
+        + (it.legs.some((l) => l.fixed) ? " · AirTrain time estimated" : ""));
       return `<button type="button" class="transit-it${n === geo.pick ? " is-on" : ""}"
         data-pick="${n}" aria-pressed="${n === geo.pick ? "true" : "false"}">
         <span class="transit-lines">${chips}</span>
@@ -811,6 +846,46 @@ const hubBasemap = (map) => window.hubBasemap(map);
     const chained = () => !!(box?.checked) && !soloRide();
     let seq = 0;   // a slow geocode must not land on top of a newer one
 
+    /* Tap the leave-by pill to set the car time yourself (Sam 2026-12-15, mark
+       065754 #1). It becomes a time field; the time is saved as cpCar reads it, and
+       the whole day-of view redraws so the pill, the headline and the timeline move
+       together. Emptied, it goes back to the airport rule. Not on the train tab, whose
+       leave-by is the timetable's, and not where the reader cannot save (view as). */
+    const pillHost = card.querySelector("[data-ridepillhost]");
+    const canSet = () => carEdit(t, rideMode(ridePref().mode).k);
+    if (pillHost) pillHost.onclick = (e) => {
+      const pill = e.target.closest("[data-ridepill]");
+      if (!pill || !canSet() || pillHost.querySelector("input")) return;
+      const scope = "dayof:" + legKey(sel.row), cur = cpCar(t, sel);
+      const m = cur != null ? ((cur % 1440) + 1440) % 1440 : null;
+      const two = (n) => (n < 10 ? "0" : "") + n;
+      // Same capsule, the thumb turns into the field; Save and (with a time set)
+      // a reset back to the airport rule sit inside it as round buttons.
+      pillHost.innerHTML = `<span class="hub-pill ridepill ridepill-edit ridepill-set"><span>car at</span>
+        <span class="ridepill-thumb"><input type="time" data-cartime aria-label="time you are calling the car"
+          value="${m == null ? "" : `${two(Math.floor(m / 60))}:${two(m % 60)}`}"></span>
+        <button type="button" class="hub-btn ridepill-act is-ok" data-carok title="save" aria-label="save the car time"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>${
+        cur != null ? `<button type="button" class="hub-btn ridepill-act" data-carauto title="clear it: back to the airport rule"
+          aria-label="clear the car time"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg></button>` : ""}</span>`;
+      const inp = pillHost.querySelector("input"), was = inp.value;
+      let done = false;
+      const commit = (save, val) => {
+        if (done) return; done = true;
+        const v = val === undefined ? inp.value : val;
+        // an untouched field saves nothing, so a guest still riding on his time keeps following it
+        if (save && v !== was) U.readerTicks.put(t, scope, "car", /^\d{2}:\d{2}$/.test(v) ? v : null);
+        U.renderFocus();
+      };
+      // the buttons keep focus in the field, so its blur never saves before their click lands
+      pillHost.querySelectorAll(".ridepill-act").forEach((b) => { b.onpointerdown = (k) => k.preventDefault(); });
+      pillHost.querySelector("[data-carok]").onclick = () => commit(true);
+      const auto = pillHost.querySelector("[data-carauto]");
+      if (auto) auto.onclick = () => commit(true, "");
+      inp.onkeydown = (k) => { if (k.key === "Enter") commit(true); else if (k.key === "Escape") commit(false); };
+      inp.onblur = () => commit(true);
+      inp.focus();
+    };
+
     /* The leave-by clock is stamped twice: the straight-line estimate when the card
        draws, then the measured one the moment the router answers. Stamped IN PLACE
        rather than re-rendering the head, so a time that arrives 300ms later does not
@@ -844,7 +919,11 @@ const hubBasemap = (map) => window.hubBasemap(map);
             ? (geo.start_min == null ? null
                : { clock: T.fmtClock(geo.start_min), mins: Math.round((geo.dur || 0) / 60), measured: true })
             : leaveBy(t, sel, plan.placed, geo ? geo.dur : null));
-      setHTML(host, l ? leavePill(l, isT ? "transit" : "road")
+      // The live timeline's Leave step follows this pill. A train's leave-by is its
+      // own departure, so the step's lead is door minus that clock, not the journey.
+      const door = absOf(sel.row.departure_time) - airportLead(sel.row);
+      cpSetLeave(l && isT ? { clock: l.clock, mins: (((door - geo.start_min) % 1440) + 1440) % 1440, measured: true } : l);
+      setHTML(host, l ? leavePill(l, isT ? "transit" : "road", carEdit(t, isT ? "transit" : "road"))
         : (isT
             ? `<span class="hub-pill hub-pill--dashed ridepill" title="${esc(geo?.stale
                 ? "the bus timetable for this date is not published yet — the times below are "
@@ -996,6 +1075,68 @@ const hubBasemap = (map) => window.hubBasemap(map);
           }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
         };
       });
+      /* Drag to reorder. Pointer events, not HTML5 drag and drop, which never fires
+         on a phone. The row follows the pointer, the rows it passes slide out of its
+         way by one row's pitch, and letting go writes the new order. The terminal
+         row is not in the list, so nothing can be dropped below it. Arrow keys on a
+         focused grip move the stop one place. */
+      const moveStop = (from, to) => {
+        const stops = ridePlan(t, sel, chained()).stops.slice();
+        const last = stops.length - 2;
+        to = Math.max(0, Math.min(last, to));
+        if (from === to || !(from >= 0 && from <= last)) return false;
+        stops.splice(to, 0, stops.splice(from, 1)[0]);
+        savePlan(sel, chained(), stops);
+        rebuild();
+        return true;
+      };
+      host.querySelectorAll("[data-stopgrip]").forEach((g) => {
+        const from = Number(g.dataset.stopgrip);
+        g.onkeydown = (e) => {
+          if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+          e.preventDefault();
+          const to = from + (e.key === "ArrowUp" ? -1 : 1);
+          // keep focus on the stop that moved; at the top it is the start row,
+          // which has no grip, so focus its address instead
+          if (moveStop(from, to)) (host.querySelector(`[data-stopgrip="${to}"]`)
+            || host.querySelector(`[data-stop="${to}"]`))?.focus();
+        };
+        g.onpointerdown = (e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          const rows = [...host.querySelectorAll(".ridestop")].slice(0, -1);
+          const row = rows[from];
+          if (!row) return;
+          const pitch = rows.length > 1
+            ? rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top
+            : row.getBoundingClientRect().height;
+          const y0 = e.clientY;
+          let to = from;
+          g.setPointerCapture(e.pointerId);
+          row.classList.add("is-dragging");
+          host.classList.add("is-sorting");
+          g.onpointermove = (m) => {
+            const dy = m.clientY - y0;
+            row.style.transform = `translateY(${dy}px)`;
+            to = Math.max(0, Math.min(rows.length - 1, Math.round(from + dy / pitch)));
+            rows.forEach((r, k) => {
+              if (r === row) return;
+              const shift = from < to && k > from && k <= to ? -pitch
+                : from > to && k >= to && k < from ? pitch : 0;
+              r.style.transform = shift ? `translateY(${shift}px)` : "";
+            });
+          };
+          const end = (drop) => {
+            g.onpointermove = g.onpointerup = g.onpointercancel = null;
+            rows.forEach((r) => { r.style.transform = ""; });
+            row.classList.remove("is-dragging");
+            host.classList.remove("is-sorting");
+            if (drop) moveStop(from, to);
+          };
+          g.onpointerup = () => end(true);
+          g.onpointercancel = () => end(false);
+        };
+      });
       const add = host.querySelector("[data-stopadd]");
       if (add) add.onclick = () => {
         const stops = ridePlan(t, sel, chained()).stops.slice();
@@ -1034,7 +1175,8 @@ const hubBasemap = (map) => window.hubBasemap(map);
       b.onclick = () => {
         saveRidePref({ mode: b.dataset.ridemode });
         card.querySelectorAll("[data-ridemode]").forEach((x) =>
-          { x.classList.toggle("is-on", x === b); });
+          { x.classList.toggle("is-on", x === b);
+            x.setAttribute("aria-selected", x === b ? "true" : "false"); });
         // rebuild, not paint: a solo tab holds a different stop list to the car's,
         // so the rows under the map are the wrong ones until they are redrawn.
         rebuild();
@@ -1067,11 +1209,32 @@ const hubBasemap = (map) => window.hubBasemap(map);
      ever describes one morning. */
   const DAYOF_KEY = (t, sel) => "trips.dayof." + t.id + "." + (viewerKey() || "me")
     + (sel?.row ? `.${legKey(sel.row)}` : "");
+  const dayOfScope = (sel) => "dayof:" + (sel?.row ? legKey(sel.row) : "");
+  // one-time upload of this viewer's local day-of ticks, one scope per leg; keys go only after a 2xx
+  function dayOfCarry(t) {
+    const pre = "trips.dayof." + t.id + "." + (viewerKey() || "me"), body = {}, keys = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k !== pre && !k.startsWith(pre + ".")) continue;
+        keys.push(k);
+        let ids = []; try { const v = JSON.parse(localStorage.getItem(k)); if (Array.isArray(v)) ids = v; } catch { /* drop it */ }
+        const sc = {}; ids.forEach((x) => { sc[x] = "1"; });
+        if (Object.keys(sc).length) body["dayof:" + k.slice(pre.length + 1)] = sc;
+      }
+    } catch { return null; }
+    if (!keys.length) return null;
+    const drop = () => { try { keys.forEach((k) => localStorage.removeItem(k)); } catch { /* private mode */ } };
+    return Object.keys(body).length ? U.api.post(`/reader-ticks/${t.id}/carry`, body).then(drop) : (drop(), null);
+  }
   function dayOfTicks(t, sel) {
+    const sc = U.readerTicks.scope(t, dayOfScope(sel));
+    if (sc) return Object.keys(sc).filter((k) => sc[k] === "1");
     try { const v = JSON.parse(localStorage.getItem(DAYOF_KEY(t, sel)) || "[]"); return Array.isArray(v) ? v : []; }
     catch { return []; }   // private mode / corrupt value, an unticked list, never a thrown tab
   }
   function saveTick(t, sel, id, on) {
+    if (U.readerTicks.scope(t, dayOfScope(sel))) { U.readerTicks.put(t, dayOfScope(sel), id, on ? "1" : null); return; }
     const cur = dayOfTicks(t, sel).filter((x) => x !== id);
     if (on) cur.push(id);
     try { localStorage.setItem(DAYOF_KEY(t, sel), JSON.stringify(cur)); } catch { /* nicety, not a failure */ }
@@ -1109,12 +1272,17 @@ const hubBasemap = (map) => window.hubBasemap(map);
         <span class="hub-infocard-r"><span class="hub-count-badge" data-tickcount>${done} of ${all.length}</span></span></div>
       <div class="dogroup">the night before</div>${rows(night)}
       <div class="dogroup">on your way out</div>${rows(out)}
-      <div class="hub-infocard-fine">ticks stay in this browser — nobody else on the trip sees them</div>
+      <div class="hub-infocard-fine">ticks: ${U.readerTicks.where(t)}</div>
     </div>`;
   }
 
   function listDayOf(head, list) {
     const t = state.trip;
+    if (U.readerTicks.need(t, "dof")) {
+      setHTML(head, "");
+      setHTML(list, `<div class="hub-empty-state focus-empty">reading your ticks…</div>`);
+      return U.readerTicks.load(t, "dof", () => dayOfCarry(t), () => U.renderFocus());
+    }
     const sel = dayOfSel();
     if (!sel) {
       setHTML(head, "");
@@ -1128,9 +1296,21 @@ const hubBasemap = (map) => window.hubBasemap(map);
     const dateISO = T.parseStamp(f.departure_time, t.start_date)?.date;
     const route = [f.from_airport, f.to_airport].filter(Boolean).join(" → ");
     const dep = absOf(f.departure_time);
+    // the airline's live clock (api_live.py via dayOfSel); "at the airport by" stays on the booked one
+    const fly = (f._live && absOf(f._live.dep)) ?? dep;
+    const pass = f._live ? Object.assign({}, f, { departure_time: f._live.dep, arrival_time: f._live.arr || f.arrival_time }) : f;
     // The headline number is how long you have, said the way anyone actually says
     // it. "0 days" is today and today is the whole point of the tab.
     const big = d == null ? "—" : d === 0 ? "today" : d === 1 ? "tomorrow" : d > 1 ? `${d} days` : "flown";
+    // The live timeline's "leave" step: the ride card's own leave-by, from the same
+    // plan the card draws. First paint uses the estimate; stampLeave hands over the
+    // router's measured time when it restamps the pill. With a settled car time the
+    // headline names that time: the airport time behind it rides on the ride's length,
+    // which this first paint only estimates (it read 2:50a beside the card's 3:01a).
+    const pref = ridePref(), mode = rideMode(pref.mode);
+    const leave = leaveBy(t, sel, ridePlan(t, sel, !!pref.chain && chainable(t, sel) > 0 && !mode.solo).placed, null);
+    const when = leave && leave.car ? `car at ${leave.clock}`
+      : `at the airport by ${T.fmtClock((((dep - airportLead(f)) % 1440) + 1440) % 1440)}`;
     setHTML(head, `
       <div class="hub-figure">
         <div class="hub-figure-fig">
@@ -1138,8 +1318,8 @@ const hubBasemap = (map) => window.hubBasemap(map);
           <span class="hub-figure-l">${esc((home ? "flying home · " : "game day · ") + dayLong(dateISO))}</span>
         </div>
         <div class="hub-figure-split">${esc([f.flight_num || f.airline, route,
-          `wheels up ${T.fmtClock(((dep % 1440) + 1440) % 1440)}`,
-          `at the airport by ${T.fmtClock((((dep - airportLead(f)) % 1440) + 1440) % 1440)}`]
+          `wheels up ${T.fmtClock(((fly % 1440) + 1440) % 1440)}${f._live?.delay_min > 0 ? ` (${U.dur(f._live.delay_min)} late)` : ""}`,
+          when]
           .filter(Boolean).join(" · "))}</div>
       </div>`);
 
@@ -1155,11 +1335,14 @@ const hubBasemap = (map) => window.hubBasemap(map);
            tab is for, the map is what you are looking at and the reads are what
            you check against it — not the other way round. -->
       <div class="tlgrid dayofgrid">${gettingThereHTML(t, sel)}${
-        flightLegBlock(t, sel.g, f, me ? me.name : "")}${
-        dayReadHTML(checkpointRead(t, sel))}${
+        flightLegBlock(t, sel.g, pass, me ? me.name : "")}${
+        checkpointLiveHTML(t, sel, leave)}${
         dayOfChecklist(t, sel)}</div>`);
 
     bindPanel(list, t);
+    // timeline first: a cached router answer stamps the pill (and hands the
+    // timeline its measured leave-by) synchronously inside bindGettingThere
+    bindCheckpointLive(list, t, sel, leave);
     bindGettingThere(list, t, sel);
     // The counter is stamped in place rather than by re-rendering the card: a
     // re-render on a checkbox change replaces the input under the pointer, which

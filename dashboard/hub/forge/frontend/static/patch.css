@@ -42,17 +42,17 @@
        rather than a number in it has no per-number reading, and that single pair
        stacks old-above-new once it is too long to sit side by side. */
 
-  &.wrap { max-width: 1500px; margin: 0 auto; padding: 22px 20px 90px; display: grid; gap: 18px; }
+  &.wrap { max-width: 1500px; margin: 0 auto; padding: var(--s-6) var(--s-5) 90px; display: grid; gap: var(--s-5); }
 
-  .lede { display: grid; gap: 6px; max-width: 74ch; }
+  .lede { display: grid; gap: var(--s-1-5); max-width: 74ch; }
   .lede h2 { margin: 0; font-size: var(--t-lg); font-weight: 600; letter-spacing: -0.015em; }
   .lede p { margin: 0; color: var(--dim); font-size: var(--t-sm); text-wrap: pretty; }
 
   /* how the patch broke down, before you read any of it */
-  .tally { display: flex; flex-wrap: wrap; gap: 7px; }
+  .tally { display: flex; flex-wrap: wrap; gap: var(--s-2); }
   .tally span {
-    display: inline-flex; align-items: baseline; gap: 7px;
-    padding: 4px 11px;
+    display: inline-flex; align-items: baseline; gap: var(--s-2);
+    padding: var(--s-1) var(--s-3);
     font-size: var(--t-xs);
     border: 1px solid var(--line);
     border-radius: 999px;
@@ -64,10 +64,10 @@
   .tally .nerf   b { color: var(--nerf); }
   .tally .rework b { color: var(--rework); }
 
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
-  .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2-5) var(--s-4); }
+  .tabs { display: flex; flex-wrap: wrap; gap: var(--s-1-5); }
   .tabs button {
-    padding: 5px 13px;
+    padding: var(--s-1-5) var(--s-3);
     font: inherit; font-size: var(--t-sm);
     color: var(--ink-2);
     background: var(--raised);
@@ -80,30 +80,29 @@
   .tabs button .n {
     font: 500 var(--t-xs)/1 var(--mono);
     font-variant-numeric: tabular-nums; color: var(--dim);
-    margin-left: 7px;
+    margin-left: var(--s-2);
   }
 
   /* columns, because a patch is a long list of short entries; the cards are
      wider than the landing page's because a stat line is a long string */
-  .entries { columns: 520px; column-gap: 16px; }
+  .entries { columns: 520px; column-gap: var(--s-4); }
   .entry {
     break-inside: avoid; -webkit-column-break-inside: avoid;
-    margin: 0 0 14px;
-    padding: 16px 20px 18px;
+    margin: 0 0 var(--s-4);
+    padding: var(--s-4) var(--s-5) var(--s-5);
     background: var(--surface);
     border: 1px solid var(--line);
-    border-left: 3px solid var(--line-lit);
     border-radius: var(--r-md);
-    display: grid; gap: 12px;
+    display: grid; gap: var(--s-3);
   }
-  /* the card's own edge carries its verdict, so a column of them reads as a
+  /* the card's faint tint carries its verdict, so a column of them reads as a
      shape before it reads as text */
-  .entry[data-triage="buff"]   { border-left-color: var(--buff); }
-  .entry[data-triage="nerf"]   { border-left-color: var(--nerf); }
-  .entry[data-triage="rework"] { border-left-color: var(--rework); }
+  .entry[data-triage="buff"]   { background: color-mix(in oklab, var(--buff) 8%, var(--surface)); }
+  .entry[data-triage="nerf"]   { background: color-mix(in oklab, var(--nerf) 8%, var(--surface)); }
+  .entry[data-triage="rework"] { background: color-mix(in oklab, var(--rework) 8%, var(--surface)); }
 
   .entry > h3 {
-    display: flex; align-items: center; gap: 10px;
+    display: flex; align-items: center; gap: var(--s-2-5);
     margin: 0; font-size: var(--fs-headline, 17px); font-weight: 600; color: var(--ink);
     letter-spacing: -0.01em;
   }
@@ -117,7 +116,7 @@
   .tri {
     margin-left: auto;
     flex: none;
-    padding: 3px 9px;
+    padding: var(--s-1) var(--s-2-5);
     font: 600 var(--t-xs)/1 var(--font);
     letter-spacing: .07em; text-transform: uppercase;
     border-radius: var(--r-sm);
@@ -138,14 +137,14 @@
   .sheet {
     display: grid;
     grid-template-columns: fit-content(14rem) minmax(0, 1fr);
-    gap: 7px 16px;
+    gap: var(--s-2) var(--s-4);
     align-items: baseline;
   }
   .grp { display: contents; }
   .grp > h4 {
     grid-column: 1 / -1;
-    display: flex; align-items: center; gap: 7px;
-    margin: 6px 0 1px;
+    display: flex; align-items: center; gap: var(--s-2);
+    margin: var(--s-1-5) 0 1px;
     font-size: var(--t-sm); font-weight: 600; color: var(--ink-2);
     letter-spacing: .03em;
   }
@@ -175,7 +174,7 @@
      scrolling, which is no use as the hint that there is more to the right. */
   .rows dd::-webkit-scrollbar { height: 5px; }
   .rows dd::-webkit-scrollbar-track { background: transparent; }
-  .rows dd::-webkit-scrollbar-thumb { background: var(--line-lit); border-radius: 3px; }
+  .rows dd::-webkit-scrollbar-thumb { background: var(--line-lit); border-radius: var(--r-1, 3px); }
   .rows dd::-webkit-scrollbar-thumb:hover { background: var(--dim); }
 
   /* the text that did not move, printed once */
@@ -187,13 +186,13 @@
      unreadable, which is the whole complaint this page was rebuilt to answer -
      while the dim text around it wraps freely. */
   .d {
-    display: inline-flex; align-items: baseline; gap: 4px;
+    display: inline-flex; align-items: baseline; gap: var(--s-1);
     /* the tint BLEEDS around the numbers instead of pushing the line apart: a
        chip with real side padding put a space between the value and the unit
        Riot wrote against it, so "25% AP" rendered as "25 % AP" and "11s" as
        "11 s". Negative margin cancels the padding, so the text sits exactly
        where it would with no chip at all. */
-    padding: 1px 4px; margin: 0 -4px;
+    padding: 1px var(--s-1); margin: 0 -4px;
     border-radius: var(--r-sm);
     background: var(--raised);
     white-space: nowrap;
@@ -213,7 +212,7 @@
   .add {
     color: var(--ink-2); font-weight: 600;
     background: var(--buff-bg);
-    padding: 1px 4px; margin: 0 -4px;
+    padding: 1px var(--s-1); margin: 0 -4px;
     border-radius: var(--r-sm);
   }
 
@@ -221,16 +220,16 @@
      number inside it: there is no per-number reading, so the pair is shown
      whole. Long ones stack old-above-new, which is easier to compare at that
      length than one line you have to scroll, and is still not a wrap. */
-  .d.whole { padding: 1px 7px; margin: 0; border: 1px solid var(--line); }
-  .d.tall { flex-direction: column; align-items: flex-start; gap: 1px; padding: 3px 7px; max-width: 100%; }
+  .d.whole { padding: 1px var(--s-2); margin: 0; border: 1px solid var(--line); }
+  .d.tall { flex-direction: column; align-items: flex-start; gap: 1px; padding: var(--s-1) var(--s-2); max-width: 100%; }
   .d.tall .ar { display: none; }
   .d.tall > * { white-space: normal; }
 
   /* a bullet with no arrow at all: "NEW: resource bar turns purple when ..." */
   .rows dd.plain { display: block; white-space: normal; color: var(--ink-2); font-family: var(--font); }
   .tag {
-    display: inline-block; margin-right: 6px;
-    padding: 1px 6px;
+    display: inline-block; margin-right: var(--s-1-5);
+    padding: 1px var(--s-1-5);
     font: 600 var(--fs-caption)/1.5 var(--font); letter-spacing: .07em;
     color: var(--accent); background: var(--accent-bg);
     border: 1px solid var(--accent-lo); border-radius: var(--r-sm);
@@ -242,61 +241,61 @@
   /* The page header (mark 2026-11-10-043901 #1, Workbench pick "Roster"): title and
      Riot's link, then his pool's changes, then every entry as a verdict-ringed portrait. */
   .phead {
-    display: grid; gap: 18px;
-    padding: 22px 26px;
+    display: grid; gap: var(--s-5);
+    padding: var(--s-6) var(--s-6);
     background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg, 14px);
   }
   .phead p { margin: 0; }
-  .phead-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 24px; }
-  .phead-main { display: grid; gap: 5px; min-width: 0; }
+  .phead-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--s-2-5) var(--s-6); }
+  .phead-main { display: grid; gap: var(--s-1-5); min-width: 0; }
   .phead-kicker { font: 600 var(--t-xs)/1.2 var(--font); letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
   .phead h2 { margin: 0; font-size: var(--fs-large-title, 2rem); font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; color: var(--ink); }
   .phead-date { font-size: var(--t-sm); color: var(--dim); }
   .phead-src { font-size: var(--t-sm); font-weight: 600; color: var(--accent); text-decoration: none; white-space: nowrap; }
   .phead-src:hover { text-decoration: underline; }
   .phead-label { font: 600 var(--t-xs)/1 var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
-  .phead-label b { margin-left: 4px; font-family: var(--mono); }
+  .phead-label b { margin-left: var(--s-1); font-family: var(--mono); }
   [data-triage="buff"] > .phead-label b { color: var(--buff); }
   [data-triage="nerf"] > .phead-label b { color: var(--nerf); }
   [data-triage="rework"] > .phead-label b { color: var(--rework); }
 
   /* every entry as a portrait, ringed by verdict, grouped under the verdict's word */
-  .phead-ico { display: inline-block; width: 40px; height: 40px; padding: 2px; flex: none; border: 2px solid var(--line); border-radius: 10px; }
-  .phead-ico img { display: block; width: 100%; height: 100%; border-radius: 7px; object-fit: cover; }
+  .phead-ico { display: inline-block; width: 40px; height: 40px; padding: var(--s-0-5); flex: none; border: 2px solid var(--line); border-radius: var(--r-3, 10px); }
+  .phead-ico img { display: block; width: 100%; height: 100%; border-radius: var(--r-2, 7px); object-fit: cover; }
   .phead-ico[data-triage="buff"] { border-color: var(--buff); }
   .phead-ico[data-triage="nerf"] { border-color: var(--nerf); }
   .phead-ico[data-triage="rework"] { border-color: var(--rework); }
-  .phead-roster { display: flex; flex-wrap: wrap; gap: 14px 28px; padding-top: 16px; border-top: 1px solid var(--line); }
-  .phead-grp { display: grid; gap: 8px; align-content: start; }
-  .phead-icos { display: flex; flex-wrap: wrap; gap: 6px; }
+  .phead-roster { display: flex; flex-wrap: wrap; gap: var(--s-4) var(--s-7); padding-top: var(--s-4); border-top: 1px solid var(--line); }
+  .phead-grp { display: grid; gap: var(--s-2); align-content: start; }
+  .phead-icos { display: flex; flex-wrap: wrap; gap: var(--s-1-5); }
 
   /* his pool, above the roster (his note on the pick) */
-  .phead-pool { display: grid; gap: 10px; padding: 14px 16px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); }
-  .phead-mine { display: flex; align-items: flex-start; gap: 12px; }
+  .phead-pool { display: grid; gap: var(--s-2-5); padding: var(--s-4) var(--s-4); border-radius: var(--r-3, 10px); background: var(--raised); border: 1px solid var(--line); }
+  .phead-mine { display: flex; align-items: flex-start; gap: var(--s-3); }
   .phead-mine .phead-ico { width: 48px; height: 48px; }
   .phead-mn { font-size: var(--fs-headline); font-weight: 700; }
-  .phead-mn .tri { margin-left: 6px; padding: 2px 7px; font: 700 var(--fs-caption)/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; border: 1px solid currentColor; border-radius: 4px; vertical-align: 3px; }
+  .phead-mn .tri { margin-left: var(--s-1-5); padding: var(--s-0-5) var(--s-2); font: 700 var(--fs-caption)/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; border: 1px solid currentColor; border-radius: var(--r-1, 4px); vertical-align: 3px; }
   .phead-mine[data-triage="buff"] .tri { color: var(--buff); }
   .phead-mine[data-triage="nerf"] .tri { color: var(--nerf); }
   .phead-mine[data-triage="rework"] .tri { color: var(--rework); }
-  .phead-roles { margin-left: 8px; font: 500 var(--t-xs)/1 var(--font); color: var(--dim); text-transform: capitalize; }
-  .phead-gist { margin-top: 3px !important; font-size: var(--t-sm); color: var(--ink-2, var(--dim)); max-width: 80ch; text-wrap: pretty; }
+  .phead-roles { margin-left: var(--s-2); font: 500 var(--t-xs)/1 var(--font); color: var(--dim); text-transform: capitalize; }
+  .phead-gist { margin-top: var(--s-1) !important; font-size: var(--t-sm); color: var(--ink-2, var(--dim)); max-width: 80ch; text-wrap: pretty; }
   .phead-none { font-size: var(--t-sm); color: var(--dim); }
 
   @media (max-width: 600px) {
-    .phead { padding: 16px 16px 18px; }
+    .phead { padding: var(--s-4) var(--s-4) var(--s-5); }
     .phead h2 { font-size: var(--fs-title); }
-    .phead-ico { width: 34px; height: 34px; border-radius: 9px; }
-    .phead-roster { gap: 12px; }
+    .phead-ico { width: 34px; height: 34px; border-radius: var(--r-2, 9px); }
+    .phead-roster { gap: var(--s-3); }
   }
 
   /* one heading per triage, buffs first (mark 2026-11-10-043901 #2) */
-  #body { display: grid; gap: 20px; }
-  .tgroup { display: grid; gap: 12px; }
+  #body { display: grid; gap: var(--s-5); }
+  .tgroup { display: grid; gap: var(--s-3); }
   .tgroup-h { margin: 0; font-size: var(--t-md); font-weight: 700; letter-spacing: -0.01em; }
   .tgroup[data-triage="buff"] .tgroup-h { color: var(--buff); }
   .tgroup[data-triage="nerf"] .tgroup-h { color: var(--nerf); }
   .tgroup[data-triage="rework"] .tgroup-h { color: var(--rework); }
-  .tgroup-h .n { margin-left: 6px; font: 600 var(--t-sm)/1 var(--mono); color: var(--dim); }
+  .tgroup-h .n { margin-left: var(--s-1-5); font: 600 var(--t-sm)/1 var(--mono); color: var(--dim); }
   .tgroup .entry:last-child { margin-bottom: 0; }
 }

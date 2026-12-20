@@ -1,26 +1,13 @@
-/* ProjectRail.jsx — left rail: the decision list, with the two states a
-   decision is actually in at the top and the money it resolves to at the
-   foot.
+/* ProjectRail.jsx: the decisions rail, drawn into the tabbed-3-pane shell's
+   rail slot (purchases.html #pRail). The half switch (Decisions, Orders) sits
+   at its top, then search with sort and filters behind one button, then three
+   groups from each project's primary decision: Your call, In research, Decided.
+   One right-aligned fact per row; no money total at the foot (the reader header
+   carries budget against cost). */
+(() => {
+const U = window.PurchasesUI;
+const { fmtMoney, useListFilter } = U;
 
-   Rebuilt 2026-08-28, then again 2026-09-06 off the option rig, where every
-   part of the rail got four treatments and he picked one each. What landed:
-
-   - NO HEADER ROW. It said "decisions" directly under a tab that already
-     says decisions, and cost 41px to do it. Collapse moves to a tab on the
-     rail's own right edge, which is the border it actually drags.
-   - TWO FILTER CELLS, NOT THREE. Live and decided are buttons; open budget
-     never was one and no longer looks like one — it reads as a labelled
-     line under them. A control shaped like a button is a button.
-   - SEARCH RESTS AS AN ICON, under the totals rather than in a header there
-     no longer is. It costs nothing across the sessions where nothing is
-     searched, and expands in place when it is.
-   - ROWS GROUP UNDER STAGE HEADINGS and drop the stage word. "decided"
-     appeared five times down one column; the list says it once, in a sticky
-     heading, and the row is a name and a number.
-   - THE CREATE BUTTON FLOATS over the foot of the list on a fade, with no
-     bordered strip around it. Same place, one less band of chrome.
-
-   The money foot is the one part he left alone: it stays exactly as it was. */
 
 const { useRef: rUseRef } = React;
 
@@ -28,7 +15,7 @@ const CLOSED_STAGES = ["decided", "cancelled"];
 const _isClosed = (stage) => CLOSED_STAGES.includes(stage);
 
 /* The price the decision resolves to. While it is open that is the leading
-   candidate (the price ladder's pick) — what the decision is currently asking of you, as opposed to the
+   candidate (the price ladder's pick), what the decision is currently asking of you, as opposed to the
    ceiling you set. Once it is closed the leader is the wrong number: you may
    not have bought it, and a settled decision quoting a stranger's list price
    reads as what the thing cost when it did not (carry-on luggage showed $299
@@ -48,10 +35,12 @@ function leadPrice(d) {
     ? (verdict || (ranked.length && cands.find(c => c.id === ranked[0])) || null)
     : ((ranked.length && cands.find(c => c.id === ranked[0])) || verdict || null);
   if (!lead) return null;
-  // The order total is what left his account — shipping and tax included —
+  // The order total is what left his account, shipping and tax included , 
   // so it outranks every list price once it exists.
-  if (closed && verdict && lead.id === verdict.id && d.order_total != null) {
-    return { price: d.order_total, ccy: d.currency, name: lead.name, label: "paid" };
+  // the orders row, not decisions.order_total (dead since migration 007)
+  const paid = d.order?.total ?? d.order_total;
+  if (closed && verdict && lead.id === verdict.id && paid != null) {
+    return { price: paid, ccy: d.order?.currency || d.currency, name: lead.name, label: "paid" };
   }
   const pp = (d.price_points || []).filter(p => p.candidate_id === lead.id);
   const price = pp.length ? pp[0].price : lead.base_price;
@@ -60,103 +49,108 @@ function leadPrice(d) {
            label: closed && verdict && lead.id === verdict.id ? "paid" : "ask" };
 }
 
-/* The three buckets the list groups into, in the order a queue is read: what
-   is still moving, what is settled, what was abandoned. A group with nothing
-   in it renders nothing at all — an empty heading is worse than no heading. */
-const GROUPS = [
-  { key: "live", label: "live", match: (p) => !_isClosed(p.stage) },
-  { key: "decided", label: "decided", match: (p) => p.stage === "decided" },
-  { key: "cancelled", label: "cancelled", match: (p) => p.stage === "cancelled" },
-];
-
-// stage rank for the "stage" sort: live (any non-terminal stage) before
-// decided before cancelled; the bucket order GROUPS already renders.
-// list-filter's sort is stable, so within a bucket this leaves the incoming
-// (p.updated DESC, from the API) order alone rather than re-deriving it.
-function _stageRank(p) {
-  if (p.stage === "cancelled") return 2;
-  if (p.stage === "decided") return 1;
-  return 0;
+/* Which group a project's primary decision sits in. Tested in this order:
+   a closed decision is Decided whatever its sections say; any awaiting-you
+   section is Your call; everything else is In research. Stage alone never
+   makes a row Your call. */
+const _awaitsYou = (p) => Object.values(p.section_state || {}).includes("awaiting-you");
+function railGroupOf(p) {
+  if (_isClosed(p.stage)) return "decided";
+  return _awaitsYou(p) ? "call" : "research";
 }
+// display order: what waits on you first, then what is moving, then what is settled
+const GROUPS = [
+  { key: "call", label: "Your call" },
+  { key: "research", label: "In research" },
+  { key: "decided", label: "Decided" },
+].map(g => ({ ...g, match: (p) => railGroupOf(p) === g.key }));
+
+/* The earliest stale step names where the redo starts: an edit to an earlier
+   step after later ones were done leaves those later ones built on old answers. */
+const STEP_ORDER = ["need", "landscape", "priorities", "market", "candidates", "compare", "verdict"];  // db.PIPELINE_SECTIONS
+const STEP_LABEL = { market: "price steps" };
+const _redoFrom = (p) => {
+  const ss = p.section_state || {};
+  const k = STEP_ORDER.find(s => ss[s] === "stale");
+  return k ? (STEP_LABEL[k] || k) : null;
+};
 
 const DECISIONS_LF_CFG = {
-  key: "purchases.decisions",
-  search: { placeholder: "search a decision…", fields: (p) => p.name || "" },
-  facet: {
-    label: "stage", allLabel: "stages",
-    options: GROUPS, // same three buckets, same shape ({key, label, match})
-    defaultOn: GROUPS.map(g => g.key),
-  },
+  key: "purchases.decisions.v2",  // v2: facet keys changed (live/decided/cancelled to call/research/decided); old saved state would hide open groups
+  search: { placeholder: "Search decisions", fields: (p) => p.name || "" },
+  // short labels: the filter cells are narrow and must not cut them
+  facet: { label: "group", allLabel: "groups", defaultOn: GROUPS.map(g => g.key),
+    options: GROUPS.map(g => ({ ...g, label: { call: "Call", research: "Open", decided: "Decided" }[g.key] })) },
   sorts: [
-    { key: "stage", label: "stage", cmp: (a, b) => _stageRank(a) - _stageRank(b) },
+    { key: "updated", label: "updated", dir: "desc",
+      cmp: (a, b) => (a.updated || "").localeCompare(b.updated || "") },
     { key: "name", label: "name", cmp: (a, b) => (a.name || "").localeCompare(b.name || "") },
     { key: "budget", label: "budget", dir: "desc",
       cmp: (a, b) => (a.budget_max ?? -Infinity) - (b.budget_max ?? -Infinity) },
-    { key: "updated", label: "updated", dir: "desc",
-      cmp: (a, b) => (a.updated || "").localeCompare(b.updated || "") },
   ],
-  defaultSort: "stage",
+  defaultSort: "updated",
 };
 
-function ProjectRail({ projects, selectedProjectId, decision,
-                       collapsed, onToggleCollapse, onSelect, onNewProject }) {
-  const lfRef = rUseRef(null);
-  const { rows: items, state: lfState } = useListFilter(lfRef, DECISIONS_LF_CFG, projects);
+// Sort and filters start folded behind the one button; seeded once, then his choice stands.
+try {
+  if (window.HubListFilter && !localStorage.getItem("purchases.rail.seeded")) {
+    const st = window.HubListFilter.readState(DECISIONS_LF_CFG);
+    window.HubListFilter.writeState(DECISIONS_LF_CFG, { ...st, folded: true });
+    localStorage.setItem("purchases.rail.seeded", "1");
+  }
+} catch { /* storage blocked: the control opens unfolded, which still works */ }
 
-  // A decision with a budget is one you have sized; the sum is what the open
-  // queue could cost you, which is the only cross-decision figure the rail
-  // can honestly show (individual asks live on the decision itself). Reads
-  // the full list, not the filtered one; the figure is "what's open", not
-  // "what's currently shown".
-  const openBudget = projects
-    .filter(p => !_isClosed(p.stage) && p.budget_max != null)
-    .reduce((a, p) => a + p.budget_max, 0);
-
-  // Grouped headings are the "stage" sort's own shape (it IS the bucket
-  // order); any other sort renders the flat list that sort actually means.
-  const groups = lfState && lfState.sort === "stage"
-    ? GROUPS.map(g => ({ ...g, rows: items.filter(g.match) })).filter(g => g.rows.length)
-    : null;
-
-  const renderRow = (p) => (
-    <button key={p.id} type="button"
-      className={"pe-proj-row"
-        + (p.id === selectedProjectId ? " active" : "")
-        + (p.stage === "cancelled" ? " is-cancelled" : "")}
-      onClick={() => onSelect(p.id)}>
-      <span className="pe-proj-name">{p.name}</span>
-      {p.budget_max != null ? <span className="pe-proj-budget">{fmtMoney(p.budget_max)}</span> : null}
-    </button>
+/* The half switch: two halves of one page, so one segmented pair, not two pages. */
+function HalfSwitch({ mode, onMode }) {
+  return (
+    <div className="pe-half" role="tablist" aria-label="Purchases view">
+      {[["decisions", "Decisions"], ["orders", "Orders"]].map(([k, label]) => (
+        <button type="button" key={k} role="tab" aria-selected={mode === k}
+          className={`pe-half-btn${mode === k ? " active" : ""}`} onClick={() => onMode(k)}>{label}</button>
+      ))}
+    </div>
   );
+}
 
-  const lead = leadPrice(decision);
-  const budget = decision ? decision.budget_max : null;
-  const over = lead && budget != null && lead.price > budget;
+function ProjectRail({ projects, selectedProjectId, onSelect, onNewProject }) {
+  const lfRef = rUseRef(null);
+  const { rows: items } = useListFilter(lfRef, DECISIONS_LF_CFG, projects);
+  const groups = GROUPS.map(g => ({ ...g, rows: items.filter(g.match) })).filter(g => g.rows.length);
+
+  const renderRow = (p) => {
+    const closed = _isClosed(p.stage);
+    const redo = _redoFrom(p);
+    const unresearched = !closed && !_awaitsYou(p) && p.criteria_count === 0;
+    // one fact: options while undecided, the amount paid once decided
+    const fact = closed
+      ? (p.stage === "decided" && p.paid != null ? fmtMoney(p.paid, p.paid_currency || "USD") : null)
+      : (p.candidate_count ? `${p.candidate_count} option${p.candidate_count === 1 ? "" : "s"}` : null);
+    return (
+      <button key={p.id} type="button"
+        className={`pe-proj-row${p.id === selectedProjectId ? " active" : ""}${p.stage === "cancelled" ? " is-cancelled" : ""}`}
+        onClick={() => onSelect(p.id)}>
+        <span className="pe-proj-name">{p.name}</span>
+        {fact ? <span className="pe-proj-budget">{fact}</span> : null}
+        {unresearched || redo ? (
+          <span className="pe-proj-sub">
+            {unresearched ? <span className="pr-mark">not researched</span> : null}
+            {redo ? <span className="pr-mark is-stale"
+              title="You changed an earlier step after the later ones were done, so from this step on they were built on the old answers">redo {redo}</span> : null}
+          </span>
+        ) : null}
+      </button>
+    );
+  };
 
   return (
-    <aside className={`pe-rail${collapsed ? " collapsed" : ""}`}>
-      {/* Collapse lives on the border it moves, not in a header row. */}
-      <button type="button" className="pe-rail-edge" title="Collapse"
-        aria-label={collapsed ? "expand rail" : "collapse rail"}
-        onClick={onToggleCollapse}>{collapsed ? "›" : "‹"}</button>
-
-      <div className="pe-rail-summary">
-        <div ref={lfRef} />
-
-        {/* Not a filter and no longer shaped like one. */}
-        <div className="pe-budline" title="sum of the budgets set on live decisions">
-          <span className="pe-budline-l">open budget</span>
-          <span className="pe-budline-n">{openBudget ? fmtMoney(openBudget) : "—"}</span>
-        </div>
-      </div>
-
+    <>
+      <div className="pe-rail-summary"><div ref={lfRef} /></div>
       <div className="pe-rail-list">
         {!projects.length
-          ? <div className="empty-hint">No decisions yet. Create one below.</div>
+          ? <div className="empty-hint">No decisions yet</div>
           : !items.length
           ? <div className="empty-hint">No matches.</div>
-          : groups
-          ? groups.map(g => (
+          : groups.map(g => (
             <div className="pe-group" key={g.key}>
               <div className="pe-group-head">
                 <span className="pe-group-l">{g.label}</span>
@@ -164,40 +158,13 @@ function ProjectRail({ projects, selectedProjectId, decision,
               </div>
               {g.rows.map(renderRow)}
             </div>
-          ))
-          : items.map(renderRow)}
+          ))}
       </div>
-
-      {/* One filled action per view. It sits over the foot of the list on a
-          fade rather than inside a bordered strip: same place the hand goes,
-          one less band of chrome, and the fade says the list runs on under
-          it where a hard border claimed it had ended. */}
-      <div className="pe-rail-newfloat">
-        <button type="button" className="sidebar-btn primary" onClick={onNewProject}>+ new decision</button>
+      <div className="pe-rail-actions">
+        <button type="button" className="hub-btn hub-btn--accent sidebar-btn" onClick={onNewProject}>+ New decision</button>
       </div>
-
-      {/* The number the page resolves to. Budget is the ceiling you set; the
-          figure above it is what the current leader costs while the decision
-          is open and what he actually paid once it is closed, so the pair
-          reads as "what I allowed" over "what it costs" and going over says
-          so. The label switches ask -> paid with it. */}
-      {decision && (budget != null || lead) ? (
-        <div className="pe-rail-money">
-          {lead ? (
-            <div className={`pmoney${over ? " is-over" : ""}`}>
-              <span className="pmoney-n">{fmtMoney(lead.price, lead.ccy)}</span>
-              <span className="pmoney-l">{lead.label} · {truncate(lead.name, 17)}</span>
-            </div>
-          ) : null}
-          {budget != null ? (
-            <div className={`pmoney${lead ? " is-sub" : ""}`}>
-              <span className="pmoney-n">{fmtMoney(budget, decision.currency)}</span>
-              <span className="pmoney-l">{over ? "budget · over" : "budget"}</span>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-    </aside>
+    </>
   );
 }
-Object.assign(window, { ProjectRail });
+Object.assign(U, { leadPrice, HalfSwitch, ProjectRail });
+})();

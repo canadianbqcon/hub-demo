@@ -4,34 +4,18 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" type="image/png" href="/static/assets/favicon.png">
-<script>
-  /* no-flash theme + surface bootstrap: must run before first paint. Same snippet every hub page carries. */
-  (() => {
-    var r = document.documentElement;
-    try {
-      var t = localStorage.getItem("hub.theme");
-      if (t === "glass") t = "liquid";
-      r.setAttribute("data-theme", (["cobalt","liquid"].indexOf(t) >= 0) ? t : "liquid");
-      if (t === "liquid") r.setAttribute("data-glass", localStorage.getItem("hub.glass") === "solid" ? "solid" : "frost");
-      let s = localStorage.getItem("hub.surface");
-      if (s !== "light" && s !== "dark") {
-        s = (window.matchMedia?.("(prefers-color-scheme: light)").matches) ? "light" : "dark";
-      }
-      r.setAttribute("data-surface", s);
-    } catch (_e) { r.setAttribute("data-theme", "liquid"); r.setAttribute("data-surface", "dark"); }
-  })();
-</script>
+<script src="/static/js/hub-boot.js?v=1"></script>
 <title>HUB · machines</title>
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
 <link rel="stylesheet" href="/static/css/chrome.css?v=12">
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
 <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
-<link rel="stylesheet" href="/static/css/themes/liquid.css?v=10">
-<link rel="stylesheet" href="/conductor/static/conductor.css?v=7">
+<link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
+<link rel="stylesheet" href="/conductor/static/conductor.css?v=8">
 <link rel="stylesheet" href="/machines/static/machines.css?v=2">
 <link rel="stylesheet" href="/machines/static/merges-tab.css?v=2">
-<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=42"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
+<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 </head>
 <body>
 <header class="topbar">
@@ -41,7 +25,8 @@
 
 <main class="cd mc" data-page="machines">
   <header class="cd-head">
-    <div class="cd-head-t"><h1>Machines</h1><p id="mc-sub">&nbsp;</p></div>
+    <div class="cd-head-t"><h1>Machines</h1>
+      <p id="mc-sub">&nbsp;</p></div>
     <div class="cd-head-r">
       <div class="hub-tabs hub-tabs--segmented" role="tablist" aria-label="machines">
         <button type="button" class="hub-tab" role="tab" data-tab="wheel" aria-selected="false">Wheel</button>
@@ -57,9 +42,8 @@
 
 <footer class="status"></footer>
 
-<script defer src="/machines/static/machines.js?v=4"></script>
-<script defer src="/machines/static/merges-tab.js?v=3"></script>
-<script defer src="/conductor/static/conductor.js?v=3"></script>
+<script defer src="/jsx/static/js/charts.jsx"></script>
+<script defer src="/jsx/machines/frontend/static/machines.jsx"></script>
 <script>
 /* load fallback: say so instead of leaving a blank page */
 window.addEventListener("load", function () {

@@ -1,5 +1,4 @@
 """Read-only flag on the synced databases while this machine lacks the wheel."""
-import os
 import sqlite3
 import stat
 import subprocess
@@ -17,7 +16,7 @@ _WRITE = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
 
 def synced_dbs(vault) -> list[Path]:
     """Tracked top-level data/*.db files, from git."""
-    out = subprocess.run(["git", "-C", str(vault), "ls-files", "data/"], capture_output=True,
+    out = subprocess.run(["git", "-C", str(vault), "ls-files", "data/"], capture_output=True,  # noqa: S607  # fixed argv; tool resolved from PATH
                          text=True, check=True).stdout.split("\n")
     return [Path(vault) / p for p in sorted(out)
             if p.startswith("data/") and "/" not in p[5:] and p.endswith(".db")]

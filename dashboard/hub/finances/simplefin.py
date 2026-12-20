@@ -177,23 +177,38 @@ def _same_account(a: list[str], b: list[str]) -> bool:
     return sa <= sb or sb <= sa or (a[0] == b[0] and len(sa & sb) > 1)
 
 
-def _link(c, acct: dict, taken: set[int]) -> int | None:
-    """Book account id for a SimpleFIN account, persisting simplefin_id once linked."""
-    row = c.execute("SELECT id FROM account WHERE simplefin_id = ?", (acct["id"],)).fetchone()
-    if row:
-        return row["id"]
-    free = [r for r in c.execute(
-        "SELECT id, name FROM account WHERE closed = 0 AND simplefin_id IS NULL") if r["id"] not in taken]
+def _match(acct: dict, rows: list) -> list[int]:
     sf_name = acct.get("name", "")
     org = (acct.get("org") or {}).get("name", "")
     found: list[int] = []
     l4 = _last4(sf_name)
     if l4:
-        found = [r["id"] for r in free if l4 in re.findall(r"\d{4}", r["name"])]
+        found = [r["id"] for r in rows if l4 in re.findall(r"\d{4}", r["name"])]
     if len(found) != 1:
         cands = [_norm(sf_name), _norm(f"{org} {sf_name}")]
-        found = [r["id"] for r in free
+        found = [r["id"] for r in rows
                  if any(_same_account(cn, _norm(r["name"])) for cn in cands)]
+    return found
+
+
+def _link(c, acct: dict, taken: set[int], feed_ids: frozenset = frozenset(),
+          relinked: set[int] | None = None) -> int | None:
+    """Book account id for a SimpleFIN account, persisting simplefin_id once linked.
+
+    A bank reconnect re-issues every id on that connection, so a linked book account whose
+    id is no longer in the feed is relinked to the one unlinked feed account that matches
+    it by name; its id goes in `relinked` so _adopt moves the old rows onto the new ids.
+    """
+    row = c.execute("SELECT id FROM account WHERE simplefin_id = ?", (acct["id"],)).fetchone()
+    if row:
+        return row["id"]
+    accts = [r for r in c.execute("SELECT id, name, simplefin_id FROM account WHERE closed = 0")
+             if r["id"] not in taken]
+    found = _match(acct, [r for r in accts if r["simplefin_id"] is None])
+    if not found and feed_ids:
+        found = _match(acct, [r for r in accts if r["simplefin_id"] and r["simplefin_id"] not in feed_ids])
+        if len(found) == 1 and relinked is not None:
+            relinked.add(found[0])
     if len(found) != 1:
         return None
     c.execute("UPDATE account SET simplefin_id = ? WHERE id = ?", (acct["id"], found[0]))
@@ -294,7 +309,7 @@ def match_payee(index: tuple[dict, dict], desc: str) -> int | None:
 
 
 def _ingest_account(c, acct_id: int, acct: dict, now: str, today: str, res: dict, errors: list,  # noqa: C901 - one account's pull: dedupe, insert, reconcile
-                    new_charges: list, touched: list, payees: tuple = ({}, {})) -> None:
+                    new_charges: list, touched: list, payees: tuple = ({}, {}), relinked: bool = False) -> None:
     sync_from = c.execute("SELECT sync_from FROM account WHERE id = ?", (acct_id,)).fetchone()[0]
     fresh: dict[str, tuple] = {}  # simplefin id -> (cents, day, desc, pending), not yet in the book
     for t in acct.get("transactions") or []:
@@ -316,12 +331,23 @@ def _ingest_account(c, acct_id: int, acct: dict, now: str, today: str, res: dict
                 continue
             # category, memo and approved are never touched on a repeat
             new_pending = cur["pending"] and pending
+            legs = c.execute("SELECT id, amount_cents FROM split WHERE txn_id = ? ORDER BY ord",
+                             (cur["id"],)).fetchall() if cents != cur["amount_cents"] else []
             if cents != cur["amount_cents"] and (
                     cur["transfer_txn_uid"] or cur["transfer_account_id"] is not None
-                    or c.execute("SELECT 1 FROM split WHERE txn_id = ?", (cur["id"],)).fetchone()):
-                errors.append(f"bank changed the amount of a split or transfer row ({cur['uid']}: "
+                    or (legs and not cur["amount_cents"])):
+                errors.append(f"bank changed the amount of a transfer row ({cur['uid']}: "
                               f"{cur['amount_cents']} -> {cents} cents); kept the book amount, fix it by hand")
                 cents = cur["amount_cents"]
+            elif legs:
+                # a tip on a shared bill: scale every share to the posted amount, last leg takes
+                # the rounding, and un-approve so /finance rechecks the shares and owed rows
+                old, done = cur["amount_cents"], 0
+                for i, (lid, amt) in enumerate(legs):
+                    new = cents - done if i == len(legs) - 1 else round(amt * cents / old)
+                    done += new
+                    c.execute("UPDATE split SET amount_cents = ? WHERE id = ?", (new, lid))
+                c.execute("UPDATE txn SET approved = 0 WHERE id = ?", (cur["id"],))
             if cur["source"] == "ynab":
                 day = cur["date"]  # a YNAB row keeps its purchase date, not the bank's post date
             if cur["deleted"] or (cur["amount_cents"], cur["date"], cur["raw_description"], cur["pending"]) != (
@@ -335,7 +361,8 @@ def _ingest_account(c, acct_id: int, acct: dict, now: str, today: str, res: dict
                 c.execute("UPDATE txn SET updated_at = ? WHERE id = ?", (now, cur["id"]))  # last seen
             continue
         fresh.setdefault(sid, (cents, day, desc, pending))
-    adopted = _adopt(c, acct_id, {sid: f for sid, f in fresh.items() if not f[3]})
+    feed_txn_ids = {str(t.get("id")) for t in acct.get("transactions") or []} if relinked else None
+    adopted = _adopt(c, acct_id, {sid: f for sid, f in fresh.items() if not f[3]}, feed_txn_ids)
     for sid, (cents, day, desc, pending) in fresh.items():
         if sid in adopted:
             c.execute("UPDATE txn SET simplefin_id=?, pending=0, cleared=1, updated_at=?, "
@@ -358,9 +385,11 @@ def _ingest_account(c, acct_id: int, acct: dict, now: str, today: str, res: dict
             new_charges.append(f"sf:{sid}")
 
 
-def _adopt(c, acct_id: int, posted: dict[str, tuple]) -> dict:
+def _adopt(c, acct_id: int, posted: dict[str, tuple], feed_txn_ids: set[str] | None = None) -> dict:
     """Overlap adopt: pair new posted bank rows with book rows of the same amount that
     have no simplefin_id (YNAB imports, convert_to_transfer's xfer: rows) within 3 days.
+    On a just-relinked account (feed_txn_ids given) rows whose old simplefin_id is not in
+    the feed count too: the reconnect re-issued their ids.
 
     Pairs are taken closest date first across the whole batch (0, then 1, 2, 3 days),
     so each book row goes to its nearest bank row. Returns {simplefin id: row}.
@@ -368,10 +397,11 @@ def _adopt(c, acct_id: int, posted: dict[str, tuple]) -> dict:
     if not posted:
         return {}
     days = [f[1] for f in posted.values()]
-    cands = c.execute(
-        "SELECT id, uid, date, amount_cents FROM txn WHERE account_id=? AND simplefin_id IS NULL "
+    cands = [r for r in c.execute(
+        "SELECT id, uid, date, amount_cents, simplefin_id FROM txn WHERE account_id=? "
         "AND deleted=0 AND pending=0 AND date BETWEEN date(?, '-3 day') AND date(?, '+3 day')",
-        (acct_id, min(days), max(days))).fetchall()
+        (acct_id, min(days), max(days)))
+        if r["simplefin_id"] is None or (feed_txn_ids is not None and r["simplefin_id"] not in feed_txn_ids)]
     pairs = sorted(
         (abs((date.fromisoformat(r["date"]) - date.fromisoformat(day)).days), r["id"], sid)
         for sid, (cents, day, _, _) in posted.items() for r in cands if r["amount_cents"] == cents)
@@ -460,6 +490,13 @@ def _card_paid(c, t, last4s: dict[int, str | None], unique: dict[int, bool]):
     return hits[0] if len(hits) == 1 else None
 
 
+def _issuer_payment(out, inn) -> bool:
+    """The inflow is a card's payment receipt and the outflow names that card's issuer word."""
+    return (inn["atype"] == "credit" and out["atype"] != "credit"
+            and bool(_CARD_PAY.search(inn["raw_description"] or ""))
+            and (_norm(inn["aname"]) or [""])[0] in _norm(out["raw_description"] or ""))
+
+
 def _link_transfers(c, touched: list[str], last4s: dict[int, str | None]) -> None:
     """An outflow plus the opposite inflow in another account within 5 days become a
     transfer pair when the outflow's description names the inflow's account. Either
@@ -469,18 +506,19 @@ def _link_transfers(c, touched: list[str], last4s: dict[int, str | None]) -> Non
     # Runs on the ingest connection.
     unique = _issuer_unique(c)
     for uid in dict.fromkeys(touched):
-        t = c.execute("SELECT t.*, a.name AS aname FROM txn t JOIN account a ON a.id=t.account_id "
+        t = c.execute("SELECT t.*, a.name AS aname, a.type AS atype FROM txn t JOIN account a ON a.id=t.account_id "
                       "WHERE uid=? AND deleted=0 AND pending=0 AND transfer_txn_uid IS NULL "
                       "AND amount_cents != 0", (uid,)).fetchone()
         if not t:
             continue
-        for o in c.execute(
-                "SELECT t.uid, t.account_id, t.raw_description, a.name AS aname "
-                "FROM txn t JOIN account a ON a.id=t.account_id "
-                "WHERE t.account_id != ? AND t.deleted=0 AND t.pending=0 AND t.transfer_txn_uid IS NULL "
-                "AND t.amount_cents = ? AND ABS(julianday(t.date)-julianday(?)) <= 5 "
-                "ORDER BY ABS(julianday(t.date)-julianday(?)), t.id",
-                (t["account_id"], -t["amount_cents"], t["date"], t["date"])).fetchall():
+        cands = c.execute(
+            "SELECT t.uid, t.account_id, t.raw_description, a.name AS aname, a.type AS atype "
+            "FROM txn t JOIN account a ON a.id=t.account_id "
+            "WHERE t.account_id != ? AND t.deleted=0 AND t.pending=0 AND t.transfer_txn_uid IS NULL "
+            "AND t.amount_cents = ? AND ABS(julianday(t.date)-julianday(?)) <= 5 "
+            "ORDER BY ABS(julianday(t.date)-julianday(?)), t.id",
+            (t["account_id"], -t["amount_cents"], t["date"], t["date"])).fetchall()
+        for o in cands:
             out, inn = (t, o) if t["amount_cents"] < 0 else (o, t)
             if _names(out["raw_description"] or "", inn["aname"], last4s.get(inn["account_id"]),
                       unique.get(inn["account_id"], False)):
@@ -488,6 +526,14 @@ def _link_transfers(c, touched: list[str], last4s: dict[int, str | None]) -> Non
                                     o["uid"], o["account_id"], o["aname"])
                 break
         else:
+            # "CHASE CREDIT CRD" names only the issuer, which has several accounts: pair it with the
+            # card-side payment receipt ("Payment Thank You - Web") of that issuer, exact amount, when
+            # exactly one candidate fits (two same-amount payments to two cards stay unpaired)
+            iss = [o for o in cands if _issuer_payment(*((t, o) if t["amount_cents"] < 0 else (o, t)))]
+            if len(iss) == 1:
+                o = iss[0]
+                book._link_transfer(c, uid, t["account_id"], t["aname"], o["uid"], o["account_id"], o["aname"])
+                continue
             # a card payment whose card side has not synced (or never will: a broken bank login)
             # becomes a transfer now; _adopt pairs the card's own posting with the placeholder later
             card = _card_paid(c, t, last4s, unique)
@@ -556,8 +602,10 @@ def _sync(fetch) -> dict:
         with book._conn() as c:
             payees = payee_index(c)
             taken: set[int] = set()
+            relinked: set[int] = set()
+            feed_ids = frozenset(a.get("id") for a in payload.get("accounts") or [])
             for acct in payload.get("accounts") or []:
-                acct_id = _link(c, acct, taken)
+                acct_id = _link(c, acct, taken, feed_ids, relinked)
                 if acct_id is None:
                     n = len(acct.get("transactions") or [])
                     errors.append(f"SimpleFIN account '{acct.get('name', '?')}' is not linked to a book "
@@ -566,8 +614,10 @@ def _sync(fetch) -> dict:
                 taken.add(acct_id)
                 seen.add(acct_id)
                 last4s[acct_id] = _last4(acct.get("name", ""))
+                if acct_id in relinked:
+                    errors.append(f"relinked '{acct.get('name', '?')}' to its new SimpleFIN id after a reconnect")
                 _ingest_account(c, acct_id, acct, now, date.today().isoformat(), res, errors,
-                                new_charges, touched, payees)
+                                new_charges, touched, payees, acct_id in relinked)
                 if acct.get("balance") is not None:
                     try:
                         at = (datetime.fromtimestamp(int(acct["balance-date"])).isoformat(timespec="seconds")

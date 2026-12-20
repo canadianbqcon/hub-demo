@@ -1,37 +1,32 @@
-/* editing.jsx — shared primitives for the purchases React redesign:
+/* editing.jsx: shared primitives for the purchases React redesign:
    API helper, GET-hydrated inline-edit controls, modal + prompt, formatting,
    constants, error boundary. Loaded before the pane components. Classic-runtime
    globals (window.*), matching the Hub's chrome.jsx pattern. */
+window.PurchasesUI = window.PurchasesUI || {};
+(() => {
+const U = window.PurchasesUI;
+
 
 const { useState: eUseState, useEffect: eUseEffect, useRef: eUseRef, useId: eUseId, useMemo: eUseMemo } = React;
 
 // Seven pipeline sections; decisions.stage uses the first six live keys plus
 // the terminal decided/cancelled ("verdict" the section == "decided" the stage).
-const PIPELINE_STAGES = ["need", "landscape", "priorities", "market", "candidates", "compare", "verdict"];
-const STAGES = ["need", "landscape", "priorities", "market", "candidates", "compare", "decided", "cancelled"];
-const SECTION_STATUSES = ["pending", "researching", "awaiting-you", "done", "skipped", "stale", "error"];
+const PIPELINE_STAGES = ["need", "landscape", "market", "priorities", "candidates", "compare", "verdict"];
+const STAGES = ["need", "landscape", "market", "priorities", "candidates", "compare", "decided", "cancelled"];
 const CANDIDATE_STATUSES = ["considering", "shortlisted", "finalist", "chosen", "rejected", "purchased"];
 const PRIORITIES = ["dealbreaker", "must-have", "nice-to-have"];
-const SOURCE_TYPES = ["article", "reddit", "youtube", "forum", "professional", "owner-thread", "other"];
 
-// Short rail-total labels for the 8 real STAGES — replaces a blind slice(0,5)
-// that produced "LANDS/PRIOR/MARKE/COMPA/CANCE".
-const STAGE_ABBR = {
-  need: "need", landscape: "land", priorities: "prio", market: "mrkt",
-  candidates: "cand", compare: "cmpr", decided: "done", cancelled: "cncl",
-};
-
-// friendlyError — maps a fetch/HTTP failure to plain language for the toast
+// friendlyError: maps a fetch/HTTP failure to plain language for the toast
 // and modal error surfaces. status 0/undefined = network-level failure.
 function friendlyError(status) {
-  if (!status) return "Couldn't reach the server — check your connection and try again.";
-  if (status >= 500) return "Server error — try again in a moment.";
-  if (status === 404) return "That item is gone — refresh and try again.";
-  if (status >= 400) return "That didn't save — check the values and try again.";
-  return "Something went wrong — try again.";
+  if (!status) return "Couldn't reach the server. Check your connection and try again.";
+  if (status >= 500) return "Server error. Try again in a moment.";
+  if (status === 404) return "That item is gone. Refresh and try again.";
+  if (status >= 400) return "That didn't save. Check the values and try again.";
+  return "Something went wrong. Try again.";
 }
 
-// pToast — optional hook the root (PurchasesApp) registers on window so this
+// pToast: optional hook the root (PurchasesApp) registers on window so this
 // shared fetch helper can drive the single #toast element without every
 // caller threading state through. No-op until the root mounts.
 function pToast(kind, msg) { if (window.__pToast) window.__pToast(kind, msg); }
@@ -39,7 +34,7 @@ function pToast(kind, msg) { if (window.__pToast) window.__pToast(kind, msg); }
 // Mirrors vanilla api(): base /purchases, JSON body only when provided, 204 -> null,
 // non-ok -> throw with method+path+status+text (preserved error handling). Also
 // drives the shared toast: "saving…/loading…" while in flight, "saved" or a
-// plain-language error on completion — the one place every mutation funnels
+// plain-language error on completion, the one place every mutation funnels
 // through, so this single change covers every save/add/lock/delete at once.
 const PAPI_BASE = "/purchases";
 async function papi(method, path, body) {
@@ -62,7 +57,7 @@ async function papi(method, path, body) {
 }
 
 const fmtMoney = (v, ccy = "USD") => {
-  if (v == null || v === "") return "—";
+  if (v == null || v === "") return ""; // callers label the empty case
   try { return new Intl.NumberFormat(undefined, { style: "currency", currency: ccy }).format(v); }
   catch { return `${ccy} ${v}`; }
 };
@@ -70,25 +65,25 @@ const truncate = (s, n) => (s && s.length > n ? `${s.slice(0, n - 1)}…` : s ||
 
 // bulletList: returns a React node. Splits on newline, else on ". " (matches vanilla).
 function bulletList(str) {
-  if (!str) return "—";
+  if (!str) return "Not written yet";
   const items = (str.includes("\n") ? str.split("\n") : str.split(/\.\s+/))
     .map(s => s.trim().replace(/\.$/, "")).filter(Boolean);
   if (!items.length) return str;
   return <ul className="bullet-list">{items.map((s, i) => <li key={i}>{s}</li>)}</ul>;
 }
 
-/* Editable — click-to-edit text/number/multiline. `value` is hydrated from the
+/* Editable: click-to-edit text/number/multiline. `value` is hydrated from the
    server GET payload by the parent. onSave(nv) fires ONLY when the trimmed value
    actually changed; the parent issues the single-field PATCH. This is the core of
    the GET-hydration invariant: an unedited or reverted field never sends a write,
    so no unhydrated blank can wipe a column. Escape reverts. */
-function Editable({ value, number = false, multiline = false, displayFn = null, onSave, placeholder = "—" }) {
+function Editable({ value, number = false, multiline = false, displayFn = null, onSave, placeholder = "Not set" }) {
   const [editing, setEditing] = eUseState(false);
   const cur = (value === "" || value == null) ? null : value;
   const display = displayFn ? displayFn(cur) : (cur != null ? String(cur) : placeholder);
 
   if (!editing) {
-    // already a fully accessible custom control (role="button", tabIndex, onClick, onKeyDown for Enter/Space) — swapping to <button> would need a CSS reset for this inline value display.
+    // already a fully accessible custom control (role="button", tabIndex, onClick, onKeyDown for Enter/Space), swapping to <button> would need a CSS reset for this inline value display.
     return <div className={`editable-value${cur == null ? " editable-empty" : ""}`}
                 role="button" tabIndex={0}
                 onClick={() => setEditing(true)}
@@ -111,26 +106,30 @@ function Editable({ value, number = false, multiline = false, displayFn = null, 
   return multiline ? <textarea {...common} /> : <input type={number ? "number" : "text"} {...common} />;
 }
 
-function EditableSelect({ value, options, onSave, placeholder = "\u2014" }) {
+function EditableSelect({ value, options, onSave, placeholder = "Not set", labels }) {
+  const lab = (v) => (labels?.[v]) || (v ? v[0].toUpperCase() + v.slice(1) : v);
   const [editing, setEditing] = eUseState(false);
-  // already a fully accessible custom control (role="button", tabIndex, onClick, onKeyDown for Enter/Space) — swapping to <button> would need a CSS reset for this inline value display.
+  // already a fully accessible custom control (role="button", tabIndex, onClick, onKeyDown for Enter/Space), swapping to <button> would need a CSS reset for this inline value display.
   if (!editing) return <div className="editable-value" role="button" tabIndex={0}
     onClick={() => setEditing(true)}
-    onKeyDown={e => { if (e.key === "Enter") setEditing(true); else if (e.key === " ") { e.preventDefault(); setEditing(true); } }}>{value || placeholder}</div>;
+    onKeyDown={e => { if (e.key === "Enter") setEditing(true); else if (e.key === " ") { e.preventDefault(); setEditing(true); } }}>{value ? lab(value) : placeholder}</div>;
   return (
     <select className="editable-input editable-select" autoFocus defaultValue={value || ""}
       onChange={(e) => { setEditing(false); if (e.target.value !== value) onSave(e.target.value); }}
       onBlur={() => setEditing(false)}>
-      {options.map(o => <option key={o} value={o}>{o}</option>)}
+      {options.map(o => <option key={o} value={o}>{lab(o)}</option>)}
     </select>
   );
 }
 
-// inline status dropdown (always visible, not click-to-edit) — matches vanilla statusSelect
+// inline status dropdown (always visible, not click-to-edit), matches vanilla statusSelect
+// stored keys are lowercase; labels are sentence case ("market" is the price steps)
+const keyLabel = (k) => (k === "market" ? "Price steps" : k ? k[0].toUpperCase() + k.slice(1) : "");
+
 function StatusSelect({ value, options, onChange }) {
   return (
     <select className="inline-select" value={value} onChange={(e) => onChange(e.target.value)}>
-      {options.map(o => <option key={o} value={o}>{o}</option>)}
+      {options.map(o => <option key={o} value={o}>{keyLabel(o)}</option>)}
     </select>
   );
 }
@@ -172,7 +171,7 @@ function useListFilter(ref, cfg, rows) {
   return { rows: result.rows, counts: result.counts, state };
 }
 
-// useDialogKeydown — shared Escape-to-close + Tab focus-trap for Modal/ConfirmModal.
+// useDialogKeydown: shared Escape-to-close + Tab focus-trap for Modal/ConfirmModal.
 // Tab past the last focusable in panelRef wraps to the first; Shift+Tab past the
 // first wraps to the last. Keeps keyboard focus from ever reaching the page
 // behind the (visually) modal scrim.
@@ -193,7 +192,7 @@ function useDialogKeydown(panelRef, onClose) {
   }, [onClose]);
 }
 
-/* Modal — the form dialog's frame. The hub's .hub-modal (base.css), same as
+/* Modal: the form dialog's frame. The hub's .hub-modal (base.css), same as
    ConfirmModal below: one scrim, one panel, one title face across the page. */
 function Modal({ title, children, onClose }) {
   const titleId = eUseId();
@@ -201,7 +200,7 @@ function Modal({ title, children, onClose }) {
   useDialogKeydown(panelRef, onClose);
   // mount-only: focus the first field, restore focus to whatever opened the
   // modal on close. Deliberately NOT in the escape-key effect above (that one
-  // re-runs whenever onClose's identity changes) — re-running this would steal
+  // re-runs whenever onClose's identity changes), re-running this would steal
   // focus back to the first field mid-edit.
   eUseEffect(() => {
     const prevFocused = document.activeElement;
@@ -218,9 +217,9 @@ function Modal({ title, children, onClose }) {
   );
 }
 
-/* PromptModal — replaces vanilla openPrompt. Controlled inputs built from a fields
+/* PromptModal: replaces vanilla openPrompt. Controlled inputs built from a fields
    spec; submits via <form onSubmit> with preventDefault; calls onSave(values). A
-   thrown Error is shown inline (.hub-error) instead of a native alert() — a plain
+   thrown Error is shown inline (.hub-error) instead of a native alert(), a plain
    validation message ("Name required") passes through as-is, an underlying papi()
    failure (shape "METHOD /path: 500 …") is swapped for plain language.
    fields: [{name, label, type?:'text'|'number'|'textarea'|'select'|'date', options?, value?, placeholder?, rows?}] */
@@ -237,8 +236,8 @@ function PromptModal({ title, fields, saveLabel = "Save", onSave, onClose }) {
     try { await onSave({ ...vals }); onClose(); }
     catch (err) {
       console.error("[purchases] save failed", err);
-      const isHttp = /: \d{3}\b/.test(err.message || "");
-      setErr(isHttp ? friendlyError(0) : (err.message || "Couldn't save — try again."));
+      const http = /: (\d{3})\b/.exec(err.message || "");
+      setErr(http ? friendlyError(+http[1]) : (err.message || "Couldn't save. Try again."));
     } finally { setBusy(false); }
   };
   return (
@@ -273,7 +272,7 @@ function PromptModal({ title, fields, saveLabel = "Save", onSave, onClose }) {
   );
 }
 
-/* ConfirmModal — replaces native confirm() for destructive actions. Uses the
+/* ConfirmModal: replaces native confirm() for destructive actions. Uses the
    shared hub-modal-* classes (base.css), per the cross-page themed-dialog
    convention. onConfirm's own failure surfaces
    inline instead of the caller finding out via a swallowed exception. */
@@ -283,7 +282,7 @@ function ConfirmModal({ title, body, danger = true, confirmLabel = "Delete", onC
   const titleId = eUseId();
   const panelRef = eUseRef(null);
   useDialogKeydown(panelRef, onClose);
-  // mount-only focus-in / focus-restore-on-close — see Modal's identical comment.
+  // mount-only focus-in / focus-restore-on-close, see Modal's identical comment.
   eUseEffect(() => {
     const prevFocused = document.activeElement;
     const first = panelRef.current?.querySelector("button");
@@ -327,20 +326,11 @@ class PErrorBoundary extends React.Component {
   }
 }
 
-/* SectionGlyph — the per-tab status marker. awaiting-you is the only
-   accent-colored state; researching pulses (reduced-motion: static). */
-const SECTION_GLYPHS = {
-  "pending": "·", "researching": "◌", "awaiting-you": "❯",
-  "done": "✓", "skipped": "–", "stale": "↻", "error": "!",
-};
-function SectionGlyph({ status }) {
-  const st = status || "pending";
-  return <span className={`section-glyph sg-${st}`} title={st}>{SECTION_GLYPHS[st]}</span>;
-}
-
 Object.assign(window, {
   papi, fmtMoney, truncate, bulletList, friendlyError,
   Editable, EditableSelect, StatusSelect, Modal, PromptModal, ConfirmModal, PErrorBoundary,
-  STAGES, STAGE_ABBR, CANDIDATE_STATUSES, PRIORITIES, SOURCE_TYPES,
-  PIPELINE_STAGES, SECTION_STATUSES, SectionGlyph, useListFilter,
+  STAGES, CANDIDATE_STATUSES, PRIORITIES, PIPELINE_STAGES, useListFilter,
 });
+
+Object.assign(U, { keyLabel, fmtMoney, useListFilter, CANDIDATE_STATUSES, PRIORITIES, papi, Editable, EditableSelect, StatusSelect, truncate, bulletList, PIPELINE_STAGES, STAGES, PromptModal, ConfirmModal, PErrorBoundary });
+})();

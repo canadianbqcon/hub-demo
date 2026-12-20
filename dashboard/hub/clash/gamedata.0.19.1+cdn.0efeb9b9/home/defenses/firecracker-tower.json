@@ -1,0 +1,40 @@
+{
+ "id": "firecracker-tower",
+ "dataId": 1000108,
+ "name": "Firecracker Tower",
+ "base": "home",
+ "category": "defense",
+ "provisional": "cdn",
+ "levels": [
+  {
+   "level": 1,
+   "buildCost": 31000000,
+   "buildCostResource": "Gold",
+   "buildTime": {
+    "days": 14,
+    "hours": 12,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "townHallRequired": 19
+  },
+  {
+   "level": 2,
+   "buildCost": 32000000,
+   "buildCostResource": "Gold",
+   "buildTime": {
+    "days": 15,
+    "hours": 0,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "townHallRequired": 19
+  }
+ ],
+ "availablePerTownHall": [
+  {
+   "townHallLevel": 19,
+   "count": 2
+  }
+ ]
+}

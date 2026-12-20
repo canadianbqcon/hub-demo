@@ -109,13 +109,14 @@ def one(mid):
 def rule(mid):
     b = request.get_json(silent=True) or {}
     db, kind, rid, choice = (b.get(k) for k in ("db", "kind", "id", "choice"))
-    key = KINDS.get(kind)
+    key = KINDS.get(kind) if isinstance(kind, str) else None
     if not key or choice not in CHOICES[key]:
         return jsonify({"error": f"choice must be one of {'|'.join(CHOICES.get(key, ()))}" if key else "kind must be conflict or delete"}), 400
     with _lock:
         p, rec = _read(mid)
         if not rec:
             return jsonify({"error": "no such merge"}), 404
+        assert p is not None  # _read gives no record when it has no path
         if rid not in [x["id"] for x in rec.get("dbs", {}).get(db, {}).get(key, [])]:
             return jsonify({"error": "that difference is not in this merge"}), 400
         rec["rulings"].setdefault(db, {"conflicts": {}, "deletes": {}})[key][rid] = choice
@@ -129,6 +130,7 @@ def run(mid):
         p, rec = _read(mid)
         if not rec:
             return jsonify({"error": "no such merge"}), 404
+        assert p is not None  # _read gives no record when it has no path
         todo = missing(rec)
         if todo:
             return jsonify({"error": f"{len(todo)} ruling(s) still missing", "missing": todo}), 409

@@ -1,0 +1,49 @@
+{
+ "id": "pekka-etitan-squad",
+ "dataId": 4000204,
+ "name": "PEKKA Etitan Squad",
+ "base": "home",
+ "category": "troop",
+ "provisional": "cdn",
+ "levels": [
+  {
+   "level": 1,
+   "researchCost": 0,
+   "researchCostResource": "Elixir",
+   "researchTime": {
+    "days": 0,
+    "hours": 0,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "squadBarracksLevelRequired": 10,
+   "townHallRequired": 17
+  },
+  {
+   "level": 2,
+   "researchCost": 28000000,
+   "researchCostResource": "Elixir",
+   "researchTime": {
+    "days": 13,
+    "hours": 6,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "laboratoryRequired": 17,
+   "townHallRequired": 19
+  },
+  {
+   "level": 3,
+   "researchCost": 32000000,
+   "researchCostResource": "Elixir",
+   "researchTime": {
+    "days": 15,
+    "hours": 6,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "laboratoryRequired": 17,
+   "townHallRequired": 19
+  }
+ ]
+}

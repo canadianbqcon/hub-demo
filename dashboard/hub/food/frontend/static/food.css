@@ -19,7 +19,7 @@ body {
   font-size: var(--fs-subhead); line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
-  transition: background 220ms ease-out, color 220ms ease-out;
+  transition: background var(--dur-base, 220ms) ease-out, color var(--dur-base, 220ms) ease-out;
 }
 button, input, select { font: inherit; color: inherit; background: none; border: 0; }
 
@@ -48,11 +48,10 @@ button, input, select { font: inherit; color: inherit; background: none; border:
   border-bottom: 1px solid var(--line);
 }
 .index-title {
-  font-family: var(--font-display); font-feature-settings: var(--feat-display);
-  font-weight: 500; font-size: var(--fs-body); line-height: 1;
-  color: var(--violet-label); text-transform: lowercase; letter-spacing: 0.01em;
+  font-size: var(--fs-headline); font-weight: 600; line-height: 1;
+  color: var(--fg);
 }
-.index-count { font-size: var(--fs-footnote); font-style: italic; color: var(--fg-dim); }
+.index-count { font-size: var(--fs-footnote); color: var(--fg-dim); font-variant-numeric: tabular-nums; }
 
 /* Rows, not a card grid. Areas differ only in their numbers, and a bordered box
    around each one adds a frame without adding a distinction. */
@@ -109,7 +108,7 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 .area-row-nested .area-name { font-size: var(--fs-body); }
 .globe-rail .area-row-nested .area-name { font-size: var(--fs-body); }
 
-.area-cuisines { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-top: var(--s-2); }
+.area-cuisines { margin-top: var(--s-1); font-size: var(--fs-footnote); color: var(--fg-dim); overflow-wrap: anywhere; }
 .area-stats {
   display: flex; align-items: baseline; gap: var(--s-5);
   font-size: var(--fs-footnote); color: var(--fg-dim); white-space: nowrap;
@@ -203,8 +202,13 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 /* Gated by zoom, not by proximity: a borough pin at world zoom is noise sitting on
    top of its own city. It fades rather than vanishing so the transition reads as
    the map resolving, not as pins appearing from nowhere. */
-.globe-pin.is-far { opacity: 0; pointer-events: none; }
+/* !important: maplibre writes an inline opacity on every marker (opacityWhenCovered), which beat this class, so far pins were never hidden */
+.globe-pin.is-far { opacity: 0 !important; pointer-events: none; }
 .globe-pin.is-dot .globe-pin-label { display: none; }
+/* a label under a bigger area's label: the dot stays, the name waits for more zoom */
+.globe-pin.is-clash .globe-pin-label { visibility: hidden; }
+.globe-pin.is-clash:hover { z-index: 2; }
+.globe-pin.is-clash:hover .globe-pin-label { visibility: visible; }
 
 .globe-dot {
   position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
@@ -222,7 +226,7 @@ button, input, select { font: inherit; color: inherit; background: none; border:
   font-family: var(--font-display); font-feature-settings: var(--feat-display);
   font-size: var(--fs-footnote); font-weight: 500; color: var(--fg);
   background: var(--bg); border: 1px solid var(--line);
-  border-radius: var(--r-pill); padding: 2px var(--s-3);
+  border-radius: var(--r-pill); padding: var(--s-0-5) var(--s-3);
 }
 .globe-pin-label em {
   font-style: normal; font-size: var(--fs-caption); color: var(--fg-dim);
@@ -237,7 +241,6 @@ button, input, select { font: inherit; color: inherit; background: none; border:
   background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-pill);
   font-size: var(--fs-caption); color: var(--fg-dim);
 }
-.globe-legend-k { font-style: italic; }
 .globe-legend-l { display: inline-flex; align-items: center; gap: var(--s-2); }
 /* the legend reuses the pin swatch, but in flow rather than pinned to a coordinate */
 .globe-legend-l .globe-dot { position: static; transform: none; }
@@ -254,9 +257,8 @@ button, input, select { font: inherit; color: inherit; background: none; border:
   .globe-wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: 46vh minmax(0, 1fr); }
   .globe-rail { border-left: 0; border-top: 1px solid var(--line); }
 }
-/* The legend wraps to two lines on a phone and eats a third of the map. The hint is
-   the part that has to survive; the swatches are self-evident once pins appear. */
-@media (max-width: 560px) { .globe-legend-l { display: none; } }
+/* On a phone the legend keeps its three swatches on one line. */
+@media (max-width: 560px) { .globe-legend { gap: var(--s-3); padding: var(--s-1-5) var(--s-3); flex-wrap: nowrap; } }
 
 /* ============================ two-rail body ============================ */
 
@@ -270,7 +272,7 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 }
 .col {
   display: flex; flex-direction: column; min-height: 0; min-width: 0;
-  border-right: 1px solid var(--line); background: var(--bg);
+  border-right: 1px solid var(--line); background: var(--lq-card, var(--bg));
 }
 .pane { border-right: 0; }
 /* the split is hub-split; the grid is restated because .col above sets flex
@@ -287,13 +289,25 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 .side-pane.has-detail .side-map { flex: 0 0 46%; border-bottom: 1px solid var(--line); }
 .funnel { justify-content: flex-start; overflow-y: auto; }
 
+/* Liquid: the columns are wallpaper, and the list and the map+detail are each one
+   rounded glass card, 10px apart and 10px off every edge, matching the rail's nav
+   card. The flat full-height washes read as a square pane with things dropped on it
+   (mark 2026-12-15-044720 #1, twin of the trips food tab's 044420 #3). Padding and
+   gap on the split, not margins on the cards, so the stacked layouts keep even gutters. */
+:root[data-theme="liquid"] .body .col { background: none; box-shadow: none; border-right: 0; }
+:root[data-theme="liquid"] .focus-split { padding: var(--s-2-5); gap: var(--s-2-5); }
+:root[data-theme="liquid"] :is(#focus, .side-pane) {
+  border-radius: var(--r-5, 24px); overflow: hidden;
+  background: var(--lq-card); box-shadow: var(--lq-card-sh);
+}
+/* Rail: the area list and filters run the nav card's edges (x10 to the column's
+   right) and their rows sit where the nav rows sit, text on the same x. */
+:root[data-theme="liquid"] #rail :is(.within, .filters) { margin-left: var(--s-2-5); padding-inline: var(--s-2); }
+:root[data-theme="liquid"] #rail :is(.within-row, .within-sub) { padding-inline: var(--s-3); }
+
 /* The crumb is the way back out of the doll, so its ancestors are links. */
-/* SCOPED, not deleted. Nothing shared declares `.crumb a` at all — chrome.css and
-   the injected sheet style `.crumb` itself, never links inside it. Stage 2 should
-   promote this: link styling in the breadcrumb is chrome, not a food fact. */
-body.food .crumb a { color: inherit; text-decoration: none; opacity: 0.62; }
-body.food .crumb a:hover { opacity: 1; color: var(--accent); }
-.crumb-sep { color: var(--fg-ghost); margin: 0 7px; font-weight: 400; }
+/* .crumb a (ancestor links) is styled in theme-switch.js's universal sheet (fix plan A12). */
+.crumb-sep { color: var(--fg-ghost); margin: 0 var(--s-2); font-weight: 400; }
 /* The map canvas, the rail's controls, the results list, the place detail and
    the map's marks all live in the shared static/css/food-view.css — this page and
    the trips board's food tab draw them with the same renderer. Only the page shell
@@ -328,7 +342,7 @@ body.food .crumb a:hover { opacity: 1; color: var(--accent); }
      What the rail HOLDS gives way in food-view.css; this is only where it sits. */
   .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .funnel { border-right: 0; border-bottom: 1px solid var(--line); }
-  .fvtab { padding: 8px var(--s-3); border-left-width: 3px; }
+  .fvtab { padding: var(--s-2) var(--s-3); border-left-width: 3px; }
 }
 
 /* ---------------- phone: the document scrolls, not five nested boxes ----------
@@ -365,4 +379,5 @@ body.food .crumb a:hover { opacity: 1; color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) {
   .detail.as-sheet { animation: none; }
+  body, .area-row, .area-caret, .area-caret::before, .globe-pin { transition: none; }
 }

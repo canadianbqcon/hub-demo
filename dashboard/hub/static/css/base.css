@@ -28,6 +28,17 @@ button, input, select, textarea { font-family: inherit; }
    Page-level motion, not palette, so it lives here and not in a frozen theme file. */
 :root { --e-out-quint: cubic-bezier(0.22, 1, 0.36, 1); }
 
+/* Durations: two steps for the shared components, --dur-fast for hover and state changes,
+   --dur-base for entrances. Use var(--dur-fast, 120ms) so pages that skip base.css still move.
+   tests/test_motion_scale.py fails on those two values typed bare. */
+:root { --dur-fast: 120ms; --dur-base: 220ms; }
+
+/* Corner radii: six fixed steps, not themed, so a theme's own --r / --r-card / --r-pill keep their say.
+   A nested box takes the parent step minus its inset: calc(var(--r-5) - var(--s-2)). Write
+   var(--r-3, 12px) so pages that skip base.css keep the size. tests/test_radius_scale.py fails on a bare px radius. */
+:root { --r-1: 4px; --r-2: 8px; --r-3: 12px; --r-4: 16px; --r-5: 24px; --r-6: 30px; }
+:root { --warn-ink: var(--warn); --good-ink: var(--good); } /* warn as text; liquid sets a contrast-safe ink per surface */
+
 /* Type scale: Apple text styles, the only font sizes the Hub uses (Workbench pick
    hub-type-scale, 2026-10-17). Every font-size names one of these; tests/test_type_tiers.py
    fails on a literal. Headline is body size in semibold. forge-base.css repeats this block
@@ -91,7 +102,7 @@ summary:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 100;
+  z-index: 1150; /* above the phone dock (1050), under the launcher (1200) */
 }
 /* the scrim ships in HTML with [hidden]; an author display:flex beats the UA
    [hidden]{display:none} at equal specificity, so without this the empty scrim
@@ -242,17 +253,17 @@ details[open]::details-content {
 .status .clock::before { content: "● "; color: var(--accent); font-style: normal; }
 .status .ambient { color: var(--fg-dim); }
 .status .weather { color: var(--fg); }
-.status .weather .label { color: var(--fg-dim); margin-right: 4px; }
+.status .weather .label { color: var(--fg-dim); margin-right: var(--s-1); }
 .status .weather .sep { color: var(--fg-ghost); margin: 0 var(--s-2); font-style: normal; }
 .status .src { color: var(--fg-faint); font-size: var(--fs-caption); font-style: italic; }
 .status .src .ok  { color: var(--accent);   font-style: normal; }
 .status .src .dim { color: var(--fg-ghost); font-style: normal; }
 .status .src .warn { color: var(--warn-dim); font-style: normal; }
-.status .src .sep { color: var(--fg-ghost); margin: 0 4px; font-style: normal; }
+.status .src .sep { color: var(--fg-ghost); margin: 0 var(--s-1); font-style: normal; }
 .status .src .reconnect { color: var(--warn-dim); font-style: normal; }
-.status .src .reconnect:hover { color: var(--warn, var(--accent)); }
+.status .src .reconnect:hover { color: var(--warn-ink, var(--accent)); }
 /* a .hub-btn sized for the status line; out-specifies liquid's `.status .hub-dot` text reset */
-.status .src .hub-btn.reconnect { display: inline-flex; height: 24px; padding: 0 10px; border-radius: 999px; background: var(--lq-fill, var(--bg-elev-2, var(--bg-elev))); }
+.status .src .hub-btn.reconnect { display: inline-flex; height: 24px; padding: 0 var(--s-2-5); border-radius: 999px; background: var(--lq-fill, var(--bg-elev-2, var(--bg-elev))); }
 .status-ctx { display: contents; }   /* a plain page's own spans, moved in by topbar.jsx */
 .status .status-l { color: var(--fg-dim); }   /* a page's message slot (what just happened) */
 .status .status-r { color: var(--fg-faint); }

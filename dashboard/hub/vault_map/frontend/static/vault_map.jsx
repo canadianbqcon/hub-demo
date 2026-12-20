@@ -127,13 +127,12 @@ window.VaultMapUI = window.VaultMapUI || {};
         <div className="pfn"><span className="dot"></span>{n.node_function}{n.generated ? <React.Fragment> · <em style={{ fontStyle: "normal", opacity: 0.7 }}>generated</em></React.Fragment> : null}</div>
         <h2>{n.name}</h2>
         <div className="kind">{isLeaf ? "file" : "folder"}</div>
-        <p className="purpose">{n.purpose ? n.purpose : <em style={{ opacity: 0.55 }}>no description yet</em>}</p>
+        <p className="purpose">{n.purpose ? n.purpose : <em style={{ opacity: 0.55 }}>no description</em>}</p>
         <dl className="meta-grid">{rows.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>
-        {(isLeaf && !n.purpose) ? <div className="aihint">no description yet: a Sonnet pass over the file body will write one here.</div> : null}
-        <div className="pathline">
-          <button type="button" className="tbtn copybtn" aria-live="polite" data-path={n.path} onClick={copy}>{copied ? "copied" : "copy path"}</button>
+        {n.path === ROOT ? null : <div className="pathline">
+          <button type="button" className="hub-btn copybtn" aria-live="polite" data-path={n.path} onClick={copy}>{copied ? "copied" : "copy path"}</button>
           <span className="pathtext">{n.path}</span>
-        </div>
+        </div>}
       </aside>
     );
   }
@@ -213,16 +212,14 @@ window.VaultMapUI = window.VaultMapUI || {};
     return (
       <React.Fragment>
         <div className="intro">
-          <p className="lead"><b>second brain</b>: the whole system. The first column groups its two repos,
-            {" "}<em>Obsidian Vault</em> (knowledge + data) and its sibling <em>vault-code</em> (the app that reads it),
-            each with its top folders beneath. Drill right into anything, and color marks what each part <em>does</em>:</p>
+          <details className="legfold" open={window.innerWidth > 900}>
+            <summary>legend</summary>
           <div className="leg" id="legend">
             {ok ? FUNCTIONS.map(([f, meaning]) => (
               <span key={f}><i style={{ background: fnVar(f) }}></i><b>{f}</b>&nbsp;<em>{meaning}</em></span>
             )) : null}
           </div>
-          {/* ponytail: db.get_tree() never excludes a path (_GEN_DIRS only marks `generated`), so this is a fixed statement, not a live check */}
-          <div className="hidden-note" id="hiddennote">showing everything, including .git internals: nothing is hidden.</div>
+          </details>
         </div>
 
         <div className="crumbrow">

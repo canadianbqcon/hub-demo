@@ -32,3 +32,13 @@ def test_summary_endpoint_shape():
     assert [t[0] for t in d["tools"]] == ["Open", "Close", "Batch prep", "Cocktails", "Map", "Stock"]
     assert [t[2] for t in d["tools"]] == ["open", "close", "prep", "cocktails", "map", "stock"]
     assert all(u["date"] >= d["today"] for u in d["up"])
+
+def test_summary_board_counts_match_what_jc_draws():
+    # The /jc/ board draws Open, Close and Stock from window.JC in barback.html; the
+    # Work page's section counts must be those lists, not work.db's retired templates.
+    from work.api import _board, summary
+    jc = _board()
+    tools = {t[2]: t[1] for t in summary()["tools"]}
+    assert tools["open"].startswith(f"{sum(len(s['items']) for s in jc['open'])} tasks")
+    assert tools["close"].startswith(f"{sum(len(s['items']) for s in jc['close'])} tasks")
+    assert tools["stock"] == f"{len(jc['stock'])} items to count"

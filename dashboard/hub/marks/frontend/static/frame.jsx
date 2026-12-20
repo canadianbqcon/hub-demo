@@ -23,11 +23,13 @@ window.MarksFrameUI = window.MarksFrameUI || {};
   function selOf(el) {
     const parts = [];
     let n = 0;
-    while (el && el.nodeType === 1 && n < 5) {
+    // stops below <html>: it is always the root, and extensions add classes to it a replay lacks
+    while (el && el.nodeType === 1 && el !== el.ownerDocument.documentElement && n < 5) {
       if (el.id) { parts.unshift(`#${CSS.escape(el.id)}`); break; }
       let s = el.tagName.toLowerCase();
-      if (typeof el.className === "string" && el.className.trim())
-        s += `.${el.className.trim().split(/\s+/).map((c) => CSS.escape(c)).join(".")}`;
+      // mk-* are mark mode's own classes (html.mk-inpage): a replay never has them, so they never match
+      const cls = typeof el.className === "string" ? el.className.trim().split(/\s+/).filter((c) => c && !c.startsWith("mk-")) : [];
+      if (cls.length) s += `.${cls.map((c) => CSS.escape(c)).join(".")}`;
       let i = 1, p = el;
       while ((p = p.previousElementSibling)) if (p.tagName === el.tagName) i++;
       parts.unshift(`${s}:nth-of-type(${i})`);
@@ -243,7 +245,7 @@ window.MarksFrameUI = window.MarksFrameUI || {};
     // the timeout only keeps a tab that sends nothing from hanging the save
     const freshFrame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => {
       const t0 = performance.now(), t = setTimeout(ok, 2000);
-      const f = (now, md) => { if (md.captureTime == null || md.captureTime > t0) { clearTimeout(t); ok(); } else vid.requestVideoFrameCallback(f); };
+      const f = (_now, md) => { if (md.captureTime == null || md.captureTime > t0) { clearTimeout(t); ok(); } else vid.requestVideoFrameCallback(f); };
       vid.requestVideoFrameCallback(f);
     })));
     // resolves {full} as a PNG blob with the mark drawn on it like a highlighter, or null to fall back
@@ -446,7 +448,7 @@ window.MarksFrameUI = window.MarksFrameUI || {};
     function save() {
       const s = note.s, r = s.r, comment = note.inp.value.trim(), w = win(), d = fr.contentDocument;
       // every scrolled pane, so the server re-render can put the page back where it was
-      const scrolled = [].filter.call(d.querySelectorAll("*"), (e) => e.scrollTop || e.scrollLeft).slice(0, 20)
+      const scrolled = [].filter.call(d.querySelectorAll("*"), (e) => (e.scrollTop || e.scrollLeft) && !e.closest(".mk-layer")).slice(0, 20)
         .map((e) => ({ sel: selOf(e), x: e.scrollLeft, y: e.scrollTop }));
       const meta = { cid: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), url: curUrl(), title: d.title, viewport: { w: w.innerWidth, h: w.innerHeight }, dpr: w.devicePixelRatio,
         scroll: { x: w.scrollX, y: w.scrollY, panes: scrolled }, kind: s.kind, rect: r, comment, capture: "rerender", elements: elements(r, s.lead),
@@ -571,8 +573,8 @@ window.MarksFrameUI = window.MarksFrameUI || {};
         if (b.dataset.tool) E.pickTool(b.dataset.tool);
         else if (b.classList.contains("mk-exit")) E.exit();
       };
-      evs.forEach((t) => el.addEventListener(t, own));
-      return () => evs.forEach((t) => el.removeEventListener(t, own));
+      evs.forEach((t) => { el.addEventListener(t, own); });
+      return () => evs.forEach((t) => { el.removeEventListener(t, own); });
     }, []);
     // the same for the drawing layer, and stronger: page menus close from document listeners, some in the
     // capture phase (liquid-select), which run before anything on the layer itself. So the layer's events are
@@ -591,8 +593,8 @@ window.MarksFrameUI = window.MarksFrameUI || {};
         if ((e.type === "mousedown" || e.type === "contextmenu") && !field) e.preventDefault();
         if (run[e.type]) run[e.type](e);
       };
-      evs.forEach((t) => window.addEventListener(t, own, { capture: true, passive: false }));
-      return () => evs.forEach((t) => window.removeEventListener(t, own, { capture: true }));
+      evs.forEach((t) => { window.addEventListener(t, own, { capture: true, passive: false }); });
+      return () => evs.forEach((t) => { window.removeEventListener(t, own, { capture: true }); });
     }, []);
     useEffect(() => {
       document.body.setAttribute("data-react-mounted", "marks-frame");

@@ -48,7 +48,8 @@ body:has(> .hub-t3p) { overflow: hidden; }
    long label) has to scroll in place rather than push the shell past the
    viewport. */
 .hub-t3p-rail { min-width: 0; justify-content: space-between; overflow-y: auto; }
-.hub-t3p-tab { align-items: center; }
+/* baseline, so a count shares its label's line; the glyph centres on its own below */
+.hub-t3p-tab { align-items: baseline; }
 /* `hidden` alone loses to hub-nav-item's display:flex, so it is spelled out. */
 .hub-t3p-tab[hidden] { display: none !important; }
 /* FILLED, not outlined. The active entry used to be accent text on --bg-elev with
@@ -77,7 +78,10 @@ body:has(> .hub-t3p) { overflow: hidden; }
   fill: none; stroke: currentColor; stroke-width: 1.4;
   stroke-linecap: round; stroke-linejoin: round;
 }
-.hub-t3p-tab-label { display: inline-flex; align-items: center; gap: 10px; }
+/* baseline: a flex box whose first item is the glyph takes its baseline from the
+   glyph's bottom edge, so the count beside it sat 5-10px off the word */
+.hub-t3p-tab-label { display: inline-flex; align-items: baseline; gap: var(--s-2-5); }
+.hub-t3p-tab-glyph { align-self: center; }
 
 /* ===== THE FULL-WIDTH OPTION -- a tab whose body IS the answer, no context
    rail beside it (day-of, the hallmark, grocery, packing, weather). Toggled
@@ -123,17 +127,18 @@ body:has(> .hub-t3p) { overflow: hidden; }
    line, a pill action row) and the stack below it each pad by --card-pad, and the stack ends in an optional
    floating action bar, glass under liquid, that sticks to the foot while the read scrolls. Built on /mail. */
 .hub-t3p-context.hub-t3p-read { padding: 0; gap: 0; min-height: 100%; box-sizing: border-box; }
-.hub-t3p-read-head { display: grid; gap: 6px; padding: var(--card-pad) var(--card-pad) var(--s-3); }
+.hub-t3p-read-head { display: grid; gap: var(--s-1-5); padding: var(--card-pad) var(--card-pad) var(--s-3); }
 @media (min-width: 1200px) { .hub-t3p-split.is-reader .hub-t3p-read-head { padding-right: 56px; } }  /* room for the close chevron */
 .hub-t3p-read-title { margin: 0; font-family: var(--font-display); font-size: var(--fs-title); font-weight: 400; line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere; }
-.hub-t3p-read-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s-2); font-size: var(--fs-footnote); color: var(--fg); overflow-wrap: anywhere; }
+.hub-t3p-read-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); font-size: var(--fs-footnote); color: var(--fg); overflow-wrap: anywhere; }
 .hub-t3p-read-meta > span { color: var(--fg-dim); }
 .hub-t3p-read-meta > span:last-child { white-space: nowrap; }  /* the date wraps as one piece, never a lone "AM" */
 .hub-t3p-read-meta > .hub-pill { max-width: 100%; vertical-align: middle; font-size: var(--fs-caption); }
-.hub-t3p-read-head > .hub-btn-row { flex-wrap: wrap; margin-top: 4px; }
-.hub-t3p-read-stack { flex: 1; display: flex; flex-direction: column; gap: var(--s-3); padding: 0 var(--card-pad) var(--s-5); min-width: 0; }
-.hub-t3p-read-float { position: sticky; bottom: var(--s-5); z-index: 5; margin-top: auto; max-height: 45vh; overflow-y: auto; container-type: inline-size;
-  border: 1px solid var(--line-soft); border-radius: 16px; background: var(--bg-elev); box-shadow: 0 10px 32px rgba(0, 0, 0, .3); }
+.hub-t3p-read-head > .hub-btn-row { flex-wrap: wrap; margin-top: var(--s-1); }
+/* bottom gap = side gap (--card-pad), resting and stuck (mark 051525 #2: bottom read larger than the sides at --s-5) */
+.hub-t3p-read-stack { flex: 1; display: flex; flex-direction: column; gap: var(--s-3); padding: 0 var(--card-pad) var(--card-pad); min-width: 0; }
+.hub-t3p-read-float { position: sticky; bottom: var(--card-pad); z-index: 5; margin-top: auto; max-height: 45vh; overflow-y: auto; container-type: inline-size;
+  border: 1px solid var(--line-soft); border-radius: var(--r-4, 16px); background: var(--bg-elev); box-shadow: 0 10px 32px rgba(0, 0, 0, .3); }
 .hub-t3p-read-float > .hub-detail-card { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 /* a card in the read is a one-column grid, rows --s-2 apart, its head label a row like the rest (mail's mx-card) */
 :is(.hub-t3p-read-stack, .hub-t3p-read-float) > .hub-detail-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); min-width: 0; }
@@ -219,9 +224,14 @@ body:has(> .hub-t3p) { overflow: hidden; }
      nav toggle and crumb section sit beside belong to the shared chrome
      blueprint, and a module (or this origin) restyling them bare is what
      test_no_new_module_override_of_a_blueprinted_class exists to stop. */
-  .hub-t3p-nav-toggle { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; color: var(--fg-dim); }
+  /* drawn at 32px like the logo and pin beside it in the top bar (parity of size, his rule 2026-12-10;
+     its open-state fill was a 44px circle between two 32px ones); the ::after keeps a 44px press */
+  .hub-t3p-nav-toggle { position: relative; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: none; color: var(--fg-dim); padding: 0; background: none; border: 0; border-radius: var(--r-pill); cursor: pointer; }
+  .hub-t3p-nav-toggle:hover, .hub-t3p-nav-toggle[aria-expanded="true"] { color: var(--fg); background: color-mix(in srgb, var(--fg) 8%, transparent); }
+  .hub-t3p-nav-toggle::after { content: ""; position: absolute; inset: -6px; }
+  .hub-t3p-nav-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .hub-t3p-nav-toggle-glyph { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
-  .hub-t3p-crumb-section { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-caption); letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
+  .hub-t3p-crumb-section { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-footnote); color: var(--fg-dim); }
 
   /* ===== TAP TARGETS AND TYPE IN THE TAB STRIP =====
      A row of tabs read at caption size across a stacked tab strip is the
@@ -233,7 +243,7 @@ body:has(> .hub-t3p) { overflow: hidden; }
   /* hub-t3p-tab-label is the span holding the glyph and the word -- it is the
      flex line */
   .hub-nav-label.hub-t3p-tab-label {
-    display: inline-flex; align-items: center; gap: 5px; min-width: 0;
+    display: inline-flex; align-items: baseline; gap: var(--s-1-5); min-width: 0;
     font-size: var(--fs-caption); letter-spacing: 0.01em; line-height: 1.15;
   }
   /* at ~97px a column the glyph fits beside its label again, and a row of icons
@@ -254,7 +264,7 @@ body:has(> .hub-t3p) { overflow: hidden; }
 
   /* the pane head is a slot: a derivative fills it with whatever sits over its
      list, and down here it only gives back the padding. */
-  .hub-t3p-head { padding: var(--s-2) var(--s-3); gap: 6px; }
+  .hub-t3p-head { padding: var(--s-2) var(--s-3); gap: var(--s-1-5); }
 }
 
 /* Above 900px the rail is already on screen, so a toggle that opens what is

@@ -44,6 +44,7 @@ def _contact_dict(node) -> dict:
         "aliases": node.aliases,
         "summary": node.summary,
         "travel_prefs": node.travel_prefs,
+        "card_read": node.card_read,
         "body": node.body,
     }
 
@@ -248,6 +249,7 @@ LABELS = {
     # question and gets the opposite vocabulary; see the note there.
     "interests": {"must": "must", "want": "want", "neutral": "neutral",
                   "rather-not": "skip", "hate": "hard pass"},
+    "precheck": {"yes": "Yes", "no": "No"},
     "active_hours": {"2-hrs": "~2 hrs", "4-hrs": "~4 hrs", "6-hrs": "~6 hrs",
                      "9-hrs": "~9 hrs", "12-hrs": "12+ hrs"},
     "downtime": {"after-each": "after each", "midday-rest": "midday rest",

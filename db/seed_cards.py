@@ -34,26 +34,31 @@ PRAGMA temp_store   = MEMORY;
 # it directly. Everything here is the terms YNAB's API does not expose — due day,
 # APR, promo window, credit limit — sourced from wiki/facts/financial-snapshot-2026.md.
 # Re-run after any rate change, limit increase, or new promo.
+# close_day is the statement closing day, read off the day each card's interest
+# charge posts in the book (CFU 05-17/06-17/07-17, CSP 07-16/08-16/09-16/10-16,
+# Discover 05-25 to 09-25). Citi has run at 0% since June, so its days come from
+# its own statement email (2026-11-05: "statement ending on Nov 3", due Nov 28,
+# minimum $41). A NULL close_day makes cards.py assume 21 days before the due date.
 CARDS = [
-    dict(name="Chase Freedom Unlimited", due_day=14, apr=26.24, credit_limit=10400),
-    dict(name="Chase Sapphire Preferred", due_day=13, apr=27.49, credit_limit=12500),
+    dict(name="Chase Freedom Unlimited", due_day=14, close_day=17, apr=26.24, credit_limit=10400),
+    dict(name="Chase Sapphire Preferred", due_day=13, close_day=16, apr=27.49, credit_limit=12500),
     # 0% promo expires 2026-12-25 ("the December cliff"), then reverts to ~27%.
-    dict(name="Discover It Chrome", due_day=22, apr=27.00,
+    dict(name="Discover It Chrome", due_day=22, close_day=25, apr=27.00,
          promo_apr=0.0, promo_end="2026-12-25"),
     # Maxed at its $2,000 limit; 0% for 21 months from the 2026-06-18 transfer.
-    dict(name="CitiBank Diamond Preferred", due_day=27, apr=29.24, credit_limit=2000,
-         promo_apr=0.0, promo_end="2028-03-18"),
-    # Installment loan drawn against the Sapphire line, so its principal is already
-    # inside that card's YNAB balance — `parent` tells the projection to carve it out
-    # rather than count the money twice. `balance` is the ORIGINAL principal and
-    # start_date its origination; the engine amortizes forward to get today's figure,
-    # so this row never needs hand-refreshing.
-    dict(name="My Chase Loan", due_day=13, kind="loan",
-         parent="Chase Sapphire Preferred", apr=10.99, balance=4261.00,
-         fixed_payment=198.48, term_months=24, start_date="2026-06-15"),
+    # min_payment: the Nov 3 statement's printed minimum, and every payment since
+    # August was exactly $41; the 1%-or-$25 estimate would say $25.
+    dict(name="CitiBank Diamond Preferred", due_day=28, close_day=3, apr=29.24, credit_limit=2000,
+         promo_apr=0.0, promo_end="2028-03-18", min_payment=41.0),
+    # My Chase Loan (taken 2026-06-15, $4,261 at 10.99%) was paid off early in
+    # Oct-Nov 2026: the last interest charge was $1.36 on 10/16, none on 11/16, and the
+    # 11/17 statement's minimum was $40 with no installment. The engine amortizes a
+    # loan on its contract schedule only, so a paid-off loan must leave this list or
+    # it swallows the parent card's purchases. A new loan goes back in as kind="loan"
+    # with parent, balance (original principal), fixed_payment, term_months, start_date.
 ]
 
-_COLS = ("due_day", "kind", "apr", "promo_apr", "promo_end", "credit_limit",
+_COLS = ("due_day", "close_day", "kind", "apr", "promo_apr", "promo_end", "credit_limit",
          "min_payment", "fixed_payment", "term_months", "parent", "balance",
          "start_date")
 

@@ -424,7 +424,9 @@ function EventModal({ modalState, onClose, onSaved }) {
       .catch(() => {});
   }, []);
 
-  const dref = useDialogA11y(onClose);
+  const dref = useDialogA11y(close);
+  // the panel and scrim fade back out the way they came in before the parent unmounts them
+  function close() { hubCloseMirror(dref.current && dref.current.parentElement).then((ok) => ok && onClose()); }
 
   const buildEventBody = () => {
     if (allDay) {
@@ -505,7 +507,7 @@ function EventModal({ modalState, onClose, onSaved }) {
   const calName = calendars.find(c => c.id === calendarId)?.summary || '';
 
   return (
-    <div className="hub-modal-scrim event-scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="hub-modal-scrim event-scrim" onClick={(e) => e.target === e.currentTarget && close()}>
       <div className="event-panel" ref={dref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={isEdit ? 'edit event' : 'new event'}>
         <div className="ep-head">
           <span className="ep-title">{isEdit ? 'edit event' : 'new event'}</span>
@@ -584,7 +586,7 @@ function EventModal({ modalState, onClose, onSaved }) {
             )}
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
-            <button type="button" className="ep-btn-cancel" onClick={onClose} disabled={saving || saved}>cancel</button>
+            <button type="button" className="ep-btn-cancel" onClick={close} disabled={saving || saved}>cancel</button>
             <button type="button"
               className={`ep-btn-save${saved ? ' is-saved' : ''}`}
               onClick={handleSave}

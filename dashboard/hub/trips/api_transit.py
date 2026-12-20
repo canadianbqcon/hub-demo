@@ -183,6 +183,18 @@ def _leg_pt(end: dict | None):
         return None
 
 
+# The commuter rails put the TRAIN number in routeShortName ("8706"), which on a
+# chip reads as nothing. The railroad's name is what is on the platform sign.
+_RAIL_NAMES = {"LI": "LIRR", "MNR": "Metro-North"}
+
+
+def _line_name(leg: dict) -> str:
+    name = (leg.get("routeShortName") or "").strip()
+    if name.isdigit() and leg.get("mode") not in ("BUS", "COACH"):
+        return _RAIL_NAMES.get(leg.get("agencyId") or "") or (leg.get("routeLongName") or name).strip()
+    return name
+
+
 def _transit_leg(leg: dict) -> dict:
     """One MOTIS leg, trimmed to what the card draws.
 
@@ -197,7 +209,7 @@ def _transit_leg(leg: dict) -> dict:
         "transit": mode in _TRANSIT_MODES,
         # routeShortName is the roundel: "F", "Q70-SBS", "M60-SBS". headsign is the
         # direction it is pointed, which is how you know it is the right platform.
-        "line": (leg.get("routeShortName") or "").strip(),
+        "line": _line_name(leg),
         "headsign": (leg.get("headsign") or "").strip(),
         "agency": (leg.get("agencyName") or "").strip(),
         # Normalised to the palette on the signs — see _line_color.
@@ -367,6 +379,96 @@ def _ended_feeds(asked: str) -> list:
     return out
 
 
+# ── JFK: the AirTrain the router cannot see ────────────────────────────────────
+# No usable AirTrain JFK timetable exists (the only published GTFS ends
+# 2021-12-31, MOTIS.md), so the router answers NOTHING to any terminal and the tab
+# used to show no route at all. But the route is the same every morning: a train to
+# Howard Beach or Jamaica, then the AirTrain. So when a JFK point comes back empty,
+# the router is asked for both stations and the AirTrain is added as a fixed leg
+# (Sam 2026-12-12, mark answer 1: "the route will be generally the same ... it's
+# just about how much you would end up waiting or when you need to leave").
+_JFK = (40.6413, -73.7781)
+_JFK_RADIUS_DEG = 0.025          # about 2.5 km: every terminal, nothing off the airport
+# Station platform, then points along the AirTrain guideway to Federal Circle and
+# into the terminal loop; the terminal itself is appended per request.
+_AIRTRAIN_FROM = {
+    "Howard Beach-JFK Airport": [[40.66042, -73.83030], [40.66140, -73.82230],
+                                 [40.66030, -73.80350], [40.65200, -73.79300]],
+    "Jamaica": [[40.69960, -73.80850], [40.68700, -73.80600], [40.67200, -73.80400],
+                [40.66030, -73.80350], [40.65200, -73.79300]],
+}
+# ponytail: one ride time and a day/night wait, read off the Port Authority's
+#   published figures (8-12 min to the terminals; every 7-10 min by day, up to 20
+#   overnight, checked 2026-12-12). A real AirTrain feed replaces both if one appears.
+_AIRTRAIN_RIDE_MIN = 10
+_AIRTRAIN_COLOR = "#808183"
+
+
+def _airtrain_wait(hour: int) -> int:
+    return 5 if 6 <= hour < 23 else 10
+
+
+def _near_jfk(pt: str) -> bool:
+    lat, lng = (float(x) for x in pt.split(","))
+    return abs(lat - _JFK[0]) < _JFK_RADIUS_DEG and abs(lng - _JFK[1]) < _JFK_RADIUS_DEG * 1.3
+
+
+def _motis_plan(q: dict) -> dict:
+    url = _MOTIS_URL + "/api/v1/plan?" + urllib.parse.urlencode(q)
+    with urllib.request.urlopen(url, timeout=12) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _shift(stamp, minutes: int):
+    try:
+        d = datetime.datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+        return (d + datetime.timedelta(minutes=minutes)).isoformat()
+    except Exception:  # noqa: BLE001 - no stamp, no clock
+        return None
+
+
+def _via_airtrain(q: dict, to: str) -> list:
+    """Itineraries to a JFK point through Howard Beach and Jamaica, each ending on
+    an AirTrain leg. The best of each station comes first so both alternatives are
+    on the card, then the rest by length."""
+    term = [round(float(x), 5) for x in to.split(",")]
+    base = q.get("time")
+    hour = datetime.datetime.fromisoformat(base).hour if base else datetime.datetime.now().hour
+    wait = _airtrain_wait(hour)
+    per_station = []
+    for name, track in _AIRTRAIN_FROM.items():
+        sq = dict(q, toPlace="%.6f,%.6f" % tuple(track[0]))
+        if base:   # land at the station early enough to wait for and ride the AirTrain
+            sq["time"] = (datetime.datetime.fromisoformat(base)
+                          - datetime.timedelta(minutes=wait + _AIRTRAIN_RIDE_MIN)).isoformat()
+        try:
+            its = _drops_token_hop(_build_itineraries(_motis_plan(sq)))
+        except Exception as e:  # noqa: BLE001 - one station down still leaves the other
+            _api.logger.warning("transit via %s failed: %s", name, e)
+            continue
+        for it in its:
+            # The router's last leg is a walk to the station's centroid; the AirTrain
+            # starts from the station, so that walk ends where the platform is.
+            board = _shift(it.get("end"), wait)
+            land = _shift(it.get("end"), wait + _AIRTRAIN_RIDE_MIN)
+            it["legs"].append({
+                "mode": "AIRTRAIN", "transit": True, "line": "AirTrain", "headsign": "JFK terminals",
+                "agency": "Port Authority", "color": _AIRTRAIN_COLOR,
+                "from": name, "to": "JFK terminal", "from_pt": track[0], "to_pt": term,
+                "start": board, "end": land,
+                "start_min": _local_min(board), "end_min": _local_min(land),
+                "dur": _AIRTRAIN_RIDE_MIN * 60, "line_pts": track + [term],
+                "fixed": True,   # not timetabled: a published ride time plus a typical wait
+            })
+            it["end"], it["end_min"] = land, _local_min(land)
+            it["dur"] = (it.get("dur") or 0) + (wait + _AIRTRAIN_RIDE_MIN) * 60
+            it["transfers"] += 1
+        per_station.append(sorted(its, key=lambda it: it.get("dur") or 0))
+    firsts = sorted((s[0] for s in per_station if s), key=lambda it: it.get("dur") or 0)
+    rest = sorted((it for s in per_station for it in s[1:]), key=lambda it: it.get("dur") or 0)
+    return firsts + rest
+
+
 @_api.bp.route("/api/transit")
 def api_transit():
     """Real transit itineraries between two points, from the self-hosted router.
@@ -387,12 +489,10 @@ def api_transit():
     if not frm or not to:
         return jsonify({"itineraries": [], "error": "need from and to as lat,lng"}), 400
     q, when = _transit_query(frm, to)
-    url = _MOTIS_URL + "/api/v1/plan?" + urllib.parse.urlencode(q)
     try:
-        with urllib.request.urlopen(url, timeout=12) as r:
-            data = json.loads(r.read().decode("utf-8"))
+        data = _motis_plan(q)
     except Exception as e:  # noqa: BLE001 - the tab degrades to the dashed line
-        _api.logger.warning("transit plan failed (%s): %s", url, e)
+        _api.logger.warning("transit plan failed (%s -> %s): %s", frm, to, e)
         return jsonify({"itineraries": [], "error": "router unavailable"})
     # Shortest trip first, and THAT is what the card leads with.
     #
@@ -404,6 +504,8 @@ def api_transit():
     # duration the three on screen are the three shortest the timetable offers,
     # which is what "best route" means when every option already arrives in time.
     out = sorted(_drops_token_hop(_build_itineraries(data)), key=lambda it: it.get("dur") or 0)[:3]
+    if not out and _near_jfk(to):
+        out = _via_airtrain(q, to)[:3]
     stale = _transit_staleness(when, out)
     ended = _ended_feeds(when[:10] if when else datetime.date.today().isoformat())
     return jsonify({"itineraries": out, **stale, **({"feeds_ended": ended} if ended else {})})

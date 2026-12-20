@@ -176,9 +176,9 @@
   const keyActivate = (fn) => (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(e); } };
 
   function PipelineRow() {
-    if (!S.pipeDrawn) return <div className="pipe-empty">no process steps yet — add a step via <em>+ step</em>.</div>;
+    if (!S.pipeDrawn) return <div className="pipe-empty">no steps</div>;
     const steps = (S.current?.process_steps) || [];
-    if (!steps.length) return <div className="pipe-empty">no steps · click add step</div>;
+    if (!steps.length) return <div className="pipe-empty">no steps</div>;
     return (
       <React.Fragment>
         {steps.map((s, i) => {
@@ -253,7 +253,7 @@
 
   function Interviewers() {
     const items = (S.current?.interviewers) || [];
-    if (!items.length) return <div className="req-empty">no interviewers logged</div>;
+    if (!items.length) return <div className="req-empty">none logged</div>;
     const patch = (iv, field, read) => U.debounce(`iv:${iv.id}:${field}`, () => U.apiPatch(`/jobs/api/applications/${S.current.id}/interviewers/${iv.id}`, { [field]: read() }).then((u) => {
       if (u) Object.assign(iv, u);
     }), 800);
@@ -300,12 +300,14 @@
   }
 
   function ResumeRow({ r, isBase }) {
+    const fileName = String(r.file_path || "").split("/").pop();
     return (
       <div className="resume-row">
         <div className="resume-row-main">
-          <div className="resume-row-label">{r.label || r.file_path}</div>
-          <div className="resume-row-meta">{`${r.variant || "—"} · ${r.file_path}`}</div>
+          <div className="resume-row-label" title={r.file_path}>{r.label || fileName}</div>
+          <div className="resume-row-meta">{r.variant || "—"}</div>
         </div>
+        <div className="resume-row-actions">
         <button className="hub-btn hub-btn--lg sm" type="button" onClick={() => U.revealResume(r.id)}>open in folder</button>
         <a className="hub-btn hub-btn--lg sm" href={`/jobs/api/resumes/${r.id}/download`}>download</a>
         <button className="hub-btn hub-btn--lg alert sm" type="button"
@@ -317,6 +319,7 @@
                     renderResumes();
                   });
                 }}>delete</button>
+        </div>
       </div>
     );
   }
@@ -399,7 +402,7 @@
 
   function Qa() {
     const items = (S.current?.interview_qa) || [];
-    if (!items.length) return <div className="req-empty">no questions yet · clone the template or add a single question</div>;
+    if (!items.length) return <div className="req-empty">no questions</div>;
     const groups = {};
     for (const q of items) {
       const k = q.question_type || "other";
@@ -438,8 +441,8 @@
 
         <div className="section" id="prepActiveStepBlock">
           <div className="prep-block-head">
-            <span className="prep-step-title placeholder" id="prepStepTitle">{sv ? sv.title : "no active step"}</span>
-            <span className="prep-step-meta" id="prepStepMeta">{sv ? sv.meta : "select a step from the pipeline above"}</span>
+            <span className={`prep-step-title${sv ? "" : " placeholder"}`} id="prepStepTitle">{sv ? sv.title : "no active step"}</span>
+            <span className="prep-step-meta" id="prepStepMeta">{sv ? sv.meta : "no step selected"}</span>
           </div>
           <StepFields />
         </div>
@@ -477,7 +480,7 @@
         <Card title="resumes">
           <div className="section" style={{ gap: "var(--s-2)" }}>
             <div className="section-head hub-section-head">
-              <span className="section-title hub-section-head-t">Base Templates</span>
+              <span className="section-title hub-section-head-t">Base templates</span>
             </div>
             <div id="resumesBase" key={`b${S.ep.resumes}`}>
               {ready ? <ResumeList items={S.baseResumes || []} empty="no base resumes registered" isBase={true} /> : null}
@@ -488,7 +491,7 @@
           </div>
           <div className="section" style={{ gap: "var(--s-2)", marginTop: "var(--s-3)" }}>
             <div className="section-head hub-section-head">
-              <span className="section-title hub-section-head-t">Tailored for This App</span>
+              <span className="section-title hub-section-head-t">Tailored for this app</span>
             </div>
             <div id="resumesApp" key={`a${S.ep.resumes}`}>
               {ready ? <ResumeList items={(S.current?.resumes) || []} empty="no application-specific resumes yet" isBase={false} /> : null}
@@ -513,7 +516,7 @@
 
         <div className="section">
           <div className="hub-btn-row">
-            <button type="button" className="hub-btn hub-btn--lg btn-primary" id="btnMarkStepComplete" onClick={() => updateActiveStep("complete")}>→ mark step complete</button>
+            <button type="button" className="hub-btn hub-btn--lg hub-btn--accent" id="btnMarkStepComplete" onClick={() => updateActiveStep("complete")}>→ mark step complete</button>
             <button type="button" className="hub-btn hub-btn--lg" id="btnSkipStep" onClick={() => updateActiveStep("skipped")}>skip this step</button>
           </div>
         </div>

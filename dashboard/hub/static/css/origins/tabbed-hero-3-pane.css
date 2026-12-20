@@ -1,0 +1,59 @@
+/* ============================================================
+   hub · origin: tabbed hero 3-pane (slug tabbed-hero-3-pane).
+   Extends tabbed 3-pane: the same rail, shell and status bar, and a
+   pane that opens with a title row, a sub-tab row and a hero band,
+   then the focus cards and a context rail on one gutter grid.
+   Link tabbed-3-pane.css first. Never restyles a hub-t3p- part
+   except the list column's slab, and only under hub-th3p-grid.
+
+   The layout fixes (Workbench set finance-hub-layout note, shown in
+   finance-hub-hero): title, sub-tabs, hero, focus and side share one
+   left edge and one 12px gap; no slab behind the focus column; hero,
+   focus cards and side cards are one surface at one radius; the
+   active sub-tab is the rail's active colour; no uppercase kicker;
+   the pane is the one scroller.
+
+   hub-th3p-pane on the pane marks it as the one scroller.
+
+   Prefix hub-th3p- (tabbed hero 3-pane initials).
+   ============================================================ */
+
+/* ===== THE ONE SCROLLER -- the pane holds one inner gutter grid ===== */
+/* relative: an absolute child with no positioned parent (a .sr-only label) otherwise
+   escapes the scroller and scrolls the document 163px (Earnings at 1920) */
+.hub-t3p-pane.hub-th3p-pane { overflow-y: auto; position: relative; }
+.hub-th3p-in { display: grid; gap: var(--hub-th3p-gap); padding: var(--hub-th3p-gap) var(--s-4) var(--s-6); align-content: start; min-width: 0; --hub-th3p-gap: 12px; --hub-th3p-r: 20px; }
+
+/* ===== TITLE ROW AND SUB-TABS -- same left edge as everything under them ===== */
+.hub-th3p-head { display: flex; align-items: baseline; gap: var(--hub-th3p-gap); min-width: 0; }
+.hub-th3p-title { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-2-5); font-family: var(--font-display); font-size: var(--fs-title); font-weight: 600; line-height: 1.2; }
+.hub-th3p-title-sub { min-width: 0; font-size: var(--fs-subhead); font-weight: 400; color: var(--fg-dim); }
+.hub-th3p-subtabs { flex-wrap: wrap; justify-self: start; max-width: 100%; }
+/* the active sub-tab wears the rail's active colour. Raised past the Hub's
+   own .hub-tab rules (they are ~(0,6,0) with :hover), checked by computed style. */
+:root[data-theme="liquid"] body .hub-tabs.hub-th3p-subtabs .hub-tab.hub-th3p-subtab.active,
+:root[data-theme="liquid"] body .hub-tabs.hub-th3p-subtabs .hub-tab.hub-th3p-subtab.active:hover { background: var(--lg-row-on); color: var(--fg); box-shadow: none; }
+/* other themes: the rail's own active fill (tabbed-3-pane.css .hub-t3p-tab.active) */
+:root:not([data-theme="liquid"]) body .hub-tabs.hub-th3p-subtabs .hub-tab.hub-th3p-subtab.active { background: color-mix(in oklab, var(--accent) 14%, var(--bg-elev)); color: var(--fg); }
+
+/* ===== ONE SURFACE -- hero, focus cards and side cards ===== */
+.hub-th3p-surface { min-width: 0; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg-elev); }
+:root[data-theme="liquid"] body .hub-th3p-in .hub-th3p-surface { background: var(--lq-card); box-shadow: var(--lq-card-sh); border: 0; border-radius: var(--hub-th3p-r); clip-path: var(--lg-corner-20); }
+/* cobalt's card is a 2px frame on a hard offset shadow; side cards wore a 1px line beside it */
+:root[data-theme="cobalt"] body .hub-th3p-in .hub-th3p-surface { border: 2px solid var(--line-strong); box-shadow: 4px 4px 0 0 var(--fg); }
+.hub-th3p-hero { display: grid; gap: var(--s-3); padding: var(--s-4) var(--card-pad); min-width: 0; }
+
+/* ===== FOCUS | SIDE on the one gutter grid ===== */
+.hub-th3p-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: var(--hub-th3p-gap); align-items: start; }
+.hub-th3p-grid.is-full { grid-template-columns: minmax(0, 1fr); }
+.hub-th3p-stack { display: grid; gap: var(--hub-th3p-gap); min-width: 0; }
+/* no square slab behind the focus column: liquid paints .hub-t3p-list-col as a
+   card, and here the cards inside are the surfaces */
+:root[data-theme="liquid"] body .hub-th3p-grid .hub-t3p-list-col { background: none; box-shadow: none; }
+.hub-th3p-grid .hub-t3p-list-col { background: none; border: 0; }
+
+@media (max-width: 900px) {
+  .hub-t3p-pane.hub-th3p-pane { overflow: visible; }
+  .hub-th3p-in { padding: var(--s-2) var(--s-3) var(--s-6); }
+  .hub-th3p-grid { grid-template-columns: minmax(0, 1fr); }
+}

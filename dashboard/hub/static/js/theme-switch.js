@@ -12,7 +12,9 @@
   var THEME_KEY = "hub.theme";
   /* glass is retired (glass.css deleted 2026-10-17); a stored "glass"
      now maps to liquid in current() and setTheme(). */
-  var THEMES = ["liquid", "cobalt"];  /* vesper retired 2026-11-03; a stored vesper opens liquid */
+  /* vesper retired 2026-11-03; cobalt archived 2026-11-27 (his call: off the picker, no more work on it;
+     cobalt.css stays on disk). A stored retired theme opens liquid. */
+  var THEMES = ["liquid"];
   /* liquid's frost | solid level, stored apart from the theme. data-glass on
      <html> exists only while the theme is liquid. */
   var GLASS_KEY = "hub.glass";
@@ -117,7 +119,7 @@
     var css =
       ".theme-picker{position:relative;display:inline-flex;font-family:var(--font-body);}" +
       ".theme-picker-btn{display:inline-flex;align-items:center;gap:var(--s-2);" +
-        "padding:6px 10px;border:1px solid var(--line);border-radius:var(--r-card);" +
+        "padding:var(--s-1-5, 6px) var(--s-2-5, 10px);border:1px solid var(--line);border-radius:var(--r-card);" +
         "background:transparent;font-family:var(--font-body);font-feature-settings:var(--feat-meta);" +
         "font-size:var(--fs-footnote);letter-spacing:0.06em;color:var(--fg-dim);text-transform:lowercase;cursor:pointer;" +
         "transition:border-color 120ms ease-out,color 120ms ease-out,background 120ms ease-out;}" +
@@ -126,10 +128,10 @@
       ".theme-swatch{width:11px;height:11px;border-radius:var(--r-pill);border:1px solid var(--line-strong);" +
         "box-sizing:border-box;flex:0 0 auto;background:var(--accent);}" +
       ".theme-picker-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:1100;min-width:148px;" +
-        "display:flex;flex-direction:column;padding:4px;gap:2px;background:var(--bg-elev);" +
+        "display:flex;flex-direction:column;padding:var(--s-1, 4px);gap:var(--s-0-5, 2px);background:var(--bg-elev);" +
         "border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--modal-shadow);}" +
       ".theme-picker-opt{display:flex;align-items:center;gap:var(--s-2);width:100%;" +
-        "padding:7px 9px;border:0;border-radius:var(--r);background:transparent;cursor:pointer;" +
+        "padding:var(--s-1-5, 6px) var(--s-2, 8px);border:0;border-radius:var(--r);background:transparent;cursor:pointer;" +
         "font-family:var(--font-body);font-size:var(--fs-footnote);letter-spacing:0.05em;color:var(--fg-dim);" +
         "text-transform:lowercase;text-align:left;transition:background 100ms ease-out,color 100ms ease-out;}" +
       ".theme-picker-opt:hover:not(.is-disabled){background:var(--bg-hover);color:var(--fg);}" +
@@ -137,30 +139,32 @@
       ".theme-picker-optname{flex:1 1 auto;}" +
       ".theme-picker-check{color:var(--accent);font-size:var(--fs-footnote);}" +
       ".theme-picker-soon{font-size:var(--fs-caption);letter-spacing:0.1em;color:var(--fg-faint);" +
-        "border:1px solid var(--line);border-radius:var(--r-pill);padding:1px 5px;text-transform:uppercase;}" +
+        "border:1px solid var(--line);border-radius:var(--r-pill);padding:1px var(--s-1, 4px);text-transform:uppercase;}" +
       ".theme-picker-opt.is-disabled{cursor:default;opacity:0.6;}" +
       ".theme-picker-opt.is-disabled .theme-swatch{background:var(--bg-elev-2);}" +
       ".theme-picker-glass{display:flex;align-items:center;justify-content:space-between;gap:var(--s-2);" +
-        "margin-top:2px;padding:7px 9px 4px;border-top:1px solid var(--line-soft);" +
+        "margin-top:var(--s-0-5, 2px);padding:var(--s-1-5, 6px) var(--s-2, 8px) var(--s-1, 4px);border-top:1px solid var(--line-soft);" +
         "font-size:var(--fs-footnote);letter-spacing:0.05em;color:var(--fg-dim);text-transform:lowercase;}" +
-      ".theme-picker-glass-btn{padding:2px 8px;border:1px solid var(--line);border-radius:var(--r-pill);" +
+      ".theme-picker-glass-btn{padding:var(--s-0-5, 2px) var(--s-2, 8px);border:1px solid var(--line);border-radius:var(--r-pill);" +
         "background:transparent;font-family:var(--font-body);font-size:var(--fs-caption);letter-spacing:0.05em;" +
         "color:var(--fg-dim);text-transform:lowercase;cursor:pointer;}" +
       ".theme-picker-glass-btn[aria-pressed=true]{color:var(--accent);border-color:var(--accent-dim);}" +
       /* control pane (topbar.jsx ControlPane): sectioned panel off the gear. Two
          classes on the menu so it outranks each theme's .theme-picker-menu width. */
       ".theme-picker-menu.control-pane-menu{width:300px;min-width:0;max-width:calc(100vw - 20px);box-sizing:border-box;" +
-        "padding:14px;gap:12px;}" +
+        "padding:var(--s-3, 12px);gap:var(--s-3, 12px);}" +
       ".cp-row{display:flex;align-items:center;justify-content:space-between;gap:var(--s-3);}" +
-      ".cp-col{flex-direction:column;align-items:stretch;gap:8px;}" +
+      ".cp-col{flex-direction:column;align-items:stretch;gap:var(--s-2, 8px);}" +
       ".cp-lbl{font-size:var(--fs-footnote);letter-spacing:0.08em;text-transform:uppercase;color:var(--fg-faint);}" +
-      ".cp-seg{display:inline-flex;gap:2px;padding:3px;border-radius:var(--r-card);background:var(--bg-elev-2);}" +
-      ".cp-seg-i{height:32px;padding:0 12px;border:0;border-radius:var(--r);background:transparent;cursor:pointer;" +
+      ".cp-seg{display:inline-flex;gap:var(--s-0-5, 2px);padding:var(--s-0-5, 2px);border-radius:var(--r-card);background:var(--bg-elev-2);}" +
+      ".cp-seg-i{height:32px;padding:0 var(--s-3, 12px);border:0;border-radius:var(--r);background:transparent;cursor:pointer;" +
         "font-family:var(--font-body);font-size:var(--fs-footnote);color:var(--fg-dim);text-transform:lowercase;white-space:nowrap;}" +
       ".cp-seg-i:hover{color:var(--fg);}" +
       ".cp-seg-i[aria-pressed=true]{background:var(--bg);color:var(--fg);box-shadow:0 1px 3px rgb(0 0 0 / .18);}" +
-      ".cp-themes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;}" +
-      ".cp-theme{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 4px;border:1px solid var(--line);" +
+      /* a state, not a button (Rivera Trips' admin row): a span centres its text only as a flex box */
+      "span.cp-seg-i{display:inline-flex;align-items:center;cursor:default;}" +
+      ".cp-themes{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s-1-5, 6px);}" +
+      ".cp-theme{display:flex;flex-direction:column;align-items:center;gap:var(--s-1-5, 6px);padding:var(--s-2-5, 10px) var(--s-1, 4px);border:1px solid var(--line);" +
         "border-radius:var(--r-card);background:transparent;cursor:pointer;font-family:var(--font-body);font-size:var(--fs-footnote);" +
         "color:var(--fg-dim);text-transform:lowercase;}" +
       ".cp-theme:hover:not(:disabled){color:var(--fg);background:var(--bg-hover);}" +
@@ -168,7 +172,7 @@
       ".cp-theme .theme-swatch{width:20px;height:20px;}" +
       ".cp-theme.is-active{border-color:var(--accent);color:var(--fg);box-shadow:0 0 0 1px var(--accent);}" +
       ".cp-out-form{display:block;margin:0 -14px -14px;}" +
-      ".cp-out{display:block;width:100%;padding:12px 14px;border:0;border-top:1px solid var(--line);background:transparent;" +
+      ".cp-out{display:block;width:100%;padding:var(--s-3, 12px) var(--s-3, 12px);border:0;border-top:1px solid var(--line);background:transparent;" +
         "cursor:pointer;text-align:left;font-family:var(--font-body);font-size:var(--fs-subhead);color:var(--fg-dim);text-transform:lowercase;}" +
       ".cp-out:hover{color:var(--fg);background:var(--bg-hover);}" +
       ".control-pane-btn[aria-expanded=true]{color:var(--accent);border-color:var(--accent);}" +
@@ -225,7 +229,7 @@
         "transition:background 150ms ease-out,color 150ms ease-out,border-color 150ms ease-out;}" +
       ".hub-back:hover{background:var(--accent);color:var(--on-accent);border-right-color:var(--accent);}" +
       ".topbar-l .hub-back+.brand-stack{margin-left:calc(var(--s-4) - var(--s-5));}" +
-      ".brand-stack{display:flex;flex-direction:column;gap:2px;line-height:1;}" +
+      ".brand-stack{display:flex;flex-direction:column;gap:var(--s-0-5, 2px);line-height:1;}" +
       ".brand-link{text-decoration:none;color:inherit;cursor:pointer;}" +
       /* margin:0 is load-bearing, not tidiness: the wordmark is an <h1> and the
          shared layer zeroes no UA margins, so without it the browser's 0.67em
@@ -247,18 +251,21 @@
          of 16. */
       ".brand-stack.brand-link{position:relative;padding-left:calc(32px + var(--s-3));}" +
       ".brand-stack.brand-link::before{content:\"\";position:absolute;left:0;top:50%;" +
-        "transform:translateY(-50%);width:32px;height:32px;border-radius:7px;" +
+        "transform:translateY(-50%);width:32px;height:32px;border-radius:var(--r-2, 8px);" +
         "background:url(/static/assets/brand-mark.svg) center/contain no-repeat;}" +
-      ".crumb-block{display:flex;flex-direction:column;gap:3px;min-width:0;padding-left:var(--s-4);" +
+      ".crumb-block{display:flex;flex-direction:column;gap:var(--s-0-5, 2px);min-width:0;padding-left:var(--s-4);" +
         "border-left:1px solid var(--line);margin-left:var(--s-3);}" +
       ".crumb{font-family:var(--font-display);font-feature-settings:var(--feat-display);font-weight:500;" +
         "font-size:var(--fs-body);color:var(--fg);letter-spacing:0.02em;text-transform:lowercase;line-height:1;" +
         "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
+      /* a crumb's ancestor links (food, recipes detail): the way back out, dimmed until hovered.
+         Promoted from food.css and recipes.css, fix plan A12. */
+      ".crumb a{color:inherit;text-decoration:none;opacity:.62;}.crumb a:hover{opacity:1;color:var(--accent);}" +
       /* second crumb line — a live count or status under the page name. Twin of
          the rule in chrome.css; line-height:1 is what keeps it inside the 56px bar. */
       ".crumb-meta{font-family:var(--font-body);font-feature-settings:var(--feat-meta);font-style:italic;" +
         "font-size:var(--fs-footnote);line-height:1;color:var(--fg-dim);letter-spacing:0.01em;white-space:nowrap;}" +
-      ".crumb-meta .sep{color:var(--fg-ghost);margin:0 6px;font-style:normal;}" +
+      ".crumb-meta .sep{color:var(--fg-ghost);margin:0 var(--s-1-5, 6px);font-style:normal;}" +
       ".topbar-r{display:flex;align-items:center;gap:var(--s-2);position:relative;flex-shrink:0;}" +
       /* PHONE TOP BAR — rig decision E (2026-09-20, built 2026-09-23). The bar
          is identity only: back tab, mark, page name, one 48px row. Every control
@@ -273,7 +280,7 @@
         ".topbar-l{flex:1 1 auto;min-width:0;gap:var(--s-3);}" +
         ".brand-wordmark,.brand-slogan,.crumb-meta{display:none;}" +
         /* the mark alone: the ::before sits in the padding, so the box is just its 32px */
-        ".brand-stack.brand-link{padding-left:32px;min-height:32px;flex:none;}" +
+        ".brand-stack.brand-link{padding-left:var(--s-7, 32px);min-height:32px;flex:none;}" +
         ".topbar-l .hub-back+.brand-stack{margin-left:0;}.hub-back{margin:0;}" +
         ".crumb-block{flex:1 1 auto;min-width:0;padding-left:0;margin-left:0;border-left:0;}" +
         /* the dock. position:relative is dropped for fixed, which still anchors
@@ -293,7 +300,7 @@
         '.topbar-r::after{content:"";order:100;flex:1 1 auto;}' +
         ".topbar-r .theme-picker-menu{top:auto;bottom:calc(100% + 6px);left:auto;right:0;}" +
         /* glyphs, not words: the theme's own name costs ~70px of a 390px dock */
-        ".theme-picker-label{display:none;}.theme-picker-btn{padding-left:9px;padding-right:9px;}}" +
+        ".theme-picker-label{display:none;}.theme-picker-btn{padding-left:var(--s-2, 8px);padding-right:var(--s-2, 8px);}}" +
       /* light/dark toggle: ICON form everywhere (☾/☀), rendered by topbar.jsx */
       ".surface-toggle,.theme-picker-btn,.launcher{height:var(--ctl-h);box-sizing:border-box;padding-top:0;padding-bottom:0;}" +
       /* modules: a drawn 2x2 grid at every size (topbar.jsx). 1 unit = 1px and 1px
@@ -305,6 +312,9 @@
          island end (2026-10-17). It stretches to the content box, then the negative
          block margin eats the bar's padding down to the gap; --bar-py is that
          padding (liquid.css sets its own). 0,4,0 beats liquid's square-icon widths.
+         Bigger than the 44px controls beside it on purpose: it is the bar's main
+         control (mark 2026-12-13-230402 #1 send-back, "modules is meant to be more
+         prominent"), so topbar.jsx marks it data-parity-ok.
          Not in the phone dock: there it stays a dock control. */
       "@media (min-width:641px){" +
         ".topbar{--mod-g:12px;--bar-py:var(--s-2);padding-right:var(--mod-g);}" +
@@ -328,14 +338,14 @@
         ':root:not([data-theme="liquid"]) .crumb{font-size:var(--fs-title);}' +
         ':root:not([data-theme="liquid"]) .crumb-meta{font-size:var(--fs-subhead);}' +
         ':root:not([data-theme="liquid"]) .brand-stack.brand-link{padding-left:calc(48px + var(--s-3));min-height:48px;}' +
-        ':root:not([data-theme="liquid"]) .brand-stack.brand-link::before{width:48px;height:48px;border-radius:10px;}' +
-        ':root:not([data-theme="liquid"]) .topbar :is(.surface-toggle,.theme-picker-btn,.launcher){padding-left:14px;padding-right:14px;font-size:var(--fs-subhead);}' +
+        ':root:not([data-theme="liquid"]) .brand-stack.brand-link::before{width:48px;height:48px;border-radius:var(--r-2, 8px);}' +
+        ':root:not([data-theme="liquid"]) .topbar :is(.surface-toggle,.theme-picker-btn,.launcher){padding-left:var(--s-3, 12px);padding-right:var(--s-3, 12px);font-size:var(--fs-subhead);}' +
         ':root:not([data-theme="liquid"]) .topbar :is(.surface-toggle-icon,.launcher-icon){padding:0;}' +
         ':root:not([data-theme="liquid"]) .topbar .surface-ico{font-size:var(--fs-body);}' +
         '}' +
       /* sign-out sits at the far right of the cluster, after modules */
       '.topbar-r [title="sign out"]{order:99;}' +
-      ".surface-toggle{display:inline-flex;align-items:center;gap:var(--s-2);padding:6px 10px;" +
+      ".surface-toggle{display:inline-flex;align-items:center;gap:var(--s-2);padding:var(--s-1-5, 6px) var(--s-2-5, 10px);" +
         "border:1px solid var(--line);border-radius:var(--r-card);background:transparent;" +
         "font-family:var(--font-body);font-feature-settings:var(--feat-meta);font-size:var(--fs-footnote);" +
         "letter-spacing:0.06em;color:var(--fg-dim);text-transform:lowercase;cursor:pointer;" +
@@ -353,7 +363,7 @@
       ".launcher-icon{width:var(--ctl-h);padding:0;justify-content:center;}" +
       ".launcher-g{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}" +
       /* modules button (opens the box-cutout) */
-      ".launcher{display:inline-flex;align-items:center;gap:var(--s-2);padding:6px 12px;" +
+      ".launcher{display:inline-flex;align-items:center;gap:var(--s-2);padding:var(--s-1-5, 6px) var(--s-3, 12px);" +
         "border:1px solid var(--line);border-radius:var(--r-card);background:transparent;" +
         "font-family:var(--font-body);font-feature-settings:var(--feat-meta);font-size:var(--fs-footnote);" +
         "letter-spacing:0.04em;color:var(--accent);text-transform:lowercase;cursor:pointer;" +
@@ -432,12 +442,12 @@
          500px tall. */
       /* soft header bands (Workbench pick 2026-10-11): four columns, one per group, each under a band tinted in its group color; rows keep the 20px glyph in that color. Selectors carry .launch-panel so cobalt's tile border, hover drop and current-tile stripes stay off the rows. Twin of chrome.css; change both. */
       ".launch-panel{width:min(1000px,94vw);padding-bottom:var(--s-5);}" +
-      ".launch-cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:var(--s-4) 12px 0;}" +
+      ".launch-cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s-2, 8px);padding:var(--s-4) var(--s-3, 12px) 0;}" +
       ".launch-cols .g-today{--g:#e0a030;}.launch-cols .g-life{--g:#36b37e;}.launch-cols .g-career{--g:#5b8cff;}.launch-cols .g-system{--g:#a77bff;}" +
       ".launch-panel .launch-cols .launch-tier{border-top:0;}" +
-      ".launch-panel .launch-cols .tier-label{margin:0 6px 8px;padding:8px 10px;border-radius:4px;font-size:var(--fs-footnote);font-weight:600;background:color-mix(in srgb,var(--g) 18%,transparent);color:color-mix(in srgb,var(--g) 55%,var(--fg));}" +
+      ".launch-panel .launch-cols .tier-label{margin:0 var(--s-1-5, 6px) var(--s-2, 8px);padding:var(--s-2, 8px) var(--s-2-5, 10px);border-radius:var(--r-1, 4px);font-size:var(--fs-footnote);font-weight:600;background:color-mix(in srgb,var(--g) 18%,transparent);color:color-mix(in srgb,var(--g) 55%,var(--fg));}" +
       ".launch-panel .launch-cols .launch-grid{grid-template-columns:1fr;gap:0;background:transparent;padding:0;}" +
-      ".launch-panel .launch-cols .launch-tile{min-height:48px;padding:0 14px;justify-content:center;border:0;border-radius:4px;background:transparent;box-shadow:none;transform:none;}" +
+      ".launch-panel .launch-cols .launch-tile{min-height:48px;padding:0 var(--s-3, 12px);justify-content:center;border:0;border-radius:var(--r-1, 4px);background:transparent;box-shadow:none;transform:none;}" +
       ".launch-panel .launch-cols .launch-tile:hover{background:var(--accent-faint);box-shadow:none;transform:none;}" +
       ".launch-panel .launch-cols .launch-tile.is-current{background:color-mix(in srgb,var(--accent) 32%,transparent);box-shadow:none;}" +
       ".launch-panel .launch-cols .tile-glyph{color:var(--g);}" +
@@ -459,8 +469,8 @@
         ".launch-tile .tile-row{min-width:0;}" +
         ".launch-tile .tile-name{min-width:0;font-size:var(--fs-body);overflow-wrap:anywhere;}" +
         ".launch-tile:last-child:nth-child(odd) .tile-name{font-size:var(--fs-body);}" +
-        ".launch-panel .launch-cols{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:var(--s-4) 10px 0;}" +
-        ".launch-panel .launch-cols .launch-tile{padding:0 10px;}" +
+        ".launch-panel .launch-cols{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-2-5, 10px);padding:var(--s-4) var(--s-2-5, 10px) 0;}" +
+        ".launch-panel .launch-cols .launch-tile{padding:0 var(--s-2-5, 10px);}" +
         ".launch-panel .launch-cols .tile-name{font-size:var(--fs-body);}" +
       "}";
     var el = document.createElement("style");
@@ -522,6 +532,7 @@
      menu, list or side rail, not the page (the /jobs context rail and /vault-map column flipped the bar
      on pages that never scroll, 2026-10-12). No layout is exempt: 3-pane pages scroll inside their panes,
      and any big pane past 24px marks the bar, held until every one is back at the top so two panes cannot flicker it.
+     A pane marked data-scroll-rest="end" (a chat thread, which opens at its newest line) rests at the bottom instead.
      Other themes carry the attribute and ignore it. */
   function watchScroll() {
     if (watchScroll.on) return;
@@ -530,7 +541,8 @@
     document.addEventListener("scroll", function (e) {
       var el = e.target === document ? document.scrollingElement : e.target;
       if (!el || el.clientHeight < window.innerHeight / 2 || el.clientWidth < window.innerWidth * 0.4) return;
-      el.scrollTop > 24 ? down.add(el) : down.delete(el);
+      var off = el.dataset && el.dataset.scrollRest === "end" ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop;
+      off > 24 ? down.add(el) : down.delete(el);
       down.forEach(function (d) { if (!d.isConnected) down.delete(d); });
       var bar = document.querySelector(".topbar");
       if (bar) bar.toggleAttribute("data-scrolled", down.size > 0);
@@ -636,12 +648,19 @@
     document.head.append(js);
   }
 
+  /* liquid's gliding tab pill (hub-tab-indicator pick A): its css is in liquid.css, the script acts only under liquid */
+  function mountTabGlide() {
+    var js = document.createElement("script"); js.src = "/static/js/tab-glide.js";
+    document.head.append(js);
+  }
+
   function autoMount() {
     injectCss();
     injectUniversalCss();
     mountScrollbar();
     mountSelect();
     mountTooltip();
+    mountTabGlide();
     watchScroll();
     mountLenses();
     window.addEventListener("load", mountLenses, { once: true });
@@ -669,7 +688,8 @@
    Sections wrapped in <HubCollapse> (topbar.jsx) fade their rows out on close
    too; this listener stands aside for those. ponytail: an unwrapped toggle's
    close is the box gliding shut with its rows already gone; wrap it to fade
-   them. Table-row toggles are skipped (a row group cannot clip its height). */
+   them. Table-row toggles are skipped (a row group cannot clip its height),
+   and so is anything inside [data-own-motion], which animates itself. */
 (() => {
   var OPEN = { duration: 420, easing: "cubic-bezier(.16,1,.3,1)" };
   // same settle as topbar.jsx's HubCollapse close: fast start, soft landing, longer for taller boxes
@@ -697,7 +717,8 @@
       });
       return;
     }
-    if (t.closest("tr")) return;
+    // a [data-own-motion] container runs its own open/close (purchases order cards), so two glides never fight
+    if (t.closest("tr, [data-own-motion]")) return;
     var boxes = [];
     for (var el = t.parentElement; el && boxes.length < 3 && el !== document.body; el = el.parentElement) {
       boxes.push({ el: el, h: el.getBoundingClientRect().height, was: new Set(kids(el).filter(shown)) });

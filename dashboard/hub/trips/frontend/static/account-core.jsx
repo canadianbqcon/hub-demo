@@ -116,7 +116,7 @@ function owedFor(A, kind) {
 function cardContact(A) {
   const me = A.me || {};
   return {
-    path: me.path || "", slug: A.ref, name: me.name || "", summary: me.summary || "",
+    path: me.path || "", slug: A.ref, name: me.name || "", summary: me.summary || "", card_read: me.card_read || {},
     aliases: me.aliases || [], travel_prefs: me.travel_prefs || {},
     food_prefs: me.food_prefs || {}, filled: me.filled || [], card: A.card || {},
   };
@@ -144,7 +144,7 @@ function navCounts(A) {
     // A submitted form holding off-menu answers used to read "2 answered" here, which is the same
     // "finished" this whole nag exists to contradict.
     prefs: missing ? { n: `${missing} to answer`, owe: true }
-         : stale ? { n: `${stale} to re-answer`, owe: true }
+         : stale ? { n: `${stale} to answer`, owe: true }
                 : { n: `${(A.forms || []).length} answered` },
     trips: { n: String((A.trips || []).length) },
   };
@@ -189,15 +189,15 @@ function You({ A, onOpenForm }) {
   return (
     <>
       <p className="asec-sub" id="youSummary">{mine(A)
-        ? "Everything on this page is yours, and only you can change it."
-        : `You are in ${me.name || A.ref}'s account. Every change here saves to them.`}</p>
+        ? "only you can edit"
+        : `${me.name || A.ref}'s account · changes save to them`}</p>
       <div className="ladder" id="youLadder">{PILLARS.map((p) => {
         const open = !!(A.unlocked?.[p.slot]);
         // A rung stays ticked on a stale form (it is earned by answering once), but the tick alone
         // read as "nothing left to do here", so the rung keeps its tick and carries the count.
         const stale = p.go !== "details" ? owedFor(A, p.go).length : 0;
         const sub = stale
-          ? stale + (stale === 1 ? " answer is" : " answers are") + " out of date " + DASH + " about "
+          ? (stale === 1 ? "1 question needs an answer " : stale + " questions need an answer ") + DASH + " about "
             + (A.fix_minutes || 2) + " minutes"
           : open ? "done" : p.why;
         return (
@@ -208,7 +208,7 @@ function You({ A, onOpenForm }) {
             {stale ? <span className="owe-b">{stale}</span> : null}
             <button type="button" className={`lrung-go${stale ? " abtn-accent" : ""}`} data-go={p.go}
               onClick={() => { if (p.go === "details") goTo("details"); else onOpenForm(p.go); }}>
-              {`${stale ? "bring it up to date" : open ? (p.go === "details" ? "edit" : "change answers") : "fill it in"} →`}
+              {`${stale ? "answer what's missing" : open ? (p.go === "details" ? "edit" : "change answers") : "fill it in"} →`}
             </button>
           </div>
         );
@@ -318,11 +318,13 @@ function Details({ me, onSaved }) {
 // rows are missing, because owed once and owed nine times are very different asks.
 function OwedBlock({ f }) {
   if (!f.done || !(f.owed || []).length) return null;
-  const list = f.owed.map((q) => q.title + (q.rows > 1 ? ` (${q.rows})` : "")).join(", ");
+  // Titles are questions, so they end in "?": joined with a comma and closed with a period
+  // they read "each?, Do you ... Entry?." (2026-12-15). Each closes itself; only a bare one gets a period.
+  const end = (t) => (/[?.!]$/.test(t) ? t : t + ".");
+  const list = f.owed.map((q) => end(q.title) + (q.rows > 1 ? ` (${q.rows})` : "")).join(" ");
   return (
-    <div className="pblock-owed"><b>{`${f.owed.length} question${f.owed.length === 1 ? "" : "s"} to bring up to date`}</b>
-      {" " + DASH + " " + list + ". Your old answer is not on the form any more, so the group read skips you"
-        + " on these until you re-answer."}</div>
+    <div className="pblock-owed"><b>{f.owed.length === 1 ? "1 question needs an answer" : `${f.owed.length} questions need an answer`}</b>
+      {" " + DASH + " " + list + " Your trip page and the crew's picks use these."}</div>
   );
 }
 
@@ -369,17 +371,18 @@ function Outliers({ A }) {
   if (!rows.length) return null;
   return (
     <div className="outs"><h3 className="outs-h">where you are the odd one out</h3>
-      <p className="outs-sub">{"The tags nobody else rated the way you did. "
-        + "Not a problem, just the thing worth saying out loud before somebody books it."}</p>
-      <div className="hub-card-grid outs-list">{rows.map((r, i) => (
-        <div key={i} className={`hub-card out out-${r.side}`}>
-          {/* `r.grid` decides the vocabulary: the list mixes both grids, and they word the same value differently */}
-          <span className="hub-card-l out-r">{CC.label(r.grid || "interests", r.yours)}</span>
-          <span className="hub-card-t">{r.tag}</span>
-          <span className="hub-card-s">{"nobody else went " + (r.side === "keener" ? "as high" : "as low")
-            + " " + DASH + " nearest is " + r.nearest + " of " + r.others}</span>
-        </div>
-      ))}</div></div>
+      <table className="hub-table outs-list">
+        <thead><tr><th>tag</th><th>you</th><th>side</th><th>nearest · of {rows[0].others}</th></tr></thead>
+        <tbody>{rows.map((r, i) => (
+          <tr key={i} className={`out out-${r.side}`}>
+            <td>{r.tag}</td>
+            {/* `r.grid` decides the vocabulary: the list mixes both grids, and they word the same value differently */}
+            <td className="out-r">{CC.label(r.grid || "interests", r.yours)}</td>
+            <td>{r.side === "keener" ? "higher" : "lower"}</td>
+            <td>{r.nearest}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
   );
 }
 
@@ -397,7 +400,7 @@ function Prefs({ A, onOpenForm }) {
             <span className="pblock-when">{f.done ? `answered ${when(f.submitted_at)}` : "not answered yet"}</span>
             <button type="button" className={`abtn${f.done && !stale ? "" : " abtn-accent"}`} data-form={f.kind}
               onClick={() => { onOpenForm(f.kind); }}>
-              {!f.done ? "fill it in" : stale ? "bring it up to date" : "change answers"}</button></div>
+              {!f.done ? "fill it in" : stale ? "answer what's missing" : "change answers"}</button></div>
             <OwedBlock f={f} />
             {f.done
               ? (f.kind === "food"

@@ -89,7 +89,10 @@ window.CrewCard = (() => {
     return `<span class="hub-card-fact cfact"><span class="hub-card-fact-k cfact-k">${esc(k)}</span>${v
       // free text (walking_other) outruns a half-card cell; the full value is
       // one hover away rather than wrapping the row to a second line
-      ? `<span class="hub-card-fact-v cfact-v" title="${esc(v)}">${esc(v)}${sbar(key, raw)}</span>`
+      // the words in their own span, before the dots: the value cell is a grid when it
+      // carries a scale (trips.css), and a bare text node in a grid has no element of its
+      // own to measure a baseline on (hub_align_check read it 12px off its label)
+      ? `<span class="hub-card-fact-v cfact-v" title="${esc(v)}"><span class="cfact-t">${esc(v)}</span>${sbar(key, raw)}</span>`
       : `<span class="hub-card-fact-v cfact-v cempty">—</span>`}</span>`;
   }
 
@@ -105,11 +108,14 @@ window.CrewCard = (() => {
     // anyone who has not done the food form. An allergy is the one answer on
     // either form that can put someone in hospital, so it is not staying two
     // clicks deep in the detail rail.
-    const diet = [(fp?.allergies || ""), (fp?.wont_eat || "")]
-      .filter(Boolean).join(" · ");
+    // Three rows, not one "diet" mixing them (mark 2026-12-15 144817 #4, his pick 2):
+    // an allergy is a hard stop, a diet is a choice they made, won't-eat is a dislike.
+    const diets = ((fp?.diets) || []).filter((d) => d && d !== "No restrictions").join(", ");
     return [
       ["hard no", p.absolute_nos, "alert"],
-      ["diet", diet, fp?.allergies ? "alert" : "warn"],
+      ["allergies", fp?.allergies, "alert"],
+      ["diet", diets, "warn"],
+      ["won't eat", fp?.wont_eat, "warn"],
       ["limits", p.physical_limits, "warn"],
     ].map(([k, v, tone]) => `<div class="hub-card-note${v ? ` is-${tone} cnote-${tone}` : ""}">
         <span class="hub-card-note-k">${esc(k)}</span><span class="hub-card-note-v cnote-v">${v ? esc(v) : "none"}</span></div>`).join("");
@@ -171,6 +177,16 @@ window.CrewCard = (() => {
   // neutral, and the two refusals take the shared warn and alert tones.
   const PILL_TONE = { must: " hub-pill--filled", want: " cpill-want", "rather-not": " is-warn", hate: " is-alert" };
   const pillClass = (r) => `hub-pill cpill${PILL_TONE[r] || ""}`;
+  // Who this person is, in two parts: a trait in a few words and one line under it,
+  // hand-written in the contact's `card_read` frontmatter. It replaced the summary
+  // paragraph (mark 2026-12-11: "less word vomit ... more personable"), which for half
+  // the crew was bookkeeping (who fronted a ticket, a legal name). No read written means
+  // an empty slot, never a fallback to the summary: "if you dont have enough info on the
+  // person, dont fill it". The summary still reads in full in the board's detail rail.
+  function crewRead(r) {
+    const t = (r && r.trait) || "", l = (r && r.line) || "";
+    return `<div class="cread">${t ? `<b class="cread-t">${esc(t)}</b>` : ""}${l ? `<span class="cread-l">${esc(l)}</span>` : ""}</div>`;
+  }
   function crewPills(p) {
     const ent = Object.entries(p.interests || {});
     const pick = (r) => ent.filter(([, v]) => v === r).map(([tg]) => tg);
@@ -224,7 +240,7 @@ window.CrewCard = (() => {
         ${foot}</div>`;
     }
     return `<div class="hub-card hub-card--selectable hub-stagger-item ccard${sel}" data-id="member:${m.id}">${head}
-      <div class="csum">${esc(cleanSummary(c.name, c.summary))}</div>
+      ${crewRead(c.card_read)}
       <div class="hub-tags ccard-pills">${crewPills(p)}</div>
       <div class="hub-card-facts ccard-facts">${crewFacts(p, c.food_prefs)}</div>
       <div class="hub-card-notes ccard-notes">${crewNotes(p, c.food_prefs)}</div>
@@ -272,15 +288,19 @@ window.CrewCard = (() => {
     ? `color-mix(in oklch shorter hue, var(--val-hi) ${Math.round(t * 100)}%, var(--val-lo))`
     : `color-mix(in oklch shorter hue, var(--scale-hi) ${Math.round(t * 100)}%, var(--scale-lo))`;
 
-  // The bar under ONE answer, on a card fact or a read-back row. Deliberately not
-  // a track with visible stops: the fact grid is height-floored across every card
-  // in the crew grid, so this has to fit in the space a value already takes.
+  // ONE answer's place on its scale: n dots, the ones up to the answer lit in the
+  // ramp colour, none grown (Workbench pick crew-scale-bar, 2026-12-12, "Dots lit
+  // up to the answer", replacing the 3px fill bar under the value, which he read
+  // as not liquid glass). The count of lit dots is the read, like a rating.
+  // trips.css places the run (in the fact row's middle on the crew card, hidden
+  // in rows that have not picked a treatment) and colours it from --c.
   function sbar(key, value) {
     const p = scalePos(key, value);
     if (!p) return "";
-    const fill = ((p.i + 1) / p.n) * 100;
+    let dots = "";
+    for (let k = 0; k < p.n; k++) dots += `<i${k <= p.i ? ' class="on"' : ""}></i>`;
     return `<span class="sbar" role="img" aria-label="${p.i + 1} of ${p.n} on the scale"`
-      + ` style="--fill:${fill.toFixed(1)}%;--c:${rampColor(p.t, p.valence)}"></span>`;
+      + ` style="--c:${rampColor(p.t, p.valence)}">${dots}</span>`;
   }
 
   // The whole scale with a span lit on it: the group read. `lo`/`hi` are values,
@@ -296,9 +316,11 @@ window.CrewCard = (() => {
       const on = i >= from && i <= to;
       stops += `<i class="${on ? "on" : ""}"${on ? ` style="--c:${rampColor(t, a.valence)}"` : ""}></i>`;
     }
+    // one line: low end | the dots | high end, the dots the same 6px run the crew
+    // card's .sbar draws (mark 2026-12-12-192840 #6, #8, "match the dot system").
     const sc = scaleOf(key);
-    return `<span class="strack" aria-hidden="true">${stops}</span>`
-      + `<span class="sends"><span>${esc(sc.low)}</span><span>${esc(sc.high)}</span></span>`;
+    return `<span class="strack" aria-hidden="true"><span>${esc(sc.low)}</span>`
+      + `<span class="sdots">${stops}</span><span>${esc(sc.high)}</span></span>`;
   }
 
   // ── exports ─────────────────────────────────────────────────────────────────

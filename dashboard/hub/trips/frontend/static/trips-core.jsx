@@ -83,7 +83,7 @@ const CC = window.CrewCard;     // crew card HTML, see crewcard.js
 // ── State ─────────────────────────────────────────────────────────────────
 const state = {
   trip: null,
-  mode: "flights",        // fallback landing section; the last one you used wins (see readNav)
+  mode: "dayof",          // landing section: liftoff, unless the URL hash names a tab (see selectTrip)
   day: null,              // itinerary sub-tab: a trip date, or "cal" for the whole-trip overview
   selId: null,            // selected funnel item id (scoped per mode)
   search: "",
@@ -117,7 +117,7 @@ const FIRM = ["booked", "confirmed"];
 // (moved to tabbed-3-pane.css) used to key on directly -- the body IS the
 // answer on these, and a side pane beside it is a second read competing
 // with the one thing the tab is for.
-const FULL_MODES = new Set(["dayof", "hallmark", "grocery", "packing", "weather"]);
+const FULL_MODES = new Set(["dayof", "hallmark", "grocery", "packing", "weather", "briefing"]);
 
 // The store a real React component subscribes to. renderAll() notifies after the imperative redraw.
 const listeners = new Set();
@@ -137,10 +137,18 @@ function useTrips() {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-function setHTML(el, html) { el.innerHTML = html; }
-function toast(msg) {
+function setHTML(el, html) { el.innerHTML = html; mountBars(el); }
+// costChart writes <div data-bartrack data-v data-open data-max>; the shared BarTrack draws into each one
+function mountBars(el) {
+  el.querySelectorAll("[data-bartrack]").forEach((n) => {
+    const d = n.dataset;
+    ReactDOM.createRoot(n).render(<window.HubCharts.BarTrack value={+d.v} open={+d.open} max={+d.max} className="cchart-track" />);
+    n.removeAttribute("data-bartrack");
+  });
+}
+function toast(msg, ms = 2200) {
   const t = $("toast"); t.textContent = msg; t.hidden = false;
-  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 2200);
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
 }
 function status(msg, meta) { $("statusMsg").textContent = msg; if (meta !== undefined) $("statusMeta").textContent = meta; }
 // human-readable text for a thrown value, never lets a raw object leak into a toast as "[object Object]"
@@ -183,7 +191,7 @@ const isGuest = () => !!(document.body?.classList.contains("guest"));
 const TC = window.TripCost;
 const viewerKey = () => TC.viewerKey();
 const memberKey = (m) => TC.memberKey(m);
-const isViewer = (m) => { const v = viewerKey(); return !!(v && m && memberKey(m) === v); };
+const isViewer = (m) => TC.keyIs(m, viewerKey());
 
 // Chase UR no longer appears on a booking row, and this is a deliberate model
 // change rather than a tidy-up. `points_transfer` is what left the Chase
@@ -207,6 +215,12 @@ function parseTags(t) {
   try { const p = JSON.parse(t); return Array.isArray(p) ? p : String(t).split(","); }
   catch { return String(t).split(",").map((s) => s.trim()).filter(Boolean); }
 }
+// The server seeds a "Leave home base" row per day (trips/db_items.py ensure_departures,
+// db.DEPARTURE_NAME) so the itinerary and the phone calendar say when to leave. It is an
+// activity row only so it can ride the calendar push: it is not a place he plans, so the
+// activities list, its map and the nearby-stop suggestions leave it out (mark 2026-12-15-044420 #2).
+const DEPARTURE_NAME = "Leave home base";
+const isPlace = (a) => a.name !== DEPARTURE_NAME;
 function haversine(a, b, c, d) {
   if ([a, b, c, d].some((v) => v == null)) return null;
   const R = 3958.8, toR = Math.PI / 180;
@@ -353,10 +367,7 @@ function costChart(m) {
     // on the cash scale made El Salvador's 10,000 UR stay the longest bar in a
     // chart whose scale topped out at $200. It says so in words instead.
     const bar = c.total.cash > 0
-      ? `<div class="hub-track cchart-track">` +
-        (c.committed.cash > 0 ? `<span class="hub-bar cchart-b is-done" style="width:${pct(c.committed.cash).toFixed(2)}%"></span>` : "") +
-        (c.open.cash > 0 ? `<span class="hub-bar cchart-b is-open" style="width:${pct(c.open.cash).toFixed(2)}%"></span>` : "") +
-        `</div>`
+      ? `<div data-bartrack data-v="${c.committed.cash}" data-open="${c.open.cash}" data-max="${top}"></div>`
       : `<div class="cchart-none">points only · no cash</div>`;
     const tip = `${c.label} — ${priceHtml(c.committed, true)} committed` +
       (c.open.cash || c.open.ur ? `, ${priceHtml(c.open, true)} still open` : "") +
@@ -415,15 +426,13 @@ function costContext() {
       c.shared && m.party > 1 ? ` <span class="cchart-split">${m.party} ways</span>` : ""}<b>${money(usd(c.committed))}</b></div>`).join("")
     + (anyOpen ? `<div><span class="bill-dot is-assumed"></span>${openCats.map((c) => esc(c.label)).join(" + ")}<b><em>${money(usd(g.open))} assumed</em></b></div>` : "");
   const split = (p) => [p.cash ? `${money(p.cash)}${p.ur ? " cash" : ""}` : "", p.ur ? `${CHASE}${Number(p.ur).toLocaleString()} points` : ""].filter(Boolean).join(" + ");
-  const shareSplit = (p) => [p.cash ? money(p.cash) : "", p.ur ? CHASE + Number(Math.round(p.ur)).toLocaleString() : ""].filter(Boolean).join(" + ");
   const bill = `<div class="hub-detail-card bill-card">
     <div><div class="bill-l">the trip's bill${m.party > 1 ? ` · ${m.party} people` : ""}</div>
       <div class="bill-n">${money(usd(done))}</div>
       ${done.ur ? `<div class="bill-s">${split(done)} (${money(done.urCash || 0)}), booked</div>` : `<div class="bill-s">booked so far</div>`}</div>
     ${bar}
     ${key ? `<div class="bill-k">${key}</div>` : ""}
-    ${m.party > 1 ? `<div class="bill-you"><div class="bill-l">your share</div><div class="bill-n">${money(usd(m.committed))}</div>
-      ${m.committed.ur || anyOpen ? `<div class="bill-s">${m.committed.ur ? shareSplit(m.committed) : ""}${m.committed.ur && anyOpen ? " · " : ""}${anyOpen ? `${money(usd(m.projected))} once assumed lands` : ""}</div>` : ""}</div>` : ""}</div>`;
+    </div>`;
 
   // 2 · WHO FRONTED IT. Only people who actually put money down get a row , 
   // a list of everyone with $0.00 beside six of them is a wall, not an answer.
@@ -439,10 +448,10 @@ function costContext() {
   const owner = payers.length
     ? payers.map((p) => `<div class="hub-kv-row ctx-row"><span>${esc(firstName(p.name))}</span><b>${priceHtml(p.paid)}</b></div>
         <div class="ctx-est">${esc(standing(p))}</div>`).join("")
-    : `<div class="ctx-sub">no line has an owner yet — open a cost row and set who paid, and this fills itself in</div>`;
+    : `<div class="ctx-sub">no payer set</div>`;
   const gaps =
     (led.unclaimed.rows
-      ? `<div class="hub-callout-warn"><b>${priceHtml(led.unclaimed)}</b> on ${led.unclaimed.rows} line${led.unclaimed.rows === 1 ? "" : "s"} with nobody's name on ${led.unclaimed.rows === 1 ? "it" : "them"} — it counts toward the bill, it just can't be paid back</div>`
+      ? `<div class="hub-callout-warn"><b>${priceHtml(led.unclaimed)}</b> unclaimed · ${led.unclaimed.rows} line${led.unclaimed.rows === 1 ? "" : "s"}</div>`
       : "") +
     (led.fronted.length
       ? `<div class="hub-callout-warn"><b>${priceHtml(fronted)}</b> fronted for someone else with no one set to pay it back — tick who owes it on ${led.fronted.length === 1 ? "that line" : "those lines"}</div>`
@@ -477,7 +486,7 @@ function pipVar(s) { return { considering: "--fg-faint", deciding: "--warn", sch
 // rather than global because "where I left off" means something different on a
 // trip you're still pricing flights for than on one that's fully booked.
 const NAV_KEY = (id) => `trips.nav.${id}`;
-const MODES = ["dayof", "packing", "weather", "crew", "flights", "housing", "hallmark", "grocery", "activities", "food", "cost", "itinerary"];
+const MODES = ["dayof", "packing", "weather", "briefing", "crew", "flights", "housing", "hallmark", "grocery", "activities", "food", "cost", "itinerary"];
 function readNav(id) {
   try {
     const v = JSON.parse(localStorage.getItem(NAV_KEY(id)) || "null");
@@ -489,6 +498,10 @@ function saveNav() {
   if (!state.trip) return;
   try { localStorage.setItem(NAV_KEY(state.trip.id), JSON.stringify({ mode: state.mode, day: state.day })); }
   catch { /* private mode / quota, memory is a nicety, never a hard failure */ }
+  // The open tab rides the URL hash, so a reload, the back button and a mark's
+  // replay all come back to it, while opening the trip fresh lands on liftoff.
+  try { history.replaceState(history.state, "", location.pathname + location.search + (state.mode === "dayof" ? "" : `#${state.mode}`)); }
+  catch { /* sandboxed frame, the tab still works, it just is not in the URL */ }
 }
 // The day you land on when opening the itinerary: today if the trip is running,
 // otherwise day one. Only used when nothing was remembered.
@@ -513,6 +526,15 @@ function boot() {
   return selectTrip(id);
 }
 
+// A pinned reader (not Sam) with unanswered account questions hears about it once per tab session.
+function owedToast() {
+  const v = window.TRIP_VIEWER || "", n = +window.TRIP_VIEWER_OWED || 0;
+  if (!v || v === TC.ME_SLUG || n <= 0) return;
+  const key = `owedToast:${v}`;
+  try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, "1"); } catch (e) { /* storage blocked: show anyway */ }
+  toast(n === 1 ? "1 question in your account needs an answer" : `${n} questions in your account need an answer`, 6000);
+}
+
 function selectTrip(id) {
   status("loading…");
   return API.get(`/trips/${id}`).then((trip) => {
@@ -522,16 +544,17 @@ function selectTrip(id) {
     U.unmountFood();
     state.ground = null;    // a ground board you opened on one trip means nothing on the next
     const t = state.trip;
-    // land where you left off, the tab is remembered per trip, the day within it too
+    // Opening a trip lands on liftoff (Sam 2026-12-15, mark 040414 #1); a tab
+    // named in the URL hash (a reload, a shared link) wins. The itinerary day is
+    // still remembered per trip.
     const nav = readNav(t.id);
-    if (nav) state.mode = nav.mode;
+    const want = location.hash.slice(1);
+    state.mode = MODES.indexOf(want) >= 0 ? want : "dayof";
     // A remembered hallmark on a trip that has none, or that this reader is not
     // served one for, would strand the board on a hidden tab. MODES cannot catch
     // it: "hallmark" is a real mode, just not on every trip.
-    if (state.mode === "hallmark" && !U.hallmarkDef()) state.mode = "flights";
-    // Same strand for packing on the mirror: the tab is Sam's and is hidden
-    // from every guest (renderFunnelNav), so a remembered one must not land there.
-    if (state.mode === "packing" && isGuest()) state.mode = "flights";
+    if (state.mode === "hallmark" && !U.hallmarkDef()) state.mode = "dayof";
+    if (state.mode === "packing" && window.TRIP_WATCHING) state.mode = "dayof";   // view-only: no packing tab
     const days = U.tripDays();
     state.day = nav && (nav.day === "cal" || days.indexOf(nav.day) >= 0) ? nav.day : defaultDay();
     if (state.mode === "crew") U.loadPrefs();
@@ -541,6 +564,7 @@ function selectTrip(id) {
     statusCounts("loaded");
     renderAll();
     U.selfCheck();
+    owedToast();
   }, (e) => { renderLoadError(`couldn't load trip — ${errMsg(e)}`, () => selectTrip(id)); });
 }
 // The footer counts are derived from the trip payload, so they have to be
@@ -779,7 +803,7 @@ function fwd(...names) {
 Object.assign(U, {
   mut, fwd, api: API, req, state, store, TripsContext, useTrips, T, FC, TC, CC,
   $, esc, setHTML, toast, status, errMsg, renderLoadError,
-  money, num1, points, pointsCell, parseTags, haversine, isGuest, viewerKey, memberKey, isViewer,
+  money, num1, points, pointsCell, parseTags, isPlace, haversine, isGuest, viewerKey, memberKey, isViewer,
   statusLabel, pipVar, QUEUE, PIP_STATUSES, firstName, todayISO,
   chosenStay, lastStay, housingAnchor, distFromStay,
   isCommitted, isDead, isOpen, rowCost, sumCost, myFlights, busOf, isCar, myFares, supersededExpense,

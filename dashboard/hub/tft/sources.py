@@ -4,7 +4,9 @@ Cache file shape: {"data", "set", "source_updated", "last_success_at", "last_att
 "error", "next_retry_at"}. A failed fetch or parse writes only the status fields and keeps
 the last good data. Run `python3 -m tft.sources --force` to refresh all four.
 """
+import base64
 import fcntl
+import io
 import json
 import os
 import re
@@ -13,7 +15,9 @@ import tempfile
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from forge import opgg_me  # noqa: E402
@@ -232,12 +236,70 @@ def _fetch_gamedata():
     augs = [by[k] for k in s["augments"] if k in by]
     cd = {"set": n, "champions": [c for c in sd["champions"] if c["apiName"].startswith("DA_")],
           "traits": sd["traits"], "items": items, "augments": augs}
-    ver = json.loads(_get(f"{DD}/api/versions.json"))[0]
+    # Data Dragon's newest version can already carry the next set's art while the game and
+    # CommunityDragon are still on this one (16.23.1 held only set 19 ids while set 18 was
+    # live, so every champion icon came back null). Take the newest version that has this
+    # set's champions. ponytail: looks back 5 versions; a set lag past that raises.
+    ids = {c["apiName"] for c in cd["champions"]}
+    for ver in json.loads(_get(f"{DD}/api/versions.json"))[:5]:
+        data = json.loads(_get(f"{DD}/cdn/{ver}/data/en_US/tft-champion.json"))["data"]
+        if ids & {v["id"] for v in data.values()}:
+            break
+    else:
+        raise ValueError(f"no recent Data Dragon version has set {n} champions")
     dd = {"ver": ver}
     for kind in DD_KINDS:
-        data = json.loads(_get(f"{DD}/cdn/{ver}/data/en_US/{kind}.json"))["data"]
+        if kind != "tft-champion":
+            data = json.loads(_get(f"{DD}/cdn/{ver}/data/en_US/{kind}.json"))["data"]
         dd[kind] = {v["id"]: v["image"]["full"] for v in data.values()}
     return {"cdragon": cd, "ddragon": dd}
+
+
+# ---- champion art: baked to 96 px, once per game version ----
+
+def _download(url):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=5) as r:
+        return r.read()
+
+
+def _bake_one(url):
+    """URL -> 96x96 WEBP data URI (center-square crop, as object-fit: cover does); the URL on any failure."""
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(_download(url))).convert("RGB")
+        w, h = im.size
+        m = min(w, h)
+        im = im.crop(((w - m) // 2, (h - m) // 2, (w - m) // 2 + m, (h - m) // 2 + m)).resize((96, 96), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "WEBP")
+        return "data:image/webp;base64," + base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        return url  # ponytail: a failed image stays remote and is retried next refresh
+
+
+def bake_champs(data, prev):
+    """Replace champion icon URLs with data URIs. Reuses prev's bake when ver and source URL match;
+    `src` keeps the URL so reuse is checkable (tft.jsx reads only .icon)."""
+    old = prev["champs"] if prev and prev.get("ver") == data["ver"] else {}
+    todo = []
+    for k, c in data["champs"].items():
+        url = c["icon"]
+        if not url:
+            continue
+        o = old.get(k) or {}
+        if o.get("src") == url and str(o.get("icon", "")).startswith("data:"):
+            c["icon"], c["src"] = o["icon"], url
+        else:
+            todo.append((c, url))
+    with ThreadPoolExecutor(8) as ex:
+        for (c, url), icon in zip(todo, ex.map(_bake_one, [u for _, u in todo]), strict=True):
+            c["icon"], c["src"] = icon, url
+    return data
+
+
+def _baked(parsed, path):
+    data, s, ver = parsed
+    return bake_champs(data, _read(path or PATHS["gamedata"])["data"]), s, ver
 
 
 # ---- cache write path ----
@@ -245,7 +307,7 @@ def _fetch_gamedata():
 _tlocks, _guard = {}, threading.Lock()
 
 
-def _blank():
+def _blank() -> dict[str, Any]:
     return {"data": None, "set": None, "source_updated": None, "last_success_at": None,
             "last_attempt_at": None, "error": None, "next_retry_at": None}
 
@@ -322,7 +384,8 @@ def me(path=None, force=False):
 
 
 def gamedata(path=None, force=False):
-    return _refresh("gamedata", path, force, _fetch_gamedata, parse_gamedata, None)
+    return _refresh("gamedata", path, force, _fetch_gamedata,
+                    lambda raw, cur: _baked(parse_gamedata(raw, cur), path), None)
 
 
 def load(name, path=None):

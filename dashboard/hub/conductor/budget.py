@@ -5,6 +5,7 @@ from pathlib import Path
 
 from . import store
 
+CAP = 8  # his 2026-11-23 call, up from 5; the stored `cap` setting overrides
 STALE_S = 600
 STALE_KEY = "stale_zero_pane"
 
@@ -42,7 +43,7 @@ def may_open(conn, panes, quota, kind, chain=None):
         return False, "conductor is off"
     if store.get_setting(conn, "new_tabs", "1") != "1":
         return False, "new tabs are off: login needed"
-    cap = int(store.get_setting(conn, "cap", 5))
+    cap = int(store.get_setting(conn, "cap", CAP))
     stop = int(store.get_setting(conn, "quota_stop", 80))
     n = held(conn, panes)
     live = {p["pane_id"] for p in panes}

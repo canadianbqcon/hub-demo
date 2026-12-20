@@ -304,7 +304,7 @@ def add(
         row = _get(con, key)
     finally:
         con.close()
-    regenerate()
+    _after(key, "add")
     assert row is not None  # just inserted under this key
     return _row_to_dict(row)
 
@@ -356,7 +356,7 @@ def update(
         con.commit()
     finally:
         con.close()
-    regenerate()
+    _after(task_key, "update")
     return True
 
 
@@ -429,7 +429,7 @@ def delete(task_key: str, **_ignored) -> bool:
         con.commit()
     finally:
         con.close()
-    regenerate()
+    _after(task_key, "delete")
     return True
 
 
@@ -448,22 +448,10 @@ def complete(task_key: str) -> bool:
             (today, task_key),
         )
         con.commit()
-        cal_event_id, cal_calendar_id, wiki_slug = (
-            row["cal_event_id"],
-            row["cal_calendar_id"],
-            row["wiki_slug"],
-        )
+        links = _links(row)
     finally:
         con.close()
-
-    if cal_event_id:
-        _safe_cal(
-            lambda g: g.mark_event_complete(
-                cal_event_id, cal_calendar_id or "primary", today
-            )
-        )
-    if wiki_slug:
-        _flip_wiki_status(wiki_slug, done=True, when=today)
+    _after(task_key, "complete", {**links, "completed_date": today})
     # The engine never writes a recap line. Sam routinely clears stale tasks
     # that were finished days/weeks ago but never ticked off; stamping those
     # into *today's* daily-recap.md misreported them as done today. Completion
@@ -472,7 +460,6 @@ def complete(task_key: str) -> bool:
     # the /todo skill, which can judge whether the work was finished now and can
     # rewrite it as a real summary instead of the bare title. See log/log.md
     # 2026-07-24 and 2026-07-29.
-    regenerate()
     return True
 
 
@@ -490,23 +477,10 @@ def reopen(task_key: str) -> bool:
             (task_key,),
         )
         con.commit()
-        cal_event_id, cal_calendar_id, wiki_slug = (
-            row["cal_event_id"],
-            row["cal_calendar_id"],
-            row["wiki_slug"],
-        )
+        links = _links(row)
     finally:
         con.close()
-
-    if cal_event_id:
-        _safe_cal(
-            lambda g: g.unmark_event_complete(
-                cal_event_id, cal_calendar_id or "primary"
-            )
-        )
-    if wiki_slug:
-        _flip_wiki_status(wiki_slug, done=False, when=None)
-    regenerate()
+    _after(task_key, "reopen", links)
     return True
 
 
@@ -519,12 +493,18 @@ def sync_event(event: dict) -> dict | None:
     Every Tomato (colorId 11) event is a completable task — all-day deadlines and
     timed ones alike (timed deadlines, interviews, appointments). The schedule
     renders all-day tasks at the top of the day and timed tasks in their slot.
-    Creates a row the first time an unseen task event is seen."""
+    Creates a row the first time an unseen task event is seen. A live test's
+    event (summary starting TEST_EVENT_PREFIX) never gets a row."""
     eid = event.get("id", "")
     if not eid:
         return None
     is_task = event.get("color_id") == "11"
     if not is_task:
+        return None
+    # a live test's throwaway event is not his task (2026-12-10: a test series on a temp calendar
+    # became an open planner row while a real schedule fetch could see that calendar)
+    from calendar_view.testcal import TEST_EVENT_PREFIX
+    if (event.get("summary") or "").startswith(TEST_EVENT_PREFIX):
         return None
     # All-day events store a date; timed ones keep the full datetime so the panel
     # can render the countdown + group them (see _due_target).
@@ -579,6 +559,44 @@ def sync_event(event: dict) -> dict | None:
 
 
 # --- calendar + wiki propagation helpers ---
+
+
+def _links(row) -> dict:
+    return {k: row[k] for k in ("cal_event_id", "cal_calendar_id", "wiki_slug")}
+
+
+def apply_effects(task_key: str, kind: str, payload: dict | None = None) -> None:
+    """The work outside tasks.db that follows a task change: for complete and reopen the calendar
+    mark and the wiki status (from payload's cal_event_id, cal_calendar_id, wiki_slug and, for
+    complete, completed_date), then the planner note for every kind (add, update, delete too).
+
+    Runs right after the save on the machine with the wheel, and from the offline worker on the
+    holder for a change that arrived from the other machine (wheel/offline.py), with the task's own
+    completion date rather than the day it was sent.
+    """
+    p = payload or {}
+    eid, cal, slug = p.get("cal_event_id"), p.get("cal_calendar_id") or "primary", p.get("wiki_slug")
+    if kind == "complete":
+        when = p.get("completed_date") or _today()
+        if eid:
+            _safe_cal(lambda g: g.mark_event_complete(eid, cal, when))
+        if slug:
+            _flip_wiki_status(slug, done=True, when=when)
+    elif kind == "reopen":
+        if eid:
+            _safe_cal(lambda g: g.unmark_event_complete(eid, cal))
+        if slug:
+            _flip_wiki_status(slug, done=False, when=None)
+    regenerate()
+
+
+def _after(task_key: str, kind: str, payload: dict | None = None) -> None:
+    # A save that waits on the machine without the wheel leaves the calendar, the wiki and the
+    # planner note (a synced vault file) alone; the holder runs them after the merge.
+    from wheel import offline
+    if offline.writing():
+        return
+    apply_effects(task_key, kind, payload)
 
 
 def _safe_cal(fn) -> None:

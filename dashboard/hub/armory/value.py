@@ -332,7 +332,7 @@ def concentration(rows) -> dict:
             "top5_share": round(sum(marks[:5]) / total * 100, 1) if total else 0}
 
 
-def change(conn) -> dict:
+def change(conn, now=None) -> dict:
     """This mark against the previous snapshot's, with a verdict.
 
     The page must be willing to print "not distinguishable from marking noise",
@@ -340,7 +340,7 @@ def change(conn) -> dict:
     manufactures performance out of window churn, so the move has to clear the
     band before it is called real.
     """
-    now, prev = book(conn), book(conn, offset=1)
+    now, prev = now if now is not None else book(conn), book(conn, offset=1)
     if not prev["rows"]:
         return {"verdict": "first snapshot", "delta_cents": None}
     delta = now["mark_cents"] - prev["mark_cents"]

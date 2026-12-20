@@ -1,0 +1,40 @@
+{
+ "id": "spiky-tower",
+ "dataId": 1000107,
+ "name": "Spiky Tower",
+ "base": "home",
+ "category": "defense",
+ "provisional": "cdn",
+ "levels": [
+  {
+   "level": 1,
+   "buildCost": 500000,
+   "buildCostResource": "Dark Elixir",
+   "buildTime": {
+    "days": 15,
+    "hours": 0,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "townHallRequired": 19
+  },
+  {
+   "level": 2,
+   "buildCost": 510000,
+   "buildCostResource": "Dark Elixir",
+   "buildTime": {
+    "days": 15,
+    "hours": 12,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "townHallRequired": 19
+  }
+ ],
+ "availablePerTownHall": [
+  {
+   "townHallLevel": 19,
+   "count": 2
+  }
+ ]
+}

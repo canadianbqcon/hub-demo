@@ -243,7 +243,14 @@ def init(db_path: Path) -> None:
                 delivery_address TEXT NOT NULL DEFAULT '',
                 delivery_lat    REAL,
                 delivery_lng    REAL,
-                source          TEXT NOT NULL DEFAULT 'manual',
+                charge_uid      TEXT,
+                carrier_status  TEXT NOT NULL DEFAULT '',
+                carrier_checked TEXT NOT NULL DEFAULT '',
+                carrier_shipped TEXT NOT NULL DEFAULT '',
+                carrier_eta     TEXT NOT NULL DEFAULT '',
+                store_problem   TEXT NOT NULL DEFAULT '',
+                promo_off       REAL,
+                source         TEXT NOT NULL DEFAULT 'manual',
                 notes           TEXT NOT NULL DEFAULT '',
                 created         TEXT NOT NULL DEFAULT (date('now')),
                 updated         TEXT NOT NULL DEFAULT (date('now'))
@@ -310,18 +317,35 @@ def list_projects() -> list[dict]:
     # `stage` carries the primary (most recently updated) decision's stage so the
     # rail can show a stage pip per row and roll a live/closed totals strip like
     # the jobs funnel. Most projects hold exactly one decision.
+    # The rest reads off that same primary decision; the id tie-breaker keeps
+    # stage, state and the decision the page opens in agreement when two
+    # decisions share an updated date.
     with _conn() as conn:
         rows = conn.execute(
-            "SELECT p.*, COUNT(d.id) AS decision_count, "
-            " (SELECT stage FROM decisions WHERE project_id = p.id "
-            "  ORDER BY updated DESC LIMIT 1) AS stage, "
-            " (SELECT budget_max FROM decisions WHERE project_id = p.id "
-            "  ORDER BY updated DESC LIMIT 1) AS budget_max "
-            "FROM projects p "
-            "LEFT JOIN decisions d ON d.project_id = p.id "
-            "GROUP BY p.id ORDER BY p.updated DESC"
+            "SELECT q.*, d.stage, d.budget_max, d.section_state, "
+            " (SELECT COUNT(*) FROM candidates WHERE decision_id = q.pid) AS candidate_count, "
+            " (SELECT COUNT(*) FROM criteria WHERE decision_id = q.pid) AS criteria_count, "
+            " (SELECT total FROM orders WHERE decision_id = q.pid "
+            "  ORDER BY ship_status = 'cancelled', id LIMIT 1) AS paid, "
+            " (SELECT currency FROM orders WHERE decision_id = q.pid "
+            "  ORDER BY ship_status = 'cancelled', id LIMIT 1) AS paid_currency "
+            "FROM (SELECT p.*, COUNT(d.id) AS decision_count, "
+            "  (SELECT id FROM decisions WHERE project_id = p.id "
+            "   ORDER BY updated DESC, id DESC LIMIT 1) AS pid "
+            "  FROM projects p LEFT JOIN decisions d ON d.project_id = p.id "
+            "  GROUP BY p.id) q "
+            "LEFT JOIN decisions d ON d.id = q.pid "
+            "ORDER BY q.updated DESC"
         ).fetchall()
-    return _rows(rows)
+    out = _rows(rows)
+    for r in out:
+        r.pop("pid", None)
+        try:
+            state = json.loads(r.get("section_state") or "{}")
+        except (TypeError, ValueError):
+            state = {}
+        r["section_state"] = state if isinstance(state, dict) else {}
+    return out
 
 
 def get_project(project_id: int) -> dict | None:
@@ -373,7 +397,7 @@ def get_full_project(project_id: int) -> dict | None:
     with _conn() as conn:
         p["decisions"] = _rows(
             conn.execute(
-                "SELECT * FROM decisions WHERE project_id=? ORDER BY updated DESC",
+                "SELECT * FROM decisions WHERE project_id=? ORDER BY updated DESC, id DESC",
                 (project_id,),
             ).fetchall()
         )
@@ -982,6 +1006,8 @@ PIPELINE_SECTIONS = ["need", "landscape", "priorities", "market",
                      "candidates", "compare", "verdict"]
 # sections downstream of each section, for stale-marking on late upstream edits
 _DOWNSTREAM = {s: PIPELINE_SECTIONS[i + 1:] for i, s in enumerate(PIPELINE_SECTIONS)}
+# prices do not depend on priority weights, so a priority edit leaves the market (price) step done (his yes, 2026-11-30)
+_DOWNSTREAM["priorities"] = [s for s in _DOWNSTREAM["priorities"] if s != "market"]
 _NEED_FIELDS = {"use_case", "use_context", "pain_point", "value_prop",
                 "budget_max", "hard_constraints", "soft_preferences"}
 
@@ -1085,6 +1111,8 @@ _ORDER_FIELDS = {
     "ordered_on", "total", "currency", "carrier", "tracking_number",
     "ship_status", "eta", "delivered_on", "return_days", "return_by",
     "return_policy", "returned_on", "delivery_address", "source", "notes",
+    "charge_uid", "carrier_status", "carrier_checked",
+    "carrier_shipped", "carrier_eta", "store_problem", "promo_off",
 }
 
 SHIP_STATUSES = ["ordered", "shipped", "out for delivery", "delivered", "returned", "cancelled"]
@@ -1223,6 +1251,40 @@ def delete_order(order_id: int) -> bool:
     with _conn() as conn:
         cur = conn.execute("DELETE FROM orders WHERE id=?", (order_id,))
     return cur.rowcount > 0
+
+
+def _name_tokens(s: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", (s or "").lower()))
+
+
+def link_order_to_decision(order: dict) -> int | None:
+    """Attach an unlinked order (from the Gmail scan) to the open decision whose
+    candidate it is: every word of the order's item appears in a candidate's
+    name ("Sony WH-1000XM6" in "Sony WH-1000XM6, eBay Certified Refurbished").
+    Linked only when exactly one open decision matches. When exactly one of its
+    candidates matches, that candidate becomes the verdict and the decision
+    closes as decided on the order date; two matching listings of the same
+    model are left for him to pick. Cancelled orders never link."""
+    want = _name_tokens(order.get("item", ""))
+    if order.get("decision_id") or order.get("ship_status") == "cancelled" or len(want) < 2:
+        return None
+    with _conn() as conn:
+        rows = conn.execute(
+            "SELECT c.id, c.name, c.decision_id FROM candidates c "
+            "JOIN decisions d ON d.id = c.decision_id "
+            "WHERE d.stage NOT IN ('decided','cancelled')").fetchall()
+    hits = [r for r in rows if want <= _name_tokens(r["name"])]
+    dids = {r["decision_id"] for r in hits}
+    if len(dids) != 1:
+        return None
+    did = dids.pop()
+    update_order(order["id"], {"decision_id": did})
+    if len(hits) == 1:
+        update_decision(did, {"verdict_candidate_id": hits[0]["id"], "stage": "decided",
+                              "decided_date": order.get("ordered_on") or _today(),
+                              "verdict_reason": f"Bought: order {order.get('order_number') or order['id']}"})
+        set_section_status(did, "verdict", "done")
+    return did
 
 
 # ── Email ledger (the Gmail scan's dedupe + attach surface) ───────────────────

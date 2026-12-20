@@ -6,16 +6,16 @@ of the recorded options, every field must be answered before a row can go
 `ready`, and the resume must be a one-page PDF under data/resumes/. So a
 sloppy model run fails loudly here instead of parking a row that cannot be sent.
 
-    python3 sweep_prep.py list                    # sourced + manual_only rows, fields, no answers
+    python3 sweep_prep.py list                    # sourced + manual_only rows, fields, reason, has_resume, blocked; no answers
     python3 sweep_prep.py cut ID REASON           # sourced -> cut
     python3 sweep_prep.py score ID SCORE REASON   # fit_score / fit_reason
     python3 sweep_prep.py name ID COMPANY ROLE    # web-search rows arrive with neither
     python3 sweep_prep.py intake ID FILE.json     # posting details (stage1.md fields) for the card
     python3 sweep_prep.py research ID FILE.json   # Stage 2 payload: culture numbers, 39 rows, steps
     python3 sweep_prep.py answers ID FILE.json    # {"<form_field id>": "value", ...}
-    python3 sweep_prep.py ready ID RESUME.pdf     # check, add the resumes row, sourced -> ready
-    python3 sweep_prep.py resume ID RESUME.pdf    # add the resumes row only (manual_only rows)
-    python3 sweep_prep.py manual-only ID REASON   # sourced -> manual_only (prepped, sent by hand)
+    python3 sweep_prep.py ready ID RESUME.pdf     # check, add the resumes row, sourced -> ready (refuses blocked rows)
+    python3 sweep_prep.py resume ID RESUME.pdf    # add the resumes row only (manual_only rows; refuses blocked rows)
+    python3 sweep_prep.py manual-only ID REASON   # sourced/manual_only -> manual_only; blank reason set, else appended
     python3 sweep_prep.py promote HOST SLUG       # suggested slug -> active
     python3 sweep_prep.py edits [N]                # last N text edits + counts, for the sweep to read
 
@@ -264,8 +264,32 @@ def _one_page_pdf(path: Path) -> str | None:
         return None if doc.page_count == 1 else f"resume has {doc.page_count} pages, must be 1"
 
 
+BLOCKED_MARK = "Resume blocked:"  # job-sweep step 6a writes it; later sweeps skip the row
+
+
+def is_blocked(app_id: int) -> bool:
+    return BLOCKED_MARK in ((db.get_application(app_id) or {}).get("submit_log") or "")
+
+
+def set_manual_only(app_id: int, reason: str) -> bool:
+    """sourced or manual_only -> manual_only. A blank reason is set, a non-blank one
+    gets `; reason` appended unless that text is already in it. False if no row moved."""
+    app = db.get_application(app_id)
+    if not app or app.get("status") not in ("sourced", "manual_only"):
+        return False
+    old = app.get("submit_log") or ""
+    new = reason if not old.strip() else old if reason in old else f"{old}; {reason}"
+    return _update(
+        "UPDATE applications SET status = 'manual_only', submit_log = ?, updated = date('now', 'localtime') "
+        "WHERE id = ? AND status IN ('sourced', 'manual_only')",
+        (new, app_id),
+    )
+
+
 def add_resume(app_id: int, pdf: str) -> str | None:
     """Insert the resumes row for a one-page PDF under data/resumes/. Error string or None."""
+    if is_blocked(app_id):
+        return f"application {app_id} is resume blocked; fix it by hand on the Jobs page"
     path = Path(pdf).resolve()
     try:
         rel = path.relative_to(vault_root().resolve()).as_posix()
@@ -290,7 +314,9 @@ def add_resume(app_id: int, pdf: str) -> str | None:
 
 def mark_ready(app_id: int, pdf: str) -> list[str]:
     """sourced -> ready, only when every field is answered and the resume checks out."""
-    form = [f for f in db.get_form(app_id) if f["field_type"] != "input_file"]
+    if (db.get_application(app_id) or {}).get("status") != "sourced":
+        return ["application is not sourced"]  # checked before anything is attached
+    form =[f for f in db.get_form(app_id) if f["field_type"] != "input_file"]
     unanswered = [f["label"][:40] for f in form if f["required"] and not f.get("answer")]
     if unanswered:
         return [f"unanswered required field(s): {unanswered}"]
@@ -317,12 +343,15 @@ def _update(sql: str, params: tuple) -> bool:
 def list_candidates() -> list[dict]:
     with db._conn() as conn:
         rows = conn.execute(
-            "SELECT id, company, role, location, status, source, job_url, canonical_url, ats_host, fit_score "
-            "FROM applications WHERE status IN ('sourced', 'manual_only') ORDER BY id"
+            "SELECT id, company, role, location, status, source, job_url, canonical_url, ats_host, fit_score, "
+            "submit_log, EXISTS (SELECT 1 FROM resumes r WHERE r.application_id = a.id) AS has_resume "
+            "FROM applications a WHERE status IN ('sourced', 'manual_only') ORDER BY id"
         ).fetchall()
     out = []
     for r in rows:
         d = dict(r)
+        d["has_resume"] = bool(d["has_resume"])
+        d["blocked"] = BLOCKED_MARK in (d["submit_log"] or "")
         d["fields"] = [
             {k: f[k] for k in ("id", "label", "field_type", "required", "options", "is_demographic")}
             for f in db.get_form(d["id"])
@@ -347,11 +376,7 @@ def main(argv: list[str]) -> int:
             (args[1], int(args[0])),
         )
     elif cmd == "manual-only" and len(args) == 2:
-        ok = _update(
-            "UPDATE applications SET status = 'manual_only', submit_log = ?, updated = date('now', 'localtime') "
-            "WHERE id = ? AND status = 'sourced'",
-            (args[1], int(args[0])),
-        )
+        ok = set_manual_only(int(args[0]), args[1])
     elif cmd == "score" and len(args) == 3:
         ok = _update(
             # score_role is the page's 0-10 role fit; mirror the sweep's 0-100 score into it

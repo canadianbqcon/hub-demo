@@ -40,7 +40,7 @@
    the same on both columns */
 .hub-trd-row.active { background: color-mix(in oklab, var(--accent) 14%, var(--bg-elev)); }
 .hub-trd-row-t { grid-column: 1; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-.hub-trd-row-s { grid-column: 1; margin-top: 2px; font-size: var(--fs-footnote); color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-trd-row-s { grid-column: 1; margin-top: var(--s-0-5); font-size: var(--fs-footnote); color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hub-trd-row > .hub-pill { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 
 /* ===== READER -- the open doc =====

@@ -1,267 +1,247 @@
-/* Orders.jsx — every parcel, across every decision. The purchases page used to
-   answer "what should I buy"; this half answers "where is the thing I bought"
-   and then, once it lands, "how long do I have to send it back".
+/* Orders.jsx: the Orders half of /purchases. Every parcel across every decision.
+   Open orders (ordered, shipped, out for delivery) are cards on a parcel track;
+   finished ones (delivered, returned, cancelled) are a table. Opening a card or a
+   row expands it in place: the order's editable cards, its dates, the delivery map
+   and the charge the book matched to it, with a Change control to fix a wrong match.
 
-   Three panes, 2026-09-05, and the shape is the page's own: the same
-   .pe-body rail + .pe-split the decisions half runs, because a database that
-   selects one thing and opens it wants one layout, not one per module. It was
-   a single full-width list of rows until now, which meant every order showed
-   every field at once and none of them had room.
+   The state filters live in the left rail (OrdersRail, drawn by purchases.jsx under
+   the half switch); the rail and this pane share one tiny store so a filter click
+   reaches the pane without lifting the order list into purchases.jsx. */
+(() => {
+const U = window.PurchasesUI;
+const { papi, fmtMoney, Editable, EditableSelect } = U;
 
-   LEFT is the whole table, one row per order, and the row says only what you
-   pick by: what it is, where from, where it has got to. MIDDLE is the one
-   order you picked, opened out into four cards — parcel, money, return,
-   origin — two up, because they are four separate reads, not four headings.
-   RIGHT is the supplementary read: where it is in its journey, the dates
-   around that, and the map of where it is going.
-
-   Every field is the inline Editable the rest of the page uses, so adding a
-   tracking number an email never carried is a click on the blank, not a form. */
 
 const { useState: oUseState, useEffect: oUseEffect, useCallback: oUseCallback,
-        useRef: oUseRef } = React;
+        useRef: oUseRef, useLayoutEffect: oUseLayoutEffect } = React;
 
 const ORDER_STATUSES = ["ordered", "shipped", "out for delivery", "delivered", "returned", "cancelled"];
 const OPEN_STATUSES = ["ordered", "shipped", "out for delivery"];
-/* The journey, in order. returned and cancelled are not further along than
-   delivered — they are ways out of the track — so the progress line runs the
-   three moving states into delivered and says the exit separately. */
-const ORDER_TRACK = ["ordered", "shipped", "out for delivery", "delivered"];
+// orders_mail.UNMATCHED_LINE, held in step by tests/test_order_alerts.py
+const UNMATCHED_LINE = "Check: carrier email matched no order, confirm the item and store";
+const STEP_LABELS = ["Ordered", "Shipped", "Out for delivery", "Delivered"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const isoOk = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
+const dnum = (iso) => { const [y, m, d] = iso.slice(0, 10).split("-").map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
+const daysBetween = (a, b) => Math.round(dnum(b) - dnum(a));
+const dayLabel = (iso) => `${MONTHS[+iso.slice(5, 7) - 1]}\u00a0${+iso.slice(8, 10)}`;
+const dayOrRaw = (s) => (isoOk(s) ? dayLabel(s) : s);
+const nDays = (n) => `${n} day${n === 1 ? "" : "s"}`;
+
+/* One order, read once: where it is on the four steps, its ETA window and whether
+   it is late. Late means still open AND the last ETA date has passed; a delivered,
+   returned or cancelled order is never late, whatever its ETA says. */
+function orderModel(o, today) {
+  let step = OPEN_STATUSES.includes(o.ship_status) ? OPEN_STATUSES.indexOf(o.ship_status) + 1
+    : o.ship_status === "delivered" ? 4 : 0;
+  // the carrier's word beats the store's: a label UPS never scanned has not shipped (BR pant, 2026-12-07)
+  if (o.carrier_status === "Label Created" && step === 2) step = 1;
+  const open = step >= 1 && step <= 3;
+  const dd = String(o.eta || "").match(/\d{4}-\d{2}-\d{2}/g) || [];
+  const etaA = dd[0] || "", etaB = dd[dd.length - 1] || "";
+  const late = open && etaB && etaB < today ? daysBetween(etaB, today) : 0;
+  const range = etaA ? (etaB && etaB !== etaA ? `${dayLabel(etaA)} to ${dayLabel(etaB)}` : dayLabel(etaA)) : "";
+  // The bell's own trouble list (notify/sources.py order_trouble, sent on /api/orders), so the card and
+  // the bell never disagree: the BR pant sat 11 days as a UPS label with the bell ringing and the card
+  // calm (mark 2026-12-09-143921 #2). "noword" is the no-delivery-email ask (marks 095430 #3, #4); every
+  // other kind is trouble and turns the card red.
+  // a closed row is only ever sent the unmatched-mail kind
+  const trouble = o.trouble || [];
+  const noWord = trouble.some(t => t.kind === "noword");
+  const alarms = trouble.filter(t => t.kind !== "noword");
+  return { o, id: o.id, step, open, etaA, etaB, late, range, noWord, alarms, hot: !!late || alarms.length > 0,
+    ordered: isoOk(o.ordered_on) ? o.ordered_on : "" };
+}
+// the card's lead for each trouble kind; the bell's title names the item, which the card already shows
+const ALARM_LEAD = { label: "UPS never picked it up", ups: "UPS reports trouble", slip: "Running late",
+  missed: "Missed its UPS date", unmatched: "Carrier mail matched no order" };  // store: the bell's title, which carries what the store said
 
 /* The return window in words. A number of days is not the thing you want to
-   read at a glance — "6 days left" is, and "closed" is, and a delivered item
+   read at a glance - "6 days left" is, and "closed" is, and a delivered item
    with no window recorded needs to say so rather than render an empty cell. */
 function returnLine(o) {
-  if (o.returned_on) return { text: `returned ${o.returned_on}`, tone: "done" };
-  if (!o.return_by_effective) return { text: "no return window", tone: "none" };
+  if (o.returned_on) return { text: `Returned ${o.returned_on}`, tone: "done" };
+  // the window is known but its clock starts at delivery (mark 100649 #2: "No return window" over a 30-day policy)
+  if (!o.return_by_effective && o.return_days) return { text: `${o.return_days}-day return, starts when it arrives`, tone: "none" };
+  if (!o.return_by_effective) return { text: "No return window", tone: "none" };
   const left = o.return_days_left;
-  if (left == null) return { text: `return by ${o.return_by_effective}`, tone: "open" };
-  if (left < 0) return { text: `return window closed ${o.return_by_effective}`, tone: "closed" };
-  if (left === 0) return { text: "last day to return", tone: "urgent" };
+  if (left == null) return { text: `Return by ${o.return_by_effective}`, tone: "open" };
+  if (left < 0) return { text: `Return window closed ${o.return_by_effective}`, tone: "closed" };
+  if (left === 0) return { text: "Last day to return", tone: "urgent" };
   return { text: `${left} day${left === 1 ? "" : "s"} left to return`, tone: left <= 3 ? "urgent" : "open" };
 }
 
 const isOpenReturn = (o) => !o.returned_on && o.return_days_left != null && o.return_days_left >= 0;
 
-// Overlapping on purpose: an order can be both "delivered" and "returns
-// open" at once, same idiom as jobs' applying = applying + applied; a row
-// shows when ANY switched-on option matches it.
-const ORDERS_LF_CFG = {
-  key: "purchases.orders",
-  search: { placeholder: "search an order…", fields: (o) => `${o.item} ${o.vendor} ${o.order_number}` },
-  facet: {
-    label: "status", allLabel: "statuses",
-    options: [
-      { key: "open", label: "in transit", match: (o) => OPEN_STATUSES.includes(o.ship_status) },
-      { key: "delivered", label: "delivered", match: (o) => o.ship_status === "delivered" },
-      { key: "returns", label: "returns open", match: (o) => isOpenReturn(o) },
-      { key: "returned", label: "returned", match: (o) => o.ship_status === "returned" },
-      { key: "cancelled", label: "cancelled", match: (o) => o.ship_status === "cancelled" },
-    ],
-    defaultOn: ["open", "delivered", "returns", "returned", "cancelled"],
-  },
-  sorts: [
-    // by order date (created when the order date is blank); ISO strings compare as text
-    { key: "newest", label: "newest", dir: "desc",
-      cmp: (a, b) => (a.ordered_on || a.created || "").localeCompare(b.ordered_on || b.created || "") },
-    { key: "status", label: "status", cmp: (a, b) => ORDER_STATUSES.indexOf(a.ship_status) - ORDER_STATUSES.indexOf(b.ship_status) },
-    { key: "total", label: "total", dir: "desc", cmp: (a, b) => (a.total ?? -Infinity) - (b.total ?? -Infinity) },
-  ],
-  defaultSort: "newest",
+const closesSoon = (o) => isOpenReturn(o) && o.return_days_left <= 7;
+
+/* ── the store the rail and the pane share ─────────────────────────────── */
+const OrdersStore = {
+  s: { orders: [], filter: "all", scanning: false },
+  subs: new Set(),
+  actions: {},
+  set(p) { this.s = { ...this.s, ...p }; this.subs.forEach(f => { f(); }); },
 };
+function useOrdersStore() {
+  const [, tick] = oUseState(0);
+  oUseEffect(() => {
+    const f = () => tick(n => n + 1);
+    OrdersStore.subs.add(f);
+    return () => { OrdersStore.subs.delete(f); };
+  }, []);
+  return OrdersStore.s;
+}
 
-/* ── LEFT — every order, one row each ──────────────────────────────────────
-   Same rail the decisions half uses, down to the class names: the shared
-   filter control, then the list. A row carries only what you choose by.
-   Everything else is a click away in the middle. */
-function OrdersRail({ orders, shown, lfRef, selectedId, onSelect, collapsed, onToggleCollapse,
-                      onNew, onScan, scanning }) {
-  // What the open parcels are worth: the money that is out of the account and
-  // not yet in the flat. It is the only cross-order figure the rail can state
-  // honestly, the same way the decisions rail sums open budgets. Reads every
-  // order, not the filtered set; "what's out there", not "what's shown".
-  const inFlightValue = orders
-    .filter(o => OPEN_STATUSES.includes(o.ship_status) && o.total != null)
-    .reduce((a, o) => a + o.total, 0);
+const FILTERS = [
+  { key: "transit", label: "In transit", match: (o) => OPEN_STATUSES.includes(o.ship_status) },
+  { key: "returns", label: "Return open", match: (o) => !OPEN_STATUSES.includes(o.ship_status) && isOpenReturn(o) },
+  { key: "delivered", label: "Delivered", match: (o) => o.ship_status === "delivered" },
+  { key: "all", label: "All", match: () => true },
+];
 
+/* ── LEFT RAIL: four state filters with counts, then the two actions ───── */
+function OrdersRail({ setModal }) {
+  const { orders, filter, scanning } = useOrdersStore();
   return (
-    <aside className={`pe-rail${collapsed ? " collapsed" : ""}`}>
-      <div className="pe-rail-head">
-        <h2 className="pe-rail-title">orders</h2>
-        <button type="button" className="icon-btn" title="Collapse" aria-label={collapsed ? "expand rail" : "collapse rail"}
-          onClick={onToggleCollapse}>{collapsed ? "›" : "‹"}</button>
-      </div>
-
-      <div className="pe-rail-summary">
-        <div ref={lfRef} />
-      </div>
-
+    <>
       <div className="pe-rail-list">
-        {!shown.length
-          ? <div className="empty-hint">
-              {orders.length ? "No matches." : "No orders yet. Add one below, or scan your email."}
-            </div>
-          : null}
-        {shown.map(o => (
-          <button key={o.id} type="button"
-            className={"pe-proj-row ord-rail-row is-" + o.ship_status.replace(/ /g, "-")
-              + (o.id === selectedId ? " active" : "")}
-            onClick={() => onSelect(o.id)}>
-            <span className="pe-proj-name">{o.item}</span>
-            <span className="pe-proj-sub">
-              <span className="pe-proj-stage">{o.ship_status}</span>
-              {o.vendor ? <span className="ord-rail-vendor">{o.vendor}</span> : null}
-            </span>
-            {o.total != null ? <span className="pe-proj-budget">{fmtMoney(o.total, o.currency)}</span> : null}
+        {FILTERS.map(f => (
+          <button key={f.key} type="button" aria-pressed={filter === f.key}
+            className={`pe-proj-row ord-filter${filter === f.key ? " active" : ""}`}
+            onClick={() => OrdersStore.set({ filter: f.key })}>
+            <span className="pe-proj-name">{f.label}</span>
+            <span className="pe-proj-budget">{orders.filter(f.match).length}</span>
           </button>
         ))}
       </div>
-
-      {inFlightValue ? (
-        <div className="pe-rail-money">
-          <div className="pmoney">
-            <span className="pmoney-n">{fmtMoney(inFlightValue)}</span>
-            <span className="pmoney-l">paid · still in transit</span>
-          </div>
-        </div>
-      ) : null}
-
       <div className="pe-rail-actions">
-        <button type="button" className="sidebar-btn primary" onClick={onNew}>+ new order</button>
-        <button type="button" className="sidebar-btn" disabled={scanning} onClick={onScan}>
-          {scanning ? "reading email…" : "scan email"}
+        <button type="button" className="hub-btn hub-btn--accent sidebar-btn" onClick={() => setModal({ type: "new-order" })}>+ New order</button>
+        <button type="button" className="hub-btn sidebar-btn" disabled={scanning} onClick={() => OrdersStore.actions.scan?.()}>
+          {scanning ? "Reading email…" : "Scan email"}
         </button>
       </div>
-    </aside>
+    </>
   );
 }
 
-/* ── MIDDLE — the one order you picked, opened out ─────────────────────────
-   Four cards, in the order the questions get asked: where is it, what did it
-   cost, how long have I got, and where did it come from. */
+/* ── the order's editable cards (parcel, order, return, origin) ────────── */
 function OrderCards({ o, onPatch, setModal, onDelete }) {
   const patch = (field) => (nv) => onPatch(o.id, { [field]: nv });
   const track = window.trackingUrl ? window.trackingUrl(o.carrier, o.tracking_number) : null;
-  const trackLabel = window.trackingLabel ? window.trackingLabel(o.carrier, o.tracking_number) : "track ↗";
+  const trackLabel = window.trackingLabel ? window.trackingLabel(o.carrier, o.tracking_number) : "Track ↗";
 
   return (
-    <div className="pe-tab ord-cards">
-
-      {/* parcel — the card this tab exists for. A missing tracking number is
-          the blank he came here to fill, so it says so rather than sitting
-          empty. */}
+    <>
       <section className="panel">
         <div className="panel-head">
-          <h2 className="panel-title">parcel</h2>
-          {track ? <a className="icon-btn ord-track-link" href={track} target="_blank" rel="noopener">{trackLabel}</a> : null}
+          <h2 className="panel-title">Parcel</h2>
+          {track ? <a className="hub-btn icon-btn ord-track-link" href={track} target="_blank" rel="noopener">{trackLabel}</a> : null}
         </div>
         <div className="panel-body panel-pad ord-fields">
           <div className="ord-field">
-            <span className="ord-field-k">status</span>
+            <span className="ord-field-k">Status</span>
             <EditableSelect value={o.ship_status} options={ORDER_STATUSES} onSave={patch("ship_status")} />
           </div>
           <div className="ord-field">
-            <span className="ord-field-k">carrier</span>
-            <EditableSelect value={o.carrier} placeholder="carrier"
+            <span className="ord-field-k">Carrier</span>
+            <EditableSelect value={o.carrier} placeholder="Not set"
               options={["", ...(window.CARRIER_OPTIONS || []).filter(Boolean)]} onSave={patch("carrier")} />
           </div>
           <div className={`ord-field${o.tracking_number ? "" : " is-missing"}`}>
-            <span className="ord-field-k">tracking</span>
-            <Editable value={o.tracking_number} placeholder="+ add tracking number" onSave={patch("tracking_number")} />
+            <span className="ord-field-k">Tracking</span>
+            <Editable value={o.tracking_number} placeholder="+ Add tracking number" onSave={patch("tracking_number")} />
           </div>
           <div className="ord-field">
-            <span className="ord-field-k">delivering to</span>
-            <Editable value={o.delivery_address} placeholder="+ add the address"
-              onSave={patch("delivery_address")} />
-          </div>
-        </div>
-      </section>
-
-      <section className="panel">
-        <div className="panel-head"><h2 className="panel-title">money</h2></div>
-        <div className="panel-body panel-pad ord-fields">
-          <div className="ord-field">
-            <span className="ord-field-k">paid</span>
-            <Editable value={o.total} number displayFn={v => fmtMoney(v, o.currency)} onSave={patch("total")} />
-          </div>
-          <div className="ord-field">
-            <span className="ord-field-k">vendor</span>
-            <Editable value={o.vendor} placeholder="vendor" onSave={patch("vendor")} />
-          </div>
-          <div className="ord-field">
-            <span className="ord-field-k">order no.</span>
-            <Editable value={o.order_number} placeholder="—"
-              displayFn={v => (v ? `#${v}` : "—")} onSave={patch("order_number")} />
-          </div>
-          <div className="ord-field">
-            <span className="ord-field-k">ordered</span>
-            <Editable value={o.ordered_on} placeholder="—" onSave={patch("ordered_on")} />
+            <span className="ord-field-k">Delivering to</span>
+            <Editable value={o.delivery_address} placeholder="+ Add the address" onSave={patch("delivery_address")} />
           </div>
         </div>
       </section>
 
       <section className="panel">
-        <div className="panel-head"><h2 className="panel-title">return</h2></div>
+        <div className="panel-head"><h2 className="panel-title">Order</h2></div>
         <div className="panel-body panel-pad ord-fields">
           <div className="ord-field">
-            <span className="ord-field-k">window</span>
-            <Editable value={o.return_days} number placeholder="—"
-              displayFn={v => (v == null || v === "" ? "—" : `${v} days`)} onSave={patch("return_days")} />
+            <span className="ord-field-k">Paid</span>
+            <Editable value={o.total} number displayFn={v => (v == null || v === "" ? "No total" : fmtMoney(v, o.currency))} onSave={patch("total")} />
           </div>
           <div className="ord-field">
-            <span className="ord-field-k">return by</span>
-            <Editable value={o.return_by} placeholder={o.return_by_effective || "—"} onSave={patch("return_by")} />
+            <span className="ord-field-k">Vendor</span>
+            <Editable value={o.vendor} placeholder="Not set" onSave={patch("vendor")} />
           </div>
           <div className="ord-field">
-            <span className="ord-field-k">returned</span>
-            <Editable value={o.returned_on} placeholder="—" onSave={patch("returned_on")} />
+            <span className="ord-field-k">Order no.</span>
+            <Editable value={o.order_number} placeholder="Not set" displayFn={v => (v ? `#${v}` : "Not set")} onSave={patch("order_number")} />
+          </div>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="panel-head"><h2 className="panel-title">Return</h2></div>
+        <div className="panel-body panel-pad ord-fields">
+          <div className="ord-field">
+            <span className="ord-field-k">Window</span>
+            <Editable value={o.return_days} number placeholder="Not set"
+              displayFn={v => (v == null || v === "" ? "Not set" : `${v} days`)} onSave={patch("return_days")} />
+          </div>
+          <div className="ord-field">
+            <span className="ord-field-k">Return by</span>
+            <Editable value={o.return_by} placeholder={o.return_by_effective || "Not set"} onSave={patch("return_by")} />
+          </div>
+          <div className="ord-field">
+            <span className="ord-field-k">Returned</span>
+            <Editable value={o.returned_on} placeholder="Not set" onSave={patch("returned_on")} />
           </div>
           <div className="ord-field is-wide">
-            <span className="ord-field-k">policy</span>
-            <Editable value={o.return_policy} multiline placeholder="+ what the vendor's policy actually says"
-              onSave={patch("return_policy")} />
+            <span className="ord-field-k">Policy</span>
+            <Editable value={o.return_policy} multiline placeholder="+ What the vendor's policy actually says" onSave={patch("return_policy")} />
           </div>
         </div>
       </section>
 
-      <section className="panel is-wide">
+      <section className="panel">
         <div className="panel-head">
-          <h2 className="panel-title">origin</h2>
-          {o.source === "email" ? <span className="panel-meta">lifted from email</span> : null}
-          {o.source === "decision" ? <span className="panel-meta">from a decision</span> : null}
+          <h2 className="panel-title">Origin</h2>
+          {o.source === "email" ? <span className="panel-meta">Lifted from email</span> : null}
+          {o.source === "decision" ? <span className="panel-meta">From a decision</span> : null}
         </div>
         <div className="panel-body panel-pad ord-fields">
           {o.decision_name ? (
             <div className="ord-field">
-              <span className="ord-field-k">decision</span>
+              <span className="ord-field-k">Decision</span>
               <span className="ord-field-v">{o.decision_name}</span>
             </div>
           ) : null}
           <div className="ord-field is-wide">
-            <span className="ord-field-k">product</span>
-            <Editable value={o.url} placeholder="+ product URL" onSave={patch("url")} />
+            <span className="ord-field-k">Product</span>
+            <Editable value={o.url} placeholder="+ Product URL" onSave={patch("url")} />
           </div>
           <div className="ord-field is-wide">
-            <span className="ord-field-k">notes</span>
-            <Editable value={o.notes} multiline placeholder="+ anything worth remembering" onSave={patch("notes")} />
+            <span className="ord-field-k">Notes</span>
+            <Editable value={o.notes} multiline placeholder="+ Anything worth remembering" onSave={patch("notes")} />
           </div>
         </div>
         <div className="panel-body panel-pad card-actions">
-          <button type="button" className="icon-btn" onClick={() => setModal({ type: "edit-order", order: o })}>edit every field</button>
-          <button type="button" className="icon-btn danger" onClick={() => onDelete(o)}>delete order</button>
+          <button type="button" className="hub-btn" onClick={() => setModal({ type: "edit-order", order: o })}>Edit every field</button>
+          <button type="button" className="hub-btn hub-btn--danger icon-btn" onClick={() => onDelete(o)}>Delete order</button>
         </div>
       </section>
-    </div>
+    </>
   );
 }
 
-/* Where it lands. One pin, on the Hub's own basemap — the same ground the trip
+/* Where it lands. One pin, on the Hub's own basemap - the same ground the trip
    maps and the food board draw on, so a map on this page is not a second kind
    of map. There is only ever one point, so there is nothing to fit: it opens
    at street zoom on the address itself.
 
    No pin without coordinates, and the panel says which of the two reasons it
-   is — no address typed yet, or an address the geocoder could not place —
+   is - no address typed yet, or an address the geocoder could not place -
    because those need different things done about them. */
 function OrderMap({ o }) {
   const host = oUseRef(null);
@@ -283,90 +263,300 @@ function OrderMap({ o }) {
 
   return (
     <div className="panel">
-      <div className="panel-head"><h2 className="panel-title">delivering to</h2></div>
+      <div className="panel-head"><h2 className="panel-title">Delivering to</h2></div>
       <div className="panel-body">
         {lat != null && lng != null
           ? <div className="ord-map" ref={host} />
           : <div className="panel-pad ord-map-null">
               {(o.delivery_address || "").trim()
-                ? <>couldn't place <b>{o.delivery_address}</b> on the map — the address may need a city and zip on it.</>
-                : "no delivery address on this order yet. add one in the parcel card and the pin follows."}
+                ? "Address not placed"
+                : "No delivery address"}
             </div>}
       </div>
-      {(o.delivery_address || "").trim()
-        ? <div className="panel-pad ord-map-addr">{o.delivery_address}</div> : null}
     </div>
   );
 }
 
 
-/* ── RIGHT — the supplementary read ────────────────────────────────────────
-   Not a fifth card: the things you glance at rather than edit. Where it is on
-   its journey, the dates that hang off that, and the map of where it lands. */
-function OrderSide({ o, onPatch }) {
+
+/* ── dates: ETA, delivered, the return line, mark delivered ────────────── */
+function OrderDates({ m, onPatch }) {
+  const o = m.o;
   const patch = (field) => (nv) => onPatch(o.id, { [field]: nv });
-  const exited = o.ship_status === "returned" || o.ship_status === "cancelled";
-  const reached = exited ? ORDER_TRACK.length - 1 : ORDER_TRACK.indexOf(o.ship_status);
   const ret = returnLine(o);
-
   return (
-    <aside className="pe-context ord-side">
-      <div className="panel">
-        <div className="panel-head"><h2 className="panel-title">journey</h2></div>
-        <div className="panel-body panel-pad">
-          <ol className="ord-prog">
-            {ORDER_TRACK.map((s, i) => (
-              <li key={s} className={"ord-prog-step" + (i <= reached ? " is-done" : "")
-                + (i === reached && !exited ? " is-now" : "")}>
-                <span className="ord-prog-dot" aria-hidden="true" />
-                <span className="ord-prog-l">{s}</span>
-              </li>
-            ))}
-          </ol>
-          {exited ? <div className="ord-prog-exit">{o.ship_status}</div> : null}
+    <section className="panel">
+      <div className="panel-head"><h2 className="panel-title">Dates</h2></div>
+      <div className="panel-body panel-pad ord-fields">
+        <div className="ord-field">
+          <span className="ord-field-k">Ordered</span>
+          <Editable value={o.ordered_on} placeholder="Not set" onSave={patch("ordered_on")} />
         </div>
-      </div>
-
-      <div className="panel">
-        <div className="panel-head"><h2 className="panel-title">dates</h2></div>
-        <div className="panel-body panel-pad ord-fields">
-          <div className="ord-field">
-            <span className="ord-field-k">ordered</span>
-            <Editable value={o.ordered_on} placeholder="—" onSave={patch("ordered_on")} />
-          </div>
-          <div className="ord-field">
-            <span className="ord-field-k">eta</span>
-            <Editable value={o.eta} placeholder="—" onSave={patch("eta")} />
-          </div>
-          <div className="ord-field">
-            <span className="ord-field-k">delivered</span>
-            <Editable value={o.delivered_on} placeholder="—" onSave={patch("delivered_on")} />
-          </div>
-          <div className={`ord-return tone-${ret.tone}`}>{ret.text}</div>
-          {OPEN_STATUSES.includes(o.ship_status) ? (
-            <button type="button" className="sidebar-btn" onClick={() => onPatch(o.id, { ship_status: "delivered" })}>
-              mark delivered
-            </button>
-          ) : null}
+        <div className={`ord-field${m.late ? " is-late" : ""}`}>
+          <span className="ord-field-k">ETA</span>
+          <Editable value={o.eta} placeholder="Not set" displayFn={v => (v ? (m.range || v) : "Not set")} onSave={patch("eta")} />
         </div>
+        <div className="ord-field">
+          <span className="ord-field-k">Delivered</span>
+          <Editable value={o.delivered_on} placeholder="Not set" onSave={patch("delivered_on")} />
+        </div>
+        {ret.tone !== "none" ? <div className={`ord-return tone-${ret.tone}`}>{ret.text}</div> : null}
+        {m.open ? (
+          <button type="button" className="hub-btn ord-mark-btn" onClick={() => onPatch(o.id, { ship_status: "delivered" })}>
+            Mark delivered
+          </button>
+        ) : null}
       </div>
-
-      <OrderMap o={o} />
-    </aside>
+    </section>
   );
 }
 
+/* ── the charge the book matched, and the control that fixes it ────────── */
+const centsLabel = (c) => fmtMoney(Math.abs(c) / 100);
+function chargeLine(o) {
+  const ch = o.charge || { status: "unavailable" };
+  switch (ch.status) {
+    case "auto": case "pinned":
+      return { mark: "ok", short: `${ch.account}${ch.pending ? " (pending)" : ""}`, quiet: false };
+    case "possible": return { mark: "warn", short: `${ch.candidates} possible charge${ch.candidates === 1 ? "" : "s"}`, quiet: true };
+    case "pinned-missing": return { mark: "bad", short: "Pinned charge missing", quiet: true };
+    case "none": return { mark: o.charge_uid === "" ? "off" : "bad", short: o.charge_uid === "" ? "Marked no charge" : "No charge found", quiet: true };
+    case "nothing-to-match": return { mark: "off", short: "Nothing to match", quiet: true };
+    default: return { mark: "off", short: "Book unavailable", quiet: true };
+  }
+}
+const MARK_SVG = {
+  ok: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8.5 7 11l5-6" /></svg>,
+  warn: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4v5M8 11.5v.5" /></svg>,
+  bad: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5l6 6M11 5l-6 6" /></svg>,
+  off: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 8h6" /></svg>,
+};
+
+function ChargeCard({ o, onPatch }) {
+  const ch = o.charge || { status: "unavailable" };
+  const [picking, setPicking] = oUseState(false);
+  const [choices, setChoices] = oUseState(null);
+  const [cerr, setCerr] = oUseState(null);
+  const line = chargeLine(o);
+  const hasCharge = ch.status === "auto" || ch.status === "pinned";
+  const togglePick = async () => {
+    if (picking) { setPicking(false); return; }
+    setPicking(true); setChoices(null); setCerr(null);
+    try { setChoices(await papi("GET", `/api/orders/${o.id}/charges`)); }
+    catch (e) { console.error("[orders] charge list failed", e); setCerr("Couldn't list charges from the book."); }
+  };
+  const choose = async (uid) => {
+    try { await onPatch(o.id, { charge_uid: uid }); setPicking(false); }
+    catch (e) { setCerr(/: 409 /.test(e.message) ? "Another order holds that charge" : "Not saved"); }
+  };
+  const kv = (k, v) => (v ? <div className="ord-field"><span className="ord-field-k">{k}</span><span className="ord-field-v">{v}</span></div> : null);
+  const r = ch.refund;
+  return (
+    <section className="panel ord-charge">
+      <div className="panel-head"><h2 className="panel-title">Money</h2></div>
+      <div className="panel-body panel-pad">
+        {hasCharge ? (
+          <div className="ord-fields">
+            {kv("Account", ch.account)}
+            {kv(ch.pending ? "Pending since" : "Charged", dayLabel(ch.date))}
+            {o.total != null && Math.abs(Math.abs(ch.amount_cents) / 100 - Number(o.total)) < 0.005 ? null : kv("Amount", centsLabel(ch.amount_cents))}
+            {kv("Statement", ch.payee)}
+            {r ? <div className="ord-refund ord-field is-wide">Refunded {centsLabel(r.amount_cents)} on {dayLabel(r.date)}</div> : null}
+            {ch.status === "pinned" ? <div className="ord-charge-note ord-field is-wide">Pinned by you</div> : null}
+          </div>
+        ) : (
+          <div className={`ord-charge-state is-${line.mark}`}>
+            <span className={`ord-mark is-${line.mark}`}>{MARK_SVG[line.mark]}</span>
+            <span>{ch.status !== "nothing-to-match" ? line.short
+              : String(o.currency || "USD").toUpperCase() !== "USD" ? "Only USD orders match"
+              : o.total == null ? "Needs a total" : "Needs an order date"}</span>
+          </div>
+        )}
+        {ch.status !== "unavailable" ? (
+          <div className="ord-charge-actions">
+            <button type="button" className="hub-btn" aria-expanded={picking} onClick={togglePick}>{picking ? "Close" : "Change"}</button>
+          </div>
+        ) : null}
+        {picking ? (
+          <div className="ord-pick">
+            {cerr ? <div className="ord-charge-note">{cerr}</div> : null}
+            {!cerr && !choices ? <div className="ord-charge-note">Loading charges…</div> : null}
+            {choices && !choices.length ? <div className="ord-charge-note">No outflows in this order's window.</div> : null}
+            {choices?.length ? (
+              <ul className="ord-pick-list">
+                {choices.map(c => (
+                  <li key={c.uid}>
+                    <button type="button" className={`ord-pick-row${c.uid === ch.uid ? " is-current" : ""}`} onClick={() => choose(c.uid)}>
+                      <span className="ord-pick-when">{dayLabel(c.date)}{c.pending ? " (pending)" : ""}</span>
+                      <span className="ord-pick-who">{c.account}{c.payee ? `, ${c.payee}` : ""}</span>
+                      <b className="hub-num">{centsLabel(c.amount_cents)}</b>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="ord-charge-actions">
+              <button type="button" className="hub-btn" onClick={() => choose("")}>No charge</button>
+              {o.charge_uid != null ? <button type="button" className="hub-btn" onClick={() => choose(null)}>Use automatic</button> : null}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/* ── an opened order: dates, money and map, then the editable cards ────── */
+function OrderOpen({ m, onPatch, setModal, onDelete }) {
+  return (
+    <div className="ord-open">
+      <OrderDates m={m} onPatch={onPatch} />
+      <ChargeCard o={m.o} onPatch={onPatch} />
+      {(m.o.delivery_address || "").trim() || m.o.delivery_lat != null ? <OrderMap o={m.o} /> : null}
+      <OrderCards o={m.o} onPatch={onPatch} setModal={setModal} onDelete={onDelete} />
+    </div>
+  );
+}
+
+const toggleKey = (fn) => (e) => {
+  if (e.target !== e.currentTarget) return;
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); }
+};
+
+/* one trouble strip. Looks right drops the one flag line from the notes, which clears the strip and its bell row */
+function AlarmStrip({ t, o, onPatch }) {
+  const looksRight = (e) => {
+    e.stopPropagation();
+    const lines = String(o.notes || "").split("\n");
+    const i = lines.findIndex(l => l.trim() === UNMATCHED_LINE);
+    if (i >= 0) lines.splice(i, 1);
+    onPatch(o.id, { notes: lines.join("\n") });
+  };
+  return (
+    <div className="ord-alarm" role="status">
+      <div className="ord-alarm-text">
+        <b>{ALARM_LEAD[t.kind.split(":")[0]] || t.title}</b>
+        <span>{t.body}</span>
+      </div>
+      {t.kind === "unmatched"
+        ? <button type="button" className="hub-btn" onClick={looksRight} onKeyDown={(e) => e.stopPropagation()}>Looks right</button>
+        : null}
+    </div>
+  );
+}
+
+/* ── an open order: a card on the parcel track ─────────────────────────── */
+function OpenCard({ m, today, isOpen, onToggle, openProps }) {
+  const o = m.o;
+  const url = window.trackingUrl ? window.trackingUrl(o.carrier, o.tracking_number) : null;
+  const label = window.trackingLabel ? window.trackingLabel(o.carrier, o.tracking_number) : "Track ↗";
+  const OrderTrack = window.HubCharts.OrderTrack;
+  let big = "", sub;
+  if (!m.ordered) sub = "No order date on file";
+  else if (m.late) { big = m.late; sub = `${m.late === 1 ? "day" : "days"} late, was due ${m.range}`; }
+  else {
+    big = daysBetween(m.ordered, today);
+    sub = `${big === 1 ? "day" : "days"} since ordered${m.etaA ? `, due ${m.range}` : ", no arrival date yet"}`;
+  }
+  return (
+    <div className={`hub-detail-card ord-card${m.hot ? " is-late" : ""}${isOpen ? " is-open" : ""}`} data-id={o.id}>
+      <div className="ord-card-main" role="button" tabIndex={0} aria-expanded={isOpen}
+        onClick={onToggle} onKeyDown={toggleKey(onToggle)}>
+        <div className="ord-top">
+          <span className="ord-item" title={o.item}>{o.item}</span>
+          <span className="ord-seller" title={o.vendor}>{o.vendor}</span>
+          <b className={`ord-paid hub-num${o.total == null ? " is-nopaid" : ""}`}>{o.total == null ? "No total" : fmtMoney(o.total, o.currency)}</b>
+          {url ? <a className="ord-track" href={url} target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()}>{label}</a> : null}
+        </div>
+        <div className={`ord-head${m.hot ? " is-late" : ""}${m.ordered ? "" : " is-quiet"}`}>
+          {big !== "" ? <b className="ord-big hub-num">{big}</b> : null}
+          <span>{sub}</span>
+        </div>
+        <OrderTrack ordered={m.ordered} etaA={m.etaA} etaB={m.etaB} today={today} late={!!m.late} motion="first-paint" />
+        <ol className="ord-steps" aria-label="Order steps">
+          {STEP_LABELS.map((t, j) => {
+            const s = j < m.step ? "done" : j === m.step ? "next" : "todo";
+            return <li key={t} className={`ord-step is-${s}${m.hot && s === "next" ? " is-late" : ""}`}><i aria-hidden="true" />{t}</li>;
+          })}
+        </ol>
+        {m.alarms.map(t => <AlarmStrip key={t.kind} t={t} o={o} onPatch={openProps.onPatch} />)}
+        {o.carrier_status ? (
+          <div className="ord-carrier">
+            {(o.carrier === "ups" ? "UPS" : o.carrier || "Carrier") + ": " + o.carrier_status
+              + (isoOk(o.carrier_checked) ? `, read ${dayLabel(o.carrier_checked)}` : "")}
+          </div>
+        ) : null}
+        {m.noWord ? (
+          <div className="ord-ask">
+            <span>No delivery email {m.etaB ? `since due ${dayLabel(m.etaB)}` : `in ${nDays(daysBetween(o.ordered_on || o.created, today))}`}</span>
+            {/* the arrival day is unknown this late, so he picks it (the store's due date to start); the server would stamp today */}
+            <span className="ord-ask-go" onClick={(e) => e.stopPropagation()}>
+              <input type="date" className="hub-input" max={today} defaultValue={m.etaB && m.etaB < today ? m.etaB : today}
+                aria-label="Arrived on" id={`arr-${o.id}`} />
+              <button type="button" className="hub-btn" onClick={() => openProps.onPatch(o.id,
+                { ship_status: "delivered", delivered_on: document.getElementById(`arr-${o.id}`).value || today })}>It arrived</button>
+            </span>
+          </div>
+        ) : null}
+      </div>
+      {isOpen ? <OrderOpen m={m} {...openProps} /> : null}
+    </div>
+  );
+}
+
+/* ── a finished order: a table row that expands in place ───────────────── */
+function FinishedRow({ m, isOpen, onToggle, openProps }) {
+  const o = m.o;
+  const done = m.step === 4;
+  const took = done && m.ordered && isoOk(o.delivered_on) ? daysBetween(m.ordered, o.delivered_on) : null;
+  const arrived = done ? (isoOk(o.delivered_on) ? dayLabel(o.delivered_on) + (took != null ? ` · ${took}d` : "") : "Delivered")
+    : o.ship_status === "returned" ? "Returned" : "Cancelled";
+  const ret = returnLine(o);
+  const retText = o.returned_on ? `Returned ${dayLabel(o.returned_on)}` : !o.return_by_effective ? "No return window"
+    : o.return_days_left == null ? `Return by ${dayOrRaw(o.return_by_effective)}`
+    : o.return_days_left < 0 ? `Closed ${dayOrRaw(o.return_by_effective)}`
+    : o.return_days_left === 0 ? "Last day" : `${nDays(o.return_days_left)} left`;
+  const rd = o.return_days || (o.return_by_effective && isoOk(o.delivered_on) ? daysBetween(o.delivered_on, o.return_by_effective) : 0);
+  const open = isOpenReturn(o);
+  const pct = open && rd ? Math.max(4, Math.min(100, Math.round(o.return_days_left / rd * 100))) : 0;
+  const cl = chargeLine(o);
+  return (
+    <div className={`ord-rowwrap${isOpen ? " is-open" : ""}`} data-id={o.id}>
+      <div className="hub-rank-row ord-row" role="button" tabIndex={0} aria-expanded={isOpen}
+        onClick={onToggle} onKeyDown={toggleKey(onToggle)}>
+        <span className={`ord-icon is-${done ? "done" : "off"}`}>{MARK_SVG[done ? "ok" : "bad"]}</span>
+        <span className="ord-nw c-item" title={o.item}>{o.item}</span>
+        <span className="ord-nw c-sel" title={o.vendor}>{o.vendor}</span>
+        <span className={`ord-nw c-when${done ? "" : " is-quiet"}`}>{arrived}</span>
+        <span className="ord-ret">
+          {open || ret.tone === "closed" ? <HubCharts.BarTrack value={pct} max={100} className="ord-meter" decorative /> : null}
+          <span className={`ord-nw c-ret${open ? (o.return_days_left <= 7 ? " is-soon" : "") : " is-quiet"}`}>{retText}</span>
+        </span>
+        <b className={`ord-nw c-paid hub-num${o.total == null ? " is-nopaid" : ""}`}>{o.total == null ? "No total" : fmtMoney(o.total, o.currency)}</b>
+        <span className="ord-ch">
+          <span className={`ord-mark is-${cl.mark}`}>{MARK_SVG[cl.mark]}</span>
+          <span className={`ord-nw c-ch${cl.quiet ? " is-quiet" : ""}`} title={cl.short}>{cl.short}</span>
+        </span>
+      </div>
+      {m.alarms.map(t => <AlarmStrip key={t.kind} t={t} o={o} onPatch={openProps.onPatch} />)}
+      {isOpen ? <OrderOpen m={m} {...openProps} /> : null}
+    </div>
+  );
+}
+
+// card open/close: one 560ms move on a soft ease-in-out with no overshoot (a size that moves neighbours
+// must settle without passing its end), the same curve both ways
+// 640ms (was 560): the card and the Nike card travel ~700px, and the shorter run peaked at ~85px per frame
+const ORD_MOVE = 640, ORD_EASE = "cubic-bezier(.4, 0, .2, 1)";
+
 function OrdersTab({ setModal, reloadKey }) {
-  const [orders, setOrders] = oUseState([]);
-  const [selectedId, setSelectedId] = oUseState(null);
-  const [collapsed, setCollapsed] = oUseState(false);
+  const { orders, filter } = useOrdersStore();
+  const [openId, setOpenId] = oUseState(null);
   const [err, setErr] = oUseState(null);
-  const [scanning, setScanning] = oUseState(false);
-  const lfRef = oUseRef(null);
-  const { rows: shown } = useListFilter(lfRef, ORDERS_LF_CFG, orders);
+  const today = todayIso();
 
   const load = oUseCallback(async () => {
-    try { setOrders(await papi("GET", "/api/orders")); setErr(null); }
+    try { OrdersStore.set({ orders: await papi("GET", "/api/orders") }); setErr(null); }
     catch (e) { console.error("[orders] load failed", e); setErr(String(e)); }
   }, []);
   oUseEffect(() => { load(); }, [load, reloadKey]);
@@ -380,11 +570,11 @@ function OrdersTab({ setModal, reloadKey }) {
     type: "confirm", title: `Delete "${o.item}"?`,
     body: "This removes the order and its email links. The decision it came from is untouched.",
     confirmLabel: "Delete order",
-    onConfirm: async () => { await papi("DELETE", `/api/orders/${o.id}`); setSelectedId(null); await load(); },
+    onConfirm: async () => { await papi("DELETE", `/api/orders/${o.id}`); setOpenId(null); await load(); },
   });
 
   const scan = async () => {
-    setScanning(true);
+    OrdersStore.set({ scanning: true });
     try {
       const r = await papi("POST", "/api/orders/scan", { days: 45 });
       await load();
@@ -392,68 +582,194 @@ function OrdersTab({ setModal, reloadKey }) {
       const blank = (r.created || []).filter(c => c.needs_tracking).length;
       window.__pToast?.("ok",
         made || fixed
-          ? `${made} new · ${fixed} updated${blank ? ` · ${blank} still need a tracking number` : ""}`
-          : `nothing new in ${r.scanned} emails`);
+          ? `${made} new, ${fixed} updated${blank ? `, ${blank} still need a tracking number` : ""}`
+          : `Nothing new in ${r.scanned} emails`);
     } catch (e) {
       console.error("[orders] scan failed", e);
       window.__pToast?.("err", "Couldn't read your order email.");
-    } finally { setScanning(false); }
+    } finally { OrdersStore.set({ scanning: false }); }
   };
+  oUseEffect(() => { OrdersStore.actions.scan = scan; });
 
-  // The middle is never empty while the rail has something in it: filtering
-  // down to a list that excludes your selection has to move the selection,
-  // or the page reads as broken.
-  oUseEffect(() => {
-    if (!shown.length) { if (selectedId !== null) setSelectedId(null); return; }
-    if (!shown.some(o => o.id === selectedId)) setSelectedId(shown[0].id);
-  }, [shown, selectedId]);
+  const models = orders.map(o => orderModel(o, today));
+  const pass = FILTERS.find(f => f.key === filter).match;
+  const shown = models.filter(m => pass(m.o));
+  // the opened card goes first: it spans the lane, so left in place it dropped below its row-mates (mark 100649 #1)
+  const cards = shown.filter(m => m.open)
+    .sort((a, b) => (b.id === openId) - (a.id === openId) || (b.ordered || "").localeCompare(a.ordered || ""));
+  const finished = shown.filter(m => !m.open)
+    .sort((a, b) => (b.o.delivered_on || b.o.ordered_on || b.o.created || "").localeCompare(a.o.delivered_on || a.o.ordered_on || a.o.created || ""));
+  const inTransit = models.filter(m => m.open).length;
+  const closing = orders.filter(closesSoon).length;
 
-  const selected = shown.find(o => o.id === selectedId) || null;
+  const openProps = { onPatch: patch, setModal, onDelete: remove };
+
+  /* Open and close mirror each other (wiki/patterns/apple-liquid-glass-pattern.md "Motion") and run
+     as one move (mark 100649 #1 send-backs: "not sectioned", then "ballooning not sliding"). Animating
+     width and height re-wrapped the details every frame, so the text slid along with the left edge.
+     Now the big card is laid out once at its final size and unfolds: it travels from the small
+     card's corner while a clip opens it right and down, nothing scaled, so the title never changes
+     size (a uniform scale grew it from half size: "the title size change still throws me"). Its
+     insides swap with the small card in one cross-fade from the first frame: no hold, so the box is
+     never empty ("the insides just flash appear"). Close plays it backwards. */
+  const lanesRef = oUseRef(null);
+  const flipFrom = oUseRef(null);
+  const live = oUseRef([]);
+  const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const realCards = (host) => [...host.children].filter(el => !el.classList.contains("ord-ghost"));
+  const toggle = (id) => () => {
+    const host = lanesRef.current;
+    live.current.forEach(a => { a.cancel(); });  // a click mid-move starts from the settled layout
+    live.current = [];
+    if (host) {
+      host.querySelectorAll(":scope > .ord-ghost").forEach(g => { g.remove(); });
+      host.classList.remove("is-morphing");
+      realCards(host).forEach(el => { el.classList.remove("is-sizing"); el.style.zIndex = el.style.transformOrigin = ""; });
+    }
+    const motion = host && !still();
+    // the cards about to change size are copied now: after the render only the new layout exists
+    flipFrom.current = motion ? new Map(realCards(host).map(el => [el.dataset.id, {
+      rect: el.getBoundingClientRect(),
+      copy: el.dataset.id === String(id) || el.classList.contains("is-open") ? el.cloneNode(true) : null }])
+      .concat([["lanes", { rect: host.getBoundingClientRect() }]])) : null;
+    setOpenId(cur => (cur === id ? null : id));
+  };
+  oUseLayoutEffect(() => {
+    const from = flipFrom.current, host = lanesRef.current;
+    flipFrom.current = null;
+    if (!from || !host) return;
+    const opened = host.querySelector(":scope > .ord-card.is-open:not(.ord-ghost)");
+    const pane = host.closest(".pe-focus-body");
+    if (opened && pane) {  // it moved to the top of the lane: bring that into view before measuring
+      const over = pane.getBoundingClientRect().top - opened.getBoundingClientRect().top + 12;
+      if (over > 0) pane.scrollTop -= over;
+    }
+    const cardsNow = realCards(host);
+    const to = new Map(cardsNow.map(el => [el, el.getBoundingClientRect()]));
+    const opt = { duration: ORD_MOVE, easing: ORD_EASE };
+    const hostBox = host.getBoundingClientRect();
+    const anims = [];
+    const run = (el, frames, o = opt) => { const a = el.animate(frames, o); anims.push(a); return a; };
+    host.classList.add("is-morphing");
+    // Chrome does not resize the grid's rows to an animated card, so the lanes box gets the same curve
+    // itself, or the Finished table below snaps at the end instead of travelling with it
+    run(host, [{ height: `${from.get("lanes").rect.height}px` }, { height: `${hostBox.height}px` }]);
+    const ghosts = [];
+    const ghost = (copy, r, z) => {  // a copy of a card's old look, pinned where it sat
+      copy.classList.add("ord-ghost");
+      copy.removeAttribute("data-id");
+      copy.setAttribute("aria-hidden", "true");
+      // opacity 0 at rest: between the last frame and the clean-up it must not flash back in
+      Object.assign(copy.style, { position: "absolute", margin: "0", pointerEvents: "none", zIndex: z, opacity: "0",
+        top: `${r.top - hostBox.top - host.clientTop}px`, left: `${r.left - hostBox.left - host.clientLeft}px`,
+        width: `${r.width}px`, height: `${r.height}px`, boxSizing: "border-box" });
+      host.appendChild(copy);
+      ghosts.push(copy);
+      return copy;
+    };
+    const sized = cardsNow.filter(el => { const a = from.get(el.dataset.id)?.rect, b = to.get(el);
+      return a && from.get(el.dataset.id).copy && (Math.abs(a.width - b.width) > 1 || Math.abs(a.height - b.height) > 1); });
+    sized.forEach(el => {
+      const was = from.get(el.dataset.id), a = was.rect, b = to.get(el);
+      const opening = b.width * b.height > a.width * a.height;
+      // big = the open layout, small = the closed card; whichever is not on the page now is a copy
+      const [L, S] = opening ? [b, a] : [a, b];
+      const big = opening ? el : ghost(was.copy, a, 1);
+      const small = opening ? ghost(was.copy, a, 2) : el;
+      el.classList.add("is-sizing");
+      // the changing card rides above the neighbours sliding past it, both ways (on open the Nike card
+      // used to cross over the growing card's left half)
+      el.style.zIndex = opening ? "1" : "2";
+      const R = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+      const dx = S.left - L.left, dy = S.top - L.top;
+      // frames run small -> big; close plays the same list backwards so the two mirror exactly
+      const way = (f) => (opening ? f : f.slice().reverse().map(x => ({ ...x, offset: 1 - x.offset })));
+      // nothing scales: the big card travels with the small card's corner and its clip opens right and down,
+      // so the title is the same size and in the same place on every frame (send-back "the title size change
+      // still throws me"; a uniform scale grew it from half size)
+      run(big, way([
+        // opacity 1 in the frames: on close the big card is a copy that rests at opacity 0
+        { offset: 0, opacity: 1, transform: `translate(${dx}px, ${dy}px)`,
+          clipPath: `inset(0 ${Math.max(0, L.width - S.width)}px ${Math.max(0, L.height - S.height)}px 0 round ${R}px)` },
+        { offset: 1, opacity: 1, transform: "none", clipPath: `inset(0 0 0 0 round ${R}px)` }]));
+      // the two heads print the title and the day count on the same pixels, so they cross-fade unseen; the parts
+      // that differ in width (date bar, steps) blur as they swap, and the details blur in under the opening clip.
+      // The new insides are solid by 0.22 while the old card leaves by 0.3, so the translucent glass never reads faint.
+      const blurIn = [{ offset: 0, filter: "blur(6px)" }, { offset: 0.3, filter: "none" }, { offset: 1, filter: "none" }];
+      [...big.children].filter(c => !c.classList.contains("ord-ghost")).forEach(c => {
+        const head = c.classList.contains("ord-card-main");
+        run(c, way([{ offset: 0, opacity: 0, ...(head ? {} : { filter: "blur(8px)" }) }, { offset: 0.22, opacity: 1 },
+          { offset: 0.3, ...(head ? {} : { filter: "none" }) }, { offset: 1, opacity: 1, ...(head ? {} : { filter: "none" }) }]));
+        if (head) c.querySelectorAll(".hub-ot-tl, .ord-steps").forEach(p => { run(p, way(blurIn)); });
+      });
+      run(small, way([
+        { offset: 0, transform: "none", opacity: 1 },
+        { offset: 0.3, opacity: 0 },
+        { offset: 1, transform: `translate(${-dx}px, ${-dy}px)`, opacity: 0 }]));
+      small.querySelectorAll(".hub-ot-tl, .ord-steps").forEach(p => { run(p, way([{ offset: 0, filter: "none" },
+        { offset: 0.3, filter: "blur(6px)" }, { offset: 1, filter: "blur(6px)" }])); });
+    });
+    // neighbours slide to their new places on the same curve, under the growing card
+    cardsNow.filter(el => !sized.includes(el)).forEach(el => {
+      const a = from.get(el.dataset.id)?.rect, b = to.get(el);
+      if (!a || (Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1)) return;
+      run(el, [{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: "none" }]);
+    });
+    live.current = anims;
+    const done = () => {
+      ghosts.forEach(g => { g.remove(); });
+      if (live.current !== anims) return;  // a newer click owns the classes now
+      host.classList.remove("is-morphing");
+      sized.forEach(el => { el.classList.remove("is-sizing"); el.style.zIndex = el.style.transformOrigin = ""; });
+    };
+    Promise.allSettled(anims.map(a => a.finished)).then(done);
+  }, [openId]);
 
   return (
-    <>
-      <OrdersRail
-        orders={orders} shown={shown} lfRef={lfRef} selectedId={selectedId} onSelect={setSelectedId}
-        collapsed={collapsed} onToggleCollapse={() => setCollapsed(c => !c)}
-        onNew={() => setModal({ type: "new-order", onDone: load })}
-        onScan={scan} scanning={scanning}
-      />
-      <main className="pe-arena">
-        <div className="pe-focus-head">
-          <div className="pe-focus-top">
-            <h2 className="pe-focus-title">
-              {selected
-                ? <Editable value={selected.item} onSave={(nv) => patch(selected.id, { item: nv })} />
-                : "orders"}
-            </h2>
-          </div>
-          {selected ? (
-            <div className="pe-facts">
-              <div className="pfact"><span className="pfact-n">{fmtMoney(selected.total, selected.currency)}</span><span className="pfact-l">paid</span></div>
-              <div className="pfact"><span className="pfact-n">{selected.ship_status}</span><span className="pfact-l">status</span></div>
-              {selected.vendor ? <div className="pfact"><span className="pfact-n">{selected.vendor}</span><span className="pfact-l">vendor</span></div> : null}
+    <main className="pe-arena">
+      <div className="pe-focus-head">
+        <div className="pe-focus-top"><h2 className="pe-focus-title">Orders</h2></div>
+        <div className="pe-facts">
+          {inTransit ? <div className="pfact"><span className="pfact-n">{inTransit}</span><span className="pfact-l">in transit</span></div> : null}
+          {closing ? <div className="pfact"><span className="pfact-n">{closing}</span><span className="pfact-l">returns closing ≤7d</span></div> : null}
+        </div>
+      </div>
+      <div className="pe-split hub-t3p-split" data-split="orders">
+        {/* data-sb-out: the liquid scroll bar sits in the gap past the cards, not over their right column (mark 095430 #1) */}
+        <div className="pe-focus-body hub-t3p-list-col hub-t3p-list" data-sb-out="">
+          {err ? <div className="empty-hint">Couldn't load your orders. <button type="button" className="hub-btn" onClick={load}>Retry</button></div> : null}
+          {!err && !shown.length ? (
+            <div className="research-null">
+              <div className="research-null-what">{orders.length ? "Nothing in this filter" : "No orders yet"}</div>
+              <div className="research-null-how">New order or scan email</div>
             </div>
           ) : null}
-        </div>
-
-        <div className="pe-split" data-split="orders">
-          <div className="pe-focus-body">
-            {err ? <div className="empty-hint">Couldn't load your orders. <button type="button" className="icon-btn" onClick={load}>Retry</button></div> : null}
-            {!err && !selected ? (
-              <div className="research-null">
-                <div className="research-null-what">{orders.length ? "nothing in this filter" : "no orders yet"}</div>
-                <div className="research-null-how">
-                  add one by hand, or <b>scan email</b> to pull order and shipping confirmations out of Gmail.
-                </div>
+          {cards.length ? (
+            <>
+              <p className="ord-cap">On the way <b className="hub-num">{cards.length}</b></p>
+              <div className="ord-lanes" ref={lanesRef} data-own-motion="">
+                {cards.map(m => <OpenCard key={m.id} m={m} today={today} isOpen={openId === m.id}
+                  onToggle={toggle(m.id)} openProps={openProps} />)}
               </div>
-            ) : null}
-            {selected ? <OrderCards o={selected} onPatch={patch} setModal={setModal} onDelete={remove} /> : null}
-          </div>
-          {selected ? <OrderSide o={selected} onPatch={patch} /> : null}
+            </>
+          ) : null}
+          {finished.length ? (
+            <>
+              <p className="ord-cap">Finished <b className="hub-num">{finished.length}</b></p>
+              <div className="hub-rank ord-table">
+                <div className="hub-rank-head">
+                  <span /><span>Item</span><span>Seller</span><span>Arrived</span><span>Return window</span>
+                  <span className="hub-num">Paid</span><span>Charge</span>
+                </div>
+                {finished.map(m => <FinishedRow key={m.id} m={m} isOpen={openId === m.id} onToggle={toggle(m.id)} openProps={openProps} />)}
+              </div>
+            </>
+          ) : null}
         </div>
-      </main>
-    </>
+      </div>
+    </main>
   );
 }
 
-Object.assign(window, { OrdersTab, ORDER_STATUSES, ORDER_TRACK, returnLine });
+Object.assign(U, { ORDER_STATUSES, returnLine, OrdersRail, OrdersTab });
+})();

@@ -15,6 +15,10 @@
   "DELETE /batch/api/batch/storage/<kind>/<int:node_id>": {
     "class": "local-write"
   },
+  "DELETE /calendar/api/events/<event_id>": {
+    "class": "integration",
+    "why": "live google calendar, no local copy"
+  },
   "DELETE /checklists/api/checklists/<int:cid>": {
     "class": "local-write"
   },
@@ -166,6 +170,9 @@
   "DELETE /trips/api/trips/<int:trip_id>/transportation/<int:tid>": {
     "class": "local-write"
   },
+  "DELETE /trips/research/api/routes/<int:route_id>": {
+    "class": "local-write"
+  },
   "GET /": {
     "class": "read"
   },
@@ -220,6 +227,9 @@
   },
   "GET /api/home": {
     "calls_out": true,
+    "class": "read"
+  },
+  "GET /api/pins": {
     "class": "read"
   },
   "GET /api/scheduler/status": {
@@ -351,6 +361,33 @@
     "class": "read",
     "path-pinned": true
   },
+  "GET /calendar/": {
+    "class": "read"
+  },
+  "GET /calendar/api/events": {
+    "class": "integration",
+    "why": "live google calendar, no local copy"
+  },
+  "GET /calendar/api/events/<event_id>": {
+    "class": "integration",
+    "why": "live google calendar, no local copy"
+  },
+  "GET /calendar/api/meta": {
+    "class": "integration",
+    "why": "live google calendar, no local copy"
+  },
+  "GET /calendar/api/places": {
+    "class": "integration",
+    "why": "google places lookup"
+  },
+  "GET /calendar/api/places/<place_id>": {
+    "class": "integration",
+    "why": "google places lookup"
+  },
+  "GET /calendar/static/<path:filename>": {
+    "class": "read",
+    "path-pinned": true
+  },
   "GET /capabilities/": {
     "class": "read"
   },
@@ -374,6 +411,34 @@
     "class": "read"
   },
   "GET /checklists/static/<path:filename>": {
+    "class": "read",
+    "path-pinned": true
+  },
+  "GET /chess/": {
+    "class": "read"
+  },
+  "GET /chess/api/chesscom/<user>/<year>/<month>": {
+    "class": "integration",
+    "why": "chess.com archive fetch"
+  },
+  "GET /chess/api/game/<uuid>": {
+    "class": "read"
+  },
+  "GET /chess/api/model": {
+    "class": "read"
+  },
+  "GET /chess/api/summary": {
+    "class": "read"
+  },
+  "GET /chess/board/": {
+    "class": "read",
+    "path-pinned": true
+  },
+  "GET /chess/board/<path:path>": {
+    "class": "read",
+    "path-pinned": true
+  },
+  "GET /chess/static/<path:filename>": {
     "class": "read",
     "path-pinned": true
   },
@@ -477,6 +542,29 @@
     "class": "read",
     "path-pinned": true
   },
+  "GET /console/": {
+    "class": "read"
+  },
+  "GET /console/api/permission/<rid>": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
+  },
+  "GET /console/api/permission/open": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
+  },
+  "GET /console/api/tab/<pane>/log": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
+  },
+  "GET /console/api/tabs": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
+  },
+  "GET /console/static/<path:filename>": {
+    "class": "read",
+    "path-pinned": true
+  },
   "GET /elements/": {
     "class": "read"
   },
@@ -487,6 +575,9 @@
     "class": "read"
   },
   "GET /finances/": {
+    "class": "read"
+  },
+  "GET /finances/api/book/account-summary": {
     "class": "read"
   },
   "GET /finances/api/book/accounts": {
@@ -520,6 +611,9 @@
     "class": "read"
   },
   "GET /finances/api/owed": {
+    "class": "read"
+  },
+  "GET /finances/api/plan": {
     "class": "read"
   },
   "GET /finances/api/pricing": {
@@ -919,6 +1013,9 @@
   "GET /purchases/api/orders": {
     "class": "read"
   },
+  "GET /purchases/api/orders/<int:oid>/charges": {
+    "class": "read"
+  },
   "GET /purchases/api/projects": {
     "class": "read"
   },
@@ -1047,6 +1144,9 @@
     "calls_out": true,
     "class": "read"
   },
+  "GET /trips/api/trips/<int:trip_id>/briefing": {
+    "class": "read"
+  },
   "GET /trips/api/trips/<int:trip_id>/food": {
     "class": "read"
   },
@@ -1056,6 +1156,10 @@
   "GET /trips/api/trips/<int:trip_id>/housing/<int:hid>/nearby": {
     "class": "integration",
     "why": "overpass lookup"
+  },
+  "GET /trips/api/trips/<int:trip_id>/live": {
+    "calls_out": true,
+    "class": "read"
   },
   "GET /trips/api/trips/<int:trip_id>/preferences": {
     "class": "read"
@@ -1077,6 +1181,22 @@
     "class": "read"
   },
   "GET /trips/preview/off": {
+    "class": "read"
+  },
+  "GET /trips/research": {
+    "class": "read"
+  },
+  "GET /trips/research/api/quote": {
+    "calls_out": true,
+    "class": "read"
+  },
+  "GET /trips/research/api/routes": {
+    "class": "read"
+  },
+  "GET /trips/research/api/routes/<int:route_id>": {
+    "class": "read"
+  },
+  "GET /trips/research/api/scans/<int:scan_id>": {
     "class": "read"
   },
   "GET /trips/static/<path:filename>": {
@@ -1128,6 +1248,14 @@
   "GET /workbench/": {
     "class": "read"
   },
+  "GET /workbench/api/checklist": {
+    "class": "read",
+    "path-pinned": true
+  },
+  "GET /workbench/api/checklists": {
+    "class": "read",
+    "path-pinned": true
+  },
   "GET /workbench/api/doc": {
     "class": "read",
     "path-pinned": true
@@ -1142,10 +1270,16 @@
   "GET /workbench/api/history/snapshot": {
     "class": "read"
   },
+  "GET /workbench/api/holds": {
+    "class": "read"
+  },
   "GET /workbench/api/interview": {
     "class": "read"
   },
   "GET /workbench/api/interviews": {
+    "class": "read"
+  },
+  "GET /workbench/api/live": {
     "class": "read"
   },
   "GET /workbench/api/option": {
@@ -1172,6 +1306,10 @@
   },
   "PATCH /apply/<path:rest>": {
     "class": "read"
+  },
+  "PATCH /calendar/api/events/<event_id>": {
+    "class": "integration",
+    "why": "live google calendar, no local copy"
   },
   "PATCH /checklists/api/checklists/<int:cid>": {
     "class": "local-write"
@@ -1395,6 +1533,14 @@
   "POST /batch/api/batch/storage/item/<int:item_id>/reparent": {
     "class": "local-write"
   },
+  "POST /calendar/api/events": {
+    "class": "integration",
+    "why": "live google calendar, no local copy"
+  },
+  "POST /calendar/api/events/<event_id>/move": {
+    "class": "integration",
+    "why": "live google calendar, no local copy"
+  },
   "POST /checklists/api/checklists": {
     "class": "local-write"
   },
@@ -1469,6 +1615,9 @@
   "POST /clash/api/queue/remove": {
     "class": "local-write"
   },
+  "POST /clash/api/queue/start_at": {
+    "class": "local-write"
+  },
   "POST /clash/api/refresh": {
     "class": "integration",
     "why": "Clash of Clans API fetch"
@@ -1492,6 +1641,34 @@
     "why": "drives live Claude terminals through herdr"
   },
   "POST /conductor/api/tab/<tab_id>/close": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
+  },
+  "POST /console/api/permission": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
+  },
+  "POST /console/api/permission/<rid>/answer": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
+  },
+  "POST /console/api/tab/<pane>/close": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
+  },
+  "POST /console/api/tab/<pane>/report": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
+  },
+  "POST /console/api/tab/<pane>/send": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
+  },
+  "POST /console/api/tab/<pane>/stop": {
+    "class": "integration",
+    "why": "drives live Claude terminals through herdr"
+  },
+  "POST /console/api/tabs/new": {
     "class": "integration",
     "why": "drives live Claude terminals through herdr"
   },
@@ -1556,10 +1733,25 @@
   "POST /idleslayer/api/buy": {
     "class": "local-write"
   },
+  "POST /idleslayer/api/div/buy": {
+    "class": "local-write"
+  },
+  "POST /idleslayer/api/div/reset": {
+    "class": "local-write"
+  },
+  "POST /idleslayer/api/div/undo": {
+    "class": "local-write"
+  },
+  "POST /idleslayer/api/dp": {
+    "class": "local-write"
+  },
   "POST /idleslayer/api/gate": {
     "class": "local-write"
   },
   "POST /idleslayer/api/node": {
+    "class": "local-write"
+  },
+  "POST /idleslayer/api/prestige": {
     "class": "local-write"
   },
   "POST /idleslayer/api/sp": {
@@ -1823,6 +2015,10 @@
   "POST /trips/api/crew-packing/<int:trip_id>/optional/carry": {
     "class": "local-write"
   },
+  "POST /trips/api/guest-codes": {
+    "calls_out": true,
+    "class": "local-write"
+  },
   "POST /trips/api/intakes/<int:intake_id>/approve": {
     "class": "local-write"
   },
@@ -1844,6 +2040,10 @@
   },
   "POST /trips/api/reader-ticks/<int:trip_id>/carry": {
     "class": "local-write"
+  },
+  "POST /trips/api/share-url": {
+    "class": "integration",
+    "why": "spawns tailscale funnel"
   },
   "POST /trips/api/trips": {
     "calls_out": true,
@@ -1888,6 +2088,18 @@
   "POST /trips/api/trips/<int:trip_id>/transportation": {
     "class": "local-write"
   },
+  "POST /trips/research/api/price-day": {
+    "class": "integration",
+    "why": "paid flight search"
+  },
+  "POST /trips/research/api/routes/<int:route_id>/trip": {
+    "class": "integration",
+    "why": "paid flight search"
+  },
+  "POST /trips/research/api/scans": {
+    "class": "integration",
+    "why": "paid flight search scan"
+  },
   "POST /vault-map/api/refresh": {
     "class": "local-write"
   },
@@ -1928,6 +2140,10 @@
     "class": "integration",
     "why": "wheel messages from the other machine"
   },
+  "POST /wheel/peer/changes": {
+    "class": "integration",
+    "why": "wheel messages from the other machine"
+  },
   "POST /wheel/peer/taken": {
     "class": "integration",
     "why": "wheel messages from the other machine"
@@ -1935,6 +2151,13 @@
   "POST /workbench/api/decide": {
     "class": "local-write",
     "path-pinned": true
+  },
+  "POST /workbench/api/hold": {
+    "class": "local-write",
+    "path-pinned": true
+  },
+  "POST /workbench/api/hold/undo": {
+    "class": "local-write"
   },
   "POST /workbench/api/interview/answer": {
     "class": "local-write"
@@ -1947,9 +2170,15 @@
     "class": "integration",
     "why": "anthropic naming"
   },
+  "POST /workbench/api/viewer-theme": {
+    "class": "local-write"
+  },
   "PUT /api/calendar/events/<event_id>": {
     "class": "integration",
     "why": "google calendar update"
+  },
+  "PUT /api/pins": {
+    "class": "local-write"
   },
   "PUT /apply": {
     "class": "read"

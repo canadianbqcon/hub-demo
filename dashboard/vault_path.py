@@ -20,13 +20,31 @@ from pathlib import Path
 _POINTER_FILE = Path.home() / ".config" / "vault-api" / "vault_path"
 
 
+_MEMO: dict = {}
+
+
+def _resolved(raw: str, key: tuple, err: str) -> Path:
+    # ponytail: only resolve() is memoized (keyed on what was read, plus cwd for a relative path).
+    # is_dir runs every call (~1.3 ms on /mnt/c) on purpose: caching whether the vault exists left a
+    # window where writers mkdir'd a ghost vault (Bugs runs 1 and 3). A symlink retargeted under the
+    # same text keeps the old target until restart; no machine's pointer is a symlink today.
+    root = Path(raw).expanduser()
+    if not root.is_dir():
+        raise FileNotFoundError(err)
+    key += (str(root),)  # the expanded text: '~' follows HOME
+    if not root.is_absolute():
+        key += (os.getcwd(),)
+    hit = _MEMO.get(key)
+    if hit is None:
+        _MEMO.clear()  # ponytail: one entry; a changed VAULT_PATH, pointer or cwd re-resolves once
+        hit = _MEMO[key] = root.resolve()
+    return hit
+
+
 def vault_root() -> Path:
     env = os.environ.get("VAULT_PATH")
     if env:
-        root = Path(env).expanduser()
-        if root.is_dir():
-            return root.resolve()
-        raise FileNotFoundError(f"VAULT_PATH is set but not a directory: {env}")
+        return _resolved(env, (env, str(_POINTER_FILE), None), f"VAULT_PATH is set but not a directory: {env}")
     try:
         raw = _POINTER_FILE.read_text().strip()
     except FileNotFoundError:
@@ -35,10 +53,7 @@ def vault_root() -> Path:
             f"{_POINTER_FILE} does not exist. Write the vault's absolute "
             "path into that file (one line) or export VAULT_PATH."
         ) from None
-    root = Path(raw).expanduser()
-    if not root.is_dir():
-        raise FileNotFoundError(f"{_POINTER_FILE} points at a missing directory: {raw}")
-    return root.resolve()
+    return _resolved(raw, (None, str(_POINTER_FILE), raw), f"{_POINTER_FILE} points at a missing directory: {raw}")
 
 
 def is_sandbox() -> bool:

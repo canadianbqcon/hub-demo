@@ -25,11 +25,11 @@ document.documentElement.setAttribute("data-surface", "dark");
 </script>
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
 <link rel="stylesheet" href="/static/css/base.css?v=6">
-<link rel="stylesheet" href="/static/css/components.css?v=5">
+<link rel="stylesheet" href="/static/css/components.css?v=6">
 <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
-<link rel="stylesheet" href="/static/css/themes/liquid.css?v=10">
+<link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <link rel="stylesheet" href="static/forge-base.css">
-<link rel="stylesheet" href="static/stats-history.css?v=7">
+<link rel="stylesheet" href="static/stats-history.css?v=9">
 
 <style>
   /* His own record, the third top-level surface.
@@ -46,10 +46,10 @@ document.documentElement.setAttribute("data-surface", "dark");
      where the pool table's own columns stop fitting beside a 340px feed, not
      where it stops feeling roomy. */
 
-  .wrap { max-width: 1500px; margin: 0 auto; padding: 22px 20px 90px; display: grid; gap: 22px; }
+  .wrap { max-width: 1500px; margin: 0 auto; padding: var(--s-5) var(--s-5) 90px; display: grid; gap: var(--s-5); }
 
-  .lede { display: grid; gap: 6px; max-width: 74ch; }
-  .lede-hd { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .lede { display: grid; gap: var(--s-1-5); max-width: 74ch; }
+  .lede-hd { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
   .lede-hd .ml-tab[disabled] { opacity: .6; cursor: default; }
   .lede h2 { margin: 0; font-size: var(--t-lg); font-weight: 600; letter-spacing: -0.015em; }
   .lede p { margin: 0; color: var(--dim); font-size: var(--t-sm); text-wrap: pretty; }
@@ -58,11 +58,11 @@ document.documentElement.setAttribute("data-surface", "dark");
   /* ── the standing ─────────────────────────────────────────────────────
      One card per ranked queue, plus the seasons behind them. A queue he has
      not played this season has no card rather than an empty one. */
-  .ranks { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }
+  .ranks { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: stretch; }
 
   .rank {
-    display: flex; align-items: center; gap: 14px;
-    min-width: 260px; padding: 13px 18px 13px 13px;
+    display: flex; align-items: center; gap: var(--s-3);
+    min-width: 260px; padding: var(--s-3) var(--s-4) var(--s-3) var(--s-3);
     background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
   }
   .rank img { width: 52px; height: 52px; object-fit: contain; flex: none; }
@@ -74,10 +74,10 @@ document.documentElement.setAttribute("data-surface", "dark");
 
   /* Seasons run oldest to newest left to right, so the climb reads as a shape
      rather than a list you have to reverse in your head. */
-  .seasons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .seasons { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
   .season {
-    display: inline-flex; align-items: center; gap: 7px;
-    padding: 5px 11px 5px 6px;
+    display: inline-flex; align-items: center; gap: var(--s-1-5);
+    padding: var(--s-1) var(--s-2-5) var(--s-1) var(--s-1-5);
     background: var(--raised); border: 1px solid var(--line); border-radius: 999px;
     font-size: var(--t-xs); color: var(--ink-2); white-space: nowrap;
   }
@@ -87,13 +87,13 @@ document.documentElement.setAttribute("data-surface", "dark");
   .season.now .s { color: inherit; }
 
   /* ── panels: rank graph and match history full width, then the champion pool ── */
-  .panes { display: grid; gap: 22px; }
+  .panes { display: grid; gap: var(--s-5); }
 
-  .pane { display: grid; gap: 11px; min-width: 0; }
+  .pane { display: grid; gap: var(--s-2-5); min-width: 0; }
   .pane > h3 {
     margin: 0; font-size: var(--t-sm); font-weight: 600;
     text-transform: uppercase; letter-spacing: .08em; color: var(--dim);
-    display: flex; align-items: baseline; gap: 9px;
+    display: flex; align-items: baseline; gap: var(--s-2);
   }
   .pane > h3 .sub { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--dim); opacity: .8; }
 
@@ -104,7 +104,7 @@ document.documentElement.setAttribute("data-surface", "dark");
   .scroll { overflow-x: auto; }
 
   table { width: 100%; border-collapse: collapse; font-size: var(--t-sm); }
-  th, td { padding: 9px 12px; text-align: right; white-space: nowrap; }
+  th, td { padding: var(--s-2) var(--s-3); text-align: right; white-space: nowrap; }
   th:first-child, td:first-child { text-align: left; }
   thead th {
     font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .06em;
@@ -115,7 +115,7 @@ document.documentElement.setAttribute("data-surface", "dark");
   tbody tr:hover td { background: var(--raised); }
   td.num { font: 500 var(--t-sm)/1.4 var(--mono); font-variant-numeric: tabular-nums; }
 
-  .champ { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .champ { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
   .champ img { width: 26px; height: 26px; border-radius: var(--r-sm); flex: none; }
   .champ a { color: var(--ink); text-decoration: none; font-weight: 600; }
   .champ a:hover { color: var(--accent); text-decoration: underline; }
@@ -130,13 +130,10 @@ document.documentElement.setAttribute("data-surface", "dark");
      figure is made of, so Ashe's 100% is a stub and Viego's 56% is the full
      width. A bar that redrew the percentage would say nothing the number beside
      it does not, while making one game and a hundred look equally settled. */
-  .wr { display: grid; gap: 4px; justify-items: end; }
+  .wr { display: grid; gap: var(--s-1); justify-items: end; }
   .wr b { font: 600 var(--t-sm)/1 var(--mono); font-variant-numeric: tabular-nums; }
   .wr.up b { color: var(--buff); }
   .wr.down b { color: var(--nerf); }
-  .wr .bar { height: 4px; border-radius: 999px; background: var(--nerf-bg); overflow: hidden; }
-  .wr .bar i { display: block; height: 100%; background: var(--buff); }
-  .wr.down .bar i { background: var(--nerf); }
 
   /* op_score is OP.GG's own 0-10 per-game rating. It is the one figure here
      that is not arithmetic on kills, so it gets the gold. */
@@ -145,15 +142,15 @@ document.documentElement.setAttribute("data-surface", "dark");
   .queue {
     font-size: var(--t-xs); color: var(--dim);
     border: 1px solid var(--line); border-radius: var(--r-sm);
-    padding: 1px 6px; vertical-align: 1px;
+    padding: 1px var(--s-1-5); vertical-align: 1px;
   }
 
-  .empty, .quiet { margin: 0; padding: 16px 12px; color: var(--dim); font-size: var(--t-sm); }
+  .empty, .quiet { margin: 0; padding: var(--s-4) var(--s-3); color: var(--dim); font-size: var(--t-sm); }
 
   /* A stale answer beats an empty page, and says so rather than pretending. */
   .stale {
-    display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline;
-    padding: 9px 13px; font-size: var(--t-sm);
+    display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: baseline;
+    padding: var(--s-2) var(--s-3); font-size: var(--t-sm);
     color: var(--rework); background: var(--rework-bg);
     border: 1px solid color-mix(in oklab, var(--rework) 45%, transparent);
     border-radius: var(--r-md);
@@ -161,7 +158,7 @@ document.documentElement.setAttribute("data-surface", "dark");
   .stale code { font: 500 var(--t-xs)/1.4 var(--mono); opacity: .85; }
 
   @media (max-width: 560px) {
-    .wrap { padding: 16px 12px 70px; }
+    .wrap { padding: var(--s-4) var(--s-3) 70px; }
     .rank { min-width: 100%; }
   }
 </style>
@@ -173,10 +170,11 @@ document.documentElement.setAttribute("data-surface", "dark");
 
 <script src="/static/vendor/react.production.min.js"></script>
 <script src="/static/vendor/react-dom.production.min.js"></script>
-<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=42"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
+<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 <!-- defer keeps document order: forge-bar.jsx (ForgeUI.Bar) before the page body -->
+<script defer src="/jsx/static/js/charts.jsx"></script>
 <script defer src="/jsx/forge/frontend/static/forge-bar.jsx?v=5"></script>
-<script defer src="/jsx/forge/frontend/static/stats-page.jsx?v=9"></script>
+<script defer src="/jsx/forge/frontend/static/stats-page.jsx?v=11"></script>
 <script>
 // load fallback: if the React body never mounted, say so instead of leaving a blank page
 window.addEventListener("load", function () {

@@ -21,19 +21,20 @@ button, input, textarea, select { font: inherit; color: inherit; background: non
 
 .news-select, .news-topic-input {
   font: inherit; color: var(--fg); background: var(--bg-elev);
-  border: 1px solid var(--line); border-radius: var(--r); padding: 4px 8px;
+  border: 1px solid var(--line); border-radius: var(--r); padding: var(--s-1) var(--s-2);
 }
 .news-select:hover, .news-topic-input:hover { border-color: var(--line-strong); }
 
 .news-card {
   display: flex; flex-direction: column; gap: var(--s-2);
   padding: var(--s-3) var(--s-4);
-  background: var(--bg-elev); border: 1px solid var(--line); border-left: 2px solid transparent;
+  background: var(--bg-elev); border: 1px solid var(--line);
   border-radius: var(--r-card);
   cursor: pointer;
 }
 .news-card:hover { border-color: var(--line-strong); }
-.news-card.selected { border-left-color: var(--accent); }
+/* selection is a full outline (liquid's selected-block vocabulary), never a side stripe */
+.news-card.selected { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .news-card-title { font-size: var(--fs-headline); font-weight: 700; color: var(--fg); line-height: 1.35; }
 .news-card-meta { font-size: var(--fs-footnote); color: var(--fg-faint); }
@@ -49,18 +50,17 @@ button, input, textarea, select { font: inherit; color: inherit; background: non
 }
 .news-digest-label { font-size: var(--fs-caption); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-faint); }
 .news-digest-body { display: flex; flex-direction: column; gap: var(--s-1); }
-.news-digest-line { margin: 0; font-size: var(--fs-footnote); line-height: 1.55; color: var(--fg-dim); }
-.news-digest-head { margin-top: var(--s-2); font-size: var(--fs-caption); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg); }
+.news-digest-line { margin: 0; font-size: var(--fs-subhead); line-height: 1.5; color: var(--fg); }
+.news-digest-head { margin-top: var(--s-3); font-size: var(--fs-headline); font-weight: 600; color: var(--fg); }
 .news-digest-line.is-bullet { position: relative; padding-left: var(--s-3); }
 .news-digest-line.is-bullet::before { content: "\2022"; position: absolute; left: 0; color: var(--fg-faint); }
 .news-digest-cite { color: var(--violet-label); text-decoration: none; }
 .news-digest-cite:hover { text-decoration: underline; }
 
-/* a warning line, not a pill: the shared button with its chrome taken off */
+/* a warning line, not a pill: the shared button with its chrome taken off, no side stripe */
 .hub-btn.news-stale {
   align-self: flex-start; height: auto; min-height: 0; border-radius: 0; background: none;
-  font-size: var(--fs-footnote); font-weight: 400; color: var(--warn);
-  border-left: 2px solid var(--warn); padding: 0 0 0 var(--s-2);
+  font-size: var(--fs-footnote); font-weight: 400; color: var(--warn-ink); padding: 0;
 }
 .hub-btn.news-stale[hidden] { display: none; }
 
@@ -74,12 +74,12 @@ button, input, textarea, select { font: inherit; color: inherit; background: non
 #contextDetail > .hub-detail-title { font-size: var(--fs-title); line-height: 1.25; }
 .news-member, .news-source-row, .news-topic-row {
   display: flex; flex-direction: column; gap: var(--s-1);
-  padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-card);
-  background: var(--bg-elev);
+  padding: var(--s-3); border: 0; border-radius: var(--r-card);
+  background: var(--lq-tile);
 }
 .news-member-head { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
-.news-member-name { color: var(--fg); font-size: var(--fs-footnote); }
-.news-member-head .hub-pill { font-size: var(--fs-caption); letter-spacing: 0.04em; padding: 1px 6px; }
+.news-member-name { color: var(--fg); font-size: var(--fs-subhead); font-weight: 600; }
+.news-member-head .hub-pill { font-size: var(--fs-caption); letter-spacing: 0.04em; padding: 1px var(--s-1-5); }
 .news-lean { font-size: var(--fs-caption); letter-spacing: 0.04em; text-transform: uppercase; }
 .news-member-meta { font-size: var(--fs-footnote); color: var(--fg-faint); }
 .news-source-note { margin: 0; font-size: var(--fs-footnote); font-style: italic; color: var(--fg-dim); }
@@ -87,7 +87,7 @@ button, input, textarea, select { font: inherit; color: inherit; background: non
 .news-member-body { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
 .news-member-link { color: var(--accent); font-size: var(--fs-footnote); text-decoration: none; }
 .news-member-link:hover { text-decoration: underline; }
-.hub-btn.news-read-btn { text-transform: lowercase; min-height: 0; height: auto; padding: 2px 10px; font-size: var(--fs-footnote); }
+.hub-btn.news-read-btn { text-transform: lowercase; min-height: 0; height: auto; padding: var(--s-0-5) var(--s-2-5); font-size: var(--fs-footnote); }
 
 .news-reader {
   display: flex; flex-direction: column; gap: var(--s-2);
@@ -96,27 +96,40 @@ button, input, textarea, select { font: inherit; color: inherit; background: non
 .news-reader-p { margin: 0; font-size: var(--fs-footnote); line-height: 1.6; color: var(--fg-mute); }
 
 .news-member-move { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
-.news-member-move .news-select { flex: 1; min-width: 0; max-width: 100%; font-size: var(--fs-footnote); padding: 2px 6px; }
+.news-member-move .news-select { flex: 1; min-width: 0; max-width: 100%; font-size: var(--fs-footnote); padding: var(--s-0-5) var(--s-1-5); }
 .news-move-label { font-size: var(--fs-caption); color: var(--fg-faint); }
 
+.hub-parts.news-lean-strip { height: 6px; padding: 0; gap: var(--s-0-5); background: none; overflow: hidden; border-radius: 999px; }
 .news-coverage-note {
-  display: flex; flex-direction: column; gap: 2px;
+  display: flex; flex-direction: column; gap: var(--s-0-5);
   padding: var(--s-3) var(--s-4); margin-bottom: var(--s-2);
-  background: var(--bg-elev); border: 1px solid var(--line); border-radius: var(--r-card);
+  background: var(--lq-tile); border: 0; border-radius: var(--r-card);
 }
 .news-coverage-line { margin: 0; font-size: var(--fs-footnote); color: var(--fg-dim); }
 
 .news-topic-row { flex-direction: row; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-3); }
-.news-topic-row .hub-btn { min-height: 0; height: auto; padding: 2px 10px; font-size: var(--fs-footnote); }
+.news-topic-row .hub-btn { min-height: 0; height: auto; padding: var(--s-0-5) var(--s-2-5); font-size: var(--fs-footnote); }
 /* sources and topics carry a toggle on every row: footnote-size, sat at the end of the head line */
 :is(.news-source-row, .news-topic-row) .hub-chip-toggle {
-  min-height: 0; padding: 2px 10px 2px 4px; gap: 6px; font-size: var(--fs-footnote);
+  min-height: 0; padding: var(--s-0-5) var(--s-2-5) var(--s-0-5) var(--s-1); gap: var(--s-1-5); font-size: var(--fs-footnote);
 }
 :is(.news-source-row, .news-topic-row) .hub-chip-toggle input { width: 16px; height: 16px; background-size: 12px; }
 .news-source-row .hub-chip-toggle { margin-left: auto; }
-.news-topic-kind { font-size: var(--fs-caption); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-faint); }
+.news-topic-kind { margin: var(--s-2) 0 0; font-size: var(--fs-caption); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-faint); }
 .news-topic-query { flex: 1; color: var(--fg); font-size: var(--fs-footnote); }
 .news-add-topic { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-bottom: var(--s-2); }
 .news-topic-input { flex: 1 1 200px; min-width: 0; }
+/* size parity 2026-12-13: picker, text box and add share one row, so one 36px pill each */
+.news-add-topic > :is(select, input, button) { box-sizing: border-box; height: 36px; min-height: 36px; border-radius: 999px; }
+.news-add-topic > :is(select, input) { padding-inline: var(--s-3); }
 
 .hub-btn.news-older { align-self: center; margin: var(--s-2) 0; }
+
+/* Desk: the list column ends where the nav rail ends (above the status island). On Sources and
+   Topics it is the card itself (liquid s16 paints it; card tabs clear it via :has(.hub-t3p-card)),
+   so it takes the card geometry automations.css gives its list column instead of running flush
+   to the window's right edge with square corners. */
+@media (min-width: 901px) {
+  .news-split > .hub-t3p-list-col { margin-bottom: var(--s-2-5); }
+  .news-split.is-full > .hub-t3p-list-col { margin: 0 var(--s-5) var(--s-2-5) var(--s-2-5); border-radius: var(--r-5, 26px); overflow: clip; }
+}

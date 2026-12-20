@@ -23,6 +23,12 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def token() -> str:
+    """gmail_item.updated_at, the page's and skill's staleness token: milliseconds, so two writes in
+    one second differ, and one format for every writer, so an equality check never misfires."""
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 _held = threading.local()
 
 
@@ -66,10 +72,13 @@ def finish(conn, did, state, reason=None):
 
 
 def claim(conn, item_id, from_state, to_state) -> bool:
-    cur = conn.execute("UPDATE gmail_item SET state=? WHERE id=? AND state=?",
-                       (to_state, item_id, from_state))
+    cur = conn.execute("UPDATE gmail_item SET state=?, updated_at=? WHERE id=? AND state=?",
+                       (to_state, token(), item_id, from_state))  # a new token: a caller's `expect` sees the claim
+    if cur.rowcount != 1:  # lost: a write the caller staged for this effect (a brief capture) must not land
+        conn.rollback()
+        return False
     conn.commit()
-    return cur.rowcount == 1
+    return True
 
 
 def block(conn, lane, rule_key):
@@ -119,7 +128,7 @@ def _undo_gmail(conn, d, gmail) -> dict:
     finish(conn, d["id"], "undone")
     if item is not None:
         st = "proposed" if not (added or removed) else "undone"
-        conn.execute("UPDATE gmail_item SET state=?, updated_at=? WHERE id=?", (st, _now(), item["id"]))
+        conn.execute("UPDATE gmail_item SET state=?, updated_at=? WHERE id=?", (st, token(), item["id"]))
         conn.commit()
     # ponytail: only the lane's own calls block their rule; undoing his click is not a correction
     if d["made_by"] == "auto":
@@ -201,7 +210,7 @@ def fix(conn, did, answer: dict, fix_key: str, *, gmail=None, apply=None) -> dic
         finish(conn, did, "undone", err)
         if d["lane"] == "gmail" and d["item_id"]:
             conn.execute("UPDATE gmail_item SET state='proposed', reason=?, updated_at=? WHERE id=?",
-                         (err, _now(), d["item_id"]))
+                         (err, token(), d["item_id"]))
             conn.commit()
         return {"error": err}
     new = conn.execute("SELECT id FROM decision WHERE ref=? AND made_by='sam' AND id>? ORDER BY id DESC",
@@ -218,7 +227,8 @@ def _apply_human(conn, d, answer, gmail):
         conn.commit()
         res = gmail_actions.act(d["item_id"], str(answer.get("action", "")), answer.get("label"),
                                 gmail=gmail, conn=conn, note=answer.get("note"))
-        if res["state"] not in ("done", "moved", "undone"):
+        # the sender took the unsubscribe and only the trash waits: a retry would POST and train twice
+        if res["state"] not in ("done", "moved", "undone") and res.get("detail") != gmail_actions.UNSUB_NO_CAPTURE:
             raise RuntimeError(res.get("detail") or res["state"])
         return
     from automations.api import finance_apply

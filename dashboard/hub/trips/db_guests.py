@@ -10,6 +10,9 @@ reached here as `db.member_key`/`db._key_where`.
 
 from __future__ import annotations
 
+import re
+import sqlite3
+
 from . import db
 
 
@@ -50,6 +53,11 @@ def set_card_look(key: str, look: dict) -> dict:
     return card_look(key)
 
 
+def is_viewer_key(key: str | None) -> bool:
+    """Whether a key is a view-only account, which is on no trip itself."""
+    return (key or "").startswith(db.VIEWER_KEY)
+
+
 def trips_for_slug(key: str) -> set[int]:
     """The trips a person is on — the whole of what their code may reach.
 
@@ -58,9 +66,13 @@ def trips_for_slug(key: str) -> set[int]:
     on the next request; take them off and it closes. An empty key returns an
     empty set rather than everything, because the one way this function must
     never fail is open.
+
+    A view-only account is on no trip, so it is answered with Sam's.
     """
     if not key:
         return set()
+    if is_viewer_key(key):
+        key = db.ME_SLUG
     where, value = db._key_where(key)
     with db._conn() as conn:
         rows = conn.execute(
@@ -76,7 +88,8 @@ def trips_by_key(keys) -> dict[str, set[int]]:
     `trips_for_slug` in a loop opened a connection per person — on /mnt/c that
     cost more than every query on the page put together. Per-key semantics are
     unchanged: a slug key matches `contact_slug`, a `name:` key matches the
-    lowercased trimmed name, and a row matching both keys counts for both.
+    lowercased trimmed name, a row matching both keys counts for both, and a
+    viewer key gets Sam's trips.
     """
     keys = [k for k in keys if k]
     if not keys:
@@ -88,7 +101,7 @@ def trips_by_key(keys) -> dict[str, set[int]]:
         if k.startswith(db.NAME_KEY):
             by_name.setdefault(k[len(db.NAME_KEY):], []).append(k)
         else:
-            by_slug.setdefault(k, []).append(k)
+            by_slug.setdefault(db.ME_SLUG if is_viewer_key(k) else k, []).append(k)
     with db._conn() as conn:
         rows = conn.execute(
             "SELECT contact_slug, LOWER(TRIM(name)) AS lname, trip_id FROM members"
@@ -117,6 +130,18 @@ def guest_code_by_id(code_id: int) -> dict | None:
     with db._conn() as conn:
         row = conn.execute("SELECT * FROM guest_codes WHERE id=?", (code_id,)).fetchone()
     return db._row(row) if row else None
+
+
+def end_guest_sessions(code_id: int) -> None:
+    """Sign this guest out everywhere: every cookie issued before now stops working.
+
+    The session is a signed cookie, so deleting it in one browser leaves any
+    copy alive. Bumping the counter the cookie was issued under is what makes
+    Sign out reach the server (migration 028)."""
+    with db._conn() as conn:
+        conn.execute(
+            "UPDATE guest_codes SET session_epoch = session_epoch + 1 WHERE id=?", (code_id,)
+        )
 
 
 def list_guest_codes() -> list[dict]:
@@ -293,6 +318,39 @@ def approve_guest_code(code_id: int, contact_slug: str) -> dict:
             " decided_at=datetime('now') WHERE id=?",
             (contact_slug, code_id),
         )
+    result = guest_code_by_id(code_id)
+    assert result is not None, "row just written by this same call vanished"
+    return result
+
+
+def create_viewer(first: str, last: str, code: str) -> dict:
+    """Make a view-only account, approved from the start.
+
+    Inserted as pending first because the key carries the row's own id. Both
+    statements share one transaction, so a refusal leaves no row behind. The
+    unique index on approved codes decides whether the code is free.
+    """
+    first, last, code = (str(v or "").strip() for v in (first, last, code))
+    if not first:
+        raise ValueError("give a first name")
+    if not re.fullmatch("[0-9]{4}", code):
+        raise ValueError("a code is four digits")
+    try:
+        with db._conn() as conn:
+            code_id = conn.execute(
+                "INSERT INTO guest_codes (name, first_name, last_name, code) VALUES (?, ?, ?, ?)",
+                (guest_display_name(first, last), first, last, code),
+            ).lastrowid
+            conn.execute(
+                "UPDATE guest_codes SET status='approved', contact_slug=?,"
+                " decided_at=datetime('now') WHERE id=?",
+                (f"{db.VIEWER_KEY}{code_id}", code_id),
+            )
+    except sqlite3.IntegrityError as e:
+        holder = guest_code_by_code(code)
+        if not holder:
+            raise
+        raise ValueError(f"code {code} is already {holder['name']}'s — pick another") from e
     result = guest_code_by_id(code_id)
     assert result is not None, "row just written by this same call vanished"
     return result

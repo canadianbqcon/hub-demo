@@ -1,6 +1,7 @@
-"""Brief: newsletter-like mail is captured (text and its own links) before the lane trashes it.
+"""Brief: every email that leaves the Inbox gets one entry (text and its own links), security mail and
+Unsubscribe senders excepted. The sorter captures before it trashes; the sweep captures from the mail copy.
 
-Holds the link filter, the capture, the sender choice, the Haiku fill with its fallback, the backfill and the purge.
+Holds the link filter, the capture, the sweep, the sender choice, the Haiku fill with its fallback, the backfill and the purge.
 The functions that touch gmail_lane import it lazily (gmail_lane imports this module)."""
 import ipaddress
 import json
@@ -15,6 +16,8 @@ FILL_CAP, MAX_TRIES, KEEP_DAYS = 30, 5, 30
 TITLE_MAX, POINTS_MAX, POINT_MAX, PICK_MAX = 200, 8, 500, 6
 SOCIAL = ("facebook.com", "x.com", "twitter.com", "instagram.com", "linkedin.com", "youtube.com", "tiktok.com")
 _NOISE = re.compile(r"unsubscribe|preferences|view[ _-]?in[ _-]?(your[ _-]?)?browser|privacy|terms", re.I)
+# sign-up verification mail carries activation links; matched on sender, subject and link text, never the body
+_SIGNUP = re.compile(r"\b(verify|confirm|activate) (your |my )?(new )?(e-?mail( address)?|account)\b|\be-?mail verification\b", re.I)
 _PLAIN_URL = re.compile(r"https://[^\s<>\")\]]+")
 
 
@@ -55,7 +58,23 @@ def candidate_links(payload) -> list[dict]:
         p.feed(html)
         found += [(h.strip(), " ".join(t.split())) for h, t in p.found]
     for txt in _plain_parts(payload):
-        found += [(u.rstrip(".,;:!?"), "") for u in _PLAIN_URL.findall(txt)]
+        found += _text_links(txt)
+    return _filter(found)
+
+
+def copy_links(html, text) -> list[dict]:
+    """candidate_links for the mail copy's stored HTML and text bodies."""
+    from automations import gmail_lane as gl
+    p = gl._Anchors()
+    p.feed(html or "")
+    return _filter([(h.strip(), " ".join(t.split())) for h, t in p.found if h] + _text_links(text or ""))
+
+
+def _text_links(txt):
+    return [(u.rstrip(".,;:!?"), "") for u in _PLAIN_URL.findall(txt)]
+
+
+def _filter(found) -> list[dict]:
     out, seen = [], set()
     for url, text in found:
         if url not in seen and _keep(url, text):
@@ -64,20 +83,120 @@ def candidate_links(payload) -> list[dict]:
     return out[:MAX_LINKS]
 
 
+def _domain(d) -> str:
+    """The one form brief_sender and brief_entry are keyed on, from either surface."""
+    return (d or "").rsplit("@", 1)[-1].lower()
+
+
 def sender_choice(conn, domain) -> str:
-    row = conn.execute("SELECT choice FROM brief_sender WHERE domain=?", (domain,)).fetchone()
+    row = conn.execute("SELECT choice FROM brief_sender WHERE domain=?", (_domain(domain),)).fetchone()
     return row[0] if row else "read"
 
 
-def capture(conn, item, iid) -> None:
-    """Save the clean body and candidate links as a `captured` entry. No commit: the caller's
-    transaction holds it together with the gmail_item row. OR IGNORE keeps UNIQUE(item_id) and tombstones."""
+def _refused(conn, item) -> bool:
+    """Security mail (it holds codes), sign-up verification mail and Unsubscribe senders never get an entry."""
+    from automations import gmail_lane as gl
+    row = conn.execute("SELECT kind, action FROM gmail_item WHERE msg_id=?", (item["msg_id"],)).fetchone()
+    kind, action = (row[0], row[1]) if row else (None, None)
+    if action == "SECURITY_ALERT" or gl.security_like(item.get("kind"), kind, item.get("subject")):
+        return True
+    # expire_security rewrites a trashed alert's action to DELETE; its logged reason still names it
+    if conn.execute("SELECT 1 FROM decision WHERE lane='gmail' AND ref=? AND reason LIKE 'security alert%'",
+                    (item["msg_id"],)).fetchone():
+        return True
+    heads = [item.get("name"), item.get("subject"), *(x.get("text") for x in item.get("links") or [])]
+    if any(_SIGNUP.search(t or "") for t in heads):
+        return True
+    return sender_choice(conn, item["domain"]) == "unsub"
+
+
+def capture(conn, item, iid, left_at=None) -> bool:
+    """Save the clean body and candidate links as a `captured` entry; False when refused. No commit: the
+    caller's transaction holds it together with the gmail_item row. A second capture of a msg_id only
+    sets left_at if unset, so there is one entry per email and a tombstone is never revived."""
+    if _refused(conn, item):
+        return False
     conn.execute(
-        "INSERT OR IGNORE INTO brief_entry (item_id, msg_id, sender, domain, subject, received_at, state, body,"
-        " links_json, created_at) VALUES (?,?,?,?,?,?,'captured',?,?,?)",
-        (iid, item["msg_id"], item.get("name") or item["sender"], item["domain"], item["subject"], item["received_at"],
+        "INSERT INTO brief_entry (item_id, msg_id, sender, domain, subject, received_at, state, body,"
+        " links_json, created_at, left_at) VALUES (?,?,?,?,?,?,'captured',?,?,?,?)"
+        " ON CONFLICT(msg_id) DO UPDATE SET left_at=COALESCE(brief_entry.left_at, excluded.left_at)",
+        (iid, item["msg_id"], item.get("name") or item["sender"], _domain(item["domain"]), item["subject"], item["received_at"],
          item["body"], json.dumps(item.get("links") or []),
-         datetime.now(timezone.utc).isoformat(timespec="seconds")))
+         datetime.now(timezone.utc).isoformat(timespec="seconds"), left_at))
+    return True
+
+
+# ---- sweep: the mail copy ----
+
+SWEEP_DAYS = 3
+
+
+def copy_item(row) -> dict:
+    """A mail.db message row in the shape capture takes. The longer body wins: a newsletter's short
+    plain-text stub loses to its HTML."""
+    from automations import gmail_lane as gl
+    from mail.gmail_sync import _html_text
+    text, html = row["body_text"] or "", row["body_html"] or ""
+    addr = (row["from_addr"] or "").lower()
+    return {"msg_id": row["id"], "sender": addr, "name": row["from_name"] or "", "domain": _domain(addr),
+            "subject": row["subject"] or "",
+            "received_at": datetime.fromtimestamp((row["internal_date"] or 0) / 1000, timezone.utc).isoformat(timespec="seconds"),
+            "body": gl._fit_body(max(text, _html_text(html), key=len)), "links": copy_links(html, text)}
+
+
+def sweep(conn, mail_conn, now=None) -> dict:
+    """Capture mail the copy saw leave the Inbox in the last 3 days. Each message commits on its own."""
+    now = now or datetime.now(timezone.utc)
+    done = {r[0] for r in conn.execute("SELECT msg_id FROM brief_entry WHERE left_at IS NOT NULL")}
+    ids = [r[0] for r in mail_conn.execute(
+        "SELECT id FROM message WHERE account_id=1 AND left_inbox_at IS NOT NULL AND left_inbox_at>=?",
+        (_now(now - timedelta(days=SWEEP_DAYS)),))]
+    out = {"captured": 0, "skipped": 0, "failed": 0}
+    for mid in ids:
+        if mid in done:
+            out["skipped"] += 1
+            continue
+        try:
+            row = mail_conn.execute("SELECT * FROM message WHERE account_id=1 AND id=?", (mid,)).fetchone()
+            sorted_row = conn.execute("SELECT id FROM gmail_item WHERE msg_id=?", (mid,)).fetchone()
+            took = capture(conn, copy_item(row), sorted_row[0] if sorted_row else None, left_at=_now(now))
+            conn.commit()
+            out["captured" if took else "skipped"] += 1
+        except Exception as ex:
+            conn.rollback()
+            print(f"brief sweep failed {mid}: {type(ex).__name__}", file=sys.stderr)  # never the body
+            out["failed"] += 1
+    return out
+
+
+def backfill_copy(conn, mail_conn, days=30, now=None) -> dict:
+    """One-off: capture mail received in the last `days` days that is already out of the Inbox. A sorter row
+    is the proof it was ever in the Inbox. Each message commits on its own."""
+    now = now or datetime.now(timezone.utc)
+    rows = mail_conn.execute("SELECT id, label_ids FROM message WHERE account_id=1 AND internal_date>=?",
+                             (int((now - timedelta(days=days)).timestamp() * 1000),)).fetchall()
+    out = dict.fromkeys(("examined", "present", "excluded", "captured", "failed", "no_sorter_row"), 0)
+    for mid, labels in rows:
+        try:
+            if {"INBOX", "SPAM", "SENT", "DRAFT"} & set(json.loads(labels or "[]")):
+                continue
+            out["examined"] += 1
+            if conn.execute("SELECT 1 FROM brief_entry WHERE msg_id=?", (mid,)).fetchone():
+                out["present"] += 1
+                continue
+            sorted_row = conn.execute("SELECT id FROM gmail_item WHERE msg_id=?", (mid,)).fetchone()
+            if not sorted_row:
+                out["no_sorter_row"] += 1
+                continue
+            row = mail_conn.execute("SELECT * FROM message WHERE account_id=1 AND id=?", (mid,)).fetchone()
+            took = capture(conn, copy_item(row), sorted_row[0], left_at=_now(now))
+            conn.commit()
+            out["captured" if took else "excluded"] += 1
+        except Exception as ex:
+            conn.rollback()
+            print(f"brief backfill failed {mid}: {type(ex).__name__}", file=sys.stderr)  # never the body
+            out["failed"] += 1
+    return out
 
 
 # ---- fill ----
@@ -126,9 +245,10 @@ def _publish(conn, eid, title, points, picked, source, spent):
 
 
 def _fallback(conn, e) -> None:
-    """Subject as title, the lane's stored note as the one point, the first 6 captured links."""
+    """Subject as title; the lane's stored note, else the body's first 300 characters, as the one point;
+    the first 6 captured links."""
     row = conn.execute("SELECT details FROM gmail_item WHERE id=?", (e["item_id"],)).fetchone()
-    details = (row[0] if row else None) or ""
+    details = (row[0] if row else None) or " ".join((e["body"] or "").split())[:300]
     links = json.loads(e["links_json"] or "[]")[:PICK_MAX]
     picked = [{"url": x["url"], "label": x.get("text") or urlparse(x["url"]).hostname or ""} for x in links]
     _publish(conn, e["id"], (e["subject"] or "")[:TITLE_MAX], [details] if details else [], picked, "fallback", 0)
@@ -191,12 +311,13 @@ def _backfill(conn, gmail) -> int:
     """Brief rows trashed before capture existed: fetch the mail once and capture it, or write the fallback on a 404."""
     from automations import gmail_lane as gl
     rows = conn.execute(
-        f"SELECT i.* FROM gmail_item i WHERE i.id IN {BACKFILL_IDS} AND i.brief=1 AND NOT EXISTS (SELECT 1 FROM brief_entry b WHERE b.item_id=i.id)"
+        f"SELECT i.* FROM gmail_item i WHERE i.id IN {BACKFILL_IDS} AND i.brief=1 AND NOT EXISTS (SELECT 1 FROM brief_entry b WHERE b.item_id=i.id)"  # noqa: S608  # only code constants are interpolated, values bound
         " AND ((i.state='done' AND UPPER(i.action) IN ('DELETE','UNSUBSCRIBE')) OR EXISTS (SELECT 1 FROM decision d WHERE d.item_id=i.id AND d.lane='gmail'"
-        " AND UPPER(d.action) IN ('DELETE','TRASH','READ') AND d.state='applied'))"
-        " AND COALESCE((SELECT choice FROM brief_sender WHERE domain=i.domain),'read')!='unsub' ORDER BY i.id").fetchall()
+        " AND UPPER(d.action) IN ('DELETE','TRASH','READ') AND d.state='applied')) ORDER BY i.id").fetchall()
     wrote = 0
     for r in rows:
+        if sender_choice(conn, r["domain"]) == "unsub":  # the same _domain() key capture files under
+            continue
         try:
             item = gl.extract(gmail.users().messages().get(userId="me", id=r["msg_id"], format="full").execute())
         except Exception as ex:
@@ -206,7 +327,7 @@ def _backfill(conn, gmail) -> int:
             conn.execute(
                 "INSERT OR IGNORE INTO brief_entry (item_id, msg_id, sender, domain, subject, received_at, state,"
                 " links_json, created_at) VALUES (?,?,?,?,?,?,'captured','[]',?)",
-                (r["id"], r["msg_id"], r["sender"], r["domain"], r["subject"], r["received_at"], _now(None)))
+                (r["id"], r["msg_id"], r["sender"], _domain(r["domain"]), r["subject"], r["received_at"], _now(None)))
             conn.commit()
             e = conn.execute("SELECT * FROM brief_entry WHERE item_id=?", (r["id"],)).fetchone()
             if e["state"] == "captured":
@@ -220,15 +341,26 @@ def _backfill(conn, gmail) -> int:
     return wrote
 
 
-def fill(conn, client, gmail=None, now=None) -> dict:
-    """Purge, backfill, then fill up to 30 captured entries (oldest first). Never raises for one bad entry."""
+def fill(conn, client, gmail=None, now=None, mail_conn=None) -> dict:
+    """Sweep (given the mail copy), purge, backfill, then fill up to 30 captured entries that left the Inbox
+    (newest first). Never raises for one bad entry."""
+    if mail_conn is not None:
+        try:
+            sweep(conn, mail_conn, now)
+        except Exception as ex:
+            conn.rollback()
+            print(f"brief sweep failed: {ex}", file=sys.stderr)
     out = {"filled": 0, "fallback": 0, "purged": purge(conn, now), "cost_usd": 0.0}
     if gmail is not None:
         out["fallback"] += _backfill(conn, gmail)
     rows = conn.execute(
-        f"SELECT e.* FROM brief_entry e WHERE e.state='captured' AND {_NOT_UNSUB} AND {_APPLIED_TRASH}"
-        " ORDER BY e.received_at, e.id LIMIT ?", (FILL_CAP,)).fetchall()
+        f"SELECT e.* FROM brief_entry e WHERE e.state='captured' AND {_NOT_UNSUB} AND (e.left_at IS NOT NULL OR {_APPLIED_TRASH})"  # noqa: S608  # only code constants are interpolated, values bound
+        " ORDER BY e.received_at DESC, e.id DESC LIMIT ?", (FILL_CAP,)).fetchall()
     for e in rows:
+        if not (e["body"] or "").strip():  # nothing to summarize: no model call
+            _fallback(conn, e)
+            out["fallback"] += 1
+            continue
         how, spent = _fill_one(conn, client, e)
         out["cost_usd"] += spent
         if how == "model":
@@ -241,7 +373,7 @@ def fill(conn, client, gmail=None, now=None) -> dict:
 
 # ---- API reads and writes (the Mail blueprint calls these; it never fills) ----
 
-LIST_MAX = 200
+LIST_MAX = 1000
 
 
 def _links(raw):
@@ -250,9 +382,9 @@ def _links(raw):
 
 
 def list_entries(conn, trash=False):
-    """Newest 200 ready entries, live or deleted, plus the live count."""
+    """Newest 1,000 ready entries, live or deleted, plus the live count."""
     rows = conn.execute(
-        "SELECT e.id, e.title, e.sender, e.domain, e.received_at, e.points_json, e.picked_json, e.source,"
+        "SELECT e.id, e.title, e.sender, e.domain, e.received_at, e.points_json, e.picked_json, e.source,"  # noqa: S608  # only code constants are interpolated, values bound
         " COALESCE(s.choice,'read') AS choice, s.unsub_state FROM brief_entry e"
         " LEFT JOIN brief_sender s ON s.domain=e.domain WHERE e.state='ready' AND e.deleted_at IS "
         + ("NOT NULL" if trash else "NULL") + " ORDER BY e.received_at DESC, e.id DESC LIMIT ?", (LIST_MAX,)).fetchall()
@@ -277,3 +409,17 @@ def restore(conn, eid) -> bool:
     n = conn.execute("UPDATE brief_entry SET deleted_at=NULL WHERE id=? AND state='ready'", (eid,)).rowcount
     conn.commit()
     return bool(n)
+
+
+if __name__ == "__main__":  # run from hub/: python3 -m automations.brief backfill --days 30
+    import argparse
+
+    ap = argparse.ArgumentParser(prog="automations.brief")
+    ap.add_argument("command", choices=["backfill"])
+    ap.add_argument("--days", type=int, default=30)
+    args = ap.parse_args()
+    from automations import gmail_lane  # noqa: F401 - puts hub/ and dashboard/ on sys.path
+    from automations import db
+    from mail import db as mail_db
+
+    print(backfill_copy(db.connect(), mail_db.connect(), days=args.days))

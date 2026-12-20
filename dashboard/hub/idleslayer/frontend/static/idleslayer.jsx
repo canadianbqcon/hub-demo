@@ -2,12 +2,12 @@
    the game panel with the tree drawn at game resolution, buy-next beside history underneath.
    The canvas renderer is the pick's (assets/game.js), fed from /idleslayer/api/state instead of the preview's tree.js.
    Every action posts and re-renders from the state the server returns. */
-(function () {
+(() => {
 const { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } = React;
 
 const n = (v) => Number(v).toLocaleString("en-US");
 const wholeNumber = (s) => { const t = s.replace(/,/g, "").trim(); return /^\d+$/.test(t) ? parseInt(t, 10) : null; };  // "12.5" or "-5" is refused, never silently reshaped
-const SPR = (f) => "/idleslayer/static/sprites/" + encodeURIComponent(f);
+const SPR = (f) => `/idleslayer/static/sprites/${encodeURIComponent(f)}`;
 
 // How the game draws a few nodes that no table column records (read off ref/stitched.png, 2026-11-12):
 // gold-ringed skills, the grey and faded locked nodes, and sprites already faded in the capture.
@@ -30,11 +30,11 @@ const GATE_NAMES = { ultra_ascended: "Ultra Ascended", astral_slayer: "Astral Sl
 const gateName = (g) => GATE_NAMES[g] || g.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 function call(method, path, body) {
-  return fetch("/idleslayer/api/" + path, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined })
-    .then((r) => r.json().catch(() => ({})).then((j) => (r.ok ? j : Promise.reject(new Error(j.error || "HTTP " + r.status)))));
+  return fetch(`/idleslayer/api/${path}`, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined })
+    .then((r) => r.json().catch(() => ({})).then((j) => (r.ok ? j : Promise.reject(new Error(j.error || `HTTP ${r.status}`)))));
 }
 
-const Grade = ({ g, title }) => (g ? <span className={"tg tg-" + g} title={title || "grade " + g}>{g}</span> : null);
+const Grade = ({ g, title }) => (g ? <span className={`tg tg-${g}`} title={title || `grade ${g}`}>{g}</span> : null);
 
 // the node's own colours, for the disk in lists (same look() the canvas uses)
 function look(x, sp) {
@@ -46,7 +46,7 @@ function look(x, sp) {
 }
 const Disk = ({ x, sp }) => {
   const c = look(x, sp);
-  return <span className="td" style={{ "--o": "rgb(" + c[0] + ")", "--f": "rgb(" + c[1] + ")" }}>{x.sprite && <img src={SPR(x.sprite)} alt="" />}</span>;
+  return <span className="td" style={{ "--o": `rgb(${c[0]})`, "--f": `rgb(${c[1]})` }}>{x.sprite && <img src={SPR(x.sprite)} alt="" />}</span>;
 };
 
 /* ---------- the tree canvas: the pick's renderer ---------- */
@@ -81,11 +81,12 @@ function TreeCanvas({ T, sp, sel, onPick, tipProps }) {
     return () => ro.disconnect();
   }, []);
 
-  // scale: a whole number whenever it fits; on a phone the panel scrolls sideways at 2x instead of shrinking the pixels
-  const si = Math.max(2, Math.floor(cw / W)), css = Math.round(W * si);
+  // scale: a whole number whenever 2x fits; a half-screen desktop panel (1.5x to 2x room) fits the width exactly
+  // (his call 2026-12-14, the post-UA nodes widened the tree past 2x at 1280); on a phone it scrolls sideways at 2x
+  const fit = cw / W, si = fit >= 2 ? Math.floor(fit) : fit >= 1.5 ? fit : 2, css = Math.round(W * si);
 
   const icon = (ctx, x) => {
-    const im = imgs.current[x.sprite]; if (!im || !im.naturalWidth) return;
+    const im = imgs.current[x.sprite]; if (!im?.naturalWidth) return;
     ctx.globalAlpha = x.st !== "owned" && x.st !== "open" && !BAKED.has(x.name) && !GREY.has(x.name) ? 0.35 : 1;
     ctx.drawImage(im, x.gx - X0 - 8, x.gy - Y0 - 8, 16, 16);
     ctx.globalAlpha = 1;
@@ -136,9 +137,9 @@ function TreeCanvas({ T, sp, sel, onPick, tipProps }) {
       const gl = T.filter((x) => x.st === "owned" && x.gold);
       if (gl.length) {
         const id = lx.getImageData(0, 0, W, H), d = id.data;
-        gl.forEach((x) => disk(d, x, [0, mix([218, 0, 174], [236, 70, 196])], mix([178, 121, 0], [255, 205, 60])));
+        gl.forEach((x) => { disk(d, x, [0, mix([218, 0, 174], [236, 70, 196])], mix([178, 121, 0], [255, 205, 60])); });
         lx.putImageData(id, 0, 0);
-        gl.forEach((x) => icon(lx, x));
+        gl.forEach((x) => { icon(lx, x); });
       }
       const s = selRef.current;
       if (s && s.gx != null && tick % 8 < 5) { // white pixel ring around the picked node
@@ -149,7 +150,9 @@ function TreeCanvas({ T, sp, sel, onPick, tipProps }) {
       cx.imageSmoothingEnabled = false; cx.drawImage(lv, 0, 0, c.width, c.height);
     };
     frame();
-    const t = setInterval(() => { tick++; frame(); }, 90);
+    // reduced motion: tick stays 0, so gold nodes hold their mid tone and the picked ring stays on; the slow redraw only picks up a new selection
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const t = setInterval(() => { if (!still) tick++; frame(); }, still ? 250 : 90);
     return () => clearInterval(t);
   }, [T, sp, ready, cw, si]);
 
@@ -163,7 +166,7 @@ function TreeCanvas({ T, sp, sel, onPick, tipProps }) {
     <div className="tw" ref={wrap}>
       <div className="tw-in" style={{ width: css, height: H * si }}>
         <canvas className="tc" ref={cv} style={{ width: css, height: H * si }} onClick={click}
-          aria-label={"Ascension tree, " + T.filter((x) => x.st === "owned").length + " of " + T.length + " drawn nodes owned"} />
+          aria-label={`Ascension tree, ${T.filter((x) => x.st === "owned").length} of ${T.length} drawn nodes owned`} />
         {sel && sel.gx != null && <Tip x={sel} geo={geo} si={si} css={css} sp={sp} {...tipProps} />}
       </div>
     </div>
@@ -180,13 +183,13 @@ function Tip({ x, geo, si, css, sp, names, act, close }) {
     // the tree is wider than the screen and a tip clamped to its full width ran off the edge
     const w = t.closest(".tw"), lo = w ? w.scrollLeft : 0, hi = w ? lo + w.clientWidth : css;
     const px = (x.gx - geo.X0) * si, py = (x.gy - geo.Y0) * si, right = px + 16 * si + t.offsetWidth < hi;
-    t.style.left = Math.max(lo, Math.min(hi - t.offsetWidth, right ? px + 16 * si : px - 16 * si - t.offsetWidth)) + "px";
-    t.style.top = Math.max(0, Math.min(geo.H * si - t.offsetHeight, py - 12 * si)) + "px";
+    t.style.left = `${Math.max(lo, Math.min(hi - t.offsetWidth, right ? px + 16 * si : px - 16 * si - t.offsetWidth))}px`;
+    t.style.top = `${Math.max(0, Math.min(geo.H * si - t.offsetHeight, py - 12 * si))}px`;
   });
   const short = x.cost > sp;
   return (
     <div className="tt" ref={ref} role="dialog" aria-label={x.name}>
-      <button className="tt-x" onClick={close} aria-label="Close">x</button>
+      <button type="button" className="tt-x" onClick={close} aria-label="Close">x</button>
       <p className="tt-n">{x.name} <Grade g={x.grade} /></p>
       <p className="tt-e">{x.effect}</p>
       {x.st === "owned"
@@ -196,9 +199,9 @@ function Tip({ x, geo, si, css, sp, names, act, close }) {
       {x.st === "locked" && x.requires.length > 0 && <p className="tt-r">Needs {x.requires.map((i) => names[i] || i).join(x.requires_all ? " and " : " or ")}</p>}
       {x.st === "gated" && <p className="tt-r">Gate closed: {gateName(x.gate || "")}</p>}
       {!edit && <div className="tt-act">
-        {x.st === "open" && (short ? <span className="tneed">needs {n(x.cost - sp)} more</span> : <button className="tb" onClick={() => act("buy", { id: x.id })}>Buy <b>{n(x.cost)}</b></button>)}
-        {x.st === "owned" && <button className="tb alt" onClick={() => act("unbuy", { id: x.id })}>Undo</button>}
-        <button className="tt-link" onClick={() => setEdit(true)}>edit</button>
+        {x.st === "open" && (short ? <span className="tneed">needs {n(x.cost - sp)} more</span> : <button type="button" className="tb" onClick={() => act("buy", { id: x.id })}>Buy <b>{n(x.cost)}</b></button>)}
+        {x.st === "owned" && <button type="button" className="tb alt" onClick={() => act("unbuy", { id: x.id })}>Undo</button>}
+        <button type="button" className="tb alt" onClick={() => setEdit(true)}>edit</button>
       </div>}
       {edit && <EditForm x={x} names={names} act={act} done={() => setEdit(false)} />}
     </div>
@@ -211,13 +214,13 @@ function EditForm({ x, names, act, done }) {
   const save = () => {
     const body = { id: x.id };
     const c = parseInt(cost.replace(/\D/g, ""), 10);
-    if (isNaN(c)) return setMsg("Cost must be a whole number");
+    if (Number.isNaN(c)) return setMsg("Cost must be a whole number");
     if (c !== x.cost) body.cost_override = c === x.wiki_cost ? null : c;
     if (grade !== x.grade) body.grade = grade;
     if (why !== x.why) body.why = why;
     const ids = Object.fromEntries(Object.entries(names).map(([i, nm]) => [nm.toLowerCase(), i]));
     const want = req.split(",").map((s) => s.trim()).filter(Boolean), bad = want.filter((s) => !ids[s.toLowerCase()]);
-    if (bad.length) return setMsg("Unknown node: " + bad.join(", "));
+    if (bad.length) return setMsg(`Unknown node: ${bad.join(", ")}`);
     const rid = want.map((s) => ids[s.toLowerCase()]);
     if (JSON.stringify(rid) !== JSON.stringify(x.requires)) body.requires = rid;
     if (all !== x.requires_all) body.requires_all = all;
@@ -232,7 +235,7 @@ function EditForm({ x, names, act, done }) {
       <label>Requires (node names, comma separated)<input value={req} onChange={(e) => setReq(e.target.value)} /></label>
       <label>Needs<select value={all ? "all" : "any"} onChange={(e) => setAll(e.target.value === "all")}><option value="all">all of them</option><option value="any">any one</option></select></label>
       {msg && <p className="tt-r" role="alert">{msg}</p>}
-      <div className="tt-act"><button className="tb" onClick={save}>Save</button><button className="tt-link" onClick={done}>cancel</button></div>
+      <div className="tt-act"><button type="button" className="tb" onClick={save}>Save</button><button type="button" className="tb alt" onClick={done}>cancel</button></div>
     </div>
   );
 }
@@ -241,19 +244,31 @@ function EditForm({ x, names, act, done }) {
 function evRow(e, byId, sp) {
   const d = e.detail || {}, nd = byId[d.node_id || d.id];
   const disk = nd ? <Disk x={nd} sp={sp} /> : null;
-  const line = (label, val) => <li key={e.id} className={disk ? "" : "nd"}>{disk}<span>{label}</span><i>{val}</i></li>;
+  const line = (label, val) => <li key={e.id}>{disk || <span />}<span>{label}</span><i>{val}</i></li>;
   switch (e.kind) {
-    case "buy": return line("Bought " + (d.name || ""), "-" + n(d.cost || 0));
-    case "unbuy": return line("Undid " + (d.name || ""), "+" + n(d.refund || 0));
-    case "sp_set": return line("SP set", n(d.old) + " to " + n(d.new));
-    case "ascend": return line("Ascended", "+" + n(d.sp_gained || 0));
-    case "ultra": return line("Ultra Ascended", n(d.sp || 0) + " SP lost");
-    case "ultra_undo": return line("Undid Ultra Ascend", n(d.sp || 0) + " SP back");
-    case "node_edit": return line("Edited " + (d.name || ""), Object.keys(d.new || {}).join(", "));
-    case "note_import": return <li key={e.id} className="nd"><span>{d.line}{(d.sub || []).map((s, i) => <span key={i} className="d th-sub">{s}</span>)}</span><i></i></li>;
-    case "gate_set": return line("Gate " + gateName(d.gate || "") + (d.on ? " opened" : " closed"), "");
+    case "buy": return line(`Bought ${d.name || ""}`, `-${n(d.cost || 0)}`);
+    case "unbuy": return line(`Undid ${d.name || ""}`, `+${n(d.refund || 0)}`);
+    case "sp_set": return line("SP set", `${n(d.old)} to ${n(d.new)}`);
+    case "ascend": return line("Ascended", `+${n(d.sp_gained || 0)}`);
+    case "ultra": return line("Ultra Ascended", `${n(d.sp || 0)} SP lost`);
+    case "ultra_undo": return line("Undid Ultra Ascend", `${n(d.sp || 0)} SP back`);
+    case "node_edit": return line(`Edited ${d.name || ""}`, Object.keys(d.new || {}).join(", "));
+    case "note_import": return <li key={e.id}><span /><span>{d.line}{(d.sub || []).map((s, i) => <span key={i} className="d th-sub">{s}</span>)}</span><i></i></li>;
+    case "gate_set": return line(`Gate ${gateName(d.gate || "")}${d.on ? " opened" : " closed"}`, "");
     default: return line(d.name || d.text || d.note || e.kind.replace(/_/g, " "), d.cost != null ? n(d.cost) : "");
   }
+}
+const HIST_CAP = 10;   // the open ascension shows its latest rows; the rest sit behind "show all"
+function HistGroup({ title, meta, events, open, byId, sp }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? events : events.slice(0, HIST_CAP);
+  return (
+    <details open={open}>
+      <summary className="th-hd"><span className="b">{title}</span><span className="d">{meta}</span></summary>
+      <ul className="th-b">{shown.map((e) => evRow(e, byId, sp))}</ul>
+      {events.length > HIST_CAP && <button type="button" className="hub-btn th-more" onClick={() => setAll(!all)}>{all ? "show less" : `show all ${events.length}`}</button>}
+    </details>
+  );
 }
 function History({ h, byId, sp }) {
   const day = (e) => (e.at || "").slice(0, 10);
@@ -263,46 +278,204 @@ function History({ h, byId, sp }) {
       <ul className="th">
         {h.groups.map((g, i) => (
           <li key={g.ascension_no}>
-            <details open={i === 0}>
-              <summary className="th-hd"><span className="b">Ascension {g.ascension_no}</span><span className="d">{g.events.length} events · {day(g.events[0])}</span></summary>
-              <ul className="th-b">{g.events.map((e) => evRow(e, byId, sp))}</ul>
-            </details>
+            <HistGroup title={`Ascension ${g.ascension_no}`} meta={`${g.events.length} events · ${day(g.events[0])}`} events={g.events} open={i === 0} byId={byId} sp={sp} />
           </li>
         ))}
         {h.before.length > 0 && (
           <li>
-            <details open={h.groups.length === 0}>
-              <summary className="th-hd"><span className="b">Before the Hub</span><span className="d">{h.before.length} {h.before.length === 1 ? "line" : "lines"} imported from the note</span></summary>
-              <ul className="th-b">{h.before.map((e) => evRow(e, byId, sp))}</ul>
-            </details>
+            <HistGroup title="Before the Hub" meta={`${h.before.length + (h.before.length === 1 ? " line" : " lines")} · imported`} events={h.before} open={h.groups.length === 0} byId={byId} sp={sp} />
           </li>
         )}
-        {!h.groups.length && !h.before.length && <li><span className="d">Nothing recorded yet.</span></li>}
+        {!h.groups.length && !h.before.length && <li className="dv-none"><span className="d">Nothing recorded yet.</span></li>}
       </ul>
     </section>
   );
 }
 
 /* ---------- page ---------- */
+const DIVSPR = (f) => `/idleslayer/static/sprites/div/${encodeURIComponent(f)}`;
+const TIER_NAME = (t) => (t == null ? "untiered" : t === 6 ? "situational" : `tier ${t}`);
+
+// Which minion-prestige rule applies, from the wiki Divinity page (2026-12-03). Pure, so the live check can call it.
+// Notes kept out of the page: one at a time pays only 80%, so it is for when DP is needed sooner; the caps are base max levels before Evolutions;
+// enter the DP the game shows (1 per minion level above 1 before bonuses).
+function prestigeRule(nodeIds, divIds) {
+  const has = (s, id) => s.indexOf(id) !== -1;
+  const perfect = has(nodeIds, "base:perfect-prestige"), chosen = has(nodeIds, "base:the-chosen-one");
+  return {
+    when: perfect ? "each minion at max" : "Dark Wizard max (25)",
+    mode: perfect ? "one by one" : "all at once",
+    pay: perfect || !chosen ? "100%" : "100% · one at a time 80%",
+    caps: [["Knight", 99], ["Goo", 99], ["Skeleton", 74], ["Wizard", 24], ["Golem", 2]],
+    ultraOwned: has(divIds, "ultra-prestige"),
+  };
+}
+window.prestigeRule = prestigeRule;
+
+function DivTab({ D, tree, act, setErr }) {
+  const [dpText, setDpText] = useState(""), [gain, setGain] = useState(""), [confirm, setConfirm] = useState(false);
+  useEffect(() => { if (!D.empty) setDpText(n(D.dp_banked)); }, [D.dp_banked, D.empty]);
+  if (D.empty) return <p className="ist-empty">no divinity data</p>;
+  const commit = () => {
+    const v = wholeNumber(dpText);
+    if (v === null) { setErr("DP must be a whole number"); return; }
+    if (v !== D.dp_banked) act("dp", { dp: v }); else setDpText(n(D.dp_banked));
+  };
+  const prestige = () => {
+    const v = wholeNumber(gain);
+    if (v === null) { setErr("Enter the DP gained, as a whole number"); return; }
+    act("prestige", { dp: v }).then((ok) => ok && setGain(""));
+  };
+  const h = D.headline;
+  const rule = prestigeRule((tree || []).filter((x) => x.status === "owned").map((x) => x.id), D.owned.map((r) => r.id));
+  return (
+    <>
+      <div className="tp dv-tp"><div className="tp-in2"><div className="tp-c">
+        <div className="tp-hd">
+          <p className="tp-sp"><input className="tp-in" inputMode="numeric" value={dpText} aria-label="DP available" onChange={(e) => setDpText(e.target.value)}
+            onBlur={commit} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} /> <span>DP available</span></p>
+          <div className="dv-pr">
+            <label>Prestige minions: DP gained <input type="text" inputMode="numeric" value={gain} onChange={(e) => setGain(e.target.value)} onKeyDown={(e) => e.key === "Enter" && prestige()} /></label>
+            <button type="button" className="tb" onClick={prestige}>Add DP</button>
+          </div>
+          <div className="dv-rule">
+            <div className="dv-r"><span className="dv-rk">Prestige</span><b>{rule.when} · {rule.mode}</b><span>{rule.pay}</span></div>
+            <div className="dv-r"><span className="dv-rk">Base cap</span>
+              <span className="dv-caps">{rule.caps.map(([nm, c]) => <span key={nm}>{nm} <b>{c}</b></span>)}</span>
+              <span>{rule.caps.reduce((a, c) => a + c[1], 0)} DP</span></div>
+            <div className="dv-r"><span className="dv-rk">Ultra</span><b>auto-prestiges minions</b><span>{rule.ultraOwned ? "Ultra Prestige 2x" : "Ultra Prestige 450 DP"}</span></div>
+          </div>
+        </div>
+      </div></div></div>
+
+      <section className="gx-slab">
+        <div className="gx-hd"><p className="k">Buy next, by wiki tier</p><p className="k">{D.ranked.filter((r) => r.affordable).length} of {D.ranked.length} affordable</p></div>
+        {h.target && <p className="dv-hl"><b>{h.target}</b>{h.buy_now && <span className="d"> · {h.buy_now}</span>}</p>}
+        <ol className="tl dv-l">
+          {D.ranked.map((r, i) => (
+            <li key={r.id}>
+              <span className="tn">{i + 1}</span>
+              {r.sprite ? <img className="dv-img" src={DIVSPR(r.sprite)} alt="" /> : <span className="dv-img" />}
+              <div className="tm">
+                <p className="b">{r.name} <span className={`dv-t dv-t${r.tier == null ? "n" : r.tier}`}>{TIER_NAME(r.tier)}</span></p>
+                <p className="d">{r.effect}{r.note && <i> {r.note}</i>}</p>
+              </div>
+              <span className="tcst">{n(r.cost)}</span>
+              {r.affordable ? <button type="button" className="tb" onClick={() => act("div/buy", { id: r.id })}>Buy <b>{n(r.cost)}</b></button> : <span className="tneed">needs {n(r.short)} more</span>}
+            </li>
+          ))}
+          {!D.ranked.length && <li className="dv-none"><span className="d">Everything is owned.</span></li>}
+        </ol>
+      </section>
+
+      <section className="gx-slab">
+        <div className="gx-hd"><p className="k">Owned</p><p className="k">{D.owned.length} recorded</p></div>
+        <ul className="tl dv-l">
+          {D.owned.map((r) => (
+            <li key={r.id}>
+              <span className="tn" />
+              {r.sprite ? <img className="dv-img" src={DIVSPR(r.sprite)} alt="" /> : <span className="dv-img" />}
+              <div className="tm"><p className="b">{r.name}</p><p className="d">{r.effect}</p></div>
+              <span className="tcst">{n(r.dp_cost)}</span>
+              <button type="button" className="tb alt" onClick={() => act("div/undo", { id: r.id })}>Undo record</button>
+            </li>
+          ))}
+          {!D.owned.length && <li className="dv-none"><span className="d">Nothing recorded yet.</span></li>}
+        </ul>
+        {D.owned.length > 0 && (
+          <div className="asc-r">
+            {!confirm
+              ? <button type="button" className="tb alt" onClick={() => setConfirm(true)}>Reset all (20 DP)</button>
+              : <>
+                {/* the game's respec: refunds every recorded cost, then charges 20 DP; the fee order (before or after the refund) is an assumption, not a wiki rule */}
+                <span className="d grow">refund all · -20 DP</span>
+                <button type="button" className="tb" onClick={() => act("div/reset").then(() => setConfirm(false))}>Confirm reset</button>
+                <button type="button" className="tb alt" onClick={() => setConfirm(false)}>Cancel</button>
+              </>}
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+// Static reference from the wiki Crafting page (pulled 2026-12-03); nothing here is tracked.
+const CRAFT = {
+  permanent: [
+    { n: "Temporary Hammer", m: "100 Wood, 1 Dragon Egg, 70 Sx coins", e: "Opens the Temporary tab" },
+    { n: "Anima Potion", m: "150 Slime", e: "+10% souls", j: "early pick" },
+    { n: "Fort Sword", m: "20 Titanium, 100 Wood", e: "+50% sword damage on Giants", j: "early pick" },
+    { n: "Diary", e: "Unlocks Daily Quests", j: "early pick" },
+  ],
+  temporary: [
+    { n: "Whetstone", m: "3 Titanium", e: "+65% material drop chance", t: "2m 30s" },
+    { n: "Alternate Dimension Staff", m: "50 Wood, 25 Bat Wings, 2 Fairy Cloth", e: "Kill quests count +10 per kill (in game only)", t: "2m" },
+    { n: "Souls Compass", m: "15 Goblin Cloth, 2 Spirit Boost, 1 Dragon Scale", e: "+75% souls. Needs the Advanced Tools craft.", t: "1m 30s" },
+    { n: "Shards Necklace", m: "6 Scrap, 5 Goblin Cloth, 2 Spirit Boost", e: "+300% Giant spawn rate", t: "2m 30s" },
+    { n: "Crack Dragon Egg", m: "1 Dragon Egg", e: "Random reward, DP among them", t: "instant" },
+  ],
+  rules: [
+    "Carry cap: spend the fullest stack",
+    "Temps: offline reward only if back before expiry",
+    "Bonus Stages: no effect until Magical Temporary Item",
+  ],
+};
+// Permanent crafts keep their bonus until Ultra Ascension, which resets crafting (Magic Bag keeps the Bag through it).
+
+function CraftTab() {
+  const rows = (list) => list.map((r) => (
+    <li key={r.n}>
+      <div className="tm"><p className="cf-n">{r.n}</p>{r.m && <p className="cf-m">{r.m}</p>}</div>
+      <p className="cf-e">{r.e}{r.j && <i className="cf-j"> ({r.j})</i>}</p>
+      {r.t && <span className="cf-t">{r.t}</span>}
+    </li>
+  ));
+  return (
+    <>
+      <section className="gx-slab">
+        <div className="gx-hd"><p className="k">Craft first: permanent</p><p className="k">kept until Ultra</p></div>
+        <ul className="tl cf-l cf-two">{rows(CRAFT.permanent)}</ul>
+      </section>
+      <section className="gx-slab">
+        <div className="gx-hd"><p className="k">Temporary items worth using</p><p className="k">duration</p></div>
+        <ul className="tl cf-l">{rows(CRAFT.temporary)}</ul>
+      </section>
+      <section className="gx-slab">
+        <div className="gx-hd"><p className="k">Rules</p></div>
+        <ul className="tl cf-l cf-rules">{CRAFT.rules.map((t) => <li key={t}><p>{t}</p></li>)}</ul>
+        <p className="cf-src">Source: Idle Slayer Wiki, Crafting page, <span className="nw">2026-12-03</span>.</p>
+      </section>
+    </>
+  );
+}
+
+const TABS = { tree: "", divinities: "#divinities", crafting: "#crafting" };
+
 function IdleSlayerApp() {
   const [d, setD] = useState(null), [err, setErr] = useState(""), [sel, setSel] = useState(null);
   const [spText, setSpText] = useState(""), [gain, setGain] = useState(""), [confirmUa, setConfirmUa] = useState(false);
   const ascRef = useRef(null);
+  const [tab, setTab] = useState(() => Object.keys(TABS).find((k) => TABS[k] && TABS[k] === location.hash) || "tree");
+  const pickTab = (t) => { setTab(t); history.replaceState(null, "", TABS[t] || location.pathname + location.search); };
 
   const apply = (j) => { setD(j); if (j.state) setSpText(n(j.state.sp_banked)); };
   const load = useCallback(() => call("GET", "state").then(apply).catch((e) => setErr(e.message)), []);
   useEffect(() => { load(); }, [load]);
   // resolves true when the post went through
   const flying = useRef(false);  // one write at a time: a double tap on Ascend or Ultra must not send twice
-  const act = useCallback((path, body) => flying.current ? Promise.resolve(false) : (flying.current = true, call("POST", path, body || undefined).then((j) => { setErr(""); apply(j); return true; }).catch((e) => { setErr(e.message); return false; }).finally(() => { flying.current = false; })), []);
+  const act = useCallback((path, body) => {
+    if (flying.current) return Promise.resolve(false);
+    flying.current = true;
+    return call("POST", path, body || undefined).then((j) => { setErr(""); apply(j); return true; }).catch((e) => { setErr(e.message); return false; }).finally(() => { flying.current = false; });
+  }, []);
 
-  const T = useMemo(() => (d && d.tree ? d.tree.filter((x) => x.gx != null).map((x) => ({ ...x, st: x.status, gold: GOLD.has(x.name),
+  const T = useMemo(() => (d?.tree ? d.tree.filter((x) => x.gx != null).map((x) => ({ ...x, st: x.status, gold: GOLD.has(x.name),
     red: x.status !== "owned" && x.status !== "open" && x.requires_all && x.requires.length > 1 })) : []), [d]);
-  const names = useMemo(() => (d && d.tree ? Object.fromEntries(d.tree.map((x) => [x.id, x.name])) : {}), [d]);
-  const byId = useMemo(() => (d && d.tree ? Object.fromEntries(d.tree.map((x) => [x.id, { ...x, st: x.status, gold: GOLD.has(x.name), red: false }])) : {}), [d]);
+  const names = useMemo(() => (d?.tree ? Object.fromEntries(d.tree.map((x) => [x.id, x.name])) : {}), [d]);
+  const byId = useMemo(() => (d?.tree ? Object.fromEntries(d.tree.map((x) => [x.id, { ...x, st: x.status, gold: GOLD.has(x.name), red: false }])) : {}), [d]);
   const selNode = sel ? T.find((x) => x.id === sel) || null : null;
 
-  const sp = d && d.state ? d.state.sp_banked : 0;
+  const sp = d?.state ? d.state.sp_banked : 0;
   const commitSp = () => {
     const v = wholeNumber(spText);
     if (v === null) { setErr("SP must be a whole number"); return; }
@@ -314,26 +487,33 @@ function IdleSlayerApp() {
     act("ascend", { sp: v }).then((ok) => ok && setGain(""));
   };
   const gates = useMemo(() => {
-    const m = {}; (d && d.tree ? d.tree : []).forEach((x) => { if (x.gate) m[x.gate] = (m[x.gate] || 0) + 1; });
+    const m = {}; (d?.tree ? d.tree : []).forEach((x) => { if (x.gate && x.gate !== "ultra_ascended") m[x.gate] = (m[x.gate] || 0) + 1; });
     return Object.entries(m).sort();
   }, [d]);
 
   let body;
   if (!d) body = <p className="ist-empty">{err || "Loading"}</p>;
-  else if (d.empty) body = <p className="ist-empty">No Idle Slayer data yet. data/idleslayer.db is missing or has no nodes.</p>;
+  else if (d.empty) body = <p className="ist-empty">no data</p>;
   else {
     const s = d.state, ranked = d.ranked, ua = d.tree.filter((x) => x.gx == null && x.phase === "ua");
-    const buyBtn = (r) => (r.affordable ? <button className="tb" onClick={(e) => { e.stopPropagation(); act("buy", { id: r.id }); }}>Buy <b>{n(r.cost)}</b></button>
-      : <span className="tneed">needs {n(r.short)} more</span>);
+    const buyBtn = (r) => (r.affordable ? <button type="button" className="tb" onClick={(e) => { e.stopPropagation(); act("buy", { id: r.id }); }}>Buy <b>{n(r.cost)}</b></button>
+      : r.locked ? <span className="tneed">after {r.after}</span> : <span className="tneed">needs {n(r.short)} more</span>);
     body = (
       <>
-        <div className="tt-ttl"><h1>Idle Slayer</h1><p>Ascension tree · {s.owned_count} of {s.total} owned · {s.open_count} open · ascension {s.ascension_no}, Ultra {s.ua_no}</p></div>
+        <div className="tt-ttl"><h1>Idle Slayer</h1><p>{tab === "crafting" ? "Crafting · reference" : tab === "divinities" ? `Divinities · ${d.divinities && !d.divinities.empty ? `${d.divinities.owned.length} of ${d.divinities.owned.length + d.divinities.ranked.length} owned` : "no data"}`
+          : `Ascension tree · ${s.owned_count} of ${s.total} owned · ${s.open_count} open · ascension ${s.ascension_no}, Ultra ${s.ua_no}`}</p></div>
+        <div className="hub-tabs hub-tabs--segmented" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === "tree"} className={`hub-tab${tab === "tree" ? " active" : ""}`} onClick={() => pickTab("tree")}>Ascension tree</button>
+          <button type="button" role="tab" aria-selected={tab === "divinities"} className={`hub-tab${tab === "divinities" ? " active" : ""}`} onClick={() => pickTab("divinities")}>Divinities</button>
+          <button type="button" role="tab" aria-selected={tab === "crafting"} className={`hub-tab${tab === "crafting" ? " active" : ""}`} onClick={() => pickTab("crafting")}>Crafting</button>
+        </div>
         {err && <p className="ist-err" role="alert">{err}</p>}
+        {tab === "crafting" ? <CraftTab /> : tab === "divinities" ? <DivTab D={d.divinities || { empty: true }} tree={d.tree} act={act} setErr={setErr} /> : <>
         <div className="tp"><div className="tp-in2"><div className="tp-c">
           <div className="tp-hd">
             <p className="tp-sp"><input className="tp-in" inputMode="numeric" value={spText} aria-label="SP available" onChange={(e) => setSpText(e.target.value)}
               onBlur={commitSp} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} /> <span>available</span></p>
-            <p className="tp-cl"><button onClick={() => ascRef.current && ascRef.current.focus()}>Ascend to claim</button></p>
+            <p className="tp-cl"><button type="button" onClick={() => ascRef.current?.focus()}>Ascend to claim</button></p>
           </div>
           {T.length > 0 && <TreeCanvas T={T} sp={sp} sel={selNode} onPick={setSel} tipProps={{ names, act, close: () => setSel(null) }} />}
         </div></div></div>
@@ -347,7 +527,7 @@ function IdleSlayerApp() {
                 return (
                   <li key={r.id} onClick={() => x && x.gx != null && setSel(r.id)}>
                     <span className="tn">{i + 1}</span>{x && <Disk x={x} sp={sp} />}
-                    <div className="tm"><p className="b">{r.name} <Grade g={r.eff_grade} title={r.eff_grade !== r.grade ? "grade " + r.grade + ", lifted to " + r.eff_grade : "grade " + r.grade} /></p><p className="d">{r.why || (x && x.effect)}</p></div>
+                    <div className="tm"><p className="b">{r.name} <Grade g={r.eff_grade} title={r.eff_grade !== r.grade ? `grade ${r.grade}, lifted to ${r.eff_grade}` : `grade ${r.grade}`} /></p><p className="d">{r.why || (x?.effect)}</p></div>
                     <span className="tcst">{n(r.cost)}</span>{buyBtn(r)}
                   </li>
                 );
@@ -361,14 +541,14 @@ function IdleSlayerApp() {
         <section className="gx-slab s-ua">
           {/* ponytail: closed while every row is locked or gated; 159 dead rows read as a wall */}
           <details open={ua.some((x) => x.status === "open" || x.status === "owned")}>
-          <summary className="gx-hd"><p className="k">After Ultra Ascension</p><p className="k">{ua.length} nodes, no position in the game tree yet</p></summary>
+          <summary className="gx-hd"><p className="k">After Ultra Ascension</p><p className="k">{ua.length} unplaced</p></summary>
           <ul className="ua-l">
             {ua.map((x) => (
               <li key={x.id}>
                 <div className="tm"><p className="b">{x.name} <Grade g={x.grade} /></p><p className="d" title={x.why || x.effect}>{x.why || x.effect}</p></div>
                 <span className="tcst">{n(x.cost)}</span>
-                {x.status === "open" ? (x.cost <= sp ? <button className="tb" onClick={() => act("buy", { id: x.id })}>Buy</button> : <span className="tneed">needs {n(x.cost - sp)} more</span>)
-                  : x.status === "owned" ? <button className="tb alt" onClick={() => act("unbuy", { id: x.id })}>Undo</button> : <span className="tneed">{x.status}</span>}
+                {x.status === "open" ? (x.cost <= sp ? <button type="button" className="tb" onClick={() => act("buy", { id: x.id })}>Buy</button> : <span className="tneed">needs {n(x.cost - sp)} more</span>)
+                  : x.status === "owned" ? <button type="button" className="tb alt" onClick={() => act("unbuy", { id: x.id })}>Undo</button> : <span className="tneed">{x.status}</span>}
               </li>
             ))}
             {!ua.length && <li><span className="d">None.</span></li>}
@@ -378,7 +558,7 @@ function IdleSlayerApp() {
 
         <div className="ta2 ta-gates">
           <section className="gx-slab s-gates">
-            <div className="gx-hd"><p className="k">Gates</p><p className="k">what the game has opened</p></div>
+            <div className="gx-hd"><p className="k">Gates</p><p className="k">opened</p></div>
             <ul className="gt-l">
               {gates.map(([g, c]) => (
                 <li key={g}><label><input type="checkbox" checked={s.gates.includes(g)} onChange={(e) => act("gate", { gate: g, on: e.target.checked })} /> <span className="b">{gateName(g)}</span></label><span className="d">{c} nodes behind it</span></li>
@@ -391,21 +571,22 @@ function IdleSlayerApp() {
             <div className="asc">
               <div className="asc-r">
                 <label>SP gained <input type="text" inputMode="numeric" ref={ascRef} value={gain} onChange={(e) => setGain(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ascend()} /></label>
-                <button className="tb" onClick={ascend}>Ascend</button>
+                <button type="button" className="tb" onClick={ascend}>Ascend</button>
               </div>
               <div className="asc-r">
                 {!confirmUa
-                  ? <button className="tb alt" onClick={() => setConfirmUa(true)}>Ultra Ascend</button>
+                  ? <button type="button" className="tb alt" onClick={() => setConfirmUa(true)}>Ultra Ascend</button>
                   : <>
-                    <span className="d grow">Ultra Ascend resets your SP to 0 and un-owns every node that resets. Undo is available until the next buy or ascend.</span>
-                    <button className="tb" onClick={() => act("ultra").then(() => setConfirmUa(false))}>Confirm Ultra Ascend</button>
-                    <button className="tb alt" onClick={() => setConfirmUa(false)}>Cancel</button>
+                    <span className="d grow">resets SP to 0 · undo until next buy</span>
+                    <button type="button" className="tb" onClick={() => act("ultra").then(() => setConfirmUa(false))}>Confirm Ultra Ascend</button>
+                    <button type="button" className="tb alt" onClick={() => setConfirmUa(false)}>Cancel</button>
                   </>}
-                {s.ua_no > 0 && <button className="tb alt" onClick={() => act("ultra/undo")}>Undo Ultra Ascend</button>}
+                {s.ua_no > 0 && <button type="button" className="tb alt" onClick={() => act("ultra/undo")}>Undo Ultra Ascend</button>}
               </div>
             </div>
           </section>
         </div>
+        </>}
       </>
     );
   }

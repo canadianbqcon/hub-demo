@@ -8,6 +8,7 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import wheel
 
@@ -18,7 +19,7 @@ AUTOSAVE = re.compile(r"^autosave (\S+) (\S+)$")
 SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
-def _git(vault, *args, raw=False, ok=False):
+def _git(vault, *args, raw=False, ok=False) -> Any:  # bytes when raw, None when ok and git fails, else str
     r = subprocess.run(["git", "-C", str(vault), *args], capture_output=True)  # noqa: S607
     if r.returncode != 0:
         if ok:
@@ -138,7 +139,8 @@ def _plan(vault, name, ours, theirs, base, keys, tmp):
 
 def build(vault, branch, keys=KEYS) -> dict:
     """Read the split and write data/merges/<id>.json. Rulings, status and progress of an
-    existing file survive a rebuild only while both heads are unchanged; the run counter always does."""
+    existing file survive while both heads are unchanged; after a head moves, only the rulings on
+    rows identical on both sides survive. The run counter always does."""
     vault = Path(vault)
     mid = merge_id(branch)
     ours, theirs = _git(vault, "rev-parse", "HEAD"), _git(vault, "rev-parse", f"origin/{branch}")
@@ -171,6 +173,12 @@ def build(vault, branch, keys=KEYS) -> dict:
         rec.update({k: old[k] for k in ("run_n", "run_key") if k in old})
         if old["ours_head"] == ours and old["theirs_head"] == theirs:
             rec.update({k: old[k] for k in ("rulings", "status", "progress") if k in old})
+        else:  # a head moved (often just an autosave): keep each ruling whose row is identical on both sides
+            for n, plan in dbs.items():
+                for kind in ("conflicts", "deletes"):
+                    was = {r["id"]: r for r in (old["dbs"].get(n) or {}).get(kind, [])}
+                    same = {r["id"] for r in plan.get(kind, []) if was.get(r["id"]) == r}
+                    rec["rulings"][n][kind] = {i: c for i, c in old["rulings"].get(n, {}).get(kind, {}).items() if i in same}
     except (OSError, ValueError, KeyError, TypeError):
         pass
     path.parent.mkdir(parents=True, exist_ok=True)

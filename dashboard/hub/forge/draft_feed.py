@@ -29,6 +29,7 @@ import os
 import sys
 import threading
 from pathlib import Path
+from typing import Any
 
 if str(Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -82,7 +83,7 @@ def parse(session, runes=None, queue_id=None) -> dict:
 
     picks: dict[int, int] = {}
     bans: set[int] = set()
-    banned_by: dict[int, int] = {}   # seat cellId -> the champion that seat banned
+    banned_by: dict[Any, int] = {}   # seat cellId -> the champion that seat banned
     acts = session.get("actions") or []
     if not isinstance(acts, list):
         raise ValueError("actions is not a list")
@@ -135,7 +136,10 @@ def parse(session, runes=None, queue_id=None) -> dict:
     # Enemy seats still picking, so the page can show their ban before they lock.
     enemy_bans = [banned_by[p["cellId"]] for p in theirs if isinstance(p, dict)
                   and not p.get("championId") and p.get("cellId") in banned_by]
-    perks = (runes or {}).get("selectedPerkIds") if isinstance(runes, dict) else None
+    # A "Forge: " page is our own last write, not his choice: reading it back as his
+    # keystone locked Viego on Conqueror game after game (2026-12-03).
+    perks = runes.get("selectedPerkIds") if isinstance(runes, dict) \
+        and not str(runes.get("name") or "").startswith("Forge: ") else None
     return {"me": me, "allies": allies, "enemies": enemies, "bans": sorted(bans),
             "pendingEnemyBans": enemy_bans,
             "runes": perks if isinstance(perks, list) else None,
@@ -386,6 +390,15 @@ def next_item(build_ids, owned_ids, catalog) -> dict | None:
             owned[b] -= 1                       # finished
         else:
             todo.append(b)
+    # A finished item off the build stands in for the first open slot (Hubris bought where
+    # the build said Umbral, 2026-12-03), else the card chased the skipped item all game.
+    # ponytail: "finished" = builds into nothing, 2000 g or more, not boots
+    for i, k in list(owned.items()):
+        it = cat.get(i) or {}
+        while k and todo and not it.get("to") and (it.get("g") or 0) >= 2000 and "Boots" not in (it.get("t") or []):
+            todo.pop(0)
+            k -= 1
+        owned[i] = k
     if not todo:
         return None
     # ponytail: trial-run each target on a copy; best covered gets the parts first

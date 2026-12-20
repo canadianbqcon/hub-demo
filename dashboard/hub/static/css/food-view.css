@@ -40,14 +40,14 @@
 /* What sits inside this one. Same rail slot as the filters and the same head style,
    because it answers the same kind of question: which subset am I looking at. */
 .within {
-  display: flex; flex-direction: column; gap: 2px;
+  display: flex; flex-direction: column; gap: var(--s-0-5);
   padding: var(--s-3); border-top: 1px solid var(--line);
 }
 .within-row {
   display: flex; align-items: baseline; gap: var(--s-2);
-  padding: 9px var(--s-2); border-radius: var(--r-card);
+  padding: var(--s-2) var(--s-2); border-radius: var(--r-card);
   color: var(--fg-dim); text-decoration: none;
-  transition: background 120ms ease-out, color 120ms ease-out;
+  transition: background var(--dur-fast, 120ms) ease-out, color var(--dur-fast, 120ms) ease-out;
 }
 .within-row:hover { background: var(--bg-elev); color: var(--fg); }
 /* A host with nowhere to navigate renders these as buttons instead of links (the
@@ -55,7 +55,10 @@
 button.within-row { width: 100%; text-align: left; cursor: pointer; font: inherit; }
 .within-row.active { background: var(--accent-faint); color: var(--accent); }
 .within-row.active .within-n { color: var(--accent); }
-.within-name { font-weight: 600; font-size: var(--fs-subhead); color: inherit; }
+.within-name { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: var(--fs-subhead); color: inherit; }
+/* the level is a subhead over its group, never a pill on every row */
+.within-sub { margin-top: var(--s-2); padding: 0 var(--s-2); font-size: var(--fs-footnote); color: var(--fg-dim); }
+details.within > summary { cursor: pointer; }
 .within-n {
   margin-left: auto; font-family: var(--font-display); font-size: var(--fs-subhead);
   font-variant-numeric: tabular-nums lining-nums; color: var(--fg-mute);
@@ -72,7 +75,7 @@ button.within-row { width: 100%; text-align: left; cursor: pointer; font: inheri
   display: block; padding: var(--s-3); border-top: 1px solid var(--line);
 }
 .filters > .filter-row { margin-top: var(--s-2); }
-summary.filters-head { cursor: pointer; padding: 2px 0; }
+summary.filters-head { cursor: pointer; padding: var(--s-0-5) 0; }
 .filters-head {
   font-size: var(--fs-caption); font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase;
   color: var(--fg-mute);
@@ -93,7 +96,7 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
 .f-sel:hover::after { color: var(--fg); }
 .f-select {
   flex: 1 1 0; min-width: 0;
-  padding: 5px var(--s-5) 5px var(--s-2);
+  padding: var(--s-1) var(--s-5) var(--s-1) var(--s-2);
   border: 1px solid var(--line); border-radius: var(--r-card);
   background-color: transparent; color: var(--fg-mute);
   font-size: var(--fs-footnote); letter-spacing: 0.02em;
@@ -109,8 +112,8 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
    module-local invention. */
 .filter-chip {
   position: relative; flex: 1 1 0;
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 5px var(--s-2);
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s-1-5);
+  padding: var(--s-1) var(--s-2);
   border: 1px solid var(--line); border-radius: var(--r-card);
   color: var(--fg-mute); font-size: var(--fs-caption); font-weight: 500;
   letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap;
@@ -122,15 +125,15 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
 .filter-chip:hover:not(:disabled) { border-color: var(--accent-dim); color: var(--fg); background: var(--bg-elev); }
 .filter-chip:disabled { opacity: 0.4; cursor: default; }
 .filter-chip-box { font-size: var(--fs-caption); line-height: 1; color: var(--fg-dim); }
-.filter-chip-box::before { content: "\2610"; }
-.filter-chip.active .filter-chip-box::before { content: "\2713"; }
+.filter-chip-box::before { content: ""; display: block; width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: var(--r-1, 4px); }
+.filter-chip.active .filter-chip-box::before { background: currentColor; box-shadow: inset 0 0 0 2px var(--bg); }
 .filter-chip-count {
   font-variant-numeric: tabular-nums; font-feature-settings: var(--feat-tnum);
   /* border-box: min-width has to cover the 10px of side padding too, or a
      two-digit count renders into a 4px content box and "85" comes out as
      a sliver of the 8. */
   font-size: var(--fs-caption); line-height: 1; min-width: 24px; text-align: center;
-  padding: 2px 5px; border-radius: var(--r-pill);
+  padding: var(--s-0-5) var(--s-1-5); border-radius: var(--r-pill);
   background: var(--line); color: var(--fg-mute);
 }
 .filter-chip.active { border-color: var(--accent); color: var(--accent); background: var(--accent-faint); }
@@ -157,9 +160,10 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
 /* Takes the row's slack so the count and the reset stay pinned right. */
 .fview-search {
   flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--s-2);
-  padding: 5px var(--s-3); border: 1px solid var(--line); border-radius: var(--r-pill);
+  padding: var(--s-1) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-pill);
   background: var(--bg-elev); font-style: normal;
 }
+.fview-search .ico-line { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; color: var(--fg-mute); }
 .fview-search:focus-within { border-color: var(--accent-dim); }
 .fview-search input {
   flex: 1; min-width: 0; border: 0; background: none; color: var(--fg);
@@ -183,14 +187,14 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
 .sc-sec:last-child { border-bottom: 0; }
 .sc-head {
   position: sticky; top: 0; z-index: var(--z-sticky);
-  padding: 8px var(--s-3) 4px;
+  padding: var(--s-2) var(--s-3) var(--s-1);
   background: var(--bg-elev); border-bottom: 1px solid var(--line);
   font-size: var(--fs-caption); letter-spacing: 0.18em; text-transform: uppercase; color: var(--fg-mute);
 }
 .sc-row {
   display: grid; grid-template-columns: minmax(0, 13em) minmax(0, 1fr);
-  gap: 2px var(--s-3); align-items: baseline;
-  padding: 10px var(--s-3); border-bottom: 1px solid var(--line-soft);
+  gap: var(--s-0-5) var(--s-3); align-items: baseline;
+  padding: var(--s-2-5) var(--s-3); border-bottom: 1px solid var(--line-soft);
 }
 .sc-sec .sc-row:last-child { border-bottom: 0; }
 .sc-row .k { font-size: var(--fs-footnote); font-weight: 500; color: var(--fg); line-height: 1.3; }
@@ -208,7 +212,7 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
   display: flex; flex-direction: column; gap: var(--s-3);
   padding: var(--s-4);
   border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
-  transition: background 120ms ease-out;
+  transition: background var(--dur-fast, 120ms) ease-out;
 }
 .hcard:hover { background: var(--bg-elev); }
 /* two lines' worth, always: a long name wraps its borough onto its own line, and
@@ -220,23 +224,23 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
 }
 /* own line, always — inline, whether the borough wrapped depended on name length,
    which is the one thing that would still make a card's layout content-dependent */
-.hboro { display: block; margin-top: 2px; font-size: var(--fs-caption); font-style: italic; color: var(--fg-dim); }
+.hboro { display: block; margin-top: var(--s-0-5); font-size: var(--fs-caption); font-style: italic; color: var(--fg-dim); }
 /* three lines, clamped and floored; the depth read belongs on the place rows */
 .hsum {
   margin: 0; min-height: calc(3 * 1.5em);
   font-size: var(--fs-footnote); line-height: 1.5; color: var(--fg-mute); text-wrap: pretty;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
-.hcard-pills { display: flex; flex-wrap: wrap; gap: 5px; min-height: 23px; align-content: flex-start; }
+.hcard-pills { display: flex; flex-wrap: wrap; gap: var(--s-1-5); min-height: 23px; align-content: flex-start; }
 .hpill {
-  padding: 2px 9px; border: 1px solid var(--line); border-radius: var(--r-pill);
+  padding: var(--s-0-5) var(--s-2-5); border: 1px solid var(--line); border-radius: var(--r-pill);
   font-size: var(--fs-caption); letter-spacing: 0.04em; color: var(--violet-label);
   border-color: color-mix(in srgb, var(--violet-label) 40%, transparent);
 }
 .hpill-none { color: var(--fg-dim); border-color: var(--line); font-style: italic; }
 /* pinned to the floor, so the dashed rule lands at the same y in every column */
 .hcard-foot {
-  margin-top: auto; display: flex; flex-direction: column; gap: 2px;
+  margin-top: auto; display: flex; flex-direction: column; gap: var(--s-0-5);
   border-top: 1px dashed var(--line); padding-top: var(--s-3);
 }
 /* --fg-dim, not --fg-faint: a caption is still text you have to read. The hierarchy
@@ -257,17 +261,21 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
 .group-head {
   position: sticky; top: 0; z-index: var(--z-sticky);
   display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3);
-  padding: 8px var(--s-3) 4px;
-  background: var(--bg-elev); border-bottom: 1px solid var(--line);
+  padding: var(--s-2) var(--s-3) var(--s-1);
+  background: var(--lq-fill, var(--bg-elev)); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line);
   font-size: var(--fs-caption); font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase;
   color: var(--fg-mute);
 }
 .group-head .n { font-variant-numeric: tabular-nums; font-feature-settings: var(--feat-tnum); }
+/* Mounted in a padded pane list (the trips food tab), the band floats 10px inside a 24px card, so
+   a square strip with a rule under it read as a slab on top of the glass (mark 2026-12-15-044420 #3).
+   There it is a rounded band, 12px = the card's corner less the inset. /food runs it edge to edge. */
+.fview-own.hub-pane-list .group-head { border-radius: var(--r-3); border-bottom: 0; }
 
 .row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto;
-  gap: 3px var(--s-3); align-items: baseline;
-  padding: 10px var(--s-3);
+  gap: var(--s-0-5) var(--s-3); align-items: baseline;
+  padding: var(--s-2-5) var(--s-3);
   border-bottom: 1px solid var(--line-soft);
   cursor: pointer; width: 100%; text-align: left;
   transition: background 150ms ease-out, border-color 150ms ease-out;
@@ -286,7 +294,9 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
   display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap;
   font-size: var(--fs-caption); color: var(--fg-dim);
 }
-.row-sub .dot { color: var(--fg-ghost); }
+/* the separator rides the item after it, so a wrapped line never ends on a bare dot */
+.row-sub .dot { display: none; }
+.row-sub .dot + .mark::before { content: "\00b7"; margin-right: var(--s-2); color: var(--fg-ghost); }
 
 /* ---------------- chips + markers ---------------- */
 
@@ -308,7 +318,7 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
   background: color-mix(in oklab, var(--fg-dim) 14%, transparent);
   font-size: var(--fs-caption); letter-spacing: 0.06em; color: var(--fg-dim);
 }
-.chip-cuisine { color: var(--violet-label); background: color-mix(in srgb, var(--violet-label) 16%, transparent); }
+.chip-cuisine { color: color-mix(in srgb, var(--violet-label) 62%, var(--fg)); background: color-mix(in srgb, var(--violet-label) 16%, transparent); }
 .chip-price { font-feature-settings: var(--feat-tnum); }
 
 /* consensus vs dig is the whole point of the two-arm search, so it reads as a
@@ -367,13 +377,13 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
   flex-shrink: 0;
 }
 .detail-back {
-  flex-shrink: 0; cursor: pointer; padding: 2px var(--s-2);
+  flex-shrink: 0; cursor: pointer; padding: var(--s-0-5) var(--s-2);
   border: 1px solid var(--line); border-radius: var(--r-card);
   color: var(--fg-dim); font-size: var(--fs-footnote);
   transition: border-color 150ms ease-out, color 150ms ease-out, background 150ms ease-out;
 }
 .detail-back:hover { border-color: var(--accent-dim); color: var(--fg); background: var(--bg-elev); }
-.detail-title { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.detail-title { min-width: 0; display: flex; flex-direction: column; gap: var(--s-0-5); }
 .detail-title h2 {
   margin: 0; font-family: var(--font-display); font-feature-settings: var(--feat-display);
   font-weight: 500; font-size: var(--fs-title); line-height: 1.2; color: var(--fg);
@@ -428,7 +438,7 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
 .stamp.stale { color: color-mix(in srgb, var(--warn) 72%, var(--fg)); }
 
 .pros li::marker, .cons li::marker { content: none; }
-.pros li::before { content: "+"; color: var(--good); margin-right: var(--s-2); font-weight: 500; }
+.pros li::before { content: "+"; color: var(--good-ink); margin-right: var(--s-2); font-weight: 500; }
 .cons li::before { content: "\2212"; color: var(--alert); margin-right: var(--s-2); font-weight: 500; }
 
 /* ---------------- evidence ledger ---------------- */
@@ -474,7 +484,7 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
 /* something the research had to go looking for, rather than something every list already
    names — the same weight the list gives it, in the one colour the map has left */
 .mstop-dig .mdot { background: var(--good); }
-.mstop-dig .mchip b { color: var(--good); }
+.mstop-dig .mchip b { color: var(--good-ink); }
 .mstop.is-anytime.mstop-dig .mdot { background: var(--bg); border-color: var(--good); }
 
 .mstop.is-selected .mdot { box-shadow: 0 0 0 3px var(--accent-dim), 0 0 0 1px var(--line-strong); }
@@ -497,7 +507,7 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
    the right answer for thirty restaurants and the wrong one for four stops, and the
    selector is what has to know the difference. */
 .fview-map .mstop .mchip, .fview-map .mstop .mlead {
-  opacity: 0; pointer-events: none; transition: opacity 120ms ease-out;
+  opacity: 0; pointer-events: none; transition: opacity var(--dur-fast, 120ms) ease-out;
 }
 .fview-map .mstop:hover .mchip, .fview-map .mstop:hover .mlead,
 .fview-map .mstop.is-selected .mchip, .fview-map .mstop.is-selected .mlead { opacity: 1; }
@@ -520,7 +530,7 @@ summary.filters-head { cursor: pointer; padding: 2px 0; }
 
 /* Every pin drops out while an area is held, leaving the silhouette alone on the map. */
 .map-silhouette .mstop { opacity: 0; pointer-events: none; }
-.mstop { transition: opacity 120ms ease-out; }
+.mstop { transition: opacity var(--dur-fast, 120ms) ease-out; }
 
 /* A child card opens that area — a link where there is a page to open, a button
    where the host handles it in place. Same surface either way. */
@@ -533,6 +543,7 @@ button.hcard { width: 100%; text-align: left; cursor: pointer; font: inherit; }
 .hcard-orphan .hboro { color: var(--fg-dim); }
 
 @media (prefers-reduced-motion: reduce) {
+  .within-row, .f-select, .filter-chip, .fvtab, .hcard, .fview-search { transition: none; }
   .fview-map .mstop, .fview-map .mstop .mchip, .fview-map .mstop .mlead { transition: none; }
 }
 
@@ -540,16 +551,21 @@ button.hcard { width: 100%; text-align: left; cursor: pointer; font: inherit; }
 
 /* Only what belongs to the renderer. Where the columns go, and when they stack, is
    each host's own stylesheet. */
+/* liquid gives every nav rail flex 1 1 auto (a full-height rail card); in the funnel it sits above the areas list,
+   so with a short list it grew to fill the column, up to 1,000px of empty card */
+[data-theme="liquid"] .funnel > .fview-nav { flex: none; }
+
 @media (max-width: 680px) {
   .score-pair { grid-template-columns: 1fr; gap: var(--s-4); }
   .pc li { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .sc-row { grid-template-columns: minmax(0, 1fr); }
   .fview-nav { flex-direction: row; }
+  /* 30 child areas would push the first restaurant ~1,750px down: on a phone the list is a closed <details> */
   /* Three tabs side by side: their min-content floor is over 390px while the label
      and the count sit on one line, so on a phone the count goes under the label. */
   .fvtab {
-    min-width: 0; flex-direction: column; align-items: flex-start; gap: 2px;
-    padding: 8px var(--s-2) 8px calc(var(--s-2) + 4px);
+    min-width: 0; flex-direction: column; align-items: flex-start; gap: var(--s-0-5);
+    padding: var(--s-2) var(--s-2) var(--s-2) calc(var(--s-2) + 4px);
   }
   .fvtab-l { font-size: var(--fs-caption); letter-spacing: 0.04em; overflow-wrap: break-word; }
   .fvtab-n { font-size: var(--fs-body); }

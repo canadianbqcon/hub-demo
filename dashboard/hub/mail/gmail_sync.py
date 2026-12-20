@@ -18,7 +18,7 @@ from html import unescape
 
 from mail import db as mail_db
 
-LOCK_PATH = "/tmp/mail-sync.lock"
+LOCK_PATH = "/tmp/mail-sync.lock"  # noqa: S108  # flock file; single-user machine
 BATCH = 50
 ACCOUNT_ID = 1
 # Spam and Trash are mirrored exactly as Gmail holds them, and Gmail empties both after 30 days,
@@ -102,17 +102,22 @@ def _row(msg) -> dict:
     }
 
 
-def _store(conn, msg, gen) -> int:
+def _store(conn, msg, gen, removed=False) -> int:
     """Idempotent upsert by message id. Returns 1 if changed."""
     r = _row(msg)
     cols = list(r)
+    old = conn.execute("SELECT label_ids FROM message WHERE account_id = ? AND id = ?",
+                       (ACCOUNT_ID, r["id"])).fetchone()
     conn.execute(
-        f"INSERT INTO message (account_id, scan_gen, {', '.join(cols)}) "
+        f"INSERT INTO message (account_id, scan_gen, {', '.join(cols)}) "  # noqa: S608  # column names are _row's fixed keys
         f"VALUES (?, ?, {', '.join('?' * len(cols))}) "
         f"ON CONFLICT(account_id, id) DO UPDATE SET scan_gen = excluded.scan_gen, "
         + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "id"),
         [ACCOUNT_ID, gen, *r.values()],
     )
+    # after the upsert so a new row exists to stamp; a first sync has no old labels, so stamps nothing
+    mail_db.mark_left(conn, r["id"], json.loads((old and old["label_ids"]) or "[]"),
+                      msg.get("labelIds", []), removed)
     return 1
 
 
@@ -140,23 +145,25 @@ def _account(conn):
     return conn.execute("SELECT * FROM account WHERE id = ?", (ACCOUNT_ID,)).fetchone()
 
 
-def _apply_ids(conn, svc, ids, gen) -> int:
+def _apply_ids(conn, svc, ids, gen, removed=frozenset()) -> int:
     """Refetch each id (full if new locally, minimal if known) and store it; 404 = deleted.
-    Every Gmail call happens before the first write, so the write lock is never held across HTTP."""
+    Every Gmail call happens before the first write, so the write lock is never held across HTTP.
+    `removed`: ids whose history lists an INBOX removal."""
     got = []
     for mid in ids:
-        known = conn.execute("SELECT 1 FROM message WHERE account_id = ? AND id = ?", (ACCOUNT_ID, mid)).fetchone()
+        known = conn.execute("SELECT label_ids FROM message WHERE account_id = ? AND id = ?", (ACCOUNT_ID, mid)).fetchone()
         got.append((mid, known, _get(svc, mid, "minimal" if known else "full")))
     n = 0
     for mid, known, msg in got:
         if msg is None:
             n += _delete(conn, mid)
         elif known:
+            mail_db.mark_left(conn, mid, json.loads(known["label_ids"] or "[]"), msg.get("labelIds", []), removed=mid in removed)
             conn.execute("UPDATE message SET label_ids = ? WHERE account_id = ? AND id = ?",
                          (json.dumps(msg.get("labelIds", [])), ACCOUNT_ID, mid))
             n += 1
         else:
-            n += _store(conn, msg, gen)
+            n += _store(conn, msg, gen, removed=mid in removed)
     return n
 
 
@@ -199,13 +206,14 @@ def incremental(conn, svc, after_backfill=False) -> int:
             if _is_404(e) and not after_backfill:  # cursor expired
                 return backfill(conn, svc)  # a fresh cursor 404ing again raises, never loops
             raise
-        ids = []
+        ids, removed = [], set()
         for h in resp.get("history", []):
+            removed |= {x["message"]["id"] for x in h.get("labelsRemoved", []) if "INBOX" in x.get("labelIds", [])}
             for key in ("messagesAdded", "messagesDeleted", "labelsAdded", "labelsRemoved"):
                 ids += [x["message"]["id"] for x in h.get(key, [])]
         token = resp.get("nextPageToken")
         with conn:  # page upserts and (on the last page) the cursor commit together
-            n += _apply_ids(conn, svc, dict.fromkeys(ids), acct["scan_gen"])
+            n += _apply_ids(conn, svc, dict.fromkeys(ids), acct["scan_gen"], frozenset(removed))
             if not token:
                 conn.execute("UPDATE account SET history_id = ? WHERE id = ?",
                              (resp.get("historyId", acct["history_id"]), ACCOUNT_ID))

@@ -1,12 +1,12 @@
-/* ConstraintRail.jsx — the spec contract: hard constraints, locked above
-   proposed, with aggregate fail counts. Nothing here ever filters candidates;
-   it is the contract the candidates are measured against.
+/* ConstraintRail.jsx: the Brief's must-haves table: every constraint the
+   candidates are held to, locked ones first, with how many candidates fail it.
+   Nothing here filters candidates; it is the contract they are measured against.
+   It appears only in the Brief segment (data-part="must-haves" is how the
+   check script counts it), drawn as a plate card around one table. */
+(() => {
+const U = window.PurchasesUI;
+const { papi } = U;
 
-   Rebuilt 2026-08-28 from a pane into a panel. It used to be a permanent
-   340px third column of the shell, which meant the compare tab's scoring
-   grid lost 340px it needed and the need tab gained 340px it had no use for.
-   The arena decides where and whether it renders now (see DecisionArena's
-   .pe-split), so this component owns only the panel. */
 
 function SpecContract({ decision, refresh, setModal }) {
   const d = decision;
@@ -24,46 +24,43 @@ function SpecContract({ decision, refresh, setModal }) {
       onConfirm: async () => { await papi("DELETE", `/api/decisions/${d.id}/constraints/${con.id}`); await refresh(); },
     });
   };
-  const groups = [
-    ["locked", d.constraints.filter(c => c.status === "locked")],
-    ["proposed", d.constraints.filter(c => c.status !== "locked")],
-  ].filter(([, items]) => items.length);
+  const rows = [...d.constraints].sort((a, b) => (b.status === "locked") - (a.status === "locked"));
+  const nLocked = rows.filter(c => c.status === "locked").length;
 
   return (
-    <div className="panel">
-      <div className="panel-head">
-        <h2 className="panel-title">spec contract</h2>
-        <button type="button" className="section-add" onClick={() => setModal({ type: "constraint" })}>+ add</button>
-      </div>
-      <div className="panel-body panel-pad">
-        {!d.constraints.length
-          ? <div className="research-null">
-              <div className="research-null-what">no constraints yet</div>
-              <div className="research-null-how">research proposes them; you lock the ones that are non-negotiable.</div>
-            </div>
-          : groups.map(([label, items]) => (
-            <div key={label} className="con-group">
-              <div className="con-group-head">{label} · {items.length}</div>
-              {items.map(con => (
-                <div key={con.id} className={`con-row${con.status === "locked" ? " locked" : ""}`}>
-                  <button type="button" className={`con-lock${con.status === "locked" ? " on" : ""}`}
-                    title={con.status === "locked" ? "locked — click to unlock" : "proposed — click to lock"}
-                    aria-label={con.status === "locked" ? "unlock constraint" : "lock constraint"}
-                    onClick={() => toggle(con)}>{con.status === "locked" ? "●" : "○"}</button>
-                  <div className="con-body">
-                    <span className="con-name">{con.name}</span>
-                    <span className="con-req">{con.requirement}</span>
-                    {con.origin ? <span className="con-origin">{con.origin}</span> : null}
-                    {total > 0 && <span className={`con-fails${failCount(con.id) ? " some" : ""}`}>
-                      {failCount(con.id)}/{total} fail</span>}
-                  </div>
-                  <button type="button" className="icon-btn danger" title="delete constraint" aria-label="delete constraint" onClick={() => del(con)}>×</button>
-                </div>
-              ))}
-            </div>
-          ))}
-      </div>
-    </div>
+      <section className="hub-plate-card mh-card" data-part="must-haves">
+        <div className="hub-section-head">
+          <span className="hub-section-head-t">Must-haves</span>
+          <span className="hub-section-head-sum">{rows.length ? `${nLocked} of ${rows.length} confirmed` : ""}</span>
+          <button type="button" className="hub-section-head-act" onClick={() => setModal({ type: "constraint" })}>+ Add constraint</button>
+        </div>
+        {!rows.length
+          ? <div className="empty-hint mh-empty">No must-haves yet: /purchase {d.name}</div>
+          : <table className="hub-table mh-table">
+              <thead><tr>
+                <th>Requirement</th><th className="mh-n" title="Candidates that fail it">Fails</th><th><span className="mh-sr">Confirmed</span></th><th><span className="mh-sr">Remove</span></th>
+              </tr></thead>
+              <tbody>{rows.map(con => {
+                const n = failCount(con.id);
+                return (
+                  <tr key={con.id} className={con.status === "locked" ? "locked" : ""}>
+                    <td><div className="mh-req">
+                      <span className="con-name">{con.name}</span>
+                      <span className="con-req">{con.requirement}</span>
+                      {con.origin ? <span className="con-origin">{con.origin}</span> : null}
+                    </div></td>
+                    <td className="mh-n">{total > 0 ? <span className={`con-fails${n ? " some" : ""}`}>{n}/{total}</span> : "None"}</td>
+                    <td><button type="button" className={`con-lock${con.status === "locked" ? " on" : ""}`}
+                      title={con.status === "locked" ? "Confirmed by you, click to set back to proposed" : "Proposed by Claude, click to confirm"}
+                      aria-label={con.status === "locked" ? "Set must-have back to proposed" : "Confirm must-have"}
+                      onClick={() => toggle(con)}>{con.status === "locked" ? "●" : "○"}</button></td>
+                    <td><button type="button" className="hub-btn hub-btn--danger icon-btn" title="Delete constraint" aria-label="Delete constraint" onClick={() => del(con)}>×</button></td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>}
+      </section>
   );
 }
-Object.assign(window, { SpecContract });
+Object.assign(U, { SpecContract });
+})();

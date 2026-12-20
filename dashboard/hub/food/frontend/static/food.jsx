@@ -123,14 +123,31 @@
       return { area: a, el: pin, marker: m };
     });
 
+    /* A label whose box overlaps a bigger area's label hides (its dot stays), so a
+       40-place suburb never paints over the 128-place city beside it. Measured after
+       the zoom gate, so only labels that are showing compete. */
+    let declutterQ = 0;
+    const declutter = () => {
+      declutterQ = 0;
+      const live = g.pins.filter((p) => !p.el.classList.contains("is-far") && !p.el.classList.contains("is-dot"));
+      live.forEach((p) => { p.el.classList.remove("is-clash"); });
+      const kept = [];
+      live.slice().sort((a, b) => (b.area.place_count || 0) - (a.area.place_count || 0)).forEach((p) => {
+        const r = p.el.querySelector(".globe-pin-label").getBoundingClientRect();
+        if (kept.some((k) => r.left < k.right && r.right > k.left && r.top < k.bottom && r.bottom > k.top)) p.el.classList.add("is-clash");
+        else kept.push(r);
+      });
+    };
     const gate = () => {
       const z = map.getZoom();
       g.pins.forEach((p) => {
         p.el.classList.toggle("is-far", z < (LEVEL_ZOOM[p.area.level] ?? 0));
         p.el.classList.toggle("is-dot", z < LABEL_ZOOM);
       });
+      if (!declutterQ) declutterQ = requestAnimationFrame(declutter);
     };
     map.on("zoom", gate);
+    map.on("move", gate);
     gate();
 
     // Day side / night side is the only thing the surface toggle changes here, and it
@@ -179,8 +196,8 @@
   function AreaRow({ a, depth }) {
     // Coverage is shown honestly: the cuisines actually present are on the row.
     const cuisines = (a.cuisines || "").split(UNIT_SEP).filter(Boolean);
-    const shown = cuisines.slice(0, 4);
-    const rest = cuisines.length - shown.length;
+    // db.get_areas orders them by place count, so the first three are the area's defining ones
+    const shown = cuisines.slice(0, 3).map((c, i) => { const t = c.replace(/[_-]+/g, " "); return i ? t : t[0].toUpperCase() + t.slice(1); });
     // The place count on a parent already includes everything under it, so say so.
     const within = a.kids?.length
       ? <span>{a.kids.length} area{a.kids.length === 1 ? "" : "s"} within</span> : null;
@@ -193,10 +210,7 @@
             <span className="area-name">{a.name}</span>
             <span className="chip">{a.level}</span>
           </div>
-          {cuisines.length ? <div className="area-cuisines">
-            {shown.map((c) => <span className="chip chip-cuisine" key={c}>{c}</span>)}
-            {rest > 0 ? <span className="chip">+{rest}</span> : null}
-          </div> : null}
+          {cuisines.length ? <div className="area-cuisines">{shown.join(" · ")}</div> : null}
         </div>
         <div className="area-stats">
           <span><b>{a.place_count}</b>place{a.place_count === 1 ? "" : "s"}</span>
@@ -271,8 +285,8 @@
     const list = (
       <React.Fragment>
         <div className="index-head">
-          <span className="index-title">areas</span>
-          <span className="index-count">{areas.length} researched</span>
+          <span className="index-title">Areas</span>
+          <span className="index-count">{areas.length}</span>
         </div>
         {areaTree(areas).map((n) => <AreaBranch node={n} depth={0} key={n.slug} />)}
       </React.Fragment>
@@ -295,7 +309,6 @@
       <div className="globe-wrap" onClick={onIndexClick} onPointerOver={over} onPointerOut={out}>
         <div className="globe-stage"><div id="globe" ref={globeEl}></div>
           <div className="globe-legend">
-            <span className="globe-legend-k">zoom in for finer areas</span>
             {["city", "borough", "neighborhood"].map((l) =>
               <span className="globe-legend-l" key={l}><i className={`globe-dot globe-dot-${l}`}></i>{l}</span>)}
           </div>

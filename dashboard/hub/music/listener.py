@@ -181,13 +181,13 @@ def _search(query):
 
 
 def _download(video_id, workdir):
-    subprocess.run(["yt-dlp", "-q", "--no-warnings", "--js-runtimes", "node", "-x", "-o", f"{workdir}/%(id)s.%(ext)s",
+    subprocess.run(["yt-dlp", "-q", "--no-warnings", "--js-runtimes", "node", "-x", "-o", f"{workdir}/%(id)s.%(ext)s",  # noqa: S607  # fixed argv; tool resolved from PATH
                     f"https://music.youtube.com/watch?v={video_id}"], check=True, timeout=300)
     return next(Path(workdir).glob(f"{video_id}.*"))
 
 
 def _fingerprint(path):
-    j = json.loads(subprocess.run(["fpcalc", "-json", str(path)], check=True, capture_output=True,
+    j = json.loads(subprocess.run(["fpcalc", "-json", str(path)], check=True, capture_output=True,  # noqa: S607  # fixed argv; tool resolved from PATH
                                   text=True, timeout=120).stdout)
     return j["duration"], j["fingerprint"]
 
@@ -637,7 +637,7 @@ def _sample(pool, n, seed, cap):
     import random
     from collections import Counter
     per, out = Counter(), []
-    random.Random(seed).shuffle(pool)
+    random.Random(seed).shuffle(pool)  # noqa: S311  # seeded shuffle/sample name, not security
     for s in pool:
         if len(out) == n:
             break

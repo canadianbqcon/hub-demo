@@ -11,28 +11,29 @@ const GROUPS = [
   ["other", "Other"],
 ];
 // 2026-11-10 marks: walls and the Helper Hut stay off the walls. Mark 072358 #3: the Town Hall is back, under Other.
-const HIDDEN = new Set(["hero-equipment", "wall"]);
+// mark 2026-12-06-223241 #2: hero equipment is forged, not timed, so it is off the wall (the Ores tab shows it per hero)
+const HIDDEN = new Set(["wall", "hero-equipment"]);
 const HIDDEN_IDS = new Set([1000093, 1000064]); // Helper Hut, B.O.B's Hut
 // 2026-11-10 marks: siege machines sit with troops, and lab-levelled kinds skip the Town Hall split.
 // mark 072358 #4: guardians (Longshot, Smasher, Logger) are defenses
 const ALIAS = { "siege-machine": "troop", research: "army", "crafted-module": "crafted", guardian: "defense" };
 // supercharge tiers sit above the normal max on one level line: 16 then "16 +SC1"
-const lvl = (n, b) => (b && n > b ? b + " +SC" + (n - b) : n);
+const lvl = (n, b) => (b && n > b ? `${b} +SC${n - b}` : n);
 // 2026-11-11 mark: each Town Hall level gets its own art (package images/home/town-hall/normal/level-N.png)
-const thIcon = (n) => "/clash/static/icons/i-town-hall" + (n >= 1 && n <= 19 ? "-" + n : "") + ".png";
+const thIcon = (n) => `/clash/static/icons/i-town-hall${n >= 1 && n <= 19 ? `-${n}` : ""}.png`;
 const FLAT = new Set(["hero", "troop", "spell", "pet"]);
 const WEEK = 7 * 86400;
 
-const icoUrl = (f) => (f ? "/clash/static/icons/" + f : null);
+const icoUrl = (f) => (f ? `/clash/static/icons/${f}` : null);
 function Ico({ f, cls }) {
   const u = icoUrl(f);
-  return u ? <img className={"cx-ico " + (cls || "")} src={u} alt="" /> : <span className={"cx-ico cx-ico-x " + (cls || "")} />;
+  return u ? <img className={`cx-ico ${cls || ""}`} src={u} alt="" /> : <span className={`cx-ico cx-ico-x ${cls || ""}`} />;
 }
 
 function dur(s) {
   s = Math.max(0, Math.round(s));
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
-  return (d ? d + "d " : "") + (d || h ? h + "h " : "") + m + "m"; // mark 075723 #1: always to the minute
+  return `${(d ? `${d}d ` : "") + (d || h ? `${h}h ` : "") + m}m`; // mark 075723 #1: always to the minute
 }
 
 
@@ -40,12 +41,17 @@ function dur(s) {
 // mark 081650 #1: pets fall under the Research perk, so there is no Pets row; Research also sets the Pet House tier
 const PERKS = [["builder", "Builder"], ["lab", "Research"]];
 const TIERS = [10, 15, 20];
-const fxHours = (h) => +h.toFixed(1) + " h";
+const fxHours = (h) => `${+h.toFixed(1)} h`;
 // a 10 h upgrade after the Builder perk tier and every jam live right now (time cuts multiply)
 function effectLine(tier, ev, now) {
   let h = 10 * (1 - (tier || 0) / 100);
   ev.forEach((e) => { if (e.kind === "event" && e.time_cut && Date.parse(e.starts_at) <= now && now <= Date.parse(e.ends_at)) h *= 1 - e.time_cut / 100; });
-  return "A 10 h upgrade now shows " + fxHours(h);
+  return `A 10 h upgrade now shows ${fxHours(h)}`;
+}
+// mark 223704 #1: tiers last one season, which turns over 08:00 UTC on the 1st (migration 027); the server drops old picks
+function resetsOn(now) {
+  const d = new Date(Date.parse(now) - 8 * 3600e3);
+  return `resets ${new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`;
 }
 function PassRow({ v, tag, ev, reload }) {
   const [err, setErr] = React.useState("");
@@ -61,11 +67,11 @@ function PassRow({ v, tag, ev, reload }) {
   }, [tag, p.lab, p.pet_house]);
   return (
     <div className="cx-gold">
-      <span className="cx-gp"><b>Gold Pass</b></span>
+      <span className="cx-gp"><b>Gold Pass</b><i>{resetsOn(v.now)}</i></span>
       {PERKS.map(([f, nm]) => (
         <span key={f} className="cx-pk"><em>{nm}</em>
           <span className="cx-pips">{TIERS.map((t) => (
-            <button key={t} type="button" className={"cx-pip" + (p[f] === t ? " on" : "")} aria-label={nm + " tier " + t + " percent"} aria-pressed={p[f] === t} onClick={() => set(f, t)}>{t}</button>
+            <button key={t} type="button" className={`cx-pip${p[f] === t ? " on" : ""}`} aria-label={`${nm} tier ${t} percent`} aria-pressed={p[f] === t} onClick={() => set(f, t)}>{t}</button>
           ))}</span>
         </span>
       ))}
@@ -78,16 +84,17 @@ function PassRow({ v, tag, ev, reload }) {
 function Band({ v, tag, ev, reload }) {
   const a = v.account, now = Date.parse(v.now);
   const left = v.structures.reduce((n, s) => (s.facility && s.level < s.max ? n + (s.max - s.level) * s.cnt : n), 0);
-  const next = v.upgrades[0];
+  const done = (u) => Date.parse(u.proj || u.finishes_at); // a recurring helper's projected finish, every use counted (2026-11-23)
+  const next = v.upgrades.reduce((a, u) => (!a || done(u) < done(a) ? u : a), null);
   const busy = v.upgrades.filter((u) => u.facility === "builder" && !u.extra).length;
   const th = v.structures.find((s) => s.category === "town-hall");
   return (
     <section className="cx-band">
-      <img className="cx-th" src={thIcon(a.th_level)} alt={"Town Hall " + a.th_level} />
-      <div className="cx-id"><p className="k">Clash of Clans</p><h2>Town Hall {a.th_level}</h2>{th && <p className="cx-thn">{th.level >= th.max ? "maxed" : th.next ? "next " + num(th.next.cost) + (th.next.secs ? " · " + dur(th.next.secs) : "") : "to " + th.max}</p>}<p>{a.name || a.tag}</p></div>
+      <img className="cx-th" src={thIcon(a.th_level)} alt={`Town Hall ${a.th_level}`} />
+      <div className="cx-id"><p className="k">Clash of Clans</p><h2>Town Hall {a.th_level}</h2>{th && <p className="cx-thn">{th.level >= th.max ? "maxed" : th.next ? `next ${num(th.next.cost)}${th.next.secs ? ` · ${dur(th.next.secs)}` : ""}` : `to ${th.max}`}</p>}<p>{a.name || a.tag}</p></div>
       <div className="cx-n">
         <div><p>Builders</p><b>{busy} / {v.builders}</b><span>busy</span></div>
-        <div><p>Next done</p><b>{next ? dur((Date.parse(next.finishes_at) - now) / 1000) : "None"}</b><span>{next ? next.name : "nothing running"}</span></div>
+        <div><p>Next done</p><b>{next ? dur((done(next) - now) / 1000) : "None"}</b><span>{next ? next.name : "nothing running"}</span></div>
         <div><p>Left to max</p><b>{left}</b><span>levels</span></div>
       </div>
       <PassRow v={v} tag={tag} ev={ev} reload={reload} />
@@ -100,7 +107,9 @@ function Paste({ onDone, add }) {
   const [text, setText] = React.useState("");
   const [msg, setMsg] = React.useState(null);
   const send = (t) => api("POST", "/clash/api/paste", { text: t })
-    .then((r) => { setMsg({ ok: true, t: "Applied: " + r.added + " added, " + r.changed + " changed, " + r.kept_unknown + " kept unknown." }); setText(""); setOpen(false); onDone(r.tag);
+    // 2026-11-23: names the paste carries that nothing reads, in red, so a new game key is seen on its first paste
+    .then((r) => { const un = r.unread || [];
+      setMsg({ ok: !un.length, t: `Applied: ${r.added} added, ${r.changed} changed, ${r.kept_unknown} kept unknown.${un.length ? ` Not read: ${un.join(", ")}.` : ""}` }); setText(""); setOpen(false); onDone(r.tag);
       document.dispatchEvent(new Event("hub:notify")); }) // mark 045815 #1: the paste clears stale clash reminders; refresh the bell now
     .catch((e) => setMsg({ ok: false, t: String(e.message) }));
   // mark 043219 #1: one press reads the copied export and applies it; the box is only the fallback when the
@@ -108,24 +117,24 @@ function Paste({ onDone, add }) {
   const press = () => {
     if (open) return setOpen(false);
     setMsg(null);
-    (navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : Promise.reject())
+    (navigator.clipboard?.readText ? navigator.clipboard.readText() : Promise.reject())
       .then((t) => t.trim() ? send(t) : setMsg({ ok: false, t: "Clipboard is empty. Copy the export in game first." }))
       .catch(() => setOpen(true));
   };
   return (
     <React.Fragment>
-      <button className={add ? "hub-btn" : "hub-btn hub-btn--accent cx-paste-ico"} onClick={press} title={open ? "Close" : add ? "Add village" : "Paste export: reads the village export you copied in game"} aria-label={open ? "Close" : add ? "Add village" : "Paste export"}>
+      <button type="button" className={add ? "hub-btn" : "hub-btn hub-btn--accent cx-paste-ico"} onClick={press} title={open ? "Close" : add ? "Add village" : "Paste export: reads the village export you copied in game"} aria-label={open ? "Close" : add ? "Add village" : "Paste export"}>
         {/* mark 082915 #3: a clipboard symbol at the left of the village cards */}
         {open ? "\u2715" : add ? "+ Add village" : <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="6" y="4" width="12" height="17" rx="2" /><path d="M9 4.5h6V7H9z" /><path d="M9 12h6M9 16h4" /></svg>}
       </button>
-      {msg && !open && <span className={"cx-msg" + (msg.ok ? "" : " err")}>{msg.t}</span>}
+      {msg && !open && <span className={`cx-msg${msg.ok ? "" : " err"}`}>{msg.t}</span>}
       {open && (
         <div className="cx-box" style={{ flexBasis: "100%" }}>
           {add && <p className="cx-msg">Switch to the other village in game, then Settings, More Settings, Data Export, Copy. Paste it here; it gets its own tab.</p>}
           <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste the village export JSON here" aria-label="Village export" />
           <div className="row">
-            <button className="hub-btn" disabled={!text.trim()} onClick={() => send(text)}>Apply</button>
-            {msg && <span className={"cx-msg" + (msg.ok ? "" : " err")}>{msg.t}</span>}
+            <button type="button" className="hub-btn" disabled={!text.trim()} onClick={() => send(text)}>Apply</button>
+            {msg && <span className={`cx-msg${msg.ok ? "" : " err"}`}>{msg.t}</span>}
           </div>
         </div>
       )}
@@ -134,21 +143,21 @@ function Paste({ onDone, add }) {
 }
 
 const RES = { Gold: "g", Elixir: "e", "Dark Elixir": "de" };
-const resCls = (r) => "res-" + (RES[r] || "x");
+const resCls = (r) => `res-${RES[r] || "x"}`;
 const H = 3600, D = 86400;
 const SPAN_MIN = 2 * H, SPAN_MAX = 60 * D;
 const STEPS = [H, 3 * H, 6 * H, 12 * H, D, 2 * D, 7 * D, 14 * D];
 
 function num(n) {
   // one decimal under 100M (2026-11-16: a 19.2M Gold Pass cost read as 19M); + drops a trailing .0
-  return n >= 1e6 ? +(n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : String(n);
+  return n >= 1e6 ? `${+(n / 1e6).toFixed(n >= 1e8 ? 0 : 1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n);
 }
 
 function tickLabel(t, step) {
   const d = new Date(t);
   if (step >= D) return step >= 7 * D ? d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) : d.toLocaleDateString("en-US", { weekday: "short" });
   const hr = d.toLocaleTimeString("en-US", { hour: "numeric" });
-  return d.getHours() < step / H ? d.toLocaleDateString("en-US", { weekday: "short" }) + " " + hr : hr;
+  return d.getHours() < step / H ? `${d.toLocaleDateString("en-US", { weekday: "short" })} ${hr}` : hr;
 }
 
 // Mark 2026-11-10 #5: queued upgrades are planned bars after the lane that frees first. Mark 2026-11-11-045146:
@@ -160,13 +169,22 @@ const goblinGems = (secs) => Math.max(10, Math.floor((secs || 0) / 2160));
 // finish order; one without a slot, or a duplicate, takes the lowest empty row. Returns a sparse array by row.
 const bySlot = (us) => {
   const r = [], rest = [];
-  us.forEach((u) => (Number.isInteger(u.slot) && !r[u.slot] ? (r[u.slot] = u) : rest.push(u)));
+  us.forEach((u) => { (Number.isInteger(u.slot) && !r[u.slot] ? (r[u.slot] = u) : rest.push(u)); });
   rest.forEach((u) => { let i = 0; while (r[i]) i++; r[i] = u; });
   return r;
 };
 
 const CLUSTER_PX = 64; // a queued bar narrower than this folds into a cluster with its short neighbours
+const HOVER = window.matchMedia("(hover: hover)").matches; // touch has no hover: a first tap on a Hammer/Book sliver opens its callout, a second acts
 // the fullest label step that fits the bar whole (data-steps, fullest first); CSS hides the parts per data-fit
+// A Hammer/Book callout stays on screen: on a phone the track is narrower than the callout, so it shifts by --dx
+// (the arrow shifts back to keep pointing at its sliver). Measured while hidden too, so it never side-scrolls the page.
+function clampTip(el) {
+  el.style.removeProperty("--dx");
+  const r = el.getBoundingClientRect(), vw = document.documentElement.clientWidth;
+  const dx = r.right > vw - 8 ? vw - 8 - r.right : r.left < 8 ? 8 - r.left : 0;
+  if (dx) el.style.setProperty("--dx", `${Math.round(dx)}px`);
+}
 function fitBar(el) {
   const lbl = el.querySelector(".cx-lbl"), steps = (el.dataset.steps || "full").split(" ");
   for (const s of steps) { el.dataset.fit = s; if (!lbl || lbl.offsetWidth <= el.clientWidth && lbl.scrollWidth <= lbl.clientWidth + 1) return; } // scrollWidth: a full-width label (running bar) overflows inside itself
@@ -183,57 +201,65 @@ function Lane({ name, ico, u, qs = [], now, t0 = now, span, sel, onPick, q, fac,
   // chip spanning them: their icons and the count, tap zooms in. It sits at bar level, so Hammer/Book markers stay on top.
   const tref = React.useRef(null), [tw, setTw] = React.useState(0);
   React.useLayoutEffect(() => { const el = tref.current; if (!el) return; const ro = new ResizeObserver(() => setTw(el.clientWidth)); ro.observe(el); return () => ro.disconnect(); }, []);
-  React.useLayoutEffect(() => { tref.current && tref.current.querySelectorAll(".cx-q, .cx-qc, .cx-blk").forEach(fitBar); });
+  React.useLayoutEffect(() => { tref.current?.querySelectorAll(".cx-q, .cx-qc, .cx-blk").forEach(fitBar); tref.current.querySelectorAll(".cx-qtip").forEach(clampTip); });
+  const [tip, setTip] = React.useState(null); // touch only: the Hammer/Book plan whose callout a first tap opened; a tap anywhere else closes it
+  React.useEffect(() => { if (!tip) return; const f = (e) => !e.target.closest(".cx-qi") && setTip(null); document.addEventListener("pointerdown", f); return () => document.removeEventListener("pointerdown", f); }, [tip]);
   const geo = (x) => { const l = Math.max(0, at(x.start)); return { l, w: Math.min(100, at(x.end)) - l }; };
   const parts = [];
+  let qi = 0; // mark 235505 #3: Hammer/Book markers in a row sit inside the next bar's start, and that bar's label steps past them
   for (const x of vis) {
-    if (x.instant) { parts.push({ x }); continue; }
+    if (x.instant) { parts.push({ x, qi: qi++ }); continue; }
     const g = geo(x), px = (g.w * tw) / 100, last = parts[parts.length - 1];
-    const prev = last && last.short && (last.many ? last.many[last.many.length - 1] : last.x);
+    const prev = last?.short && (last.many ? last.many[last.many.length - 1] : last.x);
     if (px < CLUSTER_PX && prev && Math.abs(g.l - (geo(prev).l + geo(prev).w)) * tw / 100 < 4) { last.many = last.many || [last.x]; last.many.push(x); }
-    else parts.push({ x, short: px < CLUSTER_PX });
+    else parts.push({ x, short: px < CLUSTER_PX, qi });
+    qi = 0;
   }
   return (
     <div className="cx-lane">
       <span className="cx-ln">{ico && <Ico f={ico} cls="cx-ico-xs" />}{name}</span>
       <div className="cx-track" ref={tref} data-fac={fac} data-lane={li}>
         {u && pct > 0 ? (
-          <button className={"cx-blk " + resCls(u.resource) + (sel === u.id ? " sel" : "")} data-steps="full lv time t none" onClick={() => onPick(u)}
-            style={qs.length ? { right: 100 - pct + "%" } : null /* the queue follows it, so the bar ends at its finish */}
-            title={u.name + " " + lvl(u.from_level + 1, u.sc_base) + ", " + dur(left) + " left. Edit finish time or undo"}>
-            <i className="cx-fill" style={{ width: qs.length ? "100%" : pct + "%" }} />
-            <span className="cx-lbl"><Ico f={u.icon} cls="cx-ico-sm" /><b>{u.name} {lvl(u.from_level + 1, u.sc_base)}</b><span className="cx-lv">{lvl(u.from_level + 1, u.sc_base)}</span><em>{dur(left)}{gems ? " · " + gems + " gems" : ""}{pct >= 100 ? " ›" : ""}</em></span>
+          <button type="button" className={`cx-blk ${resCls(u.resource)}${sel === u.id ? " sel" : ""}`} data-steps="full lv time t none" onClick={() => onPick(u)}
+            style={qs.length ? { right: `${100 - pct}%` } : null /* the queue follows it, so the bar ends at its finish */}
+            title={`${u.name} ${lvl(u.from_level + 1, u.sc_base)}, ${dur(left)} left. Edit finish time or undo`}>
+            <i className="cx-fill" style={{ width: qs.length ? "100%" : `${pct}%` }} />
+            <span className="cx-lbl"><Ico f={u.icon} cls="cx-ico-sm" /><b>{u.name} {lvl(u.from_level + 1, u.sc_base)}</b><span className="cx-lv">{lvl(u.from_level + 1, u.sc_base)}</span><em>{dur(left)}{gems ? ` · ${gems} gems` : ""}{pct >= 100 ? " ›" : ""}</em></span>
           </button>
         ) : !u && !qs.length && <i className="cx-gap">{gap}</i>}
-        {u && <button type="button" className="cx-clr" /* mark 082958 #1: stays when the timeline is dragged past the bar */ title={"Clear " + u.name + ": frees this lane"} aria-label={"Clear " + u.name}
+        {u && <button type="button" className="cx-clr" /* mark 082958 #1: stays when the timeline is dragged past the bar */ title={`Clear ${u.name}: frees this lane`} aria-label={`Clear ${u.name}`}
           onClick={(e) => { e.stopPropagation(); q.clear(u); }}>Clear</button>}
-        {parts.map(({ x, many, short }) => {
+        {parts.map(({ x, many, short, qi }) => {
           // mark 061744 #1: no minimum width, so bars never overlap; fitBar picks the fullest label that fits whole
           const ready = Date.parse(x.start) <= now, { l, w } = geo(x);
           if (many) {
             const z = many[many.length - 1], r = geo(z), icons = [...new Set(many.map((m) => m.icon))].slice(0, 3);
             return (
-              <button type="button" key={"c" + x.id} data-steps="full ico" className={"hub-btn cx-qc " + resCls(x.resource)}
-                style={{ left: l + "%", width: r.l + r.w - l + "%" }} onClick={() => q.zoomIn()}
-                title={many.map((m) => m.name + " " + lvl(m.from_level + 1, m.sc_base)).join(", ") + ". Tap to zoom in"}>
+              <button type="button" key={`c${x.id}`} data-steps="full ico" className={`hub-btn cx-qc ${resCls(x.resource)}`}
+                style={{ left: `${l}%`, width: `${r.l + r.w - l}%` }} onClick={() => q.zoomIn()}
+                title={`${many.map((m) => `${m.name} ${lvl(m.from_level + 1, m.sc_base)}`).join(", ")}. Tap to zoom in`}>
                 <span className="cx-lbl"><span className="cx-qstack">{icons.map((f) => <Ico key={f} f={f} />)}</span><b>{many.length}</b></span>
               </button>
             );
           }
-          if (x.instant) { // Hammer or Book plan: takes no time, so a marker with its icon at the start, not a bar
-            const k = x.instant === "hammer" ? "Hammer" : "Book";
-            return <button type="button" key={x.id} data-qid={x.id} className={"hub-btn cx-qi " + resCls(x.resource)} style={{ left: l + "%" }}
-              onClick={() => (x.instant === "hammer" ? q.done(x) : q.start(x))} // as the Planner overview rows: Hammer is Done, Book is Start
-              title={k + " plan: " + x.name + " " + lvl(x.from_level + 1, x.sc_base) + " done at once when its turn comes"}><img src={vqArt(x.category, x.instant)} alt={k} /></button>;
+          if (x.instant) { // Hammer or Book plan: takes no time, so no bar. Workbench pick 2026-11-23 "Sliver with a callout above"
+            // (clash-instant-plan-lane, mark 235505 #3): a sliver on the seam; hover, focus or a first tap lifts a callout above the row.
+            // No title: the Hub's hover tooltip would cover the callout.
+            const k = x.instant === "hammer" ? "Hammer" : "Book", nm = `${x.name} ${lvl(x.from_level + 1, x.sc_base)}`, act = x.instant === "hammer" ? "mark it Done" : "Start";
+            const open = tip === x.id, go = () => { setTip(null); x.instant === "hammer" ? q.done(x) : q.start(x); }; // as the Planner overview rows: Hammer is Done, Book is Start
+            return <button type="button" key={x.id} data-qid={x.id} className={`hub-btn cx-qi ${resCls(x.resource)}${open ? " open" : ""}${l > 55 ? " flip" : ""}`}
+              style={{ left: `${l}%`, "--qi": qi }} aria-label={`${k} plan: ${nm}, done at once when its turn comes. ${act}`} onClick={() => (HOVER || open ? go() : setTip(x.id))}>
+              <span className="cx-qtip"><img src={vqArt(x.category, x.instant)} alt="" /><span><b>{nm} · {k}</b>
+                <small>{ready ? "Now" : `In ${dur((Date.parse(x.start) - now) / 1000)}`}, {open ? "tap again" : "tap"} to {act}</small></span></span></button>;
           }
           return (
-            <div key={x.id} data-qid={x.id} data-steps={short ? "lv ico none" : "full lv ico none"} role="button" tabIndex={0} className={"cx-q " + resCls(x.resource) + (ready ? " ready" : "")}
-              style={{ left: l + "%", width: w + "%" }}
+            <div key={x.id} data-qid={x.id} data-steps={short ? "lv ico none" : "full lv ico none"} role="button" tabIndex={0} className={`cx-q ${resCls(x.resource)}${ready ? " ready" : ""}${qi ? " has-qi" : ""}`}
+              style={{ left: `${l}%`, width: `${w}%`, "--qn": qi }}
               onClick={() => q.start(x)} onKeyDown={(e) => e.key === "Enter" && q.start(x)}
-              title={x.name + " " + lvl(x.from_level + 1, x.sc_base) + (ready ? ": lane is free, tap to Start once you start it in game" : ", queued, planned to start in " + dur((Date.parse(x.start) - now) / 1000) + ". Tap to Start it now (Undo is on the running bar), drag onto any row to move it")}>
+              title={`${x.name} ${lvl(x.from_level + 1, x.sc_base)}${ready ? ": lane is free, tap to Start once you start it in game" : `, queued, planned to start in ${dur((Date.parse(x.start) - now) / 1000)}. Tap to Start it now (Undo is on the running bar), drag onto any row to move it`}`}>
               <span className="cx-lbl"><Ico f={x.icon} cls="cx-ico-sm" /><b>{x.name} {lvl(x.from_level + 1, x.sc_base)}</b><span className="cx-lv">{lvl(x.from_level + 1, x.sc_base)}</span>{ready && <em>Start</em>}</span>
               {/* mark 061540 #1: remove sits at the bar's right end */}
-              <button type="button" className="cx-qx" aria-label={"Remove " + x.name + " from the queue"} title="Remove from queue"
+              <button type="button" className="cx-qx" aria-label={`Remove ${x.name} from the queue`} title="Remove from queue"
                 onClick={(e) => { e.stopPropagation(); q.remove(x); }}>×</button>
             </div>
           );
@@ -273,28 +299,46 @@ function UpNext({ v, tag, reload, fail }) {
   const remove = (x) => api("POST", "/clash/api/queue/remove", { id: x.id }).then(reload).catch(fail);
   const done = (x) => api("POST", "/clash/api/queue/complete", { id: x.id }).then(() => { hammerSpent(x); return reload(); }).catch(fail); // mark 082806 #1
   const view = (x) => window.dispatchEvent(new CustomEvent("cx-view", { detail: x }));
+  // mark 223241 #3: the start time is a box he types into ("start it when my last CWL attack is done"); it holds the
+  // item until then even with its lane free, and clearing the box drops the plan
+  const [edit, setEdit] = React.useState(null);
+  const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  const setAt = (x, val) => {
+    setEdit(null);
+    if (val === local(Date.parse(x.start)) && x.start_at) return;  // unchanged
+    if (!val && !x.start_at) return;
+    api("POST", "/clash/api/queue/start_at", { tag, id: x.id, at: val ? new Date(val).toISOString() : null }).then(reload).catch(fail);
+  };
   return (
     <section className="cx-slab cx-upn">
       <div className="cx-hd"><h3>Queue</h3></div>
       <div className="cx-un-row">
         {xs.map((x) => {
-          const ready = Date.parse(x.start) <= now, nm = x.name + " " + lvl(x.from_level + 1, x.sc_base);
+          const ready = Date.parse(x.start) <= now, nm = `${x.name} ${lvl(x.from_level + 1, x.sc_base)}`;
           return (
-            <div className={"cx-un" + (ready ? " ready" : "")} key={x.id} role="button" tabIndex={0}
+            <div className={`cx-un${ready ? " ready" : ""}`} key={x.id} role="button" tabIndex={0}
               onClick={() => view(x)} onKeyDown={(e) => e.key === "Enter" && view(x)}
-              title={nm + (ready ? ": lane is free. Start it once you start it in game" : ", waiting: starts in " + dur((Date.parse(x.start) - now) / 1000)) + ". Tap to see it on the timeline"}>
+              title={`${nm + (ready ? ": lane is free. Start it once you start it in game" : `, waiting: starts in ${dur((Date.parse(x.start) - now) / 1000)}`)}. Tap to see it on the timeline`}>
               <Ico f={x.icon} cls="cx-ico-sm" />
               <span><b>{x.name} {lvl(x.from_level + 1, x.sc_base)}</b>
                 {/* mark 095357 #1: a Hammer plan costs nothing, so its cost is struck and named, as on the builder rows */}
-                <small><span className={x.instant === "hammer" ? "cx-un-free" : ""}><i className={"cx-r cx-r-" + (RES[x.resource] || "x")} /><s>{num(x.cost)}</s></span>{x.instant === "hammer" && <span>hammer</span>}<span>{ready ? "start now" : "start in " + dur((Date.parse(x.start) - now) / 1000)}</span></small></span>
+                <small><span className={x.instant === "hammer" ? "cx-un-free" : ""}><i className={`cx-r cx-r-${RES[x.resource] || "x"}`} /><s>{num(x.cost)}</s></span>{x.instant === "hammer" && <span>hammer</span>}
+                  {edit === x.id
+                    ? <input type="datetime-local" className="cx-un-at" autoFocus defaultValue={local(Date.parse(x.start))} aria-label={`Start ${nm} at`}
+                        onClick={(e) => e.stopPropagation()} onBlur={(e) => !e.target.dataset.done && setAt(x, e.target.value)}
+                        onKeyDown={(e) => { e.stopPropagation(); if (e.key !== "Enter" && e.key !== "Escape") return;
+                          e.target.dataset.done = "1"; e.key === "Enter" ? setAt(x, e.target.value) : setEdit(null); }} />
+                    : <button type="button" className={`hub-btn cx-un-when${x.start_at ? " is-set" : ""}`} onClick={(e) => { e.stopPropagation(); setEdit(x.id); }}
+                        title={x.start_at ? `Planned start ${new Date(x.start_at).toLocaleString()}. Click to change; clear the box to drop it` : "Click to plan when it starts"}>
+                        {ready ? "start now" : x.start_at ? `starts ${new Date(x.start_at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : `start in ${dur((Date.parse(x.start) - now) / 1000)}`}</button>}</small></span>
               {ready && (x.instant === "hammer"
-                ? <button type="button" className="hub-btn cx-un-go" title={"Done: " + nm + " is finished in game, level it up"} onClick={(e) => { e.stopPropagation(); done(x); }}>Done</button>
+                ? <button type="button" className="hub-btn cx-un-go" title={`Done: ${nm} is finished in game, level it up`} onClick={(e) => { e.stopPropagation(); done(x); }}>Done</button>
                 : <button type="button" className="hub-btn cx-un-go" onClick={(e) => { e.stopPropagation(); start(x); }}>Start</button>)}
-              <span className={"cx-qa" + (act === x.id ? " open" : "")} onClick={(e) => e.stopPropagation()}>
+              <span className={`cx-qa${act === x.id ? " open" : ""}`} onClick={(e) => e.stopPropagation()}>
                 {act === x.id ? <>
-                  <button type="button" className="cx-qa-ok" aria-label={"Complete " + nm} title={"Complete: " + nm + " is done, level it up"} onClick={() => { setAct(null); done(x); }}>{TICK}</button>
-                  <button type="button" className="cx-qa-rm" aria-label={"Remove " + nm + " from the queue"} title="Remove from queue" onClick={() => { setAct(null); remove(x); }}>{XMARK}</button>
-                </> : <button type="button" className="cx-qa-ok" aria-label={"Complete or remove " + nm} title="Complete or remove" onClick={() => setAct(x.id)}>{TICK}</button>}
+                  <button type="button" className="cx-qa-ok" aria-label={`Complete ${nm}`} title={`Complete: ${nm} is done, level it up`} onClick={() => { setAct(null); done(x); }}>{TICK}</button>
+                  <button type="button" className="cx-qa-rm" aria-label={`Remove ${nm} from the queue`} title="Remove from queue" onClick={() => { setAct(null); remove(x); }}>{XMARK}</button>
+                </> : <button type="button" className="cx-qa-ok" aria-label={`Complete or remove ${nm}`} title="Complete or remove" onClick={() => setAct(x.id)}>{TICK}</button>}
               </span>
             </div>
           );
@@ -307,13 +351,13 @@ function UpNext({ v, tag, reload, fail }) {
 // Workbench pick 2026-11-16 (clash-vertical-queue-columns, D "Tabs by group"): the queue as one column per builder, Lab, Pet House
 // and goblin, grouped under tabs. Hammer and Book are plans (flags on the queue item), never writes to the game.
 const clock = (iso) => new Date(iso).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
-const vqLS = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }; // blocked storage: the section just opens closed
-const vqSet = (k, x) => { try { localStorage.setItem(k, x); } catch (e) { /* cosmetic */ } };
+const vqLS = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } }; // blocked storage: the section just opens closed
+const vqSet = (k, x) => { try { localStorage.setItem(k, x); } catch { /* cosmetic */ } };
 // the magic item that fits the category: Heroes for heroes and pets, Fighting for troops and sieges, Spells, else Building
 // which Hammer / Book an upgrade takes (wiki Magic Items/List: Heroes = hero and pet, Fighting = troop and siege machine;
 // guardians take Fighting, his word 2026-11-16, the wiki has no line on them yet); everything else is Building
 const VQ_ART = { hero: "heroes", pet: "heroes", troop: "fighting", "siege-machine": "fighting", guardian: "fighting", spell: "spells" };
-const vqArt = (cat, k) => "/clash/static/icons/i-" + k + "-" + (VQ_ART[cat] || "building") + ".png";
+const vqArt = (cat, k) => `/clash/static/icons/i-${k}-${VQ_ART[cat] || "building"}.png`;
 const VQ_TABS = [["b", "Builders", (c) => c.fac === "builder" && !c.goblin], ["l", "Lab", (c) => c.fac === "lab" && !c.goblin],
   ["p", "Pets", (c) => c.fac === "pet_house"], ["g", "Goblins", (c) => c.goblin]];
 
@@ -365,12 +409,12 @@ function VQueue({ v, tag, reload, fail }) {
   const lanes = Math.max(v.builders, run("builder").length, ...q.filter((x) => x.facility === "builder" && !x.goblin).map((x) => x.lane + 1));
   const mk = (name, ico, fac, lane, busy, goblin) => ({ key: fac + lane + (goblin ? "g" : ""), name, ico, fac, lane, goblin, busy,
     cards: q.filter((x) => x.facility === fac && x.lane === lane).sort((a, b) => a.seq - b.seq) });
-  const cols = [...Array.from({ length: lanes }, (_, i) => mk("Builder " + (i + 1), "i-builder.png", "builder", i, run("builder")[i])),
+  const cols = [...Array.from({ length: lanes }, (_, i) => mk(`Builder ${i + 1}`, "i-builder.png", "builder", i, run("builder")[i])),
     mk("Lab", "i-laboratory-14.png", "lab", 0, run("lab")[0]), mk("Pet House", "i-pet-house-12.png", "pet_house", 0, run("pet_house")[0]),
     mk("Goblin Builder", "i-goblin-builder.png", "builder", "g", gob("builder"), true), mk("Goblin Researcher", "i-goblin-builder.png", "lab", "g", gob("lab"), true)];
   const total = cols.reduce((n, c) => n + c.cards.length, 0);
   const sel = VQ_TABS.find((t) => t[0] === tab) || VQ_TABS[0], show = cols.filter(sel[2]);
-  const busyLine = (c) => c.busy ? c.busy.name + " " + lvl(c.busy.from_level + 1, c.busy.sc_base) + ", " + dur((ends(c.busy) - now) / 1000) + " left"
+  const busyLine = (c) => c.busy ? `${c.busy.name} ${lvl(c.busy.from_level + 1, c.busy.sc_base)}, ${dur((ends(c.busy) - now) / 1000)} left`
     : c.goblin ? "free, 40 gems a day" : "free now";
   // 2026-11-16: drag a card onto another card to take its slot, or onto a column's empty space to go last. Same pins as the
   // Timeline drag (PUT /queue/order with pin); goblin items hold no row, so they do not drag, and a column only takes its own facility.
@@ -378,54 +422,80 @@ function VQueue({ v, tag, reload, fail }) {
   const [menu, setMenu] = React.useState(null); // the card whose Hammer / Book menu is open
   React.useEffect(() => {
     if (menu === null) return;
-    const off = (e) => { if (!e.target.closest || !e.target.closest(".vq-plan")) setMenu(null); };
+    const off = (e) => { if (!e.target.closest?.(".vq-plan")) setMenu(null); };
     const esc = (e) => { if (e.key === "Escape") setMenu(null); };
     document.addEventListener("pointerdown", off); document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("pointerdown", off); document.removeEventListener("keydown", esc); };
   }, [menu]);
+  // mark 110228 #1: click a card to select it, shift-click to select every card between it and the last click.
+  // A drag of a selected card carries the whole selection (its own facility's cards, in order); Esc clears.
+  const [picked, setPicked] = React.useState(() => new Set()), anchor = React.useRef(null);
+  const flat = show.flatMap((c) => c.cards), chosen = flat.filter((y) => picked.has(y.id));
+  const pick = (e, x) => {
+    if (e.target.closest("button, .vq-pop")) return;
+    const n = new Set(picked), at = flat.findIndex((y) => y.id === anchor.current);
+    if (e.shiftKey && at >= 0) {
+      const me = flat.findIndex((y) => y.id === x.id);
+      flat.slice(Math.min(at, me), Math.max(at, me) + 1).forEach((y) => { n.add(y.id); });
+    } else { n.has(x.id) ? n.delete(x.id) : n.add(x.id); anchor.current = x.id; }
+    setPicked(n);
+  };
+  React.useEffect(() => {
+    if (!picked.size) return;
+    const esc = (e) => { if (e.key === "Escape") setPicked(new Set()); };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [picked]);
+  const dropRemove = () => Promise.all(chosen.map((x) => api("POST", "/clash/api/queue/remove", { id: x.id })))
+    .then(() => { setPicked(new Set()); return reload(); }).catch(fail);
   const canDrop = (c) => drag && !c.goblin && c.fac === drag.facility;
   const drop = (c, before) => {
     const x = drag; setDrag(null); setOver(null);
     if (!x || !canDrop(c)) return;
-    const rest = c.cards.filter((y) => y.id !== x.id), at = before ? rest.findIndex((y) => y.id === before.id) : rest.length;
-    const prev = rest[at - 1], pin = prev ? { id: x.id, after: prev.id } : { id: x.id, lane: c.lane };
-    const ids = q.map((y) => y.id).filter((i) => i !== x.id).concat(x.id);
-    api("PUT", "/clash/api/queue/order", { tag, ids, pin }).then(reload).catch(fail);
+    const g = picked.has(x.id) ? chosen.filter((y) => y.facility === x.facility && !y.goblin) : [x], gid = new Set(g.map((y) => y.id));
+    if (before && gid.has(before.id)) return; // dropped on itself or its own selection: nothing to move
+    const rest = c.cards.filter((y) => !gid.has(y.id)), at = before ? rest.findIndex((y) => y.id === before.id) : rest.length;
+    const prev = rest[at - 1];
+    const pins = g.map((y, i) => i ? { id: y.id, after: g[i - 1].id } : prev ? { id: y.id, after: prev.id } : { id: y.id, lane: c.lane });
+    const ids = q.map((y) => y.id).filter((i) => !gid.has(i)).concat(g.map((y) => y.id));
+    api("PUT", "/clash/api/queue/order", { tag, ids, pins }).then(reload).catch(fail);
   };
   const dz = (c, before) => ({ // drop-target props
     onDragOver: (e) => { if (!canDrop(c)) return; e.preventDefault(); e.stopPropagation(); setOver(before ? before.id : c.key); },
     onDrop: (e) => { e.preventDefault(); e.stopPropagation(); drop(c, before); } });
   const row = (c) => (x, i) => {
-    const hammer = x.instant === "hammer", art = !x.goblin, nm = x.name + " " + lvl(x.from_level + 1, x.sc_base), ready = Date.parse(x.start) <= now;
+    const hammer = x.instant === "hammer", art = !x.goblin, nm = `${x.name} ${lvl(x.from_level + 1, x.sc_base)}`, ready = Date.parse(x.start) <= now;
     return (
-      <div className={"d-row" + (x.instant ? " is-inst" : "") + (drag && drag.id === x.id ? " is-drag" : "") + (over === x.id ? " is-over" : "")} key={x.id}
-        draggable={!x.goblin} title={x.goblin ? undefined : "Drag onto another card to take its slot"} {...dz(c, x)}
+      // biome-ignore lint/a11y/useAriaPropsSupportedByRole: multi-select row state; role="option" would forbid the buttons nested in the row
+      <div className={`d-row${x.instant ? " is-inst" : ""}${picked.has(x.id) ? " is-sel" : ""}${drag && (drag.id === x.id || (picked.has(drag.id) && picked.has(x.id))) ? " is-drag" : ""}${over === x.id ? " is-over" : ""}`} key={x.id}
+        aria-selected={picked.has(x.id)} onClick={(e) => pick(e, x)}
+        draggable={!x.goblin} title={x.goblin ? undefined : "Click to select, Shift-click to select a run, drag to move"} {...dz(c, x)}
         onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(x.id)); setDrag(x); }}
         onDragEnd={() => { setDrag(null); setOver(null); }}>
         <span className="d-n vq-faint">{i + 1}</span>
         <Ico f={x.icon} cls="vq-ico" />
         <b>{x.name} <span className="vq-dim">Lv {lvl(x.from_level + 1, x.sc_base)}</span></b>
-        <span className="d-c"><span className={hammer ? "vq-strike" : ""}><i className={"cx-r cx-r-" + (RES[x.resource] || "x")} />{num(x.cost)}</span></span>
+        <span className="d-c"><span className={hammer ? "vq-strike" : ""}><i className={`cx-r cx-r-${RES[x.resource] || "x"}`} />{num(x.cost)}</span></span>
         <span className="d-l vq-num">{x.instant
-          ? <><s className="vq-strike">{dur(x.plan_secs)}</s> <span className="vq-zero">0m</span></>
+          ? <span><span className="vq-zero">0m</span><small className="vq-gems"><s>{dur(x.plan_secs)}</s></small></span> /* mark 235505 #1: the struck time on its own line, so it stays in Length */
           : <span>{dur(x.secs)}{!!x.goblin && <small className="vq-gems">{goblinGems(x.secs)} gems</small>}</span>}</span>
         <span className="d-t vq-faint vq-num">{clock(x.end)}</span>
         <span className="vq-acts">
           {/* Option approved 2026-11-16: Hammer and Book behind one plan button, so a column fits in 590px (two side by side at 1280) */}
           {art && <span className="vq-plan">
-            <button type="button" className={"hub-btn vq-mi" + (x.instant ? " on" : "")} aria-haspopup="true" aria-expanded={menu === x.id}
-              title={x.instant ? x.instant + " planned: tap to change" : "Plan a Hammer or Book"} onClick={() => setMenu(menu === x.id ? null : x.id)}>
+            <button type="button" className={`hub-btn vq-mi${x.instant ? " on" : ""}`} aria-haspopup="true" aria-expanded={menu === x.id}
+              title={x.instant ? `${x.instant} planned: tap to change` : "Plan a Hammer or Book"} onClick={() => setMenu(menu === x.id ? null : x.id)}>
               {/* mark 071223 #1: unplanned, it shows both Hammer and Book, so it reads as the choice it opens */}
               {x.instant ? <img src={vqArt(x.category, x.instant)} alt={x.instant} />
                 : <span className="vq-both"><img src={vqArt(x.category, "hammer")} alt="" /><img src={vqArt(x.category, "book")} alt="Plan a Hammer or Book" /></span>}</button>
             {menu === x.id && <span className="vq-pop" role="menu">
-              {["hammer", "book"].map((k) => <button type="button" role="menuitemcheckbox" key={k} aria-checked={x.instant === k} className={"hub-btn" + (x.instant === k ? " on" : "")}
+              {["hammer", "book"].map((k) => <button type="button" role="menuitemcheckbox" key={k} aria-checked={x.instant === k} className={`hub-btn${x.instant === k ? " on" : ""}`}
                 onClick={() => { setMenu(null); mark(x, k); }}><img src={vqArt(x.category, k)} alt="" />
                 <span><b>{k === "hammer" ? "Hammer" : "Book"}</b>{x.instant === k ? "planned, tap to take off" : k === "hammer" ? "no time, no cost" : "no time, still pay the cost"}</span></button>)}
             </span>}</span>}
-          {hammer ? <button type="button" className="hub-btn vq-st" title={"Done: " + nm + " is finished in game, level it up"} onClick={() => done(x)}>Done</button>
+          {hammer ? <button type="button" className="hub-btn vq-st" title={`Done: ${nm} is finished in game, level it up`} onClick={() => done(x)}>Done</button>
             : ready && <button type="button" className="hub-btn vq-st" title="Start it once you start it in game" onClick={() => start(x)}>Start</button>}
-          <button type="button" className="hub-btn vq-rm" title="Remove from queue" aria-label={"Remove " + nm} onClick={() => remove(x)}>×</button>
+          <button type="button" className="hub-btn vq-rm" title="Remove from queue" aria-label={`Remove ${nm}`} onClick={() => remove(x)}>×</button>
         </span>
       </div>
     );
@@ -433,12 +503,15 @@ function VQueue({ v, tag, reload, fail }) {
   return (
     <section className="cx-slab vqx">
       <div className="vq-hd"><button type="button" className="hub-btn vq-fold" aria-expanded={open} onClick={fold}><span className="vq-chev">›</span>Planner overview
-        <span className="vq-sub">{total} queued</span></button></div>
+        <span className="vq-sub">{total} queued</span></button>
+        {open && chosen.length > 0 && <span className="vq-selbar" role="status"><b>{chosen.length} selected</b>
+          <button type="button" className="hub-btn" onClick={dropRemove}>Remove</button>
+          <button type="button" className="hub-btn" onClick={() => setPicked(new Set())}>Clear</button></span>}</div>
       {open && <>
         <div className="d-tabs" role="tablist">{VQ_TABS.map(([k, nm, f]) => (
           <button type="button" role="tab" key={k} className={k === sel[0] ? "sel" : ""} aria-selected={k === sel[0]} onClick={() => pickTab(k)}>{nm}<span>{cols.filter(f).reduce((n, c) => n + c.cards.length, 0)}</span></button>))}</div>
         <div className="d-cols">{show.map((c) => (
-          <div className={"d-col" + (over === c.key ? " is-over" : "")} key={c.key} {...dz(c, null)}>
+          <div className={`d-col${over === c.key ? " is-over" : ""}`} key={c.key} {...dz(c, null)}>
             <div className="d-hd"><Ico f={c.ico} cls="vq-ico" /><div><b>{c.name}</b><span className="vq-dim">{busyLine(c)}</span></div>
 </div>{/* mark 071223 #2: header Book removed, his "remove" */}
             {c.cards.length > 0 && <div className="d-cap" aria-hidden="true"><span>Cost</span><span>Length</span><span>Ends</span></div>}
@@ -457,23 +530,23 @@ const evDate = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "shor
 function EventLane({ ev, t0, span }) {
   const a = t0, z = t0 + span * 1000, bars = [], later = []; let crowd = false;
   ev.forEach((e, i) => {
-    if (!e.starts_at || !e.ends_at) { later.push(e.name + " date unknown"); return; }
+    if (!e.starts_at || !e.ends_at) { later.push(`${e.name} date unknown`); return; }
     const f = Date.parse(e.starts_at), t = Date.parse(e.ends_at);
     if (t < a) return;
-    if (f > z) { if (f - Date.now() <= 30 * 864e5) later.push(e.name + " " + evDate(e.starts_at)); return; } // mark 084553: preview only the next 30 days
+    if (f > z) { if (f - Date.now() <= 30 * 864e5) later.push(`${e.name} ${evDate(e.starts_at)}`); return; } // mark 084553: preview only the next 30 days
     const l = Math.max(0, ((f - a) / (z - a)) * 100), r = Math.min(100, ((t - a) / (z - a)) * 100);
     if (r > 55) crowd = true; // a bar reaches the right end, where the "later" text sits: the text moves into the Events label's tooltip (mark 082915 #1)
-    const cuts = [e.time_cut && "-" + e.time_cut + "% time", e.cost_cut && "-" + e.cost_cut + "% cost"].filter(Boolean).join(" · ");
-    const fx = cuts || evDate(e.starts_at) + " to " + evDate(e.ends_at);
+    const cuts = [e.time_cut && `-${e.time_cut}% time`, e.cost_cut && `-${e.cost_cut}% cost`].filter(Boolean).join(" · ");
+    const fx = cuts || `${evDate(e.starts_at)} to ${evDate(e.ends_at)}`;
     bars.push(
-      <span key={i} className={"cx-ev " + (EV_CLS[e.kind] || "cx-ev-j")} style={{ left: l + "%", width: r - l + "%" }} title={e.name + ": " + fx + (e.source ? ". From " + e.source : "")}>
+      <span key={i} className={`cx-ev ${EV_CLS[e.kind] || "cx-ev-j"}`} style={{ left: `${l}%`, width: `${r - l}%` }} title={`${e.name}: ${fx}${e.source ? `. From ${e.source}` : ""}`}>
         {LOCK}<b>{e.name}</b><em>{fx}</em>
       </span>
     );
   });
   return (
     <div className="cx-lane cx-evlane">
-      <span className="cx-ln" title={crowd && later.length ? "Later: " + later.join(" · ") : undefined}>Events</span>
+      <span className="cx-ln" title={crowd && later.length ? `Later: ${later.join(" · ")}` : undefined}>Events</span>
       <div className="cx-track">{bars}{later.length > 0 && !crowd && <span className="cx-evlater">{later.join(" · ")} ›</span>}</div>
     </div>
   );
@@ -483,7 +556,7 @@ function Timeline({ v, tag, reload, fail, ev = [] }) {
   const now = useNow(v);
   const [pick, setPick] = React.useState(null);
   const [when, setWhen] = React.useState({ d: 0, h: 0, m: 0 }); // time left, mark 072952 #1
-  const [span, setSpan] = React.useState(WEEK);
+  const [span, setSpan] = React.useState(() => (window.matchMedia("(max-width: 640px)").matches ? 2 * D : WEEK)); // phone: a week in ~210px cut every bar to a stub
   const [off, setOff] = React.useState(0); // mark 062119 #1: seconds the view is dragged later than now
   const t0 = now + off * 1000;
   const ref = React.useRef(null);
@@ -508,7 +581,7 @@ function Timeline({ v, tag, reload, fail, ev = [] }) {
       setOff((o) => (lead >= o && lead < o + span * 0.8 ? o : Math.max(0, Math.min(SPAN_MAX, lead - span * 0.1))));
       ref.current.scrollIntoView({ behavior: "smooth", block: "center" });
       setTimeout(() => {
-        const bar = ref.current.querySelector('[data-qid="' + x.id + '"]');
+        const bar = ref.current.querySelector(`[data-qid="${x.id}"]`);
         if (bar) { bar.classList.remove("cx-flash"); void bar.offsetWidth; bar.classList.add("cx-flash"); }
       }, 350);
     };
@@ -539,7 +612,7 @@ function Timeline({ v, tag, reload, fail, ev = [] }) {
   for (let t = first; t < t0 / 1000 + span; t += step) {
     const x = ((t - t0 / 1000) / span) * 100;
     lines.push(<i key={t} className="cx-vl" style={{ "--x": x / 100 }} />);
-    if (x > 6) ticks.push(<span key={t} style={{ left: x + "%" }}>{tickLabel(t * 1000, step)}</span>);
+    if (x > 6) ticks.push(<span key={t} style={{ left: `${x}%` }}>{tickLabel(t * 1000, step)}</span>);
   }
   const choose = (u) => {
     const s = Math.max(0, Math.round((Date.parse(u.finishes_at) - Date.now()) / 60000));
@@ -547,18 +620,18 @@ function Timeline({ v, tag, reload, fail, ev = [] }) {
   };
   const left = (when.d * 1440 + when.h * 60 + when.m) * 60000;
   // 2026-11-14 Workbench pick "Popover at the bar" (mark 072952 #1): three big unit tiles in a popover under the bar
-  const part = (k, nm, max) => <label className="cx-tl"><input type="number" min="0" max={max} value={when[k]} aria-label={nm + " left"}
+  const part = (k, nm, max) => <label className="cx-tl"><input type="number" min="0" max={max} value={when[k]} aria-label={`${nm} left`}
     onFocus={(e) => e.target.select()} onKeyDown={(e) => e.key === "Enter" && left && post(new Date(Date.now() + left).toISOString())}
     onChange={(e) => setWhen({ ...when, [k]: Math.max(0, Math.min(max, Math.floor(+e.target.value || 0))) })} /><span>{nm}</span></label>;
   const pop = React.useRef(null);
   React.useLayoutEffect(() => { // pin under the picked bar, arrow at the bar's middle (his pick note); follows pan and zoom
-    const p = pop.current, g = ref.current, bar = g && g.querySelector(".cx-blk.sel");
+    const p = pop.current, g = ref.current, bar = g?.querySelector(".cx-blk.sel");
     if (!p || !bar) return;
     const place = () => {
       const gr = g.getBoundingClientRect(), br = bar.getBoundingClientRect(), w = p.offsetWidth;
       const mid = br.left + br.width / 2 - gr.left, x = Math.max(12, Math.min(gr.width - w - 12, mid - w / 2));
-      p.style.top = br.bottom - gr.top + 10 + "px"; p.style.left = x + "px";
-      p.style.setProperty("--ax", Math.max(18, Math.min(w - 18, mid - x)) + "px");
+      p.style.top = `${br.bottom - gr.top + 10}px`; p.style.left = `${x}px`;
+      p.style.setProperty("--ax", `${Math.max(18, Math.min(w - 18, mid - x))}px`);
     };
     place();
     window.addEventListener("resize", place);
@@ -595,7 +668,7 @@ function Timeline({ v, tag, reload, fail, ev = [] }) {
   };
   const lq = (f, i) => queue.filter((x) => x.facility === f && x.lane === i && !x.goblin);
   const gq = (f) => queue.filter((x) => x.facility === f && x.goblin); // queued goblin items draw on the Goblins rows
-  const spanTxt = span >= D ? +(span / D).toFixed(span < 3 * D ? 1 : 0) + " days" : Math.round(span / H) + " hours";
+  const spanTxt = span >= D ? `${+(span / D).toFixed(span < 3 * D ? 1 : 0)} days` : `${Math.round(span / H)} hours`;
   return (
     <section className="cx-gantt" ref={ref} data-span={span} data-t0={t0}>
       <div className="cx-hd">
@@ -604,29 +677,29 @@ function Timeline({ v, tag, reload, fail, ev = [] }) {
           const e = ev.filter((x) => x.kind === k), dated = e.some((x) => x.starts_at);
           return <span key={k}><i className={c} />{nm}{e.length > 0 && !dated && " (date unknown)"}</span>;
         })}</span>
-        {off > 0 && <button className="hub-btn hub-btn--accent cx-right" onClick={() => setOff(0)}>Back to now</button>}
-        <span className={"cx-step" + (off > 0 ? "" : " cx-right")}>Zoom
-          <button className="hub-btn" aria-label="Zoom in" disabled={span <= SPAN_MIN} onClick={() => zoom(1 / 1.5)}>+</button>
-          <button className="hub-btn" aria-label="Zoom out" disabled={span >= SPAN_MAX} onClick={() => zoom(1.5)}>-</button>
+        {off > 0 && <button type="button" className="hub-btn hub-btn--accent cx-right" onClick={() => setOff(0)}>Back to now</button>}
+        <span className={`cx-step${off > 0 ? "" : " cx-right"}`}>Zoom
+          <button type="button" className="hub-btn" aria-label="Zoom in" disabled={span <= SPAN_MIN} onClick={() => zoom(1 / 1.5)}>+</button>
+          <button type="button" className="hub-btn" aria-label="Zoom out" disabled={span >= SPAN_MAX} onClick={() => zoom(1.5)}>-</button>
         </span>
         <span className="cx-step">Builders
-          <button className="hub-btn" aria-label="Fewer builders" disabled={v.builders <= 1} onClick={() => setB(v.builders - 1)}>-</button>
+          <button type="button" className="hub-btn" aria-label="Fewer builders" disabled={v.builders <= 1} onClick={() => setB(v.builders - 1)}>-</button>
           <b>{v.builders}</b>
-          <button className="hub-btn" aria-label="More builders" disabled={v.builders >= 8} onClick={() => setB(v.builders + 1)}>+</button>
+          <button type="button" className="hub-btn" aria-label="More builders" disabled={v.builders >= 8} onClick={() => setB(v.builders + 1)}>+</button>
         </span>
       </div>
       <div className="cx-ticks">{ticks}</div>
       <div className="cx-lanes" onPointerDown={pan}>
         {lines}
         <EventLane ev={ev} t0={t0} span={span} />
-        {Array.from({ length: lanes }, (_, i) => <Lane key={i} name={"Builder " + (i + 1)} ico="i-builder.png" fac="builder" li={i} u={b[i]} qs={lq("builder", i)} now={now} t0={t0} span={span} sel={sel} onPick={choose} q={q} />)}
+        {Array.from({ length: lanes }, (_, i) => <Lane key={i} name={`Builder ${i + 1}`} ico="i-builder.png" fac="builder" li={i} u={b[i]} qs={lq("builder", i)} now={now} t0={t0} span={span} sel={sel} onPick={choose} q={q} />)}
         <Lane name="Lab" fac="lab" u={lab[0]} qs={lq("lab", 0)} now={now} t0={t0} span={span} sel={sel} onPick={choose} q={q} />
         <Lane name="Pet House" fac="pet_house" u={by("pet_house")[0]} qs={lq("pet_house", 0)} now={now} t0={t0} span={span} sel={sel} onPick={choose} q={q} />
-        <div className={"cx-gob" + (gobShow ? " open" : "")}>
-          <button className="cx-gobhd" aria-expanded={gobShow} disabled={gobBusy} onClick={() => setGobOpen(!gobOpen)}
+        <div className={`cx-gob${gobShow ? " open" : ""}`}>
+          <button type="button" className="cx-gobhd" aria-expanded={gobShow} disabled={gobBusy} onClick={() => setGobOpen(!gobOpen)}
             title={gobBusy ? "Open while a goblin is working or queued" : "Goblin Builder and Goblin Researcher, hired with gems during Work for Hire"}>
             <span className="cx-chev" aria-hidden="true">›</span><Ico f="i-goblin-builder.png" cls="cx-ico-xs" /><b>Goblins</b>
-            {gobBusy && <span className="cx-t">{[gobRun && gobRun + " working", gobQ && gobQ + " queued"].filter(Boolean).join(", ")}</span>}
+            {gobBusy && <span className="cx-t">{[gobRun && `${gobRun} working`, gobQ && `${gobQ} queued`].filter(Boolean).join(", ")}</span>}
           </button>
           {/* mark 043219 #4 send-backs: the group says Goblins and carries the Goblin Builder art; the lanes are plain Builder / Researcher */}
           {gobShow && ["Builder", "Researcher"].map((nm, k) => {
@@ -637,18 +710,18 @@ function Timeline({ v, tag, reload, fail, ev = [] }) {
           })}
         </div>
       </div>
-      <p className="cx-legend"><span><i className="cx-r cx-r-g" />Gold</span><span><i className="cx-r cx-r-e" />Elixir</span><span><i className="cx-r cx-r-de" />Dark Elixir</span><span className="cx-t">Shift+scroll to zoom, drag the timeline to look ahead, drag cards here to queue{queue.length ? ", drag bars to move" : ""}</span></p>
+      <p className="cx-legend"><span><i className="cx-r cx-r-g" />Gold</span><span><i className="cx-r cx-r-e" />Elixir</span><span><i className="cx-r cx-r-de" />Dark Elixir</span></p>
       {pick && (
-        <div className="cx-edit" ref={pop} role="dialog" aria-label={"Time left on " + pick.name}>
+        <div className="cx-edit" ref={pop} role="dialog" aria-label={`Time left on ${pick.name}`}>
           <div className="cx-edhd"><Ico f={pick.icon} cls="cx-ico-sm" /><b>{pick.name} {lvl(pick.from_level, pick.sc_base)} to {lvl(pick.from_level + 1, pick.sc_base)}</b>
-            <button className="cx-edx" aria-label="Close" onClick={() => setPick(null)}>×</button></div>
+            <button type="button" className="cx-edx" aria-label="Close" onClick={() => setPick(null)}>×</button></div>
           {/* mark 072952 #1: typed as time left (what the game shows), not an end time */}
           <div className="cx-tls">{part("d", "days", 30)}{part("h", "hours", 23)}{part("m", "minutes", 59)}</div>
           <p className="cx-edat">Done <b>{new Date(Date.now() + left).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}</b></p>
           <div className="cx-edacts">
-            <button className="hub-btn hub-btn--accent cx-edsave" onClick={() => post(new Date(Date.now() + left).toISOString())} disabled={!left}>Confirm</button>
-            <button className="hub-btn" onClick={() => post(new Date().toISOString())} title="Used a Book or Hammer">Finish now</button>
-            <button className="hub-btn cx-edundo" onClick={undo}>Undo upgrade</button>
+            <button type="button" className="hub-btn hub-btn--accent cx-edsave" onClick={() => post(new Date(Date.now() + left).toISOString())} disabled={!left}>Confirm</button>
+            <button type="button" className="hub-btn" onClick={() => post(new Date().toISOString())} title="Used a Book or Hammer">Finish now</button>
+            <button type="button" className="hub-btn cx-edundo" onClick={undo}>Undo upgrade</button>
           </div>
         </div>
       )}
@@ -672,8 +745,8 @@ function HoldBtn({ img, label, disabled, onFire, tip, off }) {
   const n = React.useRef(0), dis = React.useRef(disabled), cool = React.useRef(0), onf = React.useRef(onFire);
   dis.current = disabled; onf.current = onFire;  // a held repeat calls this render's onFire, not the one the hold began on
   // classes live on the element, not in React's className, so a re-render mid-hold can't wipe them
-  const el = () => ref.current, cls = (c, on) => el() && el().classList.toggle(c, on);
-  const ring = (p) => el() && el().style.setProperty("--p", p);
+  const el = () => ref.current, cls = (c, on) => el()?.classList.toggle(c, on);
+  const ring = (p) => el()?.style.setProperty("--p", p);
   const reset = () => {
     if (n.current) cool.current = performance.now() + 400;  // a re-press right after letting go is ignored
     busy.current = false; n.current = 0; ring(0); cls("is-done", false); cls("is-held", false);
@@ -697,10 +770,10 @@ function HoldBtn({ img, label, disabled, onFire, tip, off }) {
   const fire = () => {
     const b = el(); if (!b) return;
     busy.current = true; n.current += 1;
-    if (n.current > 1) b.dataset.n = "×" + n.current;
+    if (n.current > 1) b.dataset.n = `×${n.current}`;
     b.setAttribute("aria-busy", "true"); cls("is-done", true);
     b.classList.remove("is-thunk"); void b.offsetWidth; b.classList.add("is-thunk");
-    navigator.vibrate && navigator.vibrate(35);
+    navigator.vibrate?.(35);
     Promise.resolve(onf.current()).catch(() => {}).then(() => setTimeout(() => {
       if (live.current && !dis.current) { busy.current = false; ring(0); fill(900); }  // still held: the next one; letting go mid-fill resets
       else reset();
@@ -719,9 +792,9 @@ function HoldBtn({ img, label, disabled, onFire, tip, off }) {
     <button ref={ref} type="button" className="cx-hold" disabled={disabled} onClick={tap}
       onPointerDown={go} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && !e.repeat) { e.preventDefault(); go(); } }} onKeyUp={stop}
-      aria-label={disabled ? label + ": " + (off || "nothing running") : (tip || "Hold to mark used") + ": " + label}
+      aria-label={disabled ? `${label}: ${off || "nothing running"}` : `${tip || "Hold to mark used"}: ${label}`}
       title={disabled ? off || "Nothing running to boost" : tip || "Hold to mark used"}>
-      <img src={"/clash/static/icons/" + img} alt="" draggable="false" /><i className="cx-hring" />
+      <img src={`/clash/static/icons/${img}`} alt="" draggable="false" /><i className="cx-hring" />
     </button>
   );
 }
@@ -730,21 +803,21 @@ function HoldBtn({ img, label, disabled, onFire, tip, off }) {
 function useUndo(tag, reload, fail) {
   const [stack, setStack] = React.useState([]);
   React.useEffect(() => setStack([]), [tag]);
-  const push = (label, undo, key) => undo && ((undo.ids && undo.ids.length) || undo.helper || undo.win) && setStack((s) => [...s, { label, undo, key }]);
+  const push = (label, undo, key) => undo && ((undo.ids?.length) || undo.helper || undo.win) && setStack((s) => [...s, { label, undo, key }]);
   const pop = () => {
     const top = stack[stack.length - 1];
     if (!top) return;
     setStack((s) => s.slice(0, -1));
     api("POST", "/clash/api/boost/undo", { tag, ...top.undo }).then(reload).catch(fail);
   };
-  const btn = stack.length > 0 && <button className="hub-btn cx-undo" onClick={pop} title={"Undo " + stack[stack.length - 1].label}>Undo {stack[stack.length - 1].label}</button>;
+  const btn = stack.length > 0 && <button type="button" className="hub-btn cx-undo" onClick={pop} title={`Undo ${stack[stack.length - 1].label}`}>Undo {stack[stack.length - 1].label}</button>;
   return [push, btn, stack.length ? stack[stack.length - 1] : null, pop];
 }
 
 // one clock for boosts and helpers: HHhMMm, green while it is a runtime (mark 072358 #1)
 function Clk({ secs, run }) {
   const p = (n) => String(Math.floor(n)).padStart(2, "0");
-  return <p className={"cx-hclk" + (run ? " is-run" : "")}>{p(secs / 3600)}<small>h</small>{p((secs % 3600) / 60)}<small>m</small></p>;
+  return <p className={`cx-hclk${run ? " is-run" : ""}`}>{p(secs / 3600)}<small>h</small>{p((secs % 3600) / 60)}<small>m</small></p>;
 }
 
 function Boosts({ v, tag, reload, fail }) {
@@ -752,15 +825,9 @@ function Boosts({ v, tag, reload, fail }) {
   const [push, , top, pop] = useUndo(tag, reload, fail);
   const now = Date.parse(v.now);
   const running = (f) => v.upgrades.filter((u) => u.facility === f && Date.parse(u.finishes_at) > now).length;
-  // minutes left on a potion already running in game (the paste cannot see it); blank = a fresh full hour
-  const [left, setLeft] = React.useState({});
-  React.useEffect(() => setLeft({}), [tag]);  // minutes typed for one village never fire on another
-  const use = (k, label) => {
-    const raw = (left[k] || "").trim(), m = Number(raw), ok = raw !== "" && Number.isInteger(m) && m >= 1 && m <= 60;
-    if (raw !== "" && !ok) { setMsg(label + ": minutes left must be a whole number from 1 to 60."); return Promise.resolve(); }
-    return api("POST", "/clash/api/boost", ok ? { tag, kind: k, minutes: m } : { tag, kind: k })
-      .then((r) => { setMsg(label + ": " + r.moved + " timer" + (r.moved === 1 ? "" : "s") + " moved up" + (ok ? " (" + m + "m left)" : "") + "."); setLeft((x) => ({ ...x, [k]: "" })); push(label, r.undo, k); return reload(); }).catch(fail);
-  };
+  // Workbench send-back 2026-11-23: no minutes-left box, the paste carries a running potion's runtime
+  const use = (k, label) => api("POST", "/clash/api/boost", { tag, kind: k })
+    .then((r) => { setMsg(`${label}: ${r.moved} timer${r.moved === 1 ? "" : "s"} moved up.`); push(label, r.undo, k); return reload(); }).catch(fail);
   return (
     <section className="cx-slab cx-side">
       <div className="cx-hd"><h3>Boosts</h3></div>
@@ -771,17 +838,15 @@ function Boosts({ v, tag, reload, fail }) {
             {idx.map((i) => {
               const [k, label, eff, f, rate] = BOOSTS[i];
               // its runtime, like a helper's clock: a build started before it runs out gets what is left
-              const rt = v.boosts && v.boosts[k] ? Math.max(0, (Date.parse(v.boosts[k]) - now) / 1000) : 0;
+              const rt = v.boosts?.[k] ? Math.max(0, (Date.parse(v.boosts[k]) - now) / 1000) : 0;
               return (
-                <div className="cx-bi" key={k} title={rate + ", " + eff + (rt ? ", running " + dur(rt) + " more; builds started now get it" : "")}>
-                  <HoldBtn img={"i-" + k.replace("_", "-") + ".png"} label={label} disabled={!running(f)} onFire={() => use(k, label)} />
+                <div className="cx-bi" key={k} title={`${rate}, ${eff}${rt ? `, running ${dur(rt)} more; builds started now get it` : ""}`}>
+                  <HoldBtn img={`i-${k.replace("_", "-")}.png`} label={label} disabled={!running(f)} onFire={() => use(k, label)} />
                   {/* mark 072358 #1: no multiplier pill (it is in the tooltip); the runtime is the helpers' clock, green */}
                   {/* mark 073445 #1: the clock's slot opens and closes smoothly, so the title glides instead of jumping */}
-                  <span><b>{label}</b><span className={"cx-clkw" + (rt > 0 ? " on" : "")}><span>{rt > 0 && <Clk secs={rt} run />}</span></span></span>
+                  <span><b>{label}</b><span className={`cx-clkw${rt > 0 ? " on" : ""}`}><span>{rt > 0 && <Clk secs={rt} run />}</span></span></span>
                   {/* mark 073221 #1: Undo is one symbol on the potion that was just used */}
-                  <input className="cx-bmin" type="number" inputMode="numeric" min="1" max="60" placeholder="60" value={left[k] || ""} disabled={!running(f)}
-                    onChange={(e) => setLeft((x) => ({ ...x, [k]: e.target.value }))} title="Minutes left on a potion already running in game; blank = a full hour" aria-label={label + " minutes left"} />
-                  {top && top.key === k && <button className="cx-undoic" onClick={pop} title={"Undo " + top.label} aria-label={"Undo " + top.label}>↺</button>}
+                  {top && top.key === k && <button type="button" className="cx-undoic" onClick={pop} title={`Undo ${top.label}`} aria-label={`Undo ${top.label}`}>↺</button>}
                 </div>
               );
             })}
@@ -794,7 +859,7 @@ function Boosts({ v, tag, reload, fail }) {
   );
 }
 
-const waste = (r) => r.waste_secs >= 60 && "the last boost wastes " + dur(r.waste_secs);
+const waste = (r) => r.waste_secs >= 60 && `the last boost wastes ${dur(r.waste_secs)}`;
 const hrs = (s) => dur(s).replace(/ 0m$/, "");
 const restOf = (h, now) => (h.ready_at && Date.parse(h.ready_at) > now ? (Date.parse(h.ready_at) - now) / 1000 : 0);
 
@@ -846,20 +911,20 @@ function RechargeClock({ name, rest, now, save }) {
   }, [part]);
   const keep = (e) => e.preventDefault(); // arrows never take focus, so tapping one is not "tapping away"
   const pair = (k, v, label) => (
-    <span className={"cx-rcp" + (part === k ? " on" : "")} role="spinbutton" tabIndex="0" aria-valuenow={v} aria-label={name + " ready at, " + label}
+    <span className={`cx-rcp${part === k ? " on" : ""}`} role="spinbutton" tabIndex="0" aria-valuenow={v} aria-label={`${name} ready at, ${label}`}
       onClick={() => begin(k)} onFocus={() => part !== k && begin(k)}>
       {p2(v)}
       {part === k && <>
-        <button type="button" tabIndex="-1" className="cx-rca up" aria-label={"later " + label} onMouseDown={keep} onClick={(e) => { e.stopPropagation(); buf.current = ""; step(k, 1); }}>▲</button>
-        <button type="button" tabIndex="-1" className="cx-rca dn" aria-label={"earlier " + label} onMouseDown={keep} onClick={(e) => { e.stopPropagation(); buf.current = ""; step(k, -1); }}>▼</button></>}
+        <button type="button" tabIndex="-1" className="cx-rca up" aria-label={`later ${label}`} onMouseDown={keep} onClick={(e) => { e.stopPropagation(); buf.current = ""; step(k, 1); }}>▲</button>
+        <button type="button" tabIndex="-1" className="cx-rca dn" aria-label={`earlier ${label}`} onMouseDown={keep} onClick={(e) => { e.stopPropagation(); buf.current = ""; step(k, -1); }}>▼</button></>}
     </span>
   );
   const v = part ? d : { h: at.getHours(), m: at.getMinutes() };
   return (
-    <span ref={box} className={"cx-rclk" + (!rest && !part ? " is-go" : "")} title="When this helper is ready again" onKeyDown={key}
+    <span ref={box} className={`cx-rclk${!rest && !part ? " is-go" : ""}`} title="When this helper is ready again" onKeyDown={key}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && commit()}>
-      {!rest && !part ? <span className="cx-rcp" role="button" tabIndex="0" aria-label={name + " is ready, set when it is ready again"} onClick={() => begin("h")}
-        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), begin("h"))}>READY</span>
+      {!rest && !part ? <span className="cx-rcp" role="button" tabIndex="0" aria-label={`${name} is ready, set when it is ready again`} onClick={() => begin("h")}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); begin("h"); } }}>READY</span>
         : <>{pair("h", v.h, "hours")}<i>:</i>{pair("m", v.m, "minutes")}</>}
     </span>
   );
@@ -876,7 +941,7 @@ function WorkingLeft({ h, now, save }) {
     <div className="cx-pstat cx-pwork">
       <span>Working on <b>{h.working.name}</b><small>stops {stops} · type what the game shows</small></span>
       <label className="cx-pmin">
-        <input key={m} type="number" inputMode="numeric" min="0" max="60" defaultValue={m} aria-label={"Minutes the " + h.name + " has left"}
+        <input key={m} type="number" inputMode="numeric" min="0" max="60" defaultValue={m} aria-label={`Minutes the ${h.name} has left`}
           onFocus={(e) => e.target.select()} onBlur={go}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
             if (e.key === "Escape") { e.stopPropagation(); e.target.value = m; e.target.blur(); } }} />
@@ -902,33 +967,33 @@ function HelperPick({ h, v, tag, close, used, reload, fail }) {
   const ids = ups.map((u) => u.id).join(",");
   React.useEffect(() => { // two previews per build (they write nothing); a resting helper has no Once
     const post = (uid, recur) => api("POST", "/clash/api/helper", { tag, data_id: h.data_id, upgrade_id: uid, recur, preview: true });
-    ups.forEach((u) => Promise.all([rest ? null : post(u.id, false), post(u.id, true)])
-      .then(([o, r]) => setPv((p) => ({ ...p, [u.id]: { once: o && o.finishes_at, plan: r.plan } })))
-      .catch(() => setPv((p) => ({ ...p, [u.id]: { err: true } }))));
+    ups.forEach((u) => { Promise.all([rest ? null : post(u.id, false), post(u.id, true)])
+      .then(([o, r]) => setPv((p) => ({ ...p, [u.id]: { once: o?.finishes_at, plan: r.plan } })))
+      .catch(() => setPv((p) => ({ ...p, [u.id]: { err: true } }))); });
   }, [h.data_id, h.ready_at, ids]);
   React.useEffect(() => { const k = (e) => e.key === "Escape" && close(); document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, []);
   const calc = (u) => {
     const d = pv[u.id], old = Date.parse(u.finishes_at);
     if (!d) return { wait: true };
     if (d.err) return { err: true };
-    const f = mode === "recur" ? d.plan && d.plan.finish : d.once;
+    const f = mode === "recur" ? d.plan?.finish : d.once;
     if (!f) return { err: true };
     return { fin: f, saved: (old - Date.parse(f)) / 1000, plan: mode === "recur" ? d.plan : null };
   };
   // mark 095526 #2: no "saves Xh" and no clock time; the bar says when it is done as a countdown and warns only when
   // the helper's hour would not be used in full (the build ends before the boost does)
   const full = h.work_rate * 3600;
-  const finTxt = (c) => (c.wait ? "working it out" : c.err ? "no preview" : c.plan && !c.plan.uses ? "done before the helper is ready again" : "done in " + dur(Math.max(0, (Date.parse(c.fin) - now) / 1000)));
-  const warnTxt = (c) => (!c.fin ? "" : c.plan ? (c.plan.uses ? waste(c.plan) || "" : "") : c.saved < full - 60 ? "uses only " + hrs(c.saved) + " of the " + hrs(full) + " boost" : "");
-  const usesTxt = (p) => p.uses + " boost" + (p.uses === 1 ? "" : "s");
+  const finTxt = (c) => (c.wait ? "working it out" : c.err ? "no preview" : c.plan && !c.plan.uses ? "done before the helper is ready again" : `done in ${dur(Math.max(0, (Date.parse(c.fin) - now) / 1000))}`);
+  const warnTxt = (c) => (!c.fin ? "" : c.plan ? (c.plan.uses ? waste(c.plan) || "" : "") : c.saved < full - 60 ? `uses only ${hrs(c.saved)} of the ${hrs(full)} boost` : "");
+  const usesTxt = (p) => `${p.uses} boost${p.uses === 1 ? "" : "s"}`;
   const span = Math.max(1, ...ups.map((u) => Date.parse(u.finishes_at) - now));
   const pct = (iso) => Math.max(0, Math.min(100, (Date.parse(iso) - now) / span * 100));
   const su = ups.find((u) => u.id === sel), cs = su && calc(su);
-  const can = cs && cs.fin && !busy && !(cs.plan && !cs.plan.uses) && !(mode === "once" && rest);
+  const can = cs?.fin && !busy && !(cs.plan && !cs.plan.uses) && !(mode === "once" && rest);
   const use = () => {
     setBusy(true);
     api("POST", "/clash/api/helper", { tag, data_id: h.data_id, upgrade_id: su.id, recur: mode === "recur" })
-      .then((r) => { used(h, r.undo, h.name + (mode === "recur" ? " every reset on " : " on ") + su.name + ": " + finTxt(cs)); close(); reload(); })
+      .then((r) => { used(h, r.undo, `${h.name + (mode === "recur" ? " every reset on " : " on ") + su.name}: ${finTxt(cs)}`); close(); reload(); })
       .catch(fail).finally(() => setBusy(false));
   };
   const stop = () => api("POST", "/clash/api/helper/recur", { tag, data_id: h.data_id }).then(reload).catch(fail);
@@ -936,7 +1001,7 @@ function HelperPick({ h, v, tag, close, used, reload, fail }) {
   const setReady = (secs) => api("POST", "/clash/api/helper/ready", { tag, data_id: h.data_id, ready_at: secs > 0 ? new Date(now + secs * 1000).toISOString() : null }).then(reload).catch(fail);
   return ReactDOM.createPortal(
     <div className="gx g-clash cx-scrim" onClick={(e) => e.target === e.currentTarget && close()}>
-      <div className="cx-pop" role="dialog" aria-modal="true" aria-label={h.name + ": pick a build"}>
+      <div className="cx-pop" role="dialog" aria-modal="true" aria-label={`${h.name}: pick a build`}>
         <div className="cx-pophd">
           <Ico f={h.icon} />
           <span><b>{h.name}</b>
@@ -945,38 +1010,42 @@ function HelperPick({ h, v, tag, close, used, reload, fail }) {
               : <span className="cx-ready">ready</span>}</small>
           </span>
           <RechargeClock name={h.name} rest={rest} now={now} save={setReady} />
-          <button className="cx-x" aria-label="Close" onClick={close}>×</button>
+          <button type="button" className="cx-x" aria-label="Close" onClick={close}>×</button>
         </div>
         {/* send-back 2026-11-17 ("fix bad ui elements"): each status is a row, words left, its control right */}
         {h.working && <WorkingLeft h={h} now={now} save={setWorking} />}
         {rc && <div className="cx-pstat"><span>Every reset on {rc.name} · {rc.uses} more boost{rc.uses === 1 ? "" : "s"}, done {clock(rc.finish)}</span>
-          <button className="hub-btn cx-pctl" onClick={stop}>Stop</button></div>}
+          <button type="button" className="hub-btn cx-pctl" onClick={stop}>Stop</button></div>}
         {rc && rc.uses === 1 && waste(rc) && <p className="cx-poprc cx-hwarn">Next boost is the last; {waste(rc)}.</p>}
         {!ups.length ? <p className="cx-empty">Nothing running for this helper.</p> : <React.Fragment>
           <div className="cx-seg" role="radiogroup" aria-label="How often">
-            <button role="radio" aria-checked={mode === "once"} disabled={!!rest} onClick={() => setMode("once")}>Once{rest ? " (resting)" : ""}</button>
-            <button role="radio" aria-checked={mode === "recur"} onClick={() => setMode("recur")}>Every reset</button>
+            <button type="button" role="radio" aria-checked={mode === "once"} disabled={!!rest} onClick={() => setMode("once")}>Once{rest ? " (resting)" : ""}</button>
+            <button type="button" role="radio" aria-checked={mode === "recur"} onClick={() => setMode("recur")}>Every reset</button>
           </div>
           <div className="cx-pbars">
             {ups.map((u) => {
               const c = calc(u), old = pct(u.finishes_at), nw = c.fin ? pct(c.fin) : old;
               return (
-                <button key={u.id} className={"cx-pbar" + (sel === u.id ? " on" : "")} aria-pressed={sel === u.id} onClick={() => setSel(u.id)}>
+                <button type="button" key={u.id} className={`cx-pbar${sel === u.id ? " on" : ""}`} aria-pressed={sel === u.id} onClick={() => setSel(u.id)}>
                   <span className="cx-pnm"><Ico f={u.icon} /><b>{u.name} {lvl(u.from_level + 1, u.sc_base)}</b></span>
-                  <span className="cx-ptrack"><i className="cx-pnew" style={{ width: nw + "%" }} /><i className="cx-pcut" style={{ left: nw + "%", width: old - nw + "%" }} /></span>
-                  <small className="cx-pmeta">{finTxt(c)}{c.plan && c.plan.uses > 1 ? " · " + usesTxt(c.plan) : ""}{warnTxt(c) && <em className="cx-hwarn"> · {warnTxt(c)}</em>}</small>
+                  <window.HubCharts.ShareStrip className="cx-ptrack" max={100} parts={[{ label: "Finishes at", value: nw }, { label: "Time cut", value: old - nw, open: true }]} />
+                  <small className="cx-pmeta">{finTxt(c)}{c.plan && c.plan.uses > 1 ? ` · ${usesTxt(c.plan)}` : ""}{warnTxt(c) && <em className="cx-hwarn"> · {warnTxt(c)}</em>}</small>
                 </button>
               );
             })}
           </div>
           <div className="cx-pfoot">
-            <span>{su ? su.name + ": " + finTxt(cs) : "Pick a build"}{su && warnTxt(cs) && <em className="cx-hwarn"> · {warnTxt(cs)}</em>}</span>
-            <button className="hub-btn" disabled={!can} onClick={use}>Use</button>
+            <span>{su ? `${su.name}: ${finTxt(cs)}` : "Pick a build"}{su && warnTxt(cs) && <em className="cx-hwarn"> · {warnTxt(cs)}</em>}</span>
+            <button type="button" className="hub-btn" disabled={!can} onClick={use}>Use</button>
           </div>
         </React.Fragment>}
       </div>
     </div>, document.body);
 }
+
+// every-reset arrow on a helper's band (clash-helper-recur-line)
+const Rep = () => <svg className="cx-rep" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+  <path d="M12.4 1.6v3.3H9.1" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
 // mark 2026-11-12-045507 #2: helpers are hold items like the boosts; a full hold opens HelperPick instead of posting
 function Helpers({ v, tag, reload, fail }) {
@@ -989,10 +1058,11 @@ function Helpers({ v, tag, reload, fail }) {
   // mark 021108 #1: the Alchemist and Prospector are held like a potion: a use converts at once (no runtime) and
   // starts the same shared rest as the other helpers; the Prospector is locked without the Gold Pass
   const convert = (h) => api("POST", "/clash/api/helper", { tag, data_id: h.data_id })
-    .then((r) => { used(h, r.undo, h.name + " used, ready again in " + hrs((Date.parse(r.ready_at) - now) / 1000) + "."); return reload(); }).catch(fail);
+    .then((r) => { used(h, r.undo, `${h.name} used, ready again in ${hrs((Date.parse(r.ready_at) - now) / 1000)}.`); return reload(); }).catch(fail);
   const [lvEd, setLvEd] = React.useState(null); // data_id whose level is being typed
   const setLevel = (h, n) => api("POST", "/clash/api/helper/level", { tag, data_id: h.data_id, level: n })
-    .then((r) => { setMsg(h.name + " set to level " + r.level + (r.gems ? ", " + r.gems.toLocaleString() + " gems" : "")); reload(); }).catch(fail);
+    .then((r) => { setMsg(`${h.name} set to level ${r.level}${r.gems ? `, ${r.gems.toLocaleString()} gems` : ""}`); reload(); }).catch(fail);
+  const upIco = (id) => ((u) => u?.icon && <Ico f={u.icon} cls="cx-ico-xs" />)((v.upgrades || []).find((u) => u.id === id));
   return (
     <section className="cx-slab cx-side">
       <div className="cx-hd"><h3>Helper Hut</h3></div>
@@ -1003,20 +1073,20 @@ function Helpers({ v, tag, reload, fail }) {
           // the helpers share one 23h workday: a ready one used now rests until the latest running cooldown (api helper_use)
           const day = !rest && !h.locked && hs.reduce((m, x) => (x.data_id !== h.data_id && x.ready_at && Date.parse(x.ready_at) > Math.max(now, m) ? Date.parse(x.ready_at) : m), 0);
           return (
-            <div className={"cx-bi" + (open === h.data_id ? " is-open" : "") + (h.locked ? " is-locked" : !h.facility && rest ? " is-rest" : "")} key={h.data_id}
-              title={h.locked ? "Comes with the Gold Pass" : h.facility ? "Hold to pick a build" : (h.name === "Alchemist" ? "Converts gold, elixir and dark elixir" : "Converts ore") + ", hold to mark used"}>
+            <div className={`cx-bi${open === h.data_id ? " is-open" : ""}${h.locked ? " is-locked" : !h.facility && rest ? " is-rest" : ""}`} key={h.data_id}
+              title={h.locked ? "Comes with the Gold Pass" : h.facility ? "Hold to pick a build" : `${h.name === "Alchemist" ? "Converts gold, elixir and dark elixir" : "Converts ore"}, hold to mark used`}>
               {h.facility ? <HoldBtn img={h.icon} label={h.name} onFire={() => setOpen(h.data_id)} tip="Hold to pick a build" />
                 : <HoldBtn img={h.icon} label={h.name} disabled={h.locked || rest > 0} onFire={() => convert(h)}
-                    off={h.locked ? "Needs the Gold Pass" : "Resting, ready in " + hrs(rest)} />}
+                    off={h.locked ? "Needs the Gold Pass" : `Resting, ready in ${hrs(rest)}`} />}
               {/* Workbench pick 2026-11-13 (clash-helper-tile, marks 020703 #1 and #2): "Clock digits with a level tag in
                   the corner". The level tag takes a typed level; the green tag upgrades one level for its gem price. */}
               <div className="cx-htags">
                 {lvEd === h.data_id
-                  ? <input type="number" className="cx-hlvin" min="1" max={h.max} defaultValue={h.level} autoFocus aria-label={h.name + " level"}
+                  ? <input type="number" className="cx-hlvin" min="1" max={h.max} defaultValue={h.level} autoFocus aria-label={`${h.name} level`}
                       onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") setLvEd(null); }}
                       onBlur={(e) => { setLvEd(null); const n = +e.target.value; if (n >= 1 && n <= h.max && n !== h.level) setLevel(h, n); }} />
                   : <button type="button" className="cx-hlv" title="Type a level" onClick={() => setLvEd(h.data_id)}>{(h.level >= h.max ? "MAX " : "LV ") + h.level}</button>}
-                {h.level < h.max && <button type="button" className="cx-hup" title={"Upgrade to level " + (h.level + 1) + (h.next_th ? ", needs Town Hall " + h.next_th : "")}
+                {h.level < h.max && <button type="button" className="cx-hup" title={`Upgrade to level ${h.level + 1}${h.next_th ? `, needs Town Hall ${h.next_th}` : ""}`}
                   onClick={() => setLevel(h, h.level + 1)}>↑ {h.next_gems != null && <><i className="cx-gem" aria-hidden="true" />{h.next_gems.toLocaleString()}</>}</button>}
               </div>
               <span>
@@ -1027,13 +1097,16 @@ function Helpers({ v, tag, reload, fail }) {
                   : rest ? <Clk secs={rest} /> : <p className="cx-hclk is-go">READY</p>}
                 {day > 0 && <small className="cx-hrec" title="Helpers share one cooldown: using this one now rests it until the others are ready">
                   rests {hrs((day - now) / 1000)}</small>}
-                {h.recur && <small className="cx-hrec">every reset: {h.recur.name}</small>}
               </span>
-              {top && top.key === h.data_id && <button className="cx-undoic" onClick={pop} title={"Undo " + top.label} aria-label={"Undo " + top.label}>↺</button>}
+              {top && top.key === h.data_id && <button type="button" className="cx-undoic" onClick={pop} title={`Undo ${top.label}`} aria-label={`Undo ${top.label}`}>↺</button>}
               {/* Workbench pick 2026-11-14 (clash-helper-working, mark 072358 #2): "Band across the tile's bottom": the build a
                   working helper is on runs the full tile width under icon and text, so its name fits one line */}
-              {h.working && <div className="cx-hband" title={"Working on " + h.working.name}>
-                {((u) => u && u.icon && <Ico f={u.icon} cls="cx-ico-xs" />)((v.upgrades || []).find((u) => u.id === h.working.upgrade_id))}<span>{h.working.name}</span></div>}
+              {/* Workbench pick 2026-11-23 (clash-helper-recur-line, mark 235505 #5): "Gold band across the tile's bottom": an
+                  every-reset build is the same band in gold; while the helper works, the green band carries the repeat arrow */}
+              {h.working ? <div className="cx-hband" title={`Working on ${h.working.name}${h.recur ? `, every reset on ${h.recur.name}` : ""}`}>
+                {h.recur && <Rep />}{upIco(h.working.upgrade_id)}<span>{h.working.name}</span></div>
+                : h.recur && <div className="cx-hband is-rec" title={`${h.name} goes back on ${h.recur.name} every reset`}>
+                  <Rep />{upIco(h.recur.upgrade_id)}<span>{h.recur.name}</span></div>}
             </div>
           );
         })}
@@ -1059,39 +1132,60 @@ function Checks({ label, opts, on, set }) {
   );
 }
 
+// locked-tile gate pane (spec 2026-11-26): lock icon, one line per gate, Queue only when every gate is on the timeline
+const LOCK_SVG = <svg className="lt-lk" viewBox="0 0 10 12" aria-hidden="true"><path d="M2.5 5V3.5a2.5 2.5 0 0 1 5 0V5" fill="none" stroke="currentColor" strokeWidth="1.4" /><rect x="1" y="5" width="8" height="6.5" rx="1.5" fill="currentColor" /></svg>;
+const dueAt = (iso) => new Date(iso).toLocaleString("en-GB", { timeZone: "America/New_York", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(/,/g, "");
+const lockName = (l) => l.name + (l.level == null ? "" : ` ${l.level}`);
+// l.text: a gate no Hub row makes (an event or Trader piece, an unplaced Crafting Station) reads as said
+const lockTip = (l) => l.text || (l.at === null || l.at === undefined ? `Queue ${lockName(l)} first` : `Needs ${lockName(l)}${l.at === "untracked" ? "" : `, due ${dueAt(l.at)}`}`);
+const hasLocks = (e) => !!(e.locks?.length);
+
 function Wall({ v, tag, reload, fail }) {
+  const [showLocked, setShowLocked] = React.useState(() => vqLS("cx-hide-locked", "") !== "1");
+  const toggleLocked = (on) => { setShowLocked(on); vqSet("cx-hide-locked", on ? "" : "1"); };
   const [q, setQ] = React.useState("");
   const [grp, setGrp] = React.useState("cat");
   const [cats, setCats] = React.useState(new Set()); // empty = every type
   const [sort, setSort] = React.useState("unlock"); // 2026-11-10 marks: lab, spells, heroes, pets in the order the game unlocks them
   const th = v.account.th_level;
-  // mark 2026-11-10 #5: every builder (or the lab, or the pet house) busy -> the tile queues instead of starting
-  const full = (f) => v.upgrades.filter((u) => u.facility === f).length >= (f === "builder" ? v.builders : 1);
   // one tile per structure per level: four archer towers at 20 and two at 21 are two tiles. Mark 2026-11-11-043219 #5:
   // tiles come from `wall`, where a copy on the timeline already sits at the level it reaches there, so a tile is
   // only what is left and can queue the next level; an `ahead` copy (timeline only) queues, never starts
   const ents = (v.wall || v.structures).filter((s) => !HIDDEN.has(s.category) && !HIDDEN_IDS.has(s.data_id))
-    .map((s) => ({ ...s, mx: s.level >= s.max }));
-  // mark 2026-11-11-044926: a crafted defense upgrades one module at a time, so a sibling on the timeline queues it
-  const grpBusy = new Set([...v.upgrades, ...(v.queue || [])].map((u) => u.group).filter(Boolean));
-  const queues = (e) => e.ahead || e.needs_th || e.release || e.gate || full(e.facility) || (e.group && grpBusy.has(e.group));
+    .map((s) => ({ ...s, mx: s.level >= s.max && !hasLocks(s) }));  // a locked item is not owned yet, so never maxed
   const known = new Set(GROUPS.map((g) => g[0]));
   const catOf = (e) => { const c = ALIAS[e.category] || e.category; return known.has(c) ? c : "other"; };
   // mark 015441 #1: a hall upgrade on the timeline reveals the next hall's levels as their own tier (-1)
-  const tier = (e) => (e.mx || !e.next ? 99 : e.needs_th ? -1 : Math.min(3, Math.max(0, th - (e.next.th || th))));
-  const tierName = (t) => (t === 99 ? "Maxed" : t === -1 ? "Town Hall " + (th + 1) + " (after the hall upgrade)" : t === 3 ? "Town Hall " + (th - 3) + " and below" : "Town Hall " + (th - t) + (t ? "" : " (current)"));
+  // one tier per hall up to cap (th plus consecutive queued hall upgrades): key 100 + N is "Town Hall N (after the hall upgrade)"
+  const cap = Math.max(v.cap || th, th);
+  const hallOf = (e) => Math.max((e.next?.th) || 0, e.hall || 0);  // e.hall: a missing copy's own hall
+  const tier = (e) => (e.mx || (!e.next && !hasLocks(e)) ? 99 : !e.next ? 0 : hallOf(e) > th ? 100 + Math.min(hallOf(e), Math.max(cap, th + 1)) : Math.min(3, Math.max(0, th - (e.next.th || th))));
+  const hallTiers = Array.from({ length: Math.max(cap, th + 1) - th }, (_, i) => 100 + th + 1 + i);
+  const tierName = (t) => (t === 99 ? "Maxed" : t >= 100 ? `Town Hall ${t - 100} (after the hall upgrade)` : t === 3 ? `Town Hall ${th - 3} and below` : `Town Hall ${th - t}${t ? "" : " (current)"}`);
   const resOf = (e) => (e.mx || !e.next || !RES[e.next.resource] ? "" : e.next.resource);
   const ql = q.trim().toLowerCase();
   // mark 061633 #2: Superchargers picks every structure at its normal max with supercharge levels to go or done
   const isSc = (e) => e.sc_base && e.level >= e.sc_base;
-  const list = ents.filter((e) => (!ql || e.name.toLowerCase().includes(ql)) && (!cats.size || cats.has(catOf(e)) || (cats.has("sc") && isSc(e))));
+  const list = ents.filter((e) => (!ql || e.name.toLowerCase().includes(ql)) && (showLocked || !hasLocks(e)) && (!cats.size || cats.has(catOf(e)) || (cats.has("sc") && isSc(e))));
   const key = { unlock: (e) => (e.order ?? 1e9), short: (e) => (e.next ? e.next.secs : 1e12), long: (e) => (e.next ? -e.next.secs : 1e12),
     cheap: (e) => (e.next ? e.next.cost : 1e15), pricey: (e) => (e.next ? -e.next.cost : 1e15) }[sort] || (() => 0);
   // mark 2026-11-11-045019: a tile at its normal max (only supercharges left) sorts after the ones with levels to go
   const done = (e) => (e.sc_base && e.level >= e.sc_base ? 1 : 0);
   list.sort((a, b) => done(a) - done(b) || key(a) - key(b) || a.name.localeCompare(b.name) || a.level - b.level);
-  const start = (e) => api("POST", queues(e) ? "/clash/api/queue" : "/clash/api/start", { tag, data_id: e.data_id, from_level: e.level }).then(reload).catch(fail);
-  const by = { cat: [GROUPS.map(([k, l]) => [k, l]), catOf], th: [[-1, 0, 1, 2, 3, 99].map((t) => [t, tierName(t)]), tier], res: [RES_GROUPS, resOf], flat: [[[0, ""], [99, "Maxed"]], (e) => (e.mx ? 99 : 0)] };
+  // mark 2026-12-06-223241 #1: a tile only ever queues; an upgrade starts from its timeline bar or the builder list
+  // mark 223241 #4: the badge picks how far Queue goes, up to the Town Hall's max; each level queues in order, and a
+  // refusal part way keeps the levels already queued
+  const [to, setTo] = React.useState({});
+  const tk = (e) => `${e.data_id}:${e.level}`;
+  const picks = (e) => !e.mx && e.next && e.facility && !hasLocks(e) && !e.virtual && e.category !== "town-hall" && e.max > e.level + 1;
+  const start = async (e) => {
+    const end = picks(e) ? Math.min(to[tk(e)] || e.level + 1, e.max) : e.level + 1;
+    try { for (let lv = e.level; lv < end; lv++) await api("POST", "/clash/api/queue", { tag, data_id: e.data_id, from_level: lv }); }
+    catch (x) { fail(x); }
+    setTo((m) => { const n = { ...m }; delete n[tk(e)]; return n; });
+    reload();
+  };
+  const by = { cat: [GROUPS.map(([k, l]) => [k, l]), catOf], th: [[...hallTiers, 0, 1, 2, 3, 99].map((t) => [t, tierName(t)]), tier], res: [RES_GROUPS, resOf], flat: [[[0, ""], [99, "Maxed"]], (e) => (e.mx ? 99 : 0)] };
   const split = (items, g) => by[g][0].map(([k, l]) => [l, items.filter((e) => by[g][1](e) === k)]).filter((x) => x[1].length);
   const inner = { cat: "th", th: "cat", res: "cat" }[grp];
   // mark 045019 #1 send-back: a section with nothing left (supercharges count as levels, so `mx` means SC done too)
@@ -1116,13 +1210,14 @@ function Wall({ v, tag, reload, fail }) {
           <input type="search" placeholder="Search" aria-label="Search structures" value={q} onChange={(e) => setQ(e.target.value)} />
           {sel(grp, setGrp, [["cat", "Type, then Town Hall"], ["th", "Town Hall, then type"], ["res", "Resource, then type"]], "Group")}
           {sel(sort, setSort, SORTS, "Sort")}
+          <label className="lt-tog"><input type="checkbox" checked={showLocked} onChange={(e) => toggleLocked(e.target.checked)} />Show locked</label>
         </div>
         <Checks label="Type" opts={[...GROUPS.filter((g) => g[0] !== "other"), ["sc", "Superchargers"], ["other", "Other"]]} on={cats} set={setCats} />
       </section>
       {!shown.length && <section className="cx-slab"><p className="cx-empty">Nothing matches these filters.</p></section>}
       {shown.map(([label, items]) => (
         <section className="cx-slab" key={label}>
-          <div className="cx-hd"><h3>{label}</h3><p className="k">{items.filter((e) => e.mx).length + " of " + items.length + " maxed"}</p></div>
+          <div className="cx-hd"><h3>{label}</h3><p className="k">{`${items.filter((e) => e.mx).length} of ${items.length} maxed`}</p></div>
           {subs(items).map(([sub, its]) => {
             // 2026-11-10 mark "collapse maxed": the Maxed (and Supercharge) group starts folded; click its heading to open.
             const fold = sub === "Maxed" || sub === "Supercharge";
@@ -1134,21 +1229,35 @@ function Wall({ v, tag, reload, fail }) {
               {sub && <Head className="cx-sh">{sub} <small>{its.length}</small></Head>}
               <div className="cx-wall">
                 {its.map((e) => (
-                  <div key={e.data_id + ":" + e.level + (e.ahead ? "+" : "")} className={"cx-tile" + (e.mx ? " is-max" : "")}
-                    data-tile={!e.mx && e.facility && e.next ? JSON.stringify({ data_id: e.data_id, level: e.level, facility: e.facility }) : undefined} title={!e.mx && e.facility ? "Drag onto the timeline to queue it there" : undefined}>
+                  <div key={`${e.data_id}:${e.level}${e.ahead ? "+" : ""}`} className={`cx-tile${e.mx ? " is-max" : ""}${hasLocks(e) ? " is-locked" : ""}`}
+                    data-tile={!e.mx && e.facility && e.next && !(e.lock && e.lock.at == null) ? JSON.stringify({ data_id: e.data_id, level: e.level, facility: e.facility }) : undefined} title={hasLocks(e) ? e.locks.map(lockTip).join(" · ") : !e.mx && e.facility ? "Drag onto the timeline to queue it there" : undefined}>
                     {/* mark 045019 #1: supercharge tiers count as levels past the normal max (16 +2 SC = 18) */}
-                    <span className="cx-badge" title={(e.sc_base ? "Levels " + e.sc_base + "+ are supercharges. " : "") + (e.predicted ? "Predicted from a finished timer" : "")}>{!e.mx && e.next ? (e.level + 1) + "/" + e.max : "maxed"}</span>{/* mark 071223 #4: the level Queue adds (30/30 for the last one); "maxed" only once nothing is left */}
+                    {picks(e)
+                      ? <select className="cx-badge cx-lvsel" value={to[tk(e)] || e.level + 1} aria-label={`Queue ${e.name} up to level`}
+                          title="Queue every level up to this one" onChange={(ev) => setTo((m) => ({ ...m, [tk(e)]: +ev.target.value }))}>
+                          {Array.from({ length: e.max - e.level }, (_, i) => e.level + 1 + i).map((n) => <option key={n} value={n}>Lv {lvl(n, e.sc_base)}</option>)}
+                        </select>
+                      : <span className="cx-badge" title={(e.sc_base ? `Levels ${e.sc_base}+ are supercharges. ` : "") + (e.predicted ? "Predicted from a finished timer" : "")}>{!e.mx && (e.next || hasLocks(e)) ? `Lv ${e.virtual ? 1 : e.level + 1}` : "maxed"}</span>}{/* mark 071223 #4: the level Queue adds (30/30 for the last one); "maxed" only once nothing is left */}
                     {e.cnt > 1 && <span className="cx-cnt">x{e.cnt}</span>}
-                    <Ico f={e.icon} cls="cx-ico-lg" />
+                    {hasLocks(e) ? <span className="lt-icw"><Ico f={e.icon} cls="cx-ico-lg" /></span> : <Ico f={e.icon} cls="cx-ico-lg" />}
                     <span className="cx-tn">{e.name}</span>
-                    {!e.mx && e.next && <span className="cx-ts cx-nxt"><i className={"cx-r cx-r-" + (RES[e.next.resource] || "x")} />{e.next.base_cost != null
-                      ? <span className="cx-cut" title={"Gold Pass and events: was " + num(e.next.base_cost) + " · " + dur(e.next.base_secs)}>{num(e.next.cost)}{e.next.secs ? " · " + dur(e.next.secs) : ""}</span>
-                      : <>{num(e.next.cost)}{e.next.secs ? " · " + dur(e.next.secs) : ""}</>}</span>}
+                    {/* mark 235505 #7: cost and time stack as two lines, so "5d 4h 48m" never breaks in the middle */}
+                    {!e.mx && e.next && <span className="cx-ts cx-nxt">{(() => {
+                      const ln = <><span className="cx-c"><i className={`cx-r cx-r-${RES[e.next.resource] || "x"}`} />{num(e.next.cost)}</span>{e.next.secs ? <span className="cx-c">{dur(e.next.secs)}</span> : null}</>;
+                      return e.next.base_cost != null
+                        ? <span className="cx-cut" title={`Gold Pass and events: was ${num(e.next.base_cost)} · ${dur(e.next.base_secs)}`}>{ln}</span>
+                        : ln;
+                    })()}</span>}
                     <span className="cx-tf">
-                      {e.mx ? <span className="cx-ts">max</span>
-                        : e.facility ? (queues(e)
-                          ? <button className="hub-btn" onClick={() => start(e)} title={e.gate ? "Needs " + e.gate.name + " " + e.gate.level + ": queues to start when that upgrade finishes" : e.release ? "Town Hall " + (e.level + 1) + " comes out " + new Date(e.release).toLocaleString() + ": queues to start then" : e.needs_th ? "Needs Town Hall " + e.needs_th.th + ": queues to start when the hall upgrade finishes" : e.ahead ? "This level is still on the timeline: queue it after that finishes" : "Every slot is busy: queue it after the timer that ends first"}>Queue</button>
-                          : <button className="hub-btn" onClick={() => start(e)}>Start</button>)
+                      {hasLocks(e) ? <span className="lt-pane">{LOCK_SVG}
+                        {e.locks.map((l, i) => (l.text ? <span key={i} className={`lt-gl${l.at == null ? " lt-no" : ""}`}>{l.text}</span>
+                          : l.at === null || l.at === undefined
+                          ? <span key={i} className="lt-gl lt-no">Queue {lockName(l)} first</span>
+                          : <span key={i} className="lt-gl">Needs {lockName(l)}{l.at !== "untracked" && <><br />due {dueAt(l.at)}</>}</span>))}
+                        {e.facility && e.next && e.locks.every((l) => l.at) && <button type="button" className="hub-btn" onClick={() => start(e)} title={e.locks.map(lockTip).join(" · ")}>Queue</button>}
+                      </span>
+                        : e.mx ? <span className="cx-ts">max</span>
+                        : e.facility ? <button type="button" className="hub-btn" onClick={() => start(e)} title={e.release ? `Town Hall ${e.level + 1} comes out ${new Date(e.release).toLocaleString()}: queues to start then` : e.ahead ? "This level is still on the timeline: queue it after that finishes" : "Queue it, then start it from the timeline or the builder list"}>Queue</button>
                         : <span className="cx-ts">to {lvl(e.max, e.sc_base)}</span>}
                     </span>
                   </div>
@@ -1171,7 +1280,7 @@ function ClashApp() {
   const [err, setErr] = React.useState("");
   const [ev, setEv] = React.useState([]);
   React.useEffect(() => { api("GET", "/clash/api/events").then(setEv).catch(() => {}); }, []);
-  const load = React.useCallback((t) => api("GET", "/clash/api/village?tag=" + encodeURIComponent(t === undefined ? tag : t))
+  const load = React.useCallback((t) => api("GET", `/clash/api/village?tag=${encodeURIComponent(t === undefined ? tag : t)}`)
     .then((j) => { setV(j); setErr(""); if (j.account && j.account.tag !== tag) setTag(j.account.tag); })
     .catch((e) => setErr(String(e.message))), [tag]);
   React.useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
@@ -1185,31 +1294,31 @@ function ClashApp() {
       <main className="gaming-body">
         <ClashTabs on="village" />
         <div className="gx cx g-clash">
-          {v && v.account && <Band v={v} tag={tag} ev={ev} reload={() => load()} />}
+          {v?.account && <Band v={v} tag={tag} ev={ev} reload={() => load()} />}
           <div className="cx-acct">
             <div className="cx-acts"><Paste onDone={pasted} /></div>
             <div className="cx-tabs">
               {/* 2026-11-10 mark: reorder arrows removed. 2026-11-11 Workbench pick: each village a status card with its own builders. */}
-              {v && v.accounts.map((a) => (
-                <button key={a.tag} className={v.account && v.account.tag === a.tag ? "sel" : ""} onClick={() => setTag(a.tag)}>
+              {v?.accounts.map((a) => (
+                <button type="button" key={a.tag} className={v.account && v.account.tag === a.tag ? "sel" : ""} onClick={() => setTag(a.tag)}>
                   <img className="cx-vth" src={thIcon(a.th_level)} alt="" />
-                  <span>{(a.name || a.tag) + " · TH" + a.th_level}</span>
+                  <span>{`${a.name || a.tag} · TH${a.th_level}`}</span>
                   {a.builders != null && <span className="cx-vs">
-                    {a.busy < a.builders ? <b className="idle">{a.builders - a.busy} idle</b> : <b>{a.busy + "/" + a.builders + " busy"}</b>}
-                    {a.next_at ? " · next " + dur((Date.parse(a.next_at) - Date.parse(v.now)) / 1000) : ""}
+                    {a.busy < a.builders ? <b className="idle">{a.builders - a.busy} idle</b> : <b>{`${a.busy}/${a.builders} busy`}</b>}
+                    {a.next_at ? ` · next ${dur((Date.parse(a.next_at) - Date.parse(v.now)) / 1000)}` : ""}
                   </span>}
                 </button>
               ))}
             </div>
           </div>
           {err && <p className="cx-msg err" role="alert">{err}</p>}
-          {v && v.account && <div className="cx-pair"><Boosts v={v} tag={tag} reload={() => load()} fail={fail} /><Helpers v={v} tag={tag} reload={() => load()} fail={fail} /></div>}
-          {v && v.account && <Timeline v={v} tag={tag} reload={() => load()} fail={fail} ev={ev} />}
-          {v && v.account && <UpNext v={v} tag={tag} reload={() => load()} fail={fail} />}
-          {v && v.account && <VQueue v={v} tag={tag} reload={() => load()} fail={fail} />}
-          {v && v.account && <Wall v={v} tag={tag} reload={() => load()} fail={fail} />}
+          {v?.account && <div className="cx-pair"><Boosts v={v} tag={tag} reload={() => load()} fail={fail} /><Helpers v={v} tag={tag} reload={() => load()} fail={fail} /></div>}
+          {v?.account && <Timeline v={v} tag={tag} reload={() => load()} fail={fail} ev={ev} />}
+          {v?.account && <UpNext v={v} tag={tag} reload={() => load()} fail={fail} />}
+          {v?.account && <VQueue v={v} tag={tag} reload={() => load()} fail={fail} />}
+          {v?.account && <Wall v={v} tag={tag} reload={() => load()} fail={fail} />}
           {v && !v.account && <section className="cx-slab"><p className="cx-empty">No village yet. Paste your export above to start tracking.</p></section>}
-          {v && <p className="cx-foot">Game data {v.data_version} · finish times are estimates without boosts{v.notify_on ? "" : " · Notifications off"}</p>}
+          {v && <p className="cx-foot">game data {v.data_version}{v.notify_on ? "" : " · notifications off"}</p>}
         </div>
       </main>
       <StatusStrip />
@@ -1229,16 +1338,16 @@ function HammerBuy() {
     return () => { window.removeEventListener("cx-hammer", h); window.removeEventListener("keydown", k); };
   }, []);
   if (!x) return null;
-  const kind = VQ_ART[x.category] || "building", nm = "Hammer of " + kind[0].toUpperCase() + kind.slice(1);
+  const kind = VQ_ART[x.category] || "building", nm = `Hammer of ${kind[0].toUpperCase()}${kind.slice(1)}`;
   return ReactDOM.createPortal(
     <div className="gx g-clash cx-scrim" onClick={(e) => e.target === e.currentTarget && setX(null)}>
-      <div className="cx-pop cx-hbuy" role="dialog" aria-modal="true" aria-label={"Buy a " + nm}>
+      <div className="cx-pop cx-hbuy" role="dialog" aria-modal="true" aria-label={`Buy a ${nm}`}>
         <div className="cx-pophd">
           <img className="cx-ico" src={vqArt(x.category, "hammer")} alt="" />
           <span><b>Buy a {nm}</b><small>Spent on {x.name} {lvl(x.from_level + 1, x.sc_base)}. League Shop, {kind === "heroes" ? 165 : 120} League Medals; one of each Hammer every 7 days.</small></span>
-          <button className="cx-x" aria-label="Close" onClick={() => setX(null)}>×</button>
+          <button type="button" className="cx-x" aria-label="Close" onClick={() => setX(null)}>×</button>
         </div>
-        <div className="cx-edacts"><button className="hub-btn hub-btn--accent" autoFocus onClick={() => setX(null)}>Got it</button></div>
+        <div className="cx-edacts"><button type="button" className="hub-btn hub-btn--accent" autoFocus onClick={() => setX(null)}>Got it</button></div>
       </div>
     </div>, document.body);
 }

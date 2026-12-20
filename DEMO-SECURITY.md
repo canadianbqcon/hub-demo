@@ -14,13 +14,14 @@ This copy of the Hub is public, so `dashboard/hub/demo_mode.py` wraps it when `D
   map, and fails if its scan finds a personal name, email, path or key.
 
 
-Routes: 281 read, 248 write to the demo's own data, 83 switched off.
+Routes: 307 read, 260 write to the demo's own data, 109 switched off.
 
 ## Switched-off routes
 
 | route | class | what it would reach |
 |---|---|---|
 | `DELETE /api/calendar/events/<event_id>` | integration | google calendar delete |
+| `DELETE /calendar/api/events/<event_id>` | integration | live google calendar, no local copy |
 | `GET /api/calendar/auth` | integration | google calendar oauth |
 | `GET /api/calendar/calendars` | integration | google calendar list |
 | `GET /api/calendar/callback` | integration | google calendar oauth |
@@ -36,8 +37,18 @@ Routes: 281 read, 248 write to the demo's own data, 83 switched off.
 | `GET /api/transit` | integration | transit feed and geocode |
 | `GET /api/transit/routes` | integration | google routes transit lookup |
 | `GET /api/wx-extras` | integration | pollen api fetch |
+| `GET /calendar/api/events` | integration | live google calendar, no local copy |
+| `GET /calendar/api/events/<event_id>` | integration | live google calendar, no local copy |
+| `GET /calendar/api/meta` | integration | live google calendar, no local copy |
+| `GET /calendar/api/places` | integration | google places lookup |
+| `GET /calendar/api/places/<place_id>` | integration | google places lookup |
+| `GET /chess/api/chesscom/<user>/<year>/<month>` | integration | chess.com archive fetch |
 | `GET /conductor/api/reauth/status` | integration | reads this machine's Claude sign-in state |
 | `GET /conductor/api/state` | integration | reads live terminal panes through herdr |
+| `GET /console/api/permission/<rid>` | integration | drives live Claude terminals through herdr |
+| `GET /console/api/permission/open` | integration | drives live Claude terminals through herdr |
+| `GET /console/api/tab/<pane>/log` | integration | drives live Claude terminals through herdr |
+| `GET /console/api/tabs` | integration | drives live Claude terminals through herdr |
 | `GET /forge/api/conditioned` | integration | live coachless fetch |
 | `GET /forge/api/draft/history` | integration | op.gg fetch |
 | `GET /forge/api/me` | integration | op.gg fetch |
@@ -55,10 +66,13 @@ Routes: 281 read, 248 write to the demo's own data, 83 switched off.
 | `GET /trips/api/trips/<int:trip_id>/housing/<int:hid>/nearby` | integration | overpass lookup |
 | `GET /viewer/api/terminals` | integration | spawns terminal listing |
 | `GET /wheel/api/state` | integration | scans for the other machine and reads who holds the wheel |
+| `PATCH /calendar/api/events/<event_id>` | integration | live google calendar, no local copy |
 | `POST /api/calendar/events` | integration | google calendar create |
 | `POST /automations/api/act` | integration | gmail modify |
 | `POST /automations/api/decisions/<int:did>/fix` | integration | undoes then redoes a gmail action |
 | `POST /automations/api/decisions/<int:did>/undo` | integration | may reverse a gmail action |
+| `POST /calendar/api/events` | integration | live google calendar, no local copy |
+| `POST /calendar/api/events/<event_id>/move` | integration | live google calendar, no local copy |
 | `POST /clash/api/paste` | integration | stores the village then refreshes it from the Clash of Clans API |
 | `POST /clash/api/patch/refresh` | integration | game blog fetch |
 | `POST /clash/api/refresh` | integration | Clash of Clans API fetch |
@@ -66,6 +80,13 @@ Routes: 281 read, 248 write to the demo's own data, 83 switched off.
 | `POST /conductor/api/enabled` | integration | drives live Claude terminals through herdr |
 | `POST /conductor/api/item/<path:key>/cancel` | integration | drives live Claude terminals through herdr |
 | `POST /conductor/api/tab/<tab_id>/close` | integration | drives live Claude terminals through herdr |
+| `POST /console/api/permission` | integration | drives live Claude terminals through herdr |
+| `POST /console/api/permission/<rid>/answer` | integration | drives live Claude terminals through herdr |
+| `POST /console/api/tab/<pane>/close` | integration | drives live Claude terminals through herdr |
+| `POST /console/api/tab/<pane>/report` | integration | drives live Claude terminals through herdr |
+| `POST /console/api/tab/<pane>/send` | integration | drives live Claude terminals through herdr |
+| `POST /console/api/tab/<pane>/stop` | integration | drives live Claude terminals through herdr |
+| `POST /console/api/tabs/new` | integration | drives live Claude terminals through herdr |
 | `POST /finances/api/book/sync` | integration | simplefin bank sync plus anthropic categorize |
 | `POST /finances/api/owed/payments/scan` | integration | reads gmail for payments |
 | `POST /forge/api/draft/roster` | integration | op.gg and Riot fetch |
@@ -89,8 +110,12 @@ Routes: 281 read, 248 write to the demo's own data, 83 switched off.
 | `POST /merges/api/<mid>/run` | integration | runs git and db merges on the real vault |
 | `POST /purchases/api/orders/scan` | integration | reads gmail order mail |
 | `POST /trips/api/prefs/sync` | integration | google forms fetch |
+| `POST /trips/api/share-url` | integration | spawns tailscale funnel |
 | `POST /trips/api/trips/<int:trip_id>/flights/search` | integration | spawns fare search process |
 | `POST /trips/api/trips/<int:trip_id>/geocode` | integration | geocoder lookups |
+| `POST /trips/research/api/price-day` | integration | paid flight search |
+| `POST /trips/research/api/routes/<int:route_id>/trip` | integration | paid flight search |
+| `POST /trips/research/api/scans` | integration | paid flight search scan |
 | `POST /viewer/api/send` | integration | types into a terminal via subprocess |
 | `POST /viewer/api/upload` | integration | may spawn RAW preview process |
 | `POST /wheel/api/ask` | integration | moves the wheel between the PC and the Mac |
@@ -100,6 +125,7 @@ Routes: 281 read, 248 write to the demo's own data, 83 switched off.
 | `POST /wheel/api/take` | integration | moves the wheel between the PC and the Mac |
 | `POST /wheel/peer/answer` | integration | wheel messages from the other machine |
 | `POST /wheel/peer/ask` | integration | wheel messages from the other machine |
+| `POST /wheel/peer/changes` | integration | wheel messages from the other machine |
 | `POST /wheel/peer/taken` | integration | wheel messages from the other machine |
 | `POST /workbench/api/short-titles` | integration | anthropic naming |
 | `PUT /api/calendar/events/<event_id>` | integration | google calendar update |

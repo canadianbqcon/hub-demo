@@ -29,6 +29,8 @@ def init(db_path: Path) -> None:
 
 @contextmanager
 def _conn():
+    if _db_path is None:  # str(None) would create a database file named "None"
+        raise RuntimeError("stocks.db.init() must be called before any query")
     conn = sqlite3.connect(str(_db_path))
     conn.row_factory = sqlite3.Row
     apply_pragmas(conn)

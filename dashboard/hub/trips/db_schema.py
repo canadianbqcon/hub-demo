@@ -168,7 +168,10 @@ def create(conn) -> None:
             status       TEXT NOT NULL DEFAULT 'pending',
             created_at   TEXT NOT NULL DEFAULT (datetime('now')),
             decided_at   TEXT DEFAULT '',
-            last_seen    TEXT DEFAULT ''
+            last_seen    TEXT DEFAULT '',
+            /* Bumped by Sign out; a cookie issued under an older value is
+               dead. See migration 028 and public_gate._guest_code. */
+            session_epoch INTEGER NOT NULL DEFAULT 0
         );
 
         /* Partial on purpose. Approved codes must be unique because the code
@@ -266,6 +269,21 @@ def create(conn) -> None:
         CREATE INDEX IF NOT EXISTS trip_intake_guest
             ON trip_intake(guest_key, trip_id, status);
 
+        /* One published region briefing per trip, plus the nightly job's state.
+           See migration 027 and trips/briefing.py. */
+        CREATE TABLE IF NOT EXISTS trip_briefing (
+            trip_id        INTEGER PRIMARY KEY REFERENCES trips(id) ON DELETE CASCADE,
+            doc            TEXT CHECK (doc IS NULL OR json_valid(doc)),
+            built_at       TEXT,
+            rechecked_at   TEXT,
+            job            TEXT NOT NULL DEFAULT '' CHECK (job IN ('', 'build', 'recheck')),
+            job_started_at TEXT,
+            attempts       INTEGER NOT NULL DEFAULT 0,
+            gave_up_at     TEXT,
+            late_warned_at TEXT,
+            updated_at     TEXT NOT NULL
+        ) STRICT;
+
         /* One row per `flight-search.py --trip N` run: the top results, shown on
            the flights tab until Sam books his own flight (trigger below). */
         CREATE TABLE IF NOT EXISTS flight_research (
@@ -276,6 +294,129 @@ def create(conn) -> None:
             results     TEXT NOT NULL DEFAULT '[]',
             errors      TEXT NOT NULL DEFAULT '[]'
         );
+
+        /* Travel Research routes, scans and hand-found awards. See migration 026. */
+        CREATE TABLE IF NOT EXISTS research_routes (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            origin     TEXT NOT NULL,
+            dest       TEXT NOT NULL,
+            trip_days  INTEGER NOT NULL CHECK (trip_days BETWEEN 1 AND 60),
+            cabin      TEXT NOT NULL DEFAULT 'economy',
+            adults     INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (origin, dest, trip_days, cabin, adults)
+        ) STRICT;
+
+        CREATE TABLE IF NOT EXISTS research_scans (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            route_id    INTEGER NOT NULL REFERENCES research_routes(id) ON DELETE CASCADE,
+            started_at  TEXT NOT NULL DEFAULT (datetime('now')),
+            finished_at TEXT NOT NULL DEFAULT '',
+            status      TEXT NOT NULL DEFAULT 'scanning'
+                        CHECK (status IN ('scanning', 'pricing', 'done', 'failed')),
+            searches    INTEGER NOT NULL DEFAULT 0,
+            progress    INTEGER NOT NULL DEFAULT 0,
+            calls       TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(calls)),
+            days        TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(days)),
+            months      TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(months)),
+            errors      TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(errors))
+        ) STRICT;
+
+        CREATE INDEX IF NOT EXISTS research_scans_route ON research_scans(route_id);
+
+        CREATE TABLE IF NOT EXISTS research_awards (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            route_id    INTEGER NOT NULL REFERENCES research_routes(id) ON DELETE CASCADE,
+            month       TEXT NOT NULL
+                        CHECK (month GLOB '[0-9][0-9][0-9][0-9]-[01][0-9]'
+                               AND substr(month, 6, 2) BETWEEN '01' AND '12'),
+            program     TEXT NOT NULL,
+            points      INTEGER NOT NULL CHECK (points > 0),
+            taxes       REAL NOT NULL DEFAULT 0 CHECK (taxes >= 0),
+            direction   TEXT NOT NULL CHECK (direction IN ('roundtrip', 'oneway')),
+            cash        REAL,
+            cpp         REAL,
+            note        TEXT NOT NULL DEFAULT '',
+            recorded_at TEXT NOT NULL DEFAULT (datetime('now'))
+        ) STRICT;
+
+        CREATE INDEX IF NOT EXISTS research_awards_route ON research_awards(route_id);
+
+        /* Crew packing lists, per-person ticks. See migration 029. */
+        CREATE TABLE IF NOT EXISTS crew_packing_list (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            member_key TEXT NOT NULL,
+            name       TEXT NOT NULL,
+            position   INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        ) STRICT;
+
+        CREATE INDEX IF NOT EXISTS crew_packing_list_member ON crew_packing_list(member_key);
+
+        CREATE TABLE IF NOT EXISTS crew_packing_item (
+            id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            list_id  INTEGER NOT NULL REFERENCES crew_packing_list(id) ON DELETE CASCADE,
+            text     TEXT NOT NULL,
+            qty      TEXT NOT NULL DEFAULT '',
+            note     TEXT NOT NULL DEFAULT '',
+            section  TEXT NOT NULL DEFAULT '',
+            position INTEGER NOT NULL DEFAULT 0
+        ) STRICT;
+
+        CREATE INDEX IF NOT EXISTS crew_packing_item_list ON crew_packing_item(list_id);
+
+        CREATE TABLE IF NOT EXISTS crew_packing_tick (
+            trip_id   INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+            item_id   INTEGER NOT NULL REFERENCES crew_packing_item(id) ON DELETE CASCADE,
+            ticked_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (trip_id, item_id)
+        ) STRICT;
+
+        CREATE TABLE IF NOT EXISTS crew_packing_seeded (
+            member_key TEXT NOT NULL PRIMARY KEY,
+            seeded_at  TEXT NOT NULL DEFAULT (datetime('now'))
+        ) STRICT;
+
+        CREATE TABLE IF NOT EXISTS packing_optional_on (
+            trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+            list_id INTEGER NOT NULL,
+            PRIMARY KEY (trip_id, list_id)
+        ) STRICT;
+
+        CREATE TABLE IF NOT EXISTS reader_ticks (
+            trip_id    INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+            member_key TEXT NOT NULL,
+            scope      TEXT NOT NULL,
+            key        TEXT NOT NULL,
+            value      TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (trip_id, member_key, scope, key)
+        ) STRICT;
+
+        /* Crew form history and the stored per-person read. See migration 030. */
+        CREATE TABLE IF NOT EXISTS crew_form_history (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            ref          TEXT NOT NULL,
+            kind         TEXT NOT NULL,
+            response_id  TEXT NOT NULL,
+            payload_hash TEXT NOT NULL,
+            payload      TEXT NOT NULL,
+            submitted_at TEXT NOT NULL DEFAULT '',
+            recorded_at  TEXT NOT NULL DEFAULT (datetime('now'))
+        ) STRICT;
+
+        CREATE INDEX IF NOT EXISTS crew_form_history_resp
+            ON crew_form_history(ref, kind, response_id, id);
+
+        CREATE TABLE IF NOT EXISTS crew_read (
+            ref             TEXT NOT NULL PRIMARY KEY,
+            trait           TEXT NOT NULL DEFAULT '',
+            line            TEXT NOT NULL DEFAULT '',
+            read            TEXT NOT NULL DEFAULT '',
+            last_history_id INTEGER NOT NULL DEFAULT 0,
+            updated_at      TEXT NOT NULL DEFAULT (datetime('now')),
+            source          TEXT NOT NULL DEFAULT 'model'
+        ) STRICT;
     """)
     conn.executescript("PRAGMA foreign_keys = ON;")
     for table, col, defval in [
@@ -434,6 +575,7 @@ def create(conn) -> None:
     for table, col in [
         ("guest_gate_stats", "strikes"),
         ("guest_gate_stats", "window_fails"),
+        ("guest_codes", "session_epoch"),  # migration 028
     ]:
         try:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")

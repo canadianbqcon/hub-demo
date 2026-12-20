@@ -34,7 +34,7 @@ def _ip() -> str:
         return "IP unknown"
 
 
-def _get(path: str, key: str):
+def _get(path: str, key: str) -> tuple[int, str | None, str | None]:
     """-> (status, body_text, reason). status 0 = network failure."""
     req = urllib.request.Request(BASE + path, headers={"Authorization": "Bearer " + key, "Accept": "application/json"})
     try:
@@ -90,6 +90,7 @@ def refresh(conn, tag):
         """Fetch + record; returns parsed body on 200 else None. Sets the banner on 403."""
         status, body, reason = _get(path, key)
         if status == 200:
+            assert body is not None  # _get returns the text on a 200
             _record(conn, path, 200, body, None)
             out["ok"].append(path)
             return json.loads(body)

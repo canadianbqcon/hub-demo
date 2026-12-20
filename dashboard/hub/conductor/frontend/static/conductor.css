@@ -10,15 +10,16 @@ body:has(.cd) { overflow: visible; height: auto; }
 
 /* page head */
 .cd-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s-3); }
+.cd-head h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-title); font-weight: 400; line-height: 1.15; }  /* Conductor is a section of the Machines page: title tier, the page h1 stays the hero */
 .cd-head h1 { margin: 0; font-family: var(--font-display); font-size: var(--fs-large-title); font-weight: 400; line-height: 1.1; }
-.cd-head p { margin: 4px 0 0; color: var(--fg-mute); font-size: var(--fs-footnote); }
+.cd-head p { margin: var(--s-1) 0 0; color: var(--fg-mute); font-size: var(--fs-footnote); }
 .cd-head-r { display: flex; gap: var(--s-2); align-items: center; flex-wrap: wrap; }
-.cd-switch { height: auto; padding: 8px 14px; border-radius: var(--r-pill); font-size: var(--fs-subhead); }
+.cd-switch { height: auto; padding: var(--s-2) var(--s-4); border-radius: var(--r-pill); font-size: var(--fs-subhead); }
 .cd-switch:has(input:checked) { background: color-mix(in oklab, var(--good) 26%, transparent); }
 
 /* figures */
 .cd-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-3); }
-.cd-figs .hub-stat-fig { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cd-figs .hub-stat-fig { position: relative; display: flex; flex-direction: column; gap: var(--s-1-5); min-width: 0; }
 .cd-figs .hub-stat-fig-n { font-variant-numeric: tabular-nums; font-size: var(--fs-title); }
 .cd-figs .hub-stat-fig-l { color: var(--fg-mute); font-size: var(--fs-footnote); }
 .cd-qtrack { position: relative; width: 100%; }
@@ -26,21 +27,18 @@ body:has(.cd) { overflow: visible; height: auto; }
 
 /* bars */
 .cd-track { height: 6px; background: var(--line-soft); }
-.cd-bar-warn { background: var(--warn); }
-.cd-bar-alert { background: var(--alert); }
 
 /* cards and tables */
 .cd h2.hub-section-head-t { margin: 0; }
 .cd-card { min-width: 0; }
 .cd-card-b { padding: var(--s-2) var(--s-3) var(--s-3); }
-.cd-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-4); align-items: start; }
 .cd-tbl { width: 100%; }
 .cd-tbl td { vertical-align: middle; }
 .cd-tbl tr.cd-focus td { background: color-mix(in oklab, var(--accent) 8%, transparent); }
 .cd-name { display: block; font-weight: 600; }
 .cd-sub { display: block; color: var(--fg-mute); font-size: var(--fs-footnote); font-variant-numeric: tabular-nums; }
 .cd-ctx { min-width: 140px; }
-.cd-ctx .cd-track { margin-bottom: 4px; }
+.cd-ctx .cd-track { margin-bottom: var(--s-1); }
 .cd-act { text-align: right; white-space: nowrap; }
 .cd-mute { color: var(--fg-dim); font-size: var(--fs-footnote); }
 .cd-file { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--fs-footnote); color: var(--fg-mute); overflow-wrap: anywhere; }
@@ -50,35 +48,38 @@ body:has(.cd) { overflow: visible; height: auto; }
 
 /* lists */
 .cd-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.cd-row { display: flex; align-items: center; gap: var(--s-2); padding: 8px 0; border-bottom: 1px solid var(--line-soft); cursor: default; }
+.cd-row { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) 0; border-bottom: 1px solid var(--line-soft); cursor: default; }
 .cd-row:last-child { border-bottom: 0; }
 .cd-row .hub-row-meat { flex: 1; min-width: 0; }
 .cd-ra { flex: 0 0 auto; }
-.cd-row .hub-row-title, .cd-row .hub-row-sub { white-space: normal; overflow: visible; text-overflow: clip; }
+.cd-row .hub-row-sub { white-space: normal; overflow: visible; text-overflow: clip; }
+.cd-row .hub-row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }  /* a long queue label ends in an ellipsis, the full text is the title attribute */
 .cd-q-why { color: var(--fg-mute); }
-.cd-q-why.go { color: var(--good); }
-.cd-more { margin: 8px 0 0; color: var(--fg-mute); font-size: var(--fs-footnote); }
-.cd-legs { display: inline-flex; gap: 3px; vertical-align: middle; margin-right: 4px; }
-.cd-leg { width: 10px; height: 10px; border-radius: 3px; background: var(--fg-ghost); }
+.cd-q-why.go { color: var(--good-ink); }
+.cd-more { margin: var(--s-2) 0 0; color: var(--fg-mute); font-size: var(--fs-footnote); }
+.cd-legs { display: inline-flex; gap: var(--s-1); vertical-align: middle; margin-right: var(--s-1); }
+.cd-leg { width: 10px; height: 10px; border-radius: var(--r-1, 3px); background: var(--fg-ghost); }
 .cd-leg.s-handed, .cd-leg.s-done { background: var(--good-dim); }
 .cd-leg.s-running, .cd-leg.s-claimed { background: var(--good); }
 .cd-leg.s-waiting { background: var(--line-strong); }
 
 /* phone */
 @media (max-width: 600px) {
-  .cd { padding: var(--s-3) 16px var(--s-5); gap: var(--s-3); }
+  .cd { padding: var(--s-3) var(--s-4) var(--s-5); gap: var(--s-3); }
   .cd-head h1 { font-size: var(--fs-title); }
+  /* the controls wrap under the title on a phone; the wrapper spans that line so its tab strip runs
+     the column's width (parity of size, his rule 2026-12-10) */
+  .cd-head-r { flex: 1 1 100%; }
   .cd-figs { grid-template-columns: 1fr 1fr; gap: var(--s-2); }
   .cd-figs .hub-stat-fig-n { font-size: var(--fs-headline); }
-  .cd-2 { grid-template-columns: minmax(0, 1fr); }
   .cd-hide-ph { display: none; }
   .cd-tbl thead { display: none; }
   .cd-tbl, .cd-tbl tbody { display: block; }
-  .cd-tbl tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px var(--s-2); padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+  .cd-tbl tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-2); padding: var(--s-2-5) 0; border-bottom: 1px solid var(--line-soft); }
   .cd-tbl, .cd-tbl tbody { border: 0 !important; box-shadow: none !important; }
   .cd-tbl tr:last-child { border-bottom: 0; }
   .cd-tbl td { display: block; padding: 0 !important; border: 0 !important; box-shadow: none !important; background: none !important; }
-  .cd-tbl tr.cd-focus { background: color-mix(in oklab, var(--accent) 8%, transparent); border-radius: 10px; padding-inline: 8px; }
+  .cd-tbl tr.cd-focus { background: color-mix(in oklab, var(--accent) 8%, transparent); border-radius: var(--r-3, 10px); padding-inline: var(--s-2); }
   .cd-tbl td:first-child { grid-column: 1 / -1; }
   .cd-tbl .cd-act { grid-column: 2; grid-row: 2 / span 2; align-self: center; }
   .cd-ctx { min-width: 0; }

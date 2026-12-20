@@ -4,7 +4,7 @@
    for the part contract. No object spread, no async/await (geocodeTrip is a promise chain). */
 (() => {
 const U = window.TripsUI;
-const { esc, setHTML, toast, status, errMsg, state, $, T, TC, money, num1, parseTags, haversine,
+const { esc, setHTML, toast, status, errMsg, state, $, T, TC, money, num1, parseTags, isPlace, haversine,
   firstName, statusLabel, pipVar, PIP_STATUSES, viewerKey, isViewer, myFlights, chosenStay, housingAnchor,
   distFromStay, tripMoney, costChart, renderAll } = U;
 const API = U.api;
@@ -113,8 +113,8 @@ const myFares = U.myFares;
     const theirs = table === "flights" ? (t.flights || []).length - mine : 0;
     const spare = mine - counted;
     const bits = [];
-    if (spare > 0) bits.push(`${spare} other row${spare === 1 ? "" : "s"} on the board`);
-    if (theirs > 0) bits.push(`${theirs} ticket${theirs === 1 ? "" : "s"} someone else paid for`);
+    if (spare > 0) bits.push(`${spare} row${spare === 1 ? "" : "s"}`);
+    if (theirs > 0) bits.push(`${theirs} ticket${theirs === 1 ? "" : "s"} paid by someone else`);
     return bits.join(" · ");
   }
 
@@ -140,7 +140,7 @@ const myFares = U.myFares;
     // always him; on the public mirror it is whoever unlocked the link, and
     // printing "you" over his ticket there addresses the wrong person.
     const you = viewerKey() ? isViewer(m) : !who;
-    return { name: you ? "you" : (m ? m.name : who), mine: !who, you: you };
+    return { name: you ? window.TripCost.say("you", "Sam") : (m ? m.name : who), mine: !who, you: you };
   }
   function ticketShape(rows) {
     const d = rows.map((r) => String(r.row.direction || "outbound").toLowerCase());
@@ -198,10 +198,10 @@ const myFares = U.myFares;
     const payer = payers.length && payers.every((x) => x && x === payers[0])
       ? (state.trip.members || []).find((m) => String(m.id) === payers[0]) : null;
     return `<tr class="lrow is-costgrp${open ? " is-open" : ""}" data-costgrp="${esc(g.key)}"
-        style="cursor:pointer" title="${esc(g.you ? "your ticket — click for the legs"
-          : `${g.name}'s ticket, on your card — click for the legs`)}">
+        style="cursor:pointer" title="${esc(g.you ? window.TripCost.say("your ticket", "Sam's ticket") + " — click for the legs"
+          : `${g.name}'s ticket, on ${window.TripCost.say("your card", "Sam's card")} — click for the legs`)}">
       <td><span class="cost-grp-c">${open ? "▾" : "▸"}</span><span class="cost-grp-n">${esc(g.name)}</span>
-        <span class="cost-grp-for">${esc(g.you ? "your seat" : `for ${firstName(g.name)}`)}</span>
+        <span class="cost-grp-for">${esc(g.you ? window.TripCost.say("your seat", "Sam's seat") : `for ${firstName(g.name)}`)}</span>
         <span class="lsplit-line"><span class="cost-grp-shape">${esc(ticketShape(g.rows))}</span></span></td>
       <td class="lstatus"><span class="hub-dot" style="--dot-color: var(${logiPipVar(g.rows[0].row)})">${
         esc(uniform ? st[0] : "mixed")}</span></td>
@@ -266,9 +266,9 @@ const myFares = U.myFares;
       <div class="hub-figure">
         <div class="hub-figure-fig">
           <span class="hub-figure-n">${U.priceHtml(m.committed)}</span>
-          <span class="hub-figure-l">your share${shared ? ` · ${m.party} ways` : ""}</span>
+          <span class="hub-figure-l">${window.TripCost.say("your share", "Sam's share")}${shared ? ` · ${m.party} ways` : ""}</span>
         </div>
-        <div class="hub-figure-delta is-floor" title="your share of everything committed, plus your share of the cheapest still-open option in each undecided category">${U.priceHtml(m.projected)} projected</div>
+        ${differs(m.committed, m.projected) ? `<div class="hub-figure-delta is-floor" title="${window.TripCost.say("your share", "Sam's share")} of everything committed, plus that share of the cheapest still-open option in each undecided category">${U.priceHtml(m.projected)} projected</div>` : ""}
       </div>`);
 
     const body = COST_CATS.map((cat) => {
@@ -283,13 +283,16 @@ const myFares = U.myFares;
       const trimmed = mine && grp && differs(mine.total, grp.total);
       const sum = !rows.length ? "nothing counted"
         : U.priceHtml(mine.total)
-          + (isShared ? ` · your share, ${m.party} ways` : trimmed ? " · your share" : "")
+          + (isShared ? ` · ${window.TripCost.say("your share", "Sam's share")}, ${m.party} ways` : trimmed ? " · " + window.TripCost.say("your share", "Sam's share") : "")
           + (mine.open.cash || mine.open.ur ? ` · ${U.priceHtml(mine.open)} of it still open` : "");
+      const out = costLeftOut(t, cat.key, rows.length);
+      // The left-out count rides in the head, not under the table, so every cost
+      // card ends the same way (mark 043707 #5: "each looks so different").
+      const outHead = out && rows.length ? ` <span class="cost-out-sum">· ${esc(out)} not counted</span>` : "";
       const headHTML = `<div class="hub-section-head lgroup-head lgroup-sub">
         <span class="hub-section-head-t lgroup-l">${esc(cat.label)}</span>
-        <span class="hub-section-head-sum lgroup-sum">${sum}</span></div>`;
-      const out = costLeftOut(t, cat.key, rows.length);
-      const note = out ? `<div class="cost-out">not counted — ${esc(out)}</div>` : "";
+        <span class="hub-section-head-sum lgroup-sum">${sum}${outHead}</span></div>`;
+      const note = out && !rows.length ? `<div class="cost-out">${esc(out)} not counted</div>` : "";
       if (!rows.length) return `${headHTML}<div class="hub-section-empty">nothing on this trip yet</div>${note}`;
       // `fronted by` earns a column of its own rather than a second chip in the
       // price cell: two unlabelled pills side by side, one reading "who paid?"
@@ -340,7 +343,7 @@ const myFares = U.myFares;
   }
 
   function listActivities(head, list) {
-    const acts = state.trip.activities || [];
+    const acts = (state.trip.activities || []).filter(isPlace);
     const count = (s) => acts.filter((a) => a.status === s).length;
     // distance needs a stay to measure from; without one the option isn't offered,
     // so a sort left over from a trip that had one would point at nothing
@@ -353,7 +356,7 @@ const myFares = U.myFares;
       </div>
       <div class="pip-legend" title="status legend">${PIP_STATUSES.map((s) => `<span class="hub-dot" style="--dot-color: var(${pipVar(s)})">${esc(statusLabel(s))}</span>`).join("")}</div>
       <div class="funnel-tools">
-        <div class="funnel-search"><span aria-hidden="true">🔍</span><input id="fsearch" aria-label="search activities" placeholder="search activities" value="${esc(state.search)}"></div>
+        <div class="funnel-search"><svg class="ico-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="fsearch" aria-label="search activities" placeholder="search activities" value="${esc(state.search)}"></div>
         <select class="funnel-sort" id="fsort" aria-label="sort order">
           ${sortOpt("score-desc", "score ↓")}${sortOpt("score-asc", "score ↑")}
           ${sortOpt("az", "a→z")}${housingAnchor() ? sortOpt("dist", "distance") : ""}${sortOpt("cost", "price")}
@@ -361,7 +364,7 @@ const myFares = U.myFares;
         <button class="funnel-add is-primary" id="fadd">+ add</button>
       </div>
       <div class="funnel-tools" id="actPins">
-        ${pinBtn("all", "all pins")}${pinBtn("scheduled", "scheduled pins")}
+        <div class="hub-tabs hub-tabs--segmented" role="tablist" aria-label="map pins">${pinBtn("all", "all pins")}${pinBtn("scheduled", "scheduled pins")}</div>
       </div>
       <div class="funnel-tools" id="actGeo"></div>`);
     // search/sort repaint only the rows — keeps the input focused while typing
@@ -377,7 +380,7 @@ const myFares = U.myFares;
       b.onclick = pick;
       b.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } };
     });
-    // :not(.fpin) — the pin chips borrow .ftot for its styling, not its behaviour
+    // :not(.fpin) — the pin tabs are not status totals
     document.querySelectorAll(".ftot:not(.fpin)").forEach((b) => {
       const toggle = () => {
         state.statusFilter = state.statusFilter === b.dataset.s ? null : b.dataset.s;
@@ -395,7 +398,7 @@ const myFares = U.myFares;
   }
   const collapsedBuckets = new Set();
   function paintActivityRows(list) {
-    const acts = state.trip.activities || [];
+    const acts = (state.trip.activities || []).filter(isPlace);
     let rows = acts.slice();
     if (state.statusFilter) rows = rows.filter((a) => a.status === state.statusFilter);
     else rows = rows.filter((a) => a.status !== "skip");
@@ -464,7 +467,7 @@ const myFares = U.myFares;
   // this control's whole reason to exist is narrowing the map while the list stays whole.
   function pinBtn(p, label) {
     const on = state.pinFilter === p;
-    return `<div class="ftot fpin${on ? " active" : ""}" data-p="${p}" role="button" tabindex="0" aria-pressed="${on}"><span class="ftot-l">${label}</span></div>`;
+    return `<button type="button" class="hub-tab fpin${on ? " active" : ""}" data-p="${p}" role="tab" aria-selected="${on}">${label}</button>`;
   }
   function totBtn(s, n) {
     const on = state.statusFilter === s;
@@ -747,7 +750,7 @@ const myFares = U.myFares;
     const near = (a) => !anchors.length ||
       anchors.some((p) => (haversine(p.lat, p.lng, a.lat, a.lng) ?? 1e9) <= GHOST_MI);
     return (state.trip.activities || [])
-      .filter((a) => a.lat != null && a.lng != null && a.status !== "skip" &&
+      .filter((a) => isPlace(a) && a.lat != null && a.lng != null && a.status !== "skip" &&
         !(a.status === "scheduled" && a.scheduled_date === day))
       .filter(near)
       .sort((a, b) => (b.score == null ? -1 : b.score) - (a.score == null ? -1 : a.score))

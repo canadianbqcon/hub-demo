@@ -3,7 +3,7 @@
 LLM-free, so the scheduler can run it unattended (job `file-sort`). A file moves
 only when a rule places it with confidence: installers, photos, screenshots,
 video, audio, RAW, and documents whose name says what they are. Everything else
-stays where it is and comes back as `unsure` for /file-sort, where Claude reads
+stays where it is and comes back as `unsure` for /files, where Claude reads
 it and asks.
 
 Safety: only top-level files of each source (folders are never touched, so
@@ -33,7 +33,7 @@ QM = Path("/app/files")
 USER = Path("/app/home")
 # Every place a download, save dialog or capture lands by default. App-owned
 # libraries (Medal on D:\Medal and E:\Clips) are left out on purpose: moving
-# their files breaks the app. iCloud Drive is /icloud's, run from /file-sort.
+# their files breaks the app. iCloud Drive is /files icloud (step 6 of /files).
 SOURCES = [
     QM / "00-Downloads",
     USER / "Desktop",

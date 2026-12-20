@@ -88,7 +88,7 @@ def set_state(conn, key, state, **fields) -> bool:
         raise ValueError(f"unknown fields: {sorted(bad)}")
     cols = ["state=?", "updated=?", *[f"{c}=?" for c in fields]]
     guard = "" if state == "cancelled" else " AND state!='cancelled'"
-    cur = conn.execute(f"UPDATE items SET {', '.join(cols)} WHERE key=?{guard}",
+    cur = conn.execute(f"UPDATE items SET {', '.join(cols)} WHERE key=?{guard}",  # noqa: S608  # column names validated by the caller's allowlist, values bound
                        (state, _now(), *fields.values(), key))
     conn.commit()
     return cur.rowcount > 0
@@ -104,7 +104,7 @@ def claim_delivered(conn, key, by_hook=False) -> bool:
     now = _now()
     blocked = _CLAIM_BLOCKED + (("sending", "uncertain") if by_hook else ())
     cur = conn.execute(
-        f"UPDATE items SET state='delivered', updated=? WHERE key=? AND state NOT IN ({','.join('?' * len(blocked))})",
+        f"UPDATE items SET state='delivered', updated=? WHERE key=? AND state NOT IN ({','.join('?' * len(blocked))})",  # noqa: S608  # column names validated by the caller's allowlist, values bound
         (now, key, *blocked),
     )
     if cur.rowcount == 0:

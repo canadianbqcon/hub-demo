@@ -13,7 +13,7 @@ window.BlueprintsUI = window.BlueprintsUI || {};
   const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
   // Components that are fixed + full-bleed need a taller frame to read at all.
-  const TALL = new Set(["module-launcher", "modal", "modal-form", "theme-picker"]);
+  const TALL = new Set(["module-launcher", "modal", "modal-form", "theme-picker", "workbench-drawer-sheet"]);
 
   /* The active theme's own version of a piece, and only that theme's: the other
      themes' rules never reach the DOM (spec §8). Under liquid the head also badges
@@ -91,7 +91,9 @@ window.BlueprintsUI = window.BlueprintsUI || {};
     const code = e.markup || (live ? shot[e.id].outerHTML : "");
     const label = e.markup
       ? `markup — verbatim from <code>${esc(e.markup_from)}</code>`
-      : "rendered dom — topbar.jsx draws this; your page writes nothing";
+      : e.component
+        ? `rendered dom: HubCharts.${esc(e.component)} draws this from the props your page passes`
+        : "rendered dom — topbar.jsx draws this; your page writes nothing";
     return `
     <section class="el-card" id="el-${esc(e.id)}">
       <div class="el-card-head">
@@ -119,12 +121,65 @@ window.BlueprintsUI = window.BlueprintsUI || {};
     </section>`;
   }
 
+  /* Live instances of the shared charts (HubCharts, static/js/charts.jsx), drawn once into an off-screen
+     source node that captureAll clones from, so each chart card shows the real component. */
+  // Sample fares for the month ribbon: Dec 2026 to Feb 2027, one real-shaped route (cheap early January, a Christmas peak).
+  const RIBBON_PRICE = { "2026-12": [946,952,961,954,957,983,983,983,1033,1162,1204,1329,1432,1477,2044,2198,2629,2892,2926,2128,2222,1892,1792,1692,1700,1698,1582,1440,1518,1412,1412],
+    "2027-01": [1571,1312,929,921,883,934,924,954,959,883,883,896,950,896,924,959,883,883,1030,1085,1120,1190,1260,1340,1410,1480,1520,1300,1150,1090,980],
+    "2027-02": [1010,1075,1130,1160,1210,1250,1180,1140,1100,1060,1040,1020,1005,990,1700,1710,1020,1100,0,0,1100,1140,1190,1230,1260,1300,1350,1380] };
+  const RIBBON_DAYS = [];
+  const RIBBON_MONTHS = {};
+  // Dates read "Jan 20", prices whole dollars "$1,312", as the research page will print them.
+  const ribbonDay = d => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  const ribbonUsd = p => `$${p.toLocaleString("en-US")}`;
+  Object.entries(RIBBON_PRICE).forEach(([k, arr]) => {
+    arr.forEach((p, i) => {
+      const d = `${k}-${String(i + 1).padStart(2, "0")}`;
+      if (d < "2026-12-02") return;
+      if (k === "2027-02" && i >= 24) { RIBBON_DAYS.push({ d, kind: "yet", tip: `${ribbonDay(d)}: no fares yet` }); return; }
+      if (!p) { RIBBON_DAYS.push({ d, kind: "nf", tip: `${ribbonDay(d)}: no fare returned` }); return; }
+      RIBBON_DAYS.push({ d, kind: "p", price: p, tip: `${ribbonDay(d)}: ${ribbonUsd(p)}` });
+    });
+    const pr = RIBBON_DAYS.filter(x => x.d.startsWith(k) && x.kind === "p");
+    const lo = pr.reduce((a, x) => (!a || x.price < a.price ? x : a), null);
+    RIBBON_MONTHS[k] = lo ? { markDate: lo.d, txt: `${ribbonUsd(lo.price)} ${ribbonDay(lo.d)}` } : {};
+  });
+  const SAMPLE_AXIS = { from: "2026-11-03", to: "2026-12-12" };
+  function mountCharts() {
+    if (!window.HubCharts || document.getElementById("bp-chart-src")) return;
+    const { BarTrack, ShareStrip, OrderTrack, MonthRibbon, IntervalTrack } = window.HubCharts;
+    const host = document.createElement("div");
+    host.id = "bp-chart-src";
+    host.setAttribute("aria-hidden", "true");
+    // ponytail: a 0x0 clipping host, so the viewport audit sees no box past the edge; the 560px layer inside sets the charts' width
+    host.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;overflow:hidden";
+    const layer = document.createElement("div");
+    layer.style.width = "560px";
+    host.appendChild(layer);
+    document.body.appendChild(host);
+    ReactDOM.flushSync(() => ReactDOM.createRoot(layer).render(
+      <React.Fragment>
+        <BarTrack value={62} max={100} />
+        <ShareStrip max={100} parts={[
+          { label: "Sound", value: 24 }, { label: "Battery", value: 19 }, { label: "Comfort", value: 15 }, { label: "Price", value: 9 },
+        ]} />
+        <IntervalTrack value={0.62} lo={0.48} hi={0.74} mark={0.5} title="62% lost, 95% range 48% to 74%" />
+        <OrderTrack ordered="2026-11-06" etaA="2026-11-24" etaB="2026-12-02" today="2026-11-28" late={false}
+          axis={SAMPLE_AXIS} motion="first-paint" />
+        <MonthRibbon days={RIBBON_DAYS} months={RIBBON_MONTHS} steps={[900, 1000, 1100, 1250, 1500]} selected="2027-01-20"
+          onPick={() => {}} label="Sample fares by departure day" endHead="cheapest day"
+          end={k => RIBBON_MONTHS[k]?.markDate ? <span><b>{RIBBON_MONTHS[k].txt}</b></span> : <span className="hub-text-muted">no fares yet</span>} />
+      </React.Fragment>
+    ));
+  }
+
   function render(d, setSrc, setDebt) {
     // flushSync: the status strip is itself a captured blueprint, so the source dots
     // must be in the DOM before captureAll clones it
     ReactDOM.flushSync(() => setSrc(
       `<span class="ok">●</span> base.css<span class="sep">·</span><span class="ok">●</span> chrome.css` +
       `<span class="sep">·</span><span class="ok">●</span> theme-switch.js<span class="sep">·</span><span class="ok">●</span> topbar.jsx`));
+    mountCharts();
     const shot = captureAll(d.blueprints);
     for (const t of ["basics", "elements", "modules"]) {
       document.getElementById(`cards-${t}`).innerHTML =
@@ -198,7 +253,7 @@ window.BlueprintsUI = window.BlueprintsUI || {};
       <h3 class="el-section-h">colour</h3>
       <div class="bp-swatches">${colors.map(([n, v]) => `
         <div class="bp-swatch"><span class="bp-chip" style="background:var(${n})"></span>
-          <code>${esc(n)}</code><span class="el-src">${esc(v)}</span></div>`).join("")}</div>
+          <code>${esc(n)}</code><span class="el-src bp-val" title="${esc(v)}">${esc(v)}</span></div>`).join("")}</div>
       <h3 class="el-section-h">spacing · radius</h3>
       <div class="bp-scale">${space.map(([n, v]) => `
         <div><span class="bp-bar" style="width:var(${n})"></span><code>${esc(n)}</code> ${esc(v)}</div>`).join("")}
@@ -276,13 +331,7 @@ window.BlueprintsUI = window.BlueprintsUI || {};
 
   function renderOrigins(d) {
     document.getElementById("panel-pages").innerHTML =
-      `<p class="el-intro">
-        Whole-page shapes a new module starts from. Each one is drawn live from its
-        real skeleton and stylesheet, filled with sample content so you can see what
-        goes where. <strong>Numbers on the page match the list below it; hover either
-        to light up the region.</strong> To build on one: paste the skeleton, link the
-        origin after <code>components.css</code>, and register the page under derivatives.
-      </p>` +
+      `<p class="el-intro">whole-page shapes · drawn live from each skeleton</p>` +
       d.origins.map(o => originCard(o, d.derivatives)).join("");
     for (const o of d.origins) {
       const frame = document.querySelector(`.bp-origin-frame[data-origin="${o.id}"]`);
@@ -420,6 +469,8 @@ window.BlueprintsUI = window.BlueprintsUI || {};
         }
       };
       document.addEventListener("mouseover", onOver);
+      document.addEventListener("focusin", onOver);
+      document.addEventListener("click", onOver);
       document.addEventListener("click", onClick);
 
       const listeners = [];
@@ -463,6 +514,8 @@ window.BlueprintsUI = window.BlueprintsUI || {};
         window.removeEventListener("resize", onResize);
         window.removeEventListener("load", start);
         document.removeEventListener("mouseover", onOver);
+        document.removeEventListener("focusin", onOver);
+        document.removeEventListener("click", onOver);
         document.removeEventListener("click", onClick);
         listeners.forEach(([ev, h]) => { document.removeEventListener(ev, h); });
       };
@@ -471,24 +524,15 @@ window.BlueprintsUI = window.BlueprintsUI || {};
     const pick = name => setTab(t => ({ name, n: t.n + 1 }));
     return (
       <React.Fragment>
-        <div className="el-tabs" role="tablist">
+        <div className="el-tabs hub-tabs hub-tabs--segmented" role="tablist">
           {TABS.map(t => (
-            <button key={t} type="button" className={`el-tab${tab.name === t ? " is-active" : ""}`}
+            <button key={t} type="button" className={`hub-tab el-tab${tab.name === t ? " active" : ""}`}
               data-tab={t} role="tab" aria-selected={tab.name === t ? "true" : "false"}
               onClick={() => pick(t)}>{t}</button>
           ))}
         </div>
 
-        {/* innerHTML, not JSX text: JSX drops the space where a line ends on a tag */}
-        <p className="el-intro" dangerouslySetInnerHTML={{ __html: `
-          The Hub's shared UI vocabulary. Every card is a <strong>blueprint</strong>:
-          what a page author actually types, the rules that govern it, and the CSS behind it
-          read live off <code>base.css</code>, <code>chrome.css</code>, <code>components.css</code>
-          and the stylesheets <code>theme-switch.js</code> injects. <strong>Nothing here is a
-          drawing.</strong> Each preview is the real node, so it cannot disagree with what ships.
-          <strong>Build from these before writing a new component.</strong> If you make something
-          shared, it gets a blueprint (and a <code>tier</code>) in the same change.
-        ` }} />
+        {tab.name !== "pages" && <p className="el-intro">shared parts · read live from base, chrome and components</p>}
 
         <div className="el-panel" id="panel-basics" role="tabpanel" hidden={tab.name !== "basics"}>
           <div id="brand"></div>

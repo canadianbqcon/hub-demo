@@ -13,7 +13,7 @@ function CreditCards({ cards, now, syncedAt }) {
             head (App.jsx), so it's a subsection, not a peer, in the heading
             outline (home critique P2: no real heading hierarchy). */}
         <h3 className="panel-title">cards · minimum due</h3>
-        <span className="panel-meta">{`simplefin · synced ${relAgo(syncedAt, now)}`}</span>
+        <span className="panel-meta">{`synced ${relAgo(syncedAt, now)}`}</span>
       </div>
       <div className="panel-body">
         <div className="cc-list">
@@ -24,7 +24,8 @@ function CreditCards({ cards, now, syncedAt }) {
               </span>
               <span className="cc-due">{c.due_in_days == null ? c.due : daysLabel(c.due_in_days)}</span>
               <span className="cc-amt">{c.amt}</span>
-              {c.status !== "ok" && <span className={`cc-status ${c.status}`}>{c.status}</span>}
+              {/* "due" is every card with a balance, which the day count already says: chip only for paid / overdue */}
+              {c.status !== "ok" && c.status !== "due" && <span className={`cc-status ${c.status}`}>{c.status}</span>}
             </div>
           ))}
         </div>

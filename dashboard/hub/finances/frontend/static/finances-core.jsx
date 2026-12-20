@@ -105,6 +105,208 @@ window.FinancesUI = window.FinancesUI || {};
     fmtHM, fmtMonthFull, fmtMonth, money0, ordinal, pct, pct0, daysUntil, share, plural, dateRange, owedDate,
     postJSON, getJSON });
 
+  // ── Earnings history + Spending overview model ──────────────────────────────
+  // Pure functions over the /finances/api/earnings rows and a /finances/api/spending reply.
+  // No React, no DOM, nothing outside this block: tests/esr-model.selftest.js lifts it by the
+  // markers and runs it in node. Money is never rounded here; the views format it.
+  /* esr-model:start */
+  U.esr = (() => {
+    const GROUP_COLORS = ["var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-5)"];
+    const OTHER_COLOR = "var(--series-4)";
+    const D = (s) => new Date(`${s}T00:00:00Z`);
+    const iso = (d) => d.toISOString().slice(0, 10);
+    const addDays = (s, n) => { const d = D(s); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
+    const diffDays = (a, b) => Math.round((D(a) - D(b)) / 864e5);
+    const dow = (s) => D(s).getUTCDay();
+    const addMonths = (s, k) => {
+      let y = +s.slice(0, 4), m = +s.slice(5, 7) - 1 + k;
+      y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+      const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+      return iso(new Date(Date.UTC(y, m, Math.min(+s.slice(8, 10), last))));
+    };
+    const newestFirst = (a, b) => b.period_start.localeCompare(a.period_start) || b.period_end.localeCompare(a.period_end);
+
+    function sums(list) {
+      const o = { hours: 0, tax: 0, gross: 0, net: 0, wages: 0, card: 0, cash: 0, n: list.length };
+      for (const e of list) {
+        o.hours += e.hours || 0; o.tax += e.tax_withheld || 0; o.gross += e.gross || 0; o.net += e.net || 0;
+        o.wages += e.wages || 0; o.card += e.cc_tips_net || 0; o.cash += e.cash_tips || 0;
+      }
+      return o;
+    }
+
+    // Year and month come from period_start, the key Earnings history groups by.
+    function earnYears(list) {
+      const years = new Map();
+      for (const e of [...list].sort(newestFirst)) {
+        const y = e.period_start.slice(0, 4), k = e.period_start.slice(0, 7);
+        if (!years.has(y)) years.set(y, new Map());
+        const ms = years.get(y);
+        if (!ms.has(k)) ms.set(k, []);
+        ms.get(k).push(e);
+      }
+      const keys = [...years.keys()].sort().reverse();
+      const earliest = keys[keys.length - 1];
+      return keys.map(y => {
+        const ms = years.get(y);
+        const all = [...ms.values()].flat();
+        const first = all.map(e => e.period_start).sort()[0];
+        return { year: y, partialFrom: y === earliest ? first : null,
+          months: [...ms.keys()].sort().reverse().map(k => ({ key: k, periods: ms.get(k), sums: sums(ms.get(k)) })),
+          sums: sums(all) };
+      });
+    }
+
+    // The 12 newest pay periods over all years, never within the shown year.
+    function openMonths(list) {
+      return new Set([...list].sort(newestFirst).slice(0, 12).map(e => e.period_start.slice(0, 7)));
+    }
+
+    // One row per source for a year ("all" for every year). Shift lines are merged per
+    // (source, day) first, as the earnings_shift_days view does, so a shift split over
+    // two paychecks counts once. weekday is null for a source with no shift lines.
+    function sourceYear(list, year) {
+      const rows = new Map();
+      for (const e of list) {
+        if (year !== "all" && e.period_start.slice(0, 4) !== String(year)) continue;
+        if (!rows.has(e.source)) rows.set(e.source, []);
+        rows.get(e.source).push(e);
+      }
+      const out = [...rows].map(([source, ps]) => {
+        const s = sums(ps);
+        const benefit = ps.every(e => e.source_type === "benefits");
+        const missing = !benefit && ps.some(e => e.source_type !== "benefits" && e.cc_tips_net == null);
+        const tipKind = benefit ? "none" : missing ? "missing" : "ok";
+        const tips = s.cash + s.card;
+        const days = new Map();
+        for (const e of ps) for (const sh of e.shifts || []) {
+          if (sh.shift_total == null) continue;
+          const d = days.get(sh.shift_date) || { pay: 0, hours: 0 };
+          d.pay += sh.shift_total; d.hours += sh.hours || 0;
+          days.set(sh.shift_date, d);
+        }
+        let weekday = null;
+        if (days.size) {
+          weekday = Array.from({ length: 7 }, () => ({ pay: 0, hours: 0, days: 0, rate: null }));
+          for (const [date, d] of days) { const w = weekday[dow(date)]; w.pay += d.pay; w.hours += d.hours; w.days++; }
+          for (const w of weekday) w.rate = w.hours > 0 ? w.pay / w.hours : null;
+        }
+        return { source, n: ps.length, hours: s.hours, rate: s.hours ? s.gross / s.hours : null, tax: s.tax,
+          gross: s.gross, net: s.net, tipKind,
+          tipShare: tipKind === "ok" && s.gross ? tips / s.gross : null,
+          tipsPerHour: tipKind === "ok" && s.hours ? tips / s.hours : null, weekday };
+      });
+      return out.sort((a, b) => b.net - a.net);
+    }
+
+    // Current job = source of the newest period with hours; its net over its hours across periods
+    // ending in the 56 days before today (hours > 0 and net > 0), or null.
+    function hoursRate(list, today) {
+      const cur = [...list].filter(e => e.hours > 0)
+        .sort((a, b) => b.period_end.localeCompare(a.period_end) || b.period_start.localeCompare(a.period_start))[0];
+      if (!cur) return null;
+      const from = addDays(today, -56);
+      const win = list.filter(e => e.source === cur.source && e.hours > 0 && e.net > 0 && e.period_end < today && e.period_end >= from);
+      if (!win.length) return null;
+      return win.reduce((a, e) => a + e.net, 0) / win.reduce((a, e) => a + e.hours, 0);
+    }
+    function hoursTag(amount, rate) {
+      if (rate == null || !(rate > 0)) return null;
+      const n = amount / rate;
+      let t = n < 10 ? n.toFixed(1) : String(Math.round(n));
+      if (t === "10.0") t = "10";
+      return `${t} hours`;
+    }
+
+    function nextCharge(last, cadence) { return addMonths(last, cadence === "yearly" ? 12 : 1); }
+
+    // firstYear (optional): the book's first charge year. A current-year reply holds only its own
+    // year, so it cannot tell whether an earlier year exists; without firstYear a year counts as
+    // partial only when its first charge is not Jan 1.
+    function spendModel(reply, today, earnList, firstYear) {
+      const year = reply.since.slice(0, 4);
+      const ex = new Set(reply.not_spend || []);
+      const cat = reply.by_category || {};
+      const catRows = cat.year || cat.ytd || [];
+      const gmap = {};
+      for (const r of catRows) gmap[r.category] = r.group || r.category;
+      const grp = (t) => !t.category || t.category === "Uncategorized" ? "Uncategorized" : (gmap[t.category] || t.category);
+      const inYear = reply.transactions.filter(t => t.date.slice(0, 4) === year);
+      const tx = inYear.filter(t => !ex.has(t.category)).map(t => Object.assign({ g: grp(t) }, t));
+      const spent = tx.reduce((a, t) => a + t.amount, 0);
+
+      const gt = {}, gn = {};
+      for (const t of tx) { gt[t.g] = (gt[t.g] || 0) + t.amount; gn[t.g] = (gn[t.g] || 0) + 1; }
+      const top4 = Object.entries(gt).filter(([g]) => g !== "Uncategorized").sort((a, b) => b[1] - a[1]).slice(0, 4).map(x => x[0]);
+      const colorOf = (g) => top4.includes(g) ? GROUP_COLORS[top4.indexOf(g)] : OTHER_COLOR;
+      const keyOf = (g) => top4.includes(g) ? g : "other";
+      const groups = Object.entries(gt).sort((a, b) => b[1] - a[1])
+        .map(([name, total]) => ({ name, total, n: gn[name], color: colorOf(name) }));
+
+      // Sunday-ending weeks: the year's first Sunday to the Sunday on or after today / Dec 31
+      const isCurrent = year === today.slice(0, 4);
+      const j1 = `${year}-01-01`, firstSun = addDays(j1, (7 - dow(j1)) % 7);
+      const stop = isCurrent ? today : `${year}-12-31`, lastSun = addDays(stop, (7 - dow(stop)) % 7);
+      const weeks = [];
+      for (let e = firstSun; e <= lastSun; e = addDays(e, 7)) weeks.push({ start: addDays(e, -6), end: e, spent: 0, by: {}, pay: 0, tx: [] });
+      for (const t of tx) {
+        const w = weeks[t.date <= firstSun ? 0 : Math.ceil(diffDays(t.date, firstSun) / 7)];
+        if (!w) continue;
+        w.tx.push(t); w.spent += t.amount;
+        const k = keyOf(t.g); w.by[k] = (w.by[k] || 0) + t.amount;
+      }
+      // the edge weeks reach into the next and last year; their pay counts only inside this one, as their charges do
+      for (const e of earnList || []) {
+        if (!e.period_end || e.period_end.slice(0, 4) !== year) continue;
+        const w = weeks.find(x => e.period_end >= x.start && e.period_end <= x.end);
+        if (w) w.pay += e.net || 0;
+      }
+
+      const agg = (key) => {
+        const o = {};
+        for (const t of tx) {
+          const k = key(t), r = o[k] || (o[k] = { name: k, total: 0, n: 0, mo: new Set(), g: t.g, cat: t.category || "Uncategorized" });
+          r.total += t.amount; r.n++; r.mo.add(t.date.slice(0, 7));
+        }
+        return Object.values(o).map(r => ({ name: r.name, group: r.g, category: r.cat, color: colorOf(r.g), total: r.total, n: r.n,
+          avg: r.total / r.n, months: r.mo.size, perMonth: r.total / r.mo.size, share: spent ? r.total / spent : 0 }))
+          .sort((a, b) => b.total - a.total);
+      };
+      const feeRows = catRows.filter(r => r.category === "Fees & Interest" || r.category === "Sapphire Pref. Fee");
+      const firstCharge = inYear.map(t => t.date).sort()[0] || null;
+      const partial = firstCharge && (firstYear != null ? year === String(firstYear) : !firstCharge.endsWith("-01-01"));
+      return { tx, groups, top4, colorOf, weeks, spent,
+        earned: reply.months.reduce((a, m) => a + (m.earnings || 0), 0),
+        left: reply.months.reduce((a, m) => a + (m.net || 0), 0),
+        partialFrom: partial ? firstCharge : null,
+        payees: agg(t => t.payee), cats: agg(t => t.category || "Uncategorized"),
+        fees: { total: feeRows.reduce((a, r) => a + r.amount, 0), n: feeRows.reduce((a, r) => a + r.count, 0) },
+        uncategorized: gt.Uncategorized || 0 };
+    }
+
+    // Five Monday-first weeks from this week's Monday; a live plan lands on its next-charge day.
+    // An overdue plan whose date is before this Monday is shown on today (its own `next` stays true).
+    function upcoming(reply, today) {
+      const live = ((reply.subscriptions?.lines) || []).filter(l => l.live).map(l => {
+        const next = nextCharge(l.last, l.cadence);
+        return Object.assign({}, l, { next, days: diffDays(next, today), overdue: next < today });
+      }).sort((a, b) => a.next.localeCompare(b.next));
+      const monday = addDays(today, -((dow(today) + 6) % 7)), end = addDays(monday, 34);
+      const weeks5 = Array.from({ length: 5 }, (_, w) => {
+        const start = addDays(monday, w * 7);
+        return { start, end: addDays(start, 6), days: Array.from({ length: 7 }, (_, d) => {
+          const date = addDays(start, d);
+          return { date, subs: live.filter(s => (s.next < monday && date === today) || (s.next >= monday && s.next === date)) };
+        }) };
+      });
+      return { weeks5, later: live.filter(s => s.next > end),
+        paced: ((reply.recurring?.rows) || []).map(r => ({ name: r.name, category: r.category, monthly: r.monthly })) };
+    }
+
+    return { earnYears, openMonths, sourceYear, spendModel, hoursRate, hoursTag, nextCharge, upcoming, sums };
+  })();
+  /* esr-model:end */
+
 
   // ── Payee ───────────────────────────────────────────────────────────────────
   // A payee shows its human title (PAYEE_SHORT, set in the template from book.db);
@@ -121,58 +323,45 @@ window.FinancesUI = window.FinancesUI || {};
   }
   U.Payee = Payee;
 
-  // ── Totals ──────────────────────────────────────────────────────────────────
-
-  function Totals({ state }) {
-    const t = state.data;
-    return (
-      <section className="totals" id="totals">
-        {[["pay", "last pay week"], ["month", "past month"], ["ytd", "year to date"]].map(([scope, title]) => {
-          const s = !state.loading && t ? t[scope] : null;
-          let figs = <span className="figs-loading">loading...</span>;
-          if (s) {
-            const hrsLine = s.hours != null ? `${hrs(s.hours)} hrs` : null;
-            const effLine = s.effective_hourly != null ? `${money(s.effective_hourly)}/hr` : null;
-            const midParts = [hrsLine, effLine].filter(Boolean);
-            figs = (
-              <React.Fragment>
-                <span className="net">{money(s.net)}</span>
-                {midParts.length ? <span className="sub">{midParts.join(" · ")}</span> : null}
-                {s.withheld != null ? <span className="sub">{`withheld ${money(s.withheld)}`}</span> : null}
-              </React.Fragment>
-            );
-          }
-          return (
-            <div className="total-card" data-scope={scope} key={scope}>
-              <h3>{title}</h3>
-              <div className="figs">{figs}</div>
-              {scope === "pay" && s?.period_end ? <span className="sub">ending {s.period_end.slice(5).replace("-", "/")}</span> : null}
-            </div>
-          );
-        })}
-      </section>
-    );
-  }
-
-  function BySource({ data }) {
+  // Per source for the stepper's year (or all years): the figures, tip share, tips per hour, and for a
+  // source with shift lines the $/hr by weekday. Tip share reads "not on stub" where a stub never listed
+  // tips, a dash where the source has none (benefits).
+  const WEEK = [["Mon", 1], ["Tue", 2], ["Wed", 3], ["Thu", 4], ["Fri", 5], ["Sat", 6], ["Sun", 0]];
+  function BySource({ list, year }) {
+    const rows = list?.length ? U.esr.sourceYear(list, year) : [];
+    const strips = rows.filter(r => r.weekday);
     return (
       <section className="by-source" id="by-source">
-        <h3>by source</h3>
-        {/* the earnings table's figure columns (mark 2026-11-03); a figure a source has none of reads as a dash */}
-        {!data ? null : data.by_source?.length ? (
-          <table id="by-source-table">
-            <thead><tr><th>source</th><th>hrs</th><th>eff $/hr</th><th>tax</th><th>gross</th><th>net</th></tr></thead>
-            <tbody>{data.by_source.map(s => (
-              <tr key={s.source}>
-                <td>{sourceLabel(s.source)}</td>
-                <td>{s.hours ? hrs(s.hours) : "—"}</td>
-                <td>{s.hours ? `$${(s.gross / s.hours).toFixed(2)}` : "—"}</td>
-                <td>{s.tax ? money(s.tax) : "—"}</td>
-                <td>{money(s.gross)}</td>
-                <td className="col-net">{money(s.net)}</td>
-              </tr>))}</tbody>
-          </table>
+        <h3>{`by source · ${year === "all" ? "all years" : year}`}</h3>
+        {!list ? null : rows.length ? (
+          <div className="by-source-scroll">
+            <table id="by-source-table">
+              <thead><tr><th>source</th><th>hrs</th><th>eff $/hr</th><th>tax</th><th>gross</th><th>net</th><th>tip share</th><th>tips/hr</th></tr></thead>
+              <tbody>{rows.map(r => (
+                <tr key={r.source} data-source={r.source}>
+                  <td><span className="fin-eh-src"><Swatch k={r.source} />{srcName(r.source)}</span></td>
+                  <td data-l="hrs">{r.hours ? hrs(r.hours) : "--"}</td>
+                  <td data-l="$/hr">{r.rate != null ? `$${r.rate.toFixed(2)}` : "--"}</td>
+                  <td data-l="tax">{moneyC(r.tax)}</td>
+                  <td data-l="gross">{moneyC(r.gross)}</td>
+                  <td className="col-net" data-l="net">{moneyC(r.net)}</td>
+                  <td data-l="tips">{r.tipKind === "missing" ? "not on stub" : r.tipKind === "none" ? "--" : r.tipShare == null ? "--" : `${(r.tipShare * 100).toFixed(1)}%`}</td>
+                  <td data-l="tips/hr">{r.tipsPerHour != null ? `$${r.tipsPerHour.toFixed(2)}` : "--"}</td>
+                </tr>))}</tbody>
+            </table>
+          </div>
         ) : <p className="by-source-empty">no earnings recorded yet</p>}
+        {strips.map(r => {
+          const top = Math.max(...r.weekday.map(w => w.rate || 0), 1);
+          return (
+            <div className="by-source-wk-wrap" key={r.source}>
+              <h4>{`${srcName(r.source)}, $/hr by weekday`}</h4>
+              <div className="by-source-wk">{WEEK.map(([n, d]) => { const w = r.weekday[d]; return (
+                <div key={n} title={w.days ? `${w.days} shifts, ${hrs(w.hours)} h, ${moneyC(w.pay)}` : "no shifts"}>
+                  <b>{w.rate != null ? `$${w.rate.toFixed(2)}` : "--"}</b>
+                  <i style={{ "--h": w.rate != null ? w.rate / top : 0 }} /><span>{n}</span></div>); })}</div>
+            </div>);
+        })}
       </section>
     );
   }
@@ -241,7 +430,7 @@ window.FinancesUI = window.FinancesUI || {};
         <div className="paychecks" hidden>
           <div className="paychecks-head">
             <h4>paychecks</h4>
-            <span className="expected-note">Mon–Sun week, paid the Thursday after</span>
+            <span className="expected-note">Mon–Sun · paid Thu</span>
           </div>
           <ol className="pay-weeks"></ol>
         </div>
@@ -262,7 +451,7 @@ window.FinancesUI = window.FinancesUI || {};
       <div className="paychecks">
         <div className="paychecks-head">
           <h4>paychecks</h4>
-          <span className="expected-note">Mon–Sun week, paid the Thursday after</span>
+          <span className="expected-note">Mon–Sun · paid Thu</span>
         </div>
         <ol className="pay-weeks">
           {weeks.map(w => {
@@ -278,9 +467,7 @@ window.FinancesUI = window.FinancesUI || {};
                   <summary>
                     <span className="pw-caret" aria-hidden="true"></span>
                     <span className="pw-date">{fmtShortDate(w.pay_date)}</span>
-                    <span className="hub-track pw-track" aria-hidden="true">
-                      <span className="hub-bar pw-bar" style={{ "--pct": (w.totalNet / peak).toFixed(3) }}></span>
-                    </span>
+                    <HubCharts.BarTrack className="pw-track" barClass="pw-bar" decorative value={w.totalNet} max={peak} />
                     <span className="pw-net">{moneyC(w.totalNet)}</span>
                     <span className="pw-sub">{`${fmtPeriod(w.week_start, w.week_end)} · ${bits.join(" · ")}`}</span>
                   </summary>
@@ -325,9 +512,9 @@ window.FinancesUI = window.FinancesUI || {};
                   expected_total: shiftTotal + (m0.ui ? m0.ui.gross : 0) });
       // Shift income splits per job; UI is its own line. With one job and no UI the
       // breakdown just restates the total, so it only renders when there's a split.
-      const parts = m.sources.map(s => [sourceLabel(s.source),
+      const parts = m.sources.filter(s => s.expected_total > 0.005 || s.scheduled_shifts).map(s => [sourceLabel(s.source),
         `${s.scheduled_shifts} ${s.scheduled_shifts === 1 ? "shift" : "shifts"} · ${moneyC(s.expected_total)}`]);
-      if (m.ui) {
+      if (m.ui && m.ui.gross > 0.005) {
         parts.push(["Unemployment",
           `${m.ui.effective_days} eff ${m.ui.effective_days === 1 ? "day" : "days"} · ${moneyC(m.ui.gross)}`]);
       }
@@ -473,216 +660,233 @@ window.FinancesUI = window.FinancesUI || {};
     );
   }
 
-  // ── Earnings table (grouped: year > month > period) ─────────────────────────
+  // ── Earnings history (Glass bands): year band > month bands > pay-period rows ───────────────
+  // Year and month group by period_start (U.esr.earnYears). Open months are kept per month key.
 
-  // earnings arrive sorted desc (period_end DESC), grouping just buckets them, insertion order stays desc.
-  function groupByYearMonth(earnings) {
-    const years = new Map();
-    for (const e of earnings) {
-      const y = e.period_start.slice(0, 4);
-      const m = e.period_start.slice(5, 7);
-      if (!years.has(y)) years.set(y, new Map());
-      const months = years.get(y);
-      if (!months.has(m)) months.set(m, []);
-      months.get(m).push(e);
-    }
-    return years;
-  }
+  const Chev = ({ d }) => <svg className="fin-h-g" viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
 
-  // clock_in/out are ISO timestamps with an embedded local offset (e.g. "2026-07-12T15:49:00-04:00") ,
-  // slice the wall-clock HH:MM straight out rather than going through Date/timezone conversion.
-  function fmtTime(iso) {
-    return fmtHM(iso.slice(11, 16));
-  }
-
-  // total tips = what actually lands in pocket: cash + cc net of processing fee.
-  // null only when neither tip figure exists (untipped/salaried shift), so it reads "--" not "$0.00".
-  function shiftTips(s) {
-    if (s.cash_tips == null && s.cc_tips_net == null) return null;
-    return (s.cash_tips || 0) + (s.cc_tips_net || 0);
-  }
-
-  // shift breakdown mirrors the period columns (hrs, eff $/hr, total) plus per-shift wage + total tips.
-  // effective $/hr = shift_total / hours, the same gross/hours meaning the period's "eff $/hr" column uses.
-  function ShiftsTable({ shifts }) {
-    return (
-      <table className="shift-table"><thead><tr>
-        <th>date</th><th>hrs</th><th>$/hr</th><th>wage</th><th>tips</th><th>total</th>
-      </tr></thead><tbody>{shifts.map((s, i) => {
-        const day   = s.shift_date ? fmtShortDate(s.shift_date) : "";
-        const times = (s.clock_in && s.clock_out) ? `${fmtTime(s.clock_in)}–${fmtTime(s.clock_out)}` : "";
-        const eff   = (s.hours && s.hours > 0 && s.shift_total != null)
-          ? `$${(s.shift_total / s.hours).toFixed(2)}` : "--";
-        return (
-          <tr title={s.note || undefined} key={i}>
-            <td className="st-date">{day}{times ? <span className="st-times">{times}</span> : null}</td>
-            <td>{hrs(s.hours)}</td>
-            <td>{eff}</td>
-            <td>{money(s.wage_pay)}</td>
-            <td>{money(shiftTips(s))}</td>
-            <td className="st-total">{money(s.shift_total)}</td>
-          </tr>);
-      })}</tbody></table>
-    );
-  }
-
-  function DetailRow({ row }) {
-    const shifts     = row.shifts     || [];
-    const deductions = row.deductions || [];
-    const parts = [];
-    if (row.notes) {
-      parts.push(<div className="shift-row-line detail-label" key="nl">note</div>);
-      parts.push(<div className="shift-row-line" key="nt">{row.notes}</div>);
-      parts.push(<div className="shift-row-line detail-sep" key="ns"></div>);
-    }
-    if (shifts.length > 0) parts.push(<ShiftsTable shifts={shifts} key="st" />);
-    if (deductions.length > 0) {
-      if (parts.length) parts.push(<div className="shift-row-line detail-sep" key="ds"></div>);
-      parts.push(<div className="shift-row-line detail-label" key="dl">withholding</div>);
-      deductions.forEach((d, i) => { parts.push(<div className="shift-row-line" key={`d${i}`}>{`${d.label}: ${money(d.amount)}`}</div>); });
-    }
-    if (!parts.length) parts.push(<div className="shift-row-line" style={{ fontStyle: "italic" }} key="nd">no detail available</div>);
-    return <tr className="shift-detail"><td colSpan="7">{parts}</td></tr>;
-  }
-
-  // month/year header rows carry the same figure columns as their periods, so a
-  // month reads at a glance without expanding it. eff $/hr = gross / hours, the
-  // period column's meaning. Sums skip nulls the way the totals strip does.
-  function GroupCells({ entries }) {
-    let hours = 0, tax = 0, gross = 0, net = 0;
-    for (const e of entries) {
-      hours += e.hours || 0; tax += e.tax_withheld || 0;
-      gross += e.gross || 0; net += e.net || 0;
-    }
-    const eff = hours > 0 ? `$${(gross / hours).toFixed(2)}` : "--";
+  // Year stepper shared with Spending. years: year strings, newest first. year: one of them or "all".
+  // onStep(target): target is a year string or "all". partialFrom (ISO date) draws "partial: from <Mon D>"
+  // beside it, tip is that label's tooltip. all={false} drops the All years control. id goes on the pill.
+  function YearStepper({ years, year, onStep, partialFrom, tip, all = true, id }) {
+    const i = years.indexOf(year), isAll = year === "all";
     return (
       <React.Fragment>
-        <td></td><td>{hrs(hours)}</td><td>{eff}</td><td>{money(tax)}</td>
-        <td>{money(gross)}</td><td className="col-net">{money(net)}</td>
+        <div className="fin-eh-step hub-stepper" role="group" aria-label="year" id={id}>
+          <button type="button" className="fin-eh-sbtn hub-stepper-btn" aria-label="earlier year" disabled={isAll || i < 0 || i >= years.length - 1}
+                  onClick={() => onStep(years[i + 1])}><Chev d="M15 5l-7 7 7 7" /></button>
+          <span className="fin-eh-yr hub-stepper-val">{isAll ? "All years" : year}</span>
+          <button type="button" className="fin-eh-sbtn hub-stepper-btn" aria-label="later year" disabled={isAll || i <= 0}
+                  onClick={() => onStep(years[i - 1])}><Chev d="M9 5l7 7-7 7" /></button>
+          {all ? <button type="button" className={`fin-eh-all hub-stepper-all${isAll ? " on is-on" : ""}`} aria-pressed={isAll}
+                         onClick={() => onStep(isAll ? years[0] : "all")}>All years</button> : null}
+        </div>
+        {partialFrom ? <span className="fin-eh-partial" title={tip || undefined}>{`partial: from ${fmtShortDate(partialFrom)}`}</span> : null}
       </React.Fragment>
     );
   }
+  U.YearStepper = YearStepper;
 
-  // year/month/period rows are all click <tr>s with no native keyboard
-  // activation, Enter/Space does the click.
+  // names and colours of the pay sources; an unknown source falls back to the hatched "other" colour
+  const SRC = {
+    "juniper-and-co": ["Juniper & Co", "var(--series-1)"],
+    "isshiki-loulou": ["Isshiki LouLou", "var(--series-2)"],
+    "isshiki-salud-soho": ["Isshiki Salud SoHo", "var(--series-3)"],
+    "nys-unemployment": ["NYS unemployment", "var(--series-4)"],
+  };
+  const srcName = (k) => (SRC[k] || [sourceLabel(k)])[0];
+  const srcColor = (k) => (SRC[k] || [null, "var(--series-4)"])[1];
+  const Swatch = ({ k }) => <i className={`fin-eh-sw${srcColor(k) === "var(--series-4)" ? " fin-eh-hx" : ""}`} style={{ "--c": srcColor(k) }} />;
+
+  // ponytail: twin of finances.css @keyframes fin-eh-open; change both together
+  const FIN_OPEN = { duration: 240, keyframes: [{ opacity: 0, transform: "translateY(-6px)", filter: "blur(3px)" }, { opacity: 1, transform: "none", filter: "none" }] };
+
+  // Enter and Space do the click on every role=button row
   const rowKeys = (go) => (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault(); // Space otherwise scrolls the page
-    go();
+    go(e);
   };
 
-  // Keyed by load: every (re)load of the list is a fresh table, as the plain page's innerHTML was.
-  function PeriodsTable({ pstate, onAdd }) {
-    // earnings arrive sorted desc, auto-expand every year/month group touched by the most recent 12 entries.
-    const [expandedYears, setYears] = useState(() => new Set(pstate.list.slice(0, 12).map(e => e.period_start.slice(0, 4))));
-    const [expandedMonths, setMonths] = useState(() => new Set(pstate.list.slice(0, 12).map(e => e.period_start.slice(0, 7)))); // keyed "YYYY-MM"
-    const [details, setDetails] = useState({});               // eid -> detail row payload
-    const gen = useRef(0);                                     // bumps whenever the table is rebuilt
-    const busy = useRef(new Set());
+  const Figs = ({ s }) => (
+    <React.Fragment>
+      <span className="fin-eh-n" data-l="hrs">{s.hours ? `${hrs(s.hours)} h` : "--"}</span>
+      <span className="fin-eh-n" data-l="$/hr">{s.hours > 0 && s.gross != null ? `$${(s.gross / s.hours).toFixed(2)}` : "--"}</span>
+      <span className="fin-eh-n" data-l="tax">{moneyC(s.tax)}</span>
+      <span className="fin-eh-n" data-l="gross">{moneyC(s.gross)}</span>
+      <span className="fin-eh-n fin-eh-net" data-l="net">{moneyC(s.net)}</span>
+    </React.Fragment>
+  );
+  const Caret = ({ o }) => <span className={`fin-eh-caret hub-band-caret${o ? " o is-open" : ""}`}><Chev d="M9 5l7 7-7 7" /></span>;
+  const span = (a, b) => `${fmtShortDate(a)} – ${fmtShortDate(b)}`;
 
-    // a rebuilt table closes every open shift detail, as the plain page's re-render did
-    const rebuilt = () => { gen.current++; setDetails({}); };
-    const toggleYear = (y) => {
-      const n = new Set(expandedYears);
-      n.has(y) ? n.delete(y) : n.add(y);
-      setYears(n);
-      rebuilt();
-    };
-    const toggleMonth = (k) => {
-      const n = new Set(expandedMonths);
-      n.has(k) ? n.delete(k) : n.add(k);
-      setMonths(n);
-      rebuilt();
-    };
-    const toggleShifts = (eid) => {
-      if (details[eid]) {
-        setDetails(prev => { const n = Object.assign({}, prev); delete n[eid]; return n; });
-        return;
+  // "left $x" from that year's Spending months[].net; a dash before the book's first month or on a failed fetch
+  function LeftChip({ spYear, month }) {
+    if (spYear === "failed") return <span className="fin-eh-left hub-delta none" title="spending could not be loaded">left --</span>;
+    if (!spYear) return <span className="fin-eh-left hub-delta none" title="loading spending">left --</span>;
+    const m = spYear.get(month);
+    if (!m) return <span className="fin-eh-left hub-delta none" title="no bank-book spending for this month (the book starts later)">left --</span>;
+    const over = m.net < 0;
+    return <span className={`fin-eh-left hub-delta ${over ? "neg is-alert" : "pos is-good"}`}
+                 title={`earned ${moneyC(m.earnings)} (pay by period end) minus spent ${moneyC(m.spend)}${m.complete === false ? ", month not finished" : ""}`}>
+      {over ? `over ${moneyC(-m.net)}` : `left ${moneyC(m.net)}`}</span>;
+  }
+
+  function Waterfall({ e }) {
+    const g = e.gross || 1;
+    const bar = (l, w, c, hx) => <i className="fin-eh-wt"><i className={hx ? "fin-eh-hx" : undefined} style={{ "--l": l, "--w": w, "--c": c }} /></i>;
+    const rows = [];
+    if (e.source_type === "benefits") {
+      rows.push(<div className="fin-eh-wf" key="b"><span>benefit</span>{bar(0, 1, "var(--series-4)", true)}<b>{moneyC(e.gross)}</b></div>);
+    } else {
+      let at = 0;
+      for (const [t, v, c] of [["wages", e.wages, "var(--series-1)"], ["card tips", e.cc_tips_net, "var(--series-2)"], ["cash tips", e.cash_tips, "var(--series-3)"]]) {
+        if (v == null) { rows.push(<div className="fin-eh-wf" key={t}><span>{t}</span><i className="fin-eh-wt" /><b className="dim">not on stub</b></div>); continue; }
+        rows.push(<div className="fin-eh-wf" key={t}><span>{t}</span>{bar(at / g, v / g, c)}<b>{moneyC(v)}</b></div>);
+        at += v;
       }
-      if (busy.current.has(eid)) return;
-      busy.current.add(eid);
-      const g = gen.current;
-      fetch(`/finances/api/earnings/${eid}`).then(r => r.json()).then(row => {
-        busy.current.delete(eid);
-        if (g !== gen.current) return;   // the table was rebuilt while this was loading
-        setDetails(prev => Object.assign({}, prev, { [eid]: row }));
-      }).catch(err => { busy.current.delete(eid); console.error("toggleShifts failed:", err); });
+    }
+    const tax = e.tax_withheld || 0;
+    rows.push(<div className="fin-eh-wf neg" key="w"><span>withheld</span>{bar((e.gross - tax) / g, tax / g, "var(--alert)")}<b>{`-${moneyC(tax)}`}</b></div>);
+    rows.push(<div className="fin-eh-wf tot" key="n"><span>take-home</span>{bar(0, (e.net || 0) / g, "var(--good)")}<b>{moneyC(e.net)}</b></div>);
+    return <div className="fin-eh-wfall">{rows}</div>;
+  }
+
+  // d: the /api/earnings/<id> payload (withholding lines), undefined while it loads, {failed} when it did not
+  function PeriodCard({ e, d, fresh }) {
+    const shifts = e.shifts || [];
+    const lines = !d ? <li className="dim">loading withholding...</li>
+      : d.failed ? <li className="dim">withholding could not be loaded</li>
+      : (d.deductions || []).length ? d.deductions.map((x, i) => <li key={i}><span>{x.label}</span><b>{moneyC(x.amount)}</b></li>)
+      : <li className="dim">no lines on this stub</li>;
+    return (
+      <div className={`fin-eh-period${fresh ? " fin-eh-in" : ""}`}><div className="fin-eh-card-in">
+        <div className="fin-eh-cc"><h4>{`${span(e.period_start, e.period_end)} · ${srcName(e.source)}`}</h4><Waterfall e={e} />
+          <p className="fin-eh-cfig">{`${e.hours ? `${hrs(e.hours)} h` : "--"} · ${e.hours > 0 && e.gross != null ? `$${(e.gross / e.hours).toFixed(2)}` : "--"}/h gross · ${moneyC(e.gross)} gross`}</p></div>
+        {shifts.length ? <div className="fin-eh-cc"><h5>shifts</h5><ul className="fin-eh-list">{shifts.map((s, i) => (
+          <li key={i} title={s.note || undefined}>
+            <span>{fmtShortDate(s.shift_date)}{s.clock_in && s.clock_out ? <React.Fragment> <em>{`${fmtHM(s.clock_in.slice(11, 16))}–${fmtHM(s.clock_out.slice(11, 16))}`}</em></React.Fragment> : null}</span>
+            <span>{s.hours ? `${hrs(s.hours)} h` : "--"}</span>
+            <span>{s.hours > 0 && s.shift_total != null ? `$${(s.shift_total / s.hours).toFixed(2)}/h` : "--"}</span>
+            <b>{moneyC(s.shift_total)}</b></li>))}</ul></div> : null}
+        <div className="fin-eh-cc"><h5>withholding</h5><ul className="fin-eh-list">{lines}</ul>
+          {e.notes ? <React.Fragment><h5>note</h5><p className="fin-eh-note">{e.notes}</p></React.Fragment> : null}</div>
+      </div></div>
+    );
+  }
+
+  // shown: earnYears() entries to draw. Keyed by load: every (re)load of the list is a fresh table.
+  function PeriodsTable({ pstate, shown, onAdd }) {
+    const [openM, setOpenM] = useState(() => U.esr.openMonths(pstate.list));   // 12 newest periods over ALL years
+    const [openP, setOpenP] = useState(() => new Set());
+    const [details, setDetails] = useState({});                                // period id -> withholding payload
+    const [fresh, setFresh] = useState(null);
+    const [sp, setSp] = useState({});                                          // year -> Map(month -> spending month) | "failed"
+    const asked = useRef(new Set());
+
+    // A close plays the open backwards before the body unmounts (hubCloseMirror, hub-boot.js): the caret
+    // turns at once, the body stays in `closing` until its fade ends. A body open since load never ran
+    // fin-eh-open, so FIN_OPEN stands in. row: the clicked band row, its body follows it.
+    const [closing, setClosing] = useState(() => new Set());
+    const drop = (key) => (s) => { const n = new Set(s); n.delete(key); return n; };
+    const toggle = (set, setter, key, row) => {
+      const body = row?.nextElementSibling;
+      if (set.has(key)) {
+        setter(drop(key)); setClosing((s) => new Set(s).add(key));
+        hubCloseMirror(body, FIN_OPEN).then((ok) => {
+          if (ok) { setClosing(drop(key)); setFresh((f) => (f === key ? null : f)); }
+        });
+        return false;
+      }
+      if (closing.has(key)) { hubCloseMirror.abort(body); setClosing(drop(key)); }   // turned around mid-close
+      else setFresh(key);
+      setter((s) => new Set(s).add(key)); return true;
     };
+    const toggleP = (id, row) => {
+      // a failed load shows its message while open and is fetched again on the next open
+      if (!toggle(openP, setOpenP, `p${id}`, row) || (details[id] && !details[id].failed) || asked.current.has(`d${id}`)) return;
+      asked.current.add(`d${id}`);
+      if (details[id]) setDetails(p => { const n = Object.assign({}, p); delete n[id]; return n; });   // back to loading
+      fetch(`/finances/api/earnings/${id}`).then(r => r.ok ? r.json() : Promise.reject(new Error(String(r.status))))
+        .then(row => setDetails(p => Object.assign({}, p, { [id]: row })))
+        .catch(err => {
+          console.error("period detail failed:", err);
+          asked.current.delete(`d${id}`);
+          setDetails(p => Object.assign({}, p, { [id]: { failed: true } }));
+        });
+    };
+
+    // that year's Spending months, for the "left" chips: today's reply for this year, ?year= for past ones
+    const yearsKey = shown.map(y => y.year).join();
+    useEffect(() => {
+      for (const { year } of shown) {
+        if (asked.current.has(`s${year}`)) continue;
+        asked.current.add(`s${year}`);
+        const cur = year === String(new Date().getFullYear());
+        fetch(`/finances/api/spending${cur ? "" : `?year=${year}`}`).then(r => r.json()).then(d => {
+          if (!Array.isArray(d.months)) throw new Error("no months");
+          setSp(p => Object.assign({}, p, { [year]: new Map(d.months.map(m => [m.month, m])) }));
+        }).catch(err => { console.error("spending months failed:", err); setSp(p => Object.assign({}, p, { [year]: "failed" })); });
+      }
+    }, [yearsKey]);
 
     let body;
-    if (pstate.status === "loading") {
-      body = <tr><td colSpan="7" className="table-empty">loading...</td></tr>;
-    } else if (pstate.status === "failed") {
-      body = <tr><td colSpan="7" className="table-empty">failed to load earnings</td></tr>;
-    } else if (!pstate.list.length) {
-      body = <tr><td colSpan="7" className="table-empty">no earnings recorded yet &mdash; <button type="button" id="empty-add-cta" className="hub-btn table-empty-cta" onClick={onAdd}>add your first entry</button></td></tr>;
-    } else {
+    if (pstate.status === "loading") body = <p className="fin-eh-note">loading...</p>;
+    else if (pstate.status === "failed") body = <p className="fin-eh-err">failed to load earnings</p>;
+    else if (!pstate.list.length) body = <p className="fin-eh-note">no earnings recorded yet &mdash; <button type="button" id="empty-add-cta" className="hub-btn table-empty-cta" onClick={onAdd}>add your first entry</button></p>;
+    else {
       body = [];
-      for (const [year, months] of groupByYearMonth(pstate.list)) {
-        const yOpen = expandedYears.has(year);
+      for (const y of shown) {
+        const best = Math.max(...y.months.map(m => m.sums.net), 0);
         body.push(
-          <tr className="group-row year-row" data-year={year} tabIndex={0} aria-expanded={yOpen} key={`y${year}`}
-              onClick={() => toggleYear(year)} onKeyDown={rowKeys(() => toggleYear(year))}>
-            <td><span className="caret">{yOpen ? "▾" : "▸"}</span> {year}</td>
-            <GroupCells entries={[...months.values()].flat()} />
-          </tr>);
-        if (!yOpen) continue;
-        for (const [month, entries] of months) {
-          const mKey = `${year}-${month}`;
-          const mOpen = expandedMonths.has(mKey);
+          <div className="fin-eh-yband" key={`y${y.year}`}>
+            <div className="fin-eh-ybig"><b>{moneyC(y.sums.net)}</b>
+              <span title="pay periods by start date; the hero above counts by end date">{`taken home in ${y.year} · by start date${y.partialFrom ? " · " : ""}`}{y.partialFrom ? <span className="fin-eh-partial">{`partial: from ${fmtShortDate(y.partialFrom)}`}</span> : null}</span></div>
+            <div className="fin-eh-ystats"><Figs s={y.sums} /></div>
+          </div>);
+        for (const m of y.months) {
+          const o = openM.has(m.key), mm = Number(m.key.slice(5, 7)) - 1;
           body.push(
-            <tr className="group-row month-row" data-month-key={mKey} tabIndex={0} aria-expanded={mOpen} key={`m${mKey}`}
-                onClick={() => toggleMonth(mKey)} onKeyDown={rowKeys(() => toggleMonth(mKey))}>
-              <td><span className="caret">{mOpen ? "▾" : "▸"}</span> {MONTH_FULL[Number(month) - 1]}</td>
-              <GroupCells entries={entries} />
-            </tr>);
-          if (!mOpen) continue;
-          for (const e of entries) {
-            // effective hourly: gross / hours (works for all source types, fixes $0.00/hr on venture/investment)
-            let eff = "--";
-            if (e.hours && e.hours > 0 && e.gross != null) eff = `$${(e.gross / e.hours).toFixed(2)}`;
-            const open = !!details[e.id];
-            body.push(
-              <tr className="period-row" data-eid={e.id} data-source-type={e.source_type || ""} tabIndex={0}
-                  aria-expanded={open} key={`p${e.id}`}
-                  onClick={() => toggleShifts(e.id)} onKeyDown={rowKeys(() => toggleShifts(e.id))}>
-                <td><span className="caret">{open ? "▾" : "▸"}</span> {fmtPeriod(e.period_start, e.period_end)}</td>
-                <td><span className="source-dot"></span>{sourceLabel(e.source)}</td>
-                <td>{hrs(e.hours)}</td>
-                <td>{eff}</td>
-                <td>{money(e.tax_withheld)}</td>
-                <td>{money(e.gross)}</td>
-                <td className="col-net">{money(e.net)}</td>
-              </tr>);
-            if (open) body.push(<DetailRow row={details[e.id]} key={`d${e.id}`} />);
-          }
+            <div className={`fin-eh-band hub-band${o ? " o is-open" : ""}`} key={m.key}>
+              <div className="fin-eh-brow hub-band-row" data-month={m.key} role="button" tabIndex={0} aria-expanded={o}
+                   onClick={(ev) => toggle(openM, setOpenM, m.key, ev.currentTarget)} onKeyDown={rowKeys((ev) => toggle(openM, setOpenM, m.key, ev.currentTarget))}>
+                <Caret o={o} /><span className="fin-eh-lab">{MONTH_FULL[mm]}</span>
+                <HubCharts.BarTrack className="fin-eh-track" value={Math.max(0, m.sums.net)} max={best} />
+                <Figs s={m.sums} /><LeftChip spYear={sp[y.year]} month={m.key} />
+              </div>
+              {o || closing.has(m.key) ? <div className={`fin-eh-bbody hub-band-body${fresh === m.key ? " fin-eh-in" : ""}`}>{m.periods.map(e => {
+                const po = openP.has(`p${e.id}`);
+                return (
+                  <React.Fragment key={e.id}>
+                    <div className="fin-eh-prow" data-id={e.id} role="button" tabIndex={0} aria-expanded={po}
+                         onClick={(ev) => toggleP(e.id, ev.currentTarget)} onKeyDown={rowKeys((ev) => toggleP(e.id, ev.currentTarget))}>
+                      <Caret o={po} /><span className="fin-eh-lab">{span(e.period_start, e.period_end)}</span>
+                      <span className="fin-eh-src"><Swatch k={e.source} />{srcName(e.source)}</span>
+                      <Figs s={{ hours: e.hours, gross: e.gross, tax: e.tax_withheld, net: e.net }} />
+                    </div>
+                    {po || closing.has(`p${e.id}`) ? <PeriodCard e={e} d={details[e.id]} fresh={fresh === `p${e.id}`} /> : null}
+                  </React.Fragment>);
+              })}</div> : null}
+            </div>);
         }
       }
     }
-    return (
-      <table id="periods-table">
-        <thead><tr>
-          <th>period</th>
-          <th>source</th>
-          <th>hrs</th>
-          <th>eff $/hr</th>
-          <th>tax</th>
-          <th>gross</th>
-          <th>net</th>
-        </tr></thead>
-        <tbody>{body}</tbody>
-      </table>
-    );
+    return <div id="periods-table" className="fin-eh-body">{body}</div>;
   }
 
   // ── Earnings panel ──────────────────────────────────────────────────────────
 
-  function EarningsPanel({ active }) {
+  function EarningsPanel({ active, sub }) {
     const [totals, setTotals] = useState({ data: null, loading: true });
     const [expected, setExpected] = useState(null);
     const [pstate, setPstate] = useState({ id: 0, status: "loading", list: [] });
     const loads = useRef(0);
     const [manualOpen, setManualOpen] = useState(false);
+    const [pickYear, setYear] = useState(null);                      // null = the newest year
+    const ready = pstate.status === "ready";
+    const ys = ready ? U.esr.earnYears(pstate.list) : [];
+    const year = pickYear && (pickYear === "all" || ys.some(y => y.year === pickYear)) ? pickYear : ys[0] ? ys[0].year : "all";
+    const shown = year === "all" ? ys : ys.filter(y => y.year === year);
 
     function loadTotals() {
       // Scoped to #totals: the spending panel reuses the same .total-card markup.
@@ -718,54 +922,293 @@ window.FinancesUI = window.FinancesUI || {};
     return (
       <div className="finances-main fin-panel" role="tabpanel" id="panel-earnings" aria-labelledby="tab-earnings" tabIndex={0} hidden={!active}>
 
-        {/* ─── TOTALS STRIP ─── */}
-        <Totals state={totals} />
+        {/* ─── EXPECTED: its own sub-tab, so nothing sits between the hero and his actual pay ─── */}
+        {sub === "expected" ? <Expected data={expected} /> : null}
 
-        {/* ─── EXPECTED (scheduled shifts priced by the tip-pool model) ─── */}
-        <Expected data={expected} />
+        <div className="fin-earn-body" hidden={sub === "expected"}>
+        {/* ─── HERO: every week, down to its shifts ─── */}
+        <U.EarningsHero earnings={pstate.status === "ready" ? pstate.list : null} totals={totals.data} />
 
-        {/* ─── BY SOURCE ─── */}
-        <BySource data={totals.data} />
+        {/* ─── BY SOURCE: scoped to the stepper's year ─── */}
+        <BySource list={ready ? pstate.list : null} year={year} />
 
-        {/* ─── PERIODS TABLE ─── */}
-        <section className="periods">
-          <div className="periods-head">
-            <h3>earnings</h3>
-            <button id="add-toggle" type="button" aria-expanded={manualOpen} aria-controls="manual-wrap"
+        {/* ─── EARNINGS HISTORY: year band > month bands > pay periods ─── */}
+        <section className="periods fin-eh fin-eh-boot">
+          <div className="fin-eh-head">
+            <h3>earnings history</h3>
+            <U.YearStepper id="earn-year" years={ys.map(y => y.year)} year={year} onStep={setYear} />
+            <button id="add-toggle" type="button" className="hub-btn" aria-expanded={manualOpen} aria-controls="manual-wrap"
                     onClick={() => setManualOpen(o => !o)}>{`${manualOpen ? "− " : "+ "}manual entry`}</button>
           </div>
 
-          {/* source-type dot legend, the dots on each period row otherwise carry meaning by color alone */}
-          <div className="type-legend">
-            <span className="hub-dot" style={{ "--dot-color": "var(--accent)" }}>venture</span>
-            <span className="hub-dot" style={{ "--dot-color": "var(--good)" }}>salaried</span>
-            <span className="hub-dot" style={{ "--dot-color": "var(--warn)" }}>tipped hourly</span>
-            <span className="hub-dot" style={{ "--dot-color": "var(--violet-label)" }}>investment</span>
-            <span className="hub-dot" style={{ "--dot-color": "var(--series-2)" }}>benefits</span>
+          <div className="hub-legend fin-eh-legend">
+            {[...new Set(pstate.list.map(e => e.source))].map(k => <span className="fin-eh-key" key={k}><Swatch k={k} />{srcName(k)}</span>)}
           </div>
 
           <U.ManualForm open={manualOpen}
                         onSaved={() => { setManualOpen(false); return Promise.all([loadTotals(), loadPeriods()]); }} />
 
-          <PeriodsTable key={pstate.id} pstate={pstate} onAdd={() => setManualOpen(o => !o)} />
+          <PeriodsTable key={pstate.id} pstate={pstate} shown={shown} onAdd={() => setManualOpen(o => !o)} />
         </section>
+        </div>
 
       </div>
     );
   }
   U.EarningsPanel = EarningsPanel;
 
+  // ── Overview: the landing page ──────────────────────────────────────────────
+  // Six blocks, one endpoint each, so a failed endpoint blanks only its block. Each block links to its
+  // tab and names its as-of time: the data's own time where the API gives one, else the time it was read.
+  const OV = { money: "/finances/api/book/accounts", earned: "/finances/api/totals", spent: "/finances/api/spending",
+               plan: "/finances/api/plan", due: "/finances/api/debt", latest: "/finances/api/book/transactions?limit=5" };
+  const OV_WHAT = { money: "balances", earned: "earnings", spent: "spending", plan: "the plan", due: "card due dates",
+                    latest: "transactions" };
+  const PLAN_STATE = { done: "done", current: "now", todo: "next", needs_review: "needs review", ongoing: "ongoing" };
+  const atLabel = at => at.length > 10 ? `${fmtShortDate(at.slice(0, 10))} ${at.slice(11, 16)}` : `${fmtShortDate(at)}, ${at.slice(0, 4)}`;
+  const isoNow = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
+
+  // The next calendar date on day `dd` of a month, today counting; day 31 in a 30-day month is its last day.
+  function nextDue(dd, today) {
+    const at = (y, m) => new Date(y, m, Math.min(dd, new Date(y, m + 1, 0).getDate()));
+    const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const d = at(t.getFullYear(), t.getMonth());
+    return d >= t ? d : at(t.getFullYear(), t.getMonth() + 1);
+  }
+  const isoDate = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+  function OvBlock({ k, title, href, go, s, children }) {
+    return (
+      <section className="hub-th3p-surface fin-tx-card fin-ov" id={`ov-${k}`}>
+        <div className="fin-ov-head"><h3>{title}</h3><a className="hub-btn fin-ov-go" href={href}>{go}</a></div>
+        {!s ? <p className="figs-loading">loading...</p>
+          : s.err ? <p className="hub-error fin-ov-err" role="alert">could not load {OV_WHAT[k]}.</p>
+          : children(s.x, s.at)}
+      </section>
+    );
+  }
+  const OvAsOf = ({ at, pre }) => <span className="fin-tx-asof">{pre || "as of"} {atLabel(at)}</span>;
+
+  // Money now: one tile per card (balance, limit bar, due, APR and promo) and a slimmer tile per bank account,
+  // the two totals at the head of each group. A tile opens that account's transactions; a balance a day or more
+  // behind the newest shows its time in red. Cards owe (orange), bank accounts hold (green).
+  const ovPct = u => `${u > 0 && u < .01 ? (u * 100).toFixed(1) : Math.round(u * 100)}%`;
+  const ovShort = (d, year) => d.toLocaleDateString("en-US", year ? { month: "short", day: "numeric", year: "numeric" } : { month: "short", day: "numeric" });
+  function AcctTiles({ accts, sums }) {
+    const list = U.sortAccounts(accts);
+    const newest = list.reduce((t, a) => a.balance_at > t ? a.balance_at : t, "");
+    const stale = a => !!(newest && a.balance_at && Date.parse(newest) - Date.parse(a.balance_at) > 864e5);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const days = d => Math.round((d - today) / 864e5);
+    const na = <span className="fin-ov-na">n/a</span>;
+    const cards = list.filter(a => a.owed), banks = list.filter(a => !a.owed);
+    const total = xs => Math.round(xs.reduce((t, a) => t + a.balance, 0) * 100) / 100;
+    const props = a => ({ className: "fin-ov-tile", role: "link", tabIndex: 0, "aria-label": `${U.acctLabel(a)}, open its transactions`,
+      onClick: () => { location.hash = `#transactions/${a.id}`; }, onKeyDown: e => { if (e.key === "Enter") location.hash = `#transactions/${a.id}`; } });
+    const upd = a => stale(a) ? <span className="fin-ov-upd is-stale">{atLabel(a.balance_at)}</span> : null;
+    const card = a => {
+      const s = sums[a.id], t = s && s !== "err" ? s.terms : null;
+      const util = t && s.utilization != null ? s.utilization : null, hot = util != null && util >= .8;
+      const due = t?.due_day ? nextDue(t.due_day, today) : null, dueIn = due ? days(due) : null;
+      const pe = t?.promo_end ? new Date(`${t.promo_end}T00:00:00`) : null, peIn = pe ? days(pe) : null;
+      const dueWords = dueIn === 0 ? "today" : dueIn === 1 ? "tomorrow" : `in ${dueIn} days`;
+      return (
+        <div key={a.id} {...props(a)}>
+          <div className="fin-ov-ttop"><span className="fin-ov-tname">{U.acctLabel(a)}</span>{upd(a)}</div>
+          <b className={`fin-ov-tbal${a.balance > 0 ? " is-owed" : ""}`}>{a.balance < 0 ? `${moneyC(-a.balance)} credit` : moneyC(a.balance)}</b>
+          {t && t.credit_limit != null ? <div className="fin-ov-tlim">
+            <HubCharts.BarTrack className="fin-ov-track" decorative value={util || 0} max={1} tone={hot ? "alert" : "series-3"} />
+            <span className={`fin-ov-tlimtx${hot ? " is-soon" : ""}`}>{ovPct(util || 0)} of {moneyC(t.credit_limit)}</span></div>
+            : <span className="fin-ov-na">{t ? "no limit on file" : ""}</span>}
+          <dl className="fin-ov-tterms">
+            <div><dt>Due</dt><dd className={dueIn != null && dueIn <= 3 ? "is-soon" : ""}>{due ? `${ovShort(due)}, ${dueWords}` : na}</dd></div>
+            <div><dt>APR</dt><dd>{t && t.apr != null ? (pe ? `${t.promo_apr ?? 0}% to ${ovShort(pe, true)}` : `${t.apr}%`) : na}</dd></div>
+            {pe ? <div><dt>Then</dt><dd className={peIn <= 45 ? "is-soon" : ""}>{t.apr}%{peIn <= 45 ? `, in ${peIn} days` : ""}</dd></div> : null}
+          </dl>
+        </div>);
+    };
+    const bank = a => (
+      <div key={a.id} {...props(a)} className="fin-ov-tile is-bank">
+        <span className="fin-ov-tname">{U.acctLabel(a)}</span>
+        <b className={`fin-ov-tbal ${a.balance < 0 ? "is-owed" : "is-held"}`}>{moneyC(a.balance)}</b>
+        {upd(a)}
+      </div>);
+    return (
+      <div className="fin-ov-tiles">
+        <div className="fin-ov-tgroup">
+          <p className="fin-ov-tsum"><span>Cards owe</span><b className="is-owed">{moneyC(total(cards))}</b></p>
+          <div className="fin-ov-tgrid">{cards.map(card)}</div>
+        </div>
+        <div className="fin-ov-tgroup">
+          <p className="fin-ov-tsum"><span>Bank holds</span><b className="is-held">{moneyC(total(banks))}</b></p>
+          <div className="fin-ov-tgrid is-banks">{banks.map(bank)}</div>
+        </div>
+      </div>
+    );
+  }
+
+  function OverviewPanel({ active }) {
+    const [d, setD] = useState({});
+    const started = useRef(false);
+    useEffect(() => {
+      if (!active || started.current) return;
+      started.current = true;
+      Object.entries(OV).forEach(([k, url]) => { fetch(url)
+        .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(x => setD(p => Object.assign({}, p, { [k]: { x, at: isoNow() } })))
+        .catch(e => { console.error(`[overview] ${k} failed`, e); setD(p => Object.assign({}, p, { [k]: { err: true } })); }); });
+    }, [active]);
+    // each account's terms and limit use, for the account tiles; one read per account once the list lands
+    const [sums, setSums] = useState({});
+    const accts = d.money?.x ? d.money.x.accounts || [] : null;
+    useEffect(() => {
+      (accts || []).forEach(a => { fetch(`/finances/api/book/account-summary?account=${a.id}`)
+        .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(s => setSums(p => Object.assign({}, p, { [a.id]: s.account ? s : "err" })))
+        .catch(e => { console.error(`[overview] summary ${a.id} failed`, e); setSums(p => Object.assign({}, p, { [a.id]: "err" })); }); });
+    }, [accts]);
+
+    return (
+      <div className="fin-panel fin-overview" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabIndex={0} hidden={!active}>
+        <OvBlock k="money" title="Accounts" href="#transactions/all" go="Transactions" s={d.money}>{x => (
+          <AcctTiles accts={x.accounts || []} sums={sums} />)}</OvBlock>
+        <div className="hub-th3p-grid">
+          <div className="hub-th3p-stack">
+
+            <div className="fin-ov-pair">
+              <OvBlock k="earned" title="Earned, past month" href="#earnings/overview" go="Earnings" s={d.earned}>{x => {
+                const m = x.month || {};
+                return <React.Fragment>
+                  <p className="fin-ov-fig">{moneyC(m.net)}</p>
+                  <dl className="fin-tx-dl">
+                    <div className="fin-tx-row"><dt>Gross</dt><dd>{moneyC(m.gross)}</dd></div>
+                    <div className="fin-tx-row"><dt>Hours</dt><dd>{m.hours == null ? "--" : m.hours.toFixed(1)}</dd></div>
+                  </dl>
+                  {x.pay?.period_end ? <OvAsOf at={x.pay.period_end} pre="pay through" /> : null}
+                </React.Fragment>;
+              }}</OvBlock>
+              <OvBlock k="spent" title="Spent, past month" href="#spending/overview" go="Spending" s={d.spent}>{(x, at) => {
+                const m = x.scopes?.month || {};
+                return <React.Fragment>
+                  <p className="fin-ov-fig">{moneyC(m.spent)}</p>
+                  <dl className="fin-tx-dl">
+                    <div className="fin-tx-row"><dt>Since</dt><dd>{m.start ? fmtShortDate(m.start) : "--"}</dd></div>
+                    <div className="fin-tx-row"><dt>Left of earnings</dt><dd><span className={`hub-delta ${m.net < 0 ? "is-alert" : "is-good"}`}>{m.net < 0 ? `over ${moneyC(-m.net)}` : `left ${moneyC(m.net || 0)}`}</span></dd></div>
+                  </dl>
+                  <OvAsOf at={at} />
+                </React.Fragment>;
+              }}</OvBlock>
+            </div>
+
+            <OvBlock k="latest" title="Latest transactions" href="#transactions/all" go="Transactions" s={d.latest}>{(x, at) => (
+              <React.Fragment>
+                <table className="hub-table fin-ov-txs"><tbody>{(x.transactions || []).map(t => (
+                  <tr className="fin-ov-tx" key={t.uid} data-uid={t.uid}>
+                    <td className="fin-ov-date">{fmtShortDate(t.date)}</td>
+                    <td><span className="fin-ov-payee">{t.payee}</span><span className="fin-tx-asof">{U.acctLabel({ name: t.account })}{t.pending ? ", pending" : ""}</span></td>
+                    <td className="fin-ov-amt">{moneyC(t.amount)}</td>
+                  </tr>))}</tbody></table>
+                <OvAsOf at={at} />
+              </React.Fragment>)}</OvBlock>
+          </div>
+
+          <aside className="hub-th3p-stack" aria-label="plan and due dates">
+            <OvBlock k="plan" title="Plan" href="#plan/plan" go="Plan" s={d.plan}>{x => {
+              const now = (x.steps || []).find(s => s.n === x.current);
+              const alerts = (x.steps || []).filter(s => s.alert);
+              const review = (x.steps || []).filter(s => s.status === "needs_review");
+              return <React.Fragment>
+                {now ? <p className="fin-ov-step"><span className="fin-plan-n">{now.n}</span>{now.title}
+                  <span className="fin-plan-state">{PLAN_STATE[now.status] || now.status}</span></p>
+                  : <p className="fin-plan-line">all steps done</p>}
+                {alerts.map(s => <p className="fin-plan-alert" key={s.key}>{s.alert}</p>)}
+                {review.length ? <p className="fin-plan-line">Needs review: {review.map(s => s.title).join(", ")}</p> : null}
+                {now?.as_of ? <OvAsOf at={now.as_of} /> : null}
+              </React.Fragment>;
+            }}</OvBlock>
+
+            <OvBlock k="due" title="Due next" href="#plan/debt" go="Debt" s={d.due}>{(x, at) => {
+              const today = new Date();
+              const due = (x.cards || []).filter(c => c.balance > 0 && c.due_day)
+                .map(c => Object.assign({}, c, { next: c.next_due || isoDate(nextDue(c.due_day, today)) }))
+                .sort((a, b) => a.next.localeCompare(b.next) || a.name.localeCompare(b.name));
+              return <React.Fragment>
+                {due.length ? <dl className="fin-tx-dl">{due.map(c => (
+                  <div className="fin-tx-row fin-ov-due" key={c.name} data-next={c.next}>
+                    <dt><time>{fmtShortDate(c.next)}</time><span>{U.acctLabel(c)}</span></dt>
+                    <dd>{moneyC(c.min_payment)} min</dd></div>))}</dl>
+                  : <p className="fin-plan-line">no card balances</p>}
+                <OvAsOf at={at} />
+              </React.Fragment>;
+            }}</OvBlock>
+          </aside>
+        </div>
+      </div>
+    );
+  }
+  U.OverviewPanel = OverviewPanel;
+
   // ── Section tabs ────────────────────────────────────────────────────────────
   // Accessible tablist: click + arrow-key nav, deep-linkable via #earnings / #stocks.
   // Earnings loads on boot; each other tab loads the first time it is shown.
 
-  const TABS = ["earnings", "spending", "debt", "owed", "stocks", "transactions"];
+  const TABS = ["overview", "transactions", "earnings", "spending", "plan", "owed", "stocks"];
   U.TABS = TABS;
+  const LABEL = { overview: "Overview", transactions: "Transactions", earnings: "Earnings", spending: "Spending",
+                  plan: "Plan", owed: "Owed", stocks: "Stocks", all: "All", expected: "Expected", subs: "Subscriptions",
+                  recurring: "Recurring", episodes: "Episodes", debt: "Debt" };
+  U.LABEL = LABEL;
+  const SUBS = { earnings: ["overview", "expected"], spending: ["overview", "subs", "recurring", "episodes"], plan: ["plan", "debt"] };
+  U.SUBS = SUBS;
+  // Transactions: All, then one per open book account (the accounts endpoint already leaves closed ones out),
+  // cards first, then checking, savings, anything else; a newly linked account gets its tab with no code change
+  const TYPE_RANK = { credit: 0, checking: 1, savings: 2 };
+  const SHORT = { "Chase Freedom Unlimited": "Freedom Unlimited", "Chase Sapphire Preferred": "Sapphire Preferred",
+                  "Discover It Chrome": "Discover it", "CitiBank Diamond Preferred": "Citi Diamond",
+                  "Chase Total Checking": "Checking", "EverBank Performance Savings": "EverBank Savings" };
+  U.acctLabel = a => SHORT[a.name] || a.name;
+  U.sortAccounts = accts => accts.slice().sort((a, b) =>
+    ((TYPE_RANK[a.type] ?? 3) - (TYPE_RANK[b.type] ?? 3)) || a.name.localeCompare(b.name));
+  // [{k, t}] for a tab; [] for a tab with no sub-tabs. accounts null = not loaded yet.
+  // Transactions' subs also carry fig (the balance, or All's account count), kind (owed or held) and
+  // stale (the short date of a balance more than a day behind the newest one; "" when current).
+  U.subsFor = (tab, accounts) => {
+    if (tab !== "transactions") return (SUBS[tab] || []).map(k => ({ k, t: LABEL[k] }));
+    const list = U.sortAccounts(accounts || []);
+    const newest = list.reduce((t, a) => a.balance_at > t ? a.balance_at : t, "");
+    const behind = a => a.balance_at && Date.parse(newest) - Date.parse(a.balance_at) > 864e5;
+    return [{ k: "all", t: "All", fig: accounts ? `${list.length} accounts` : "" }].concat(list.map(a => ({
+      // an overdrawn bank account keeps its minus and the owed colour, never a green "held" figure
+      k: String(a.id), t: U.acctLabel(a), kind: a.owed || a.balance < 0 ? "owed" : "held",
+      fig: `${!a.owed && a.balance < 0 ? "−" : ""}${moneyC(Math.abs(a.balance))}${a.owed && a.balance < 0 ? " credit" : ""}`,
+      stale: behind(a) ? fmtShortDate(a.balance_at.slice(0, 10)) : "",
+      title: a.balance_at ? `${a.name}, as of ${fmtShortDate(a.balance_at.slice(0, 10))} ${a.balance_at.slice(11, 16)}` : a.name })));
+  };
+  // "#<tab>" or "#<tab>/<sub>". Old hashes keep working (#debt is now Plan > Debt); an unknown tab opens
+  // Overview, an unknown sub opens the tab's first. Before accounts load, a numeric Transactions sub is kept.
+  U.parseHash = (hash, accounts) => {
+    let [tab, sub] = String(hash || "").replace(/^#/, "").split("/");
+    if (tab === "debt") { tab = "plan"; sub = "debt"; }
+    if (!TABS.includes(tab)) return { tab: "overview", sub: null };
+    const subs = U.subsFor(tab, accounts);
+    if (!subs.length) return { tab, sub: null };
+    const ok = subs.some(s => s.k === sub) || (tab === "transactions" && accounts === null && /^\d+$/.test(sub || ""));
+    return { tab, sub: ok ? sub : subs[0].k };
+  };
+  U.hashOf = ({ tab, sub }) => `#${tab}${sub ? `/${sub}` : ""}`;
 
-  // Reload on every tab: one SimpleFIN pull (same POST as the Transactions tab's "sync now",
-  // same one-an-hour rule), then a full page reload so every panel reads the fresh book.
+  // Reload on every tab: one SimpleFIN pull (one an hour, server-enforced), then a full page reload
+  // so every panel reads the fresh book. The caption beside it is the last sync's time and result.
   function ReloadButton() {
     const [msg, setMsg] = useState("");
+    const [sync, setSync] = useState(null);
+    useEffect(() => {
+      fetch("/finances/api/book/sync").then(r => r.json()).then(setSync)
+        .catch(e => console.error("[finances] sync read failed", e));
+    }, []);
+    const stamp = at => `${fmtShortDate(at.slice(0, 10))} ${at.slice(11, 16)}`;
+    const l = sync?.last;
+    const line = !sync ? "" : !l ? "never synced" : `synced ${stamp(l.at)}${l.status === "ok" ? "" : ` · ${l.status}`}`;
     const hhmm = iso => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     const pull = () => {
       setMsg("pulling…");
@@ -778,32 +1221,69 @@ window.FinancesUI = window.FinancesUI || {};
     return (
       <React.Fragment>
         <button className="hub-btn fin-reload" type="button" id="fin-reload" disabled={msg === "pulling…"}
-                title="pull new bank transactions from SimpleFIN, then reload" onClick={pull}>reload</button>
+                title={sync && !sync.can_sync && sync.next_sync_at ? `one pull an hour; next at ${stamp(sync.next_sync_at)}`
+                  : "pull new bank transactions from SimpleFIN, then reload"} onClick={pull}>reload</button>
+        {line ? <span className="fin-sync-line" id="book-sync-line"
+                      title={l ? `${l.added} new, ${l.updated} updated` : ""}>{line}</span> : null}
         {msg ? <p className="pay-note fin-reload-msg" role="status">{msg}</p> : null}
       </React.Fragment>
     );
   }
 
-  function Tabs({ tab, select }) {
+  U.ReloadButton = ReloadButton;
+
+  const GLYPH = {
+    overview: "M3 11 12 4l9 7M5 10v10h14V10", transactions: "M4 6h16M4 12h16M4 18h10",
+    earnings: "M12 3v18M17 7H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6", spending: "M3 7h18v12H3zM3 11h18M7 15h3",
+    plan: "M4 20 10 13l4 4 6-9M20 8v5M20 8h-5", owed: "M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7",
+    stocks: "M3 20h18M6 16V9M11 16V5M16 16v-6M21 16v-3"
+  };
+
+  // The left rail's tabs (a slide-out drawer on a phone). The rail section and its nav are the template's
+  // (#finRail, outside the React root), so these buttons are portalled into that nav. Tabs are links in a
+  // nav, not a tablist: each one is a page.
+  function Rail({ tab, go }) {
+    const nav = document.querySelector("#finRail .hub-nav-rail");
+    if (!nav) return null;
+    return ReactDOM.createPortal(TABS.map(t => (
+      <button type="button" key={t} id={`tab-${t}`} className={`hub-t3p-tab hub-nav-item${t === tab ? " active" : ""}`}
+              aria-current={t === tab ? "page" : undefined} onClick={() => go(t)}>
+        <span className="hub-t3p-tab-label hub-nav-label">
+          <svg className="hub-t3p-tab-glyph fin-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d={GLYPH[t]} /></svg>
+          {LABEL[t]}
+        </span>
+      </button>)), nav);
+  }
+  U.Rail = Rail;
+
+  // The sub-tab row under the title; arrow keys move along it. Subs with a fig (Transactions' accounts)
+  // draw as figure tabs: the name over the balance, the row itself being the account display.
+  function SubTabs({ subs, sub, pick }) {
+    // a phone scrolls the row sideways: keep the active one in view (a deep link to the last account)
+    useEffect(() => { document.getElementById(`sub-${sub}`)?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [sub, subs.length]);
+    if (!subs.length) return null;
+    const fig = subs.some(s => s.fig != null);
     return (
-      <div className="fin-tabbar">
-      <div className="hub-tabs fin-tabs" role="tablist" aria-label="finances sections"
+      <div className={fig ? "fin-acct-tabs hub-th3p-subtabs" : "hub-tabs hub-tabs--segmented hub-th3p-subtabs"} role="tablist"
+           aria-label={fig ? "accounts" : "sub-sections"}
            onKeyDown={e => {
-             if (e.key === "Home") { e.preventDefault(); select(TABS[0], true); return; }
-             if (e.key === "End") { e.preventDefault(); select(TABS[TABS.length - 1], true); return; }
              if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
              e.preventDefault();
-             const i = TABS.indexOf(tab);
-             select(TABS[(i + (e.key === "ArrowRight" ? 1 : -1) + TABS.length) % TABS.length], true);
+             const i = subs.findIndex(s => s.k === sub), n = subs.length;
+             const next = subs[(i + (e.key === "ArrowRight" ? 1 : -1) + n) % n].k;
+             pick(next);
+             requestAnimationFrame(() => document.getElementById(`sub-${next}`)?.focus());
            }}>
-        {TABS.map(t => (
-          <button className="hub-tab fin-tab" type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`}
-                  aria-selected={t === tab} tabIndex={t === tab ? 0 : -1} key={t}
-                  onClick={() => select(t, false)}>{t}</button>))}
-      </div>
-      <ReloadButton />
+        {subs.map(s => (
+          <button type="button" role="tab" key={s.k} id={`sub-${s.k}`} title={s.title}
+                  className={`${fig ? `fin-acct-tab${s.kind ? ` is-${s.kind}` : ""}` : "hub-tab"} hub-th3p-subtab${s.k === sub ? " active" : ""}`}
+                  aria-selected={s.k === sub} tabIndex={s.k === sub ? 0 : -1} onClick={() => pick(s.k)}>
+            {fig ? <React.Fragment>
+              <span className="fin-acct-name">{s.t}</span>
+              <span className="fin-acct-fig"><b>{s.fig}</b>{s.stale ? <span className="fin-acct-stale">{s.stale}</span> : null}</span>
+            </React.Fragment> : s.t}</button>))}
       </div>
     );
   }
-  U.Tabs = Tabs;
+  U.SubTabs = SubTabs;
 })();

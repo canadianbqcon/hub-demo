@@ -83,7 +83,7 @@ def load(conn: sqlite3.Connection, item_ids) -> dict[int, np.ndarray]:
         part = ids[i:i + 500]
         marks = ",".join("?" * len(part))
         for item_id, blob in conn.execute(
-            f"SELECT item_id, vec FROM item_vectors WHERE model = ? AND item_id IN ({marks})",
+            f"SELECT item_id, vec FROM item_vectors WHERE model = ? AND item_id IN ({marks})",  # noqa: S608  # only ? placeholders are interpolated, values bound
             [MODEL, *part],
         ):
             out[item_id] = np.frombuffer(blob, dtype="<f4").astype(np.float32)

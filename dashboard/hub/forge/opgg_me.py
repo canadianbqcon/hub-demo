@@ -204,7 +204,7 @@ def _tags_run(entry: dict, ids: list) -> None:
             print(f"opgg tags: one player failed: {type(e).__name__}", file=sys.stderr)
             return ["?"]
     with ThreadPoolExecutor(max(len(ids), 1)) as pool:
-        out = dict(zip(ids, pool.map(one, ids)))
+        out = dict(zip(ids, pool.map(one, ids), strict=True))
     entry["tags"] = out
     entry["state"] = "failed" if all(v == ["?"] for v in out.values()) else "done"
     entry["at"] = time.time()
@@ -450,7 +450,7 @@ def ladder(r: dict | None) -> int | None:
     one LP line), so a promotion reads as +20 rather than 86 -> 6. Same formula as
     the page's LP graph."""
     t = _TIERS.index(r["tier"]) if r and r.get("tier") in _TIERS else -1
-    if t < 0:
+    if t < 0 or r is None:
         return None
     lp = r.get("lp") or 0
     return 2800 + lp if t >= 7 else t * 400 + (4 - (r.get("division") or 4)) * 100 + lp
@@ -465,15 +465,17 @@ def _stamp_rank(fresh: dict, old: dict, games: dict) -> None:
     nothing: there is no earlier reading to subtract.
     ponytail: accuracy rides on refresh cadence (the forge-rank scheduler job, 15 min).
     """
-    solo = lambda d: next((r for r in d.get("ranks") or [] if r.get("queue") == "SOLORANKED"), None)
+    def solo(d):
+        return next((r for r in d.get("ranks") or [] if r.get("queue") == "SOLORANKED"), None)
     now, before = solo(fresh), solo(old)
-    if not old.get("matches") or ladder(now) is None or ladder(before) is None:
+    lnow, lbefore = ladder(now), ladder(before)
+    if not old.get("matches") or now is None or lnow is None or lbefore is None:
         return
     new = [g for g in fresh.get("matches") or []
            if g.get("queue") == "SOLORANKED" and g.get("id") and g["id"] not in games]
     for g in new:
         g["rank"] = {"tier": now["tier"], "division": now.get("division"), "lp": now.get("lp"),
-                     "delta": ladder(now) - ladder(before), "games": len(new)}
+                     "delta": lnow - lbefore, "games": len(new)}
 
 
 RANK_LOG = "forge-lcu-rank.jsonl"   # beside the cache; one League client reading per line
@@ -528,7 +530,8 @@ def _client_stamp(games: list[dict], reads: list[dict]) -> None:
     reading before the game started and the first after it whose win + loss count
     moved bracket the game; a count step of one means that change is this game's
     alone. A remake moves no count and keeps whatever stamp it had."""
-    count = lambda r: (r.get("wins") or 0) + (r.get("losses") or 0)
+    def count(r):
+        return (r.get("wins") or 0) + (r.get("losses") or 0)
     for g in games:
         start = _epoch(g.get("at"))
         if g.get("queue") != "SOLORANKED" or start is None:
@@ -537,10 +540,11 @@ def _client_stamp(games: list[dict], reads: list[dict]) -> None:
         if before is None:
             continue
         after = next((r for r in reads if r["at"] > start and count(r) > count(before)), None)
-        if after is None or ladder(after) is None or ladder(before) is None:
+        lafter, lbef = ladder(after), ladder(before)
+        if after is None or lafter is None or lbef is None:
             continue
         g["rank"] = {"tier": after["tier"], "division": after.get("division"), "lp": after["lp"],
-                     "delta": ladder(after) - ladder(before), "games": count(after) - count(before),
+                     "delta": lafter - lbef, "games": count(after) - count(before),
                      "source": "client"}
 
 
@@ -568,9 +572,11 @@ def _lobby(teams: list) -> dict:
     if not me:
         raise ValueError("his seat is not in this game")
     side = me.get("team_key")
-    seat = lambda p: {"champion": p.get("champion_name"), "role": _POSITION.get(p.get("position"))}
+    def seat(p):
+        return {"champion": p.get("champion_name"), "role": _POSITION.get(p.get("position"))}
     order = list(_POSITION.values())
-    by_role = lambda p: order.index(seat(p)["role"]) if seat(p)["role"] in order else 9
+    def by_role(p):
+        return order.index(seat(p)["role"]) if seat(p)["role"] in order else 9
     return {
         "me": seat(me),
         "win": (me.get("stats") or {}).get("result") == "WIN",
@@ -612,7 +618,7 @@ def _detail(game: dict) -> dict:
         return {
             "me": bool(p.get("is_target")),
             "name": f"{who.get('game_name')}#{who.get('tagline')}" if who.get("game_name") else None,
-            "champion": p.get("champion_name"), "role": _POSITION.get(p.get("position")),
+            "champion": p.get("champion_name"), "role": _POSITION.get(p.get("position") or ""),
             "kill": s.get("kill"), "death": s.get("death"), "assist": s.get("assist"),
             "kda": _kda(s.get("kill"), s.get("death"), s.get("assist")),
             "kp": round(100 * ((s.get("kill") or 0) + (s.get("assist") or 0)) / kills) if kills else None,
@@ -730,8 +736,9 @@ def demo():
                                             "neutral_minion_kill": 213}}]})
     assert m["win"] is True and m["kda"] == 3.4 and m["cs"] == 249 and m["csPerMin"] == 8.3
 
-    p = lambda c, pos, side, me=False: {"champion_name": c, "position": pos, "team_key": side,
-                                         "is_target": me, "stats": {"result": "WIN" if side == "RED" else "LOSE"}}
+    def p(c, pos, side, me=False):
+        return ({"champion_name": c, "position": pos, "team_key": side,
+                  "is_target": me, "stats": {"result": "WIN" if side == "RED" else "LOSE"}})
     lb = _lobby([{"key": "BLUE", "banned_champions_names": ["Leona", None],
                   "participants": [p("Thresh", "SUPPORT", "BLUE"), p("Ahri", "MID", "BLUE")]},
                  {"key": "RED", "banned_champions_names": ["Yasuo"],

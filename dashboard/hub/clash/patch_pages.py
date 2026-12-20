@@ -11,7 +11,7 @@ from flask import jsonify, request
 
 from vault_path import vault_root
 
-from . import db, gamedata, patch, updates
+from . import cdn, db, gamedata, patch, updates
 from .api import _err, _shell, bp
 from .war_pages import _age
 
@@ -63,7 +63,8 @@ def api_patch():
             r = c.execute("SELECT ok_at, last_error FROM patch_fetch WHERE source=?", (src,)).fetchone()
             fetch[src] = {"ok_at": r and r["ok_at"], "last_error": r and r["last_error"],
                           "age_secs": _age(r["ok_at"]) if r and r["ok_at"] else None}
-        n = lambda s: c.execute("SELECT count(*) FROM blog_post WHERE classify_state=?", (s,)).fetchone()[0]
+        def n(s):
+            return c.execute("SELECT count(*) FROM blog_post WHERE classify_state=?", (s,)).fetchone()[0]
         bf = c.execute("SELECT backfill_page FROM patch_fetch WHERE source='blog'").fetchone()
         return jsonify({"posts": [patch.post_view(c, r["slug"]) for r in posts], "blog": [dict(r) for r in blog],
                         "leaks": [dict(r) for r in leaks], "fetch": fetch, "unsorted": n("pending"),
@@ -108,8 +109,37 @@ def api_gamedata():
                       "category": r["category"], "old": json.loads(r["old_json"]) if r["old_json"] else None,
                       "new": json.loads(r["new_json"]) if r["new_json"] else None, "from_version": r["from_version"],
                       "source": r["source"], "confirmed": bool(r["confirmed"]),
-                      "icon": gamedata.icon(r["data_id"], r["level"]) if r["data_id"] else None})
-        order = sorted((v for v in groups if v), key=lambda v: tuple(int(x) for x in v.split(".")), reverse=True)
+                      "icon": (r["data_id"] and gamedata.icon(r["data_id"], r["level"])) or patch.named_icon(r["name"], r["level"])})
+        # newest first by when its rows were written (rows come in id order): a game-file build `0.19.1+cdn.<fp>`
+        # does not parse as numbers, which 500ed this route from 2026-11-16 to 2026-12-10
+        gens = [r["version"] for r in c.execute("SELECT version FROM gamedata_generation ORDER BY id")]
+        reps = [dict(r) for r in c.execute("SELECT fp, name, prev, kept FROM build_report")]
+        chg: dict = {}
+        for r in c.execute("SELECT * FROM build_change ORDER BY fp, pos"):
+            chg.setdefault(r["fp"], []).append({
+                "section": r["section"], "unit": r["unit"], "levels": r["levels"], "field": r["field"],
+                "old": r["old"], "new": r["new"], "icon": patch.named_icon(r["unit"])})
+
+        def report(v):  # the stored datamine report for a `<pkg>+cdn.<fp8>` version, None when absent or ambiguous
+            if not v or "+cdn." not in v:
+                return None
+            pkg, fp8 = v.split("+cdn.", 1)
+            hit = [r for r in reps if r["fp"].startswith(fp8)]
+            if len(hit) != 1:
+                return None
+            r = hit[0]
+            before = gens[gens.index(v) - 1] if v in gens[1:] else None  # the build this one came from
+            src = before.split("+cdn.", 1)[1] if before and "+cdn." in before else cdn.BASE.get(pkg)
+            return {"name": r["name"], "kept": r["kept"],
+                    "partial": not (r["prev"] and src and src.startswith(r["prev"][:8])),
+                    "rows": chg.get(r["fp"], [])}
+
+        for v in gens:  # a generation whose report lists no game-data change still shows its report
+            if v not in groups and report(v):
+                groups[v] = []
+        pos = {v: i for i, v in enumerate(gens)}  # stable: builds with no generation row (newest) keep write order
+        order = sorted((v for v in groups if v), key=lambda v: pos.get(v, len(gens)))[::-1]
         return jsonify({"version": gamedata.version().split()[0], "last_check_ok_at": chk and chk["ok_at"],
                         "last_error": max(errs, key=lambda e: e["at"]) if errs else None,
-                        "changes": [{"version": v, "rows": groups[v]} for v in ([None] if None in groups else []) + order]})
+                        "changes": [{"version": v, "rows": groups[v], **({"report": report(v)} if v else {})}
+                                    for v in ([None] if None in groups else []) + order]})

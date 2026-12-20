@@ -1,0 +1,28 @@
+{
+ "id": "guardian-shrine",
+ "dataId": 1000105,
+ "name": "Guardian Shrine",
+ "base": "home",
+ "category": "army",
+ "provisional": "cdn",
+ "levels": [
+  {
+   "level": 1,
+   "buildCost": 0,
+   "buildCostResource": "Gold",
+   "buildTime": {
+    "days": 0,
+    "hours": 0,
+    "minutes": 0,
+    "seconds": 0
+   },
+   "townHallRequired": 19
+  }
+ ],
+ "availablePerTownHall": [
+  {
+   "townHallLevel": 19,
+   "count": 1
+  }
+ ]
+}

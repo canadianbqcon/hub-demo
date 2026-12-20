@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en" data-surface="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/png" href="/static/assets/favicon.png">
+  <script src="/static/js/hub-boot.js?v=1"></script>
+  <title>HUB · console</title>
+  <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
+  <link rel="stylesheet" href="/static/css/base.css?v=6">
+  <link rel="stylesheet" href="/static/css/components.css?v=5">
+  <link rel="stylesheet" href="/static/css/origins/tabbed-3-pane.css?v=3">
+  <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
+  <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
+  <link rel="stylesheet" href="/console/static/console.css?v=9">
+  <script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=44"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
+</head>
+<body class="console" data-cn-view="list">
+<div class="hub-shell hub-t3p shell cn-page">
+
+  <header class="topbar">
+    <!-- the bar itself (back, brand, toggle, theme, sign-out, modules) is drawn by
+         topbar.jsx; only this page's extras live here, placed by data-slot -->
+    <span data-slot="crumb" class="crumb">console</span>
+    <span data-slot="crumb" class="crumb-section hub-t3p-crumb-section" id="crumbSection"></span>
+  </header>
+
+  <div class="body hub-t3p-body">
+    <!-- console.jsx draws the tab rail into #cnCol and owns #pane -->
+    <section class="col hub-t3p-col funnel hub-t3p-rail" id="cnCol"></section>
+    <section class="col hub-t3p-col hub-t3p-pane" id="pane"></section>
+  </div>
+
+  <footer class="status hub-t3p-status">
+    <span class="status-l hub-t3p-status-l" id="statusMsg">ready</span>
+    <span class="status-r hub-t3p-status-r" id="statusMeta"></span>
+  </footer>
+
+</div>
+<script defer src="/jsx/console/frontend/static/console.jsx?v=11"></script>
+<script>
+/* load fallback: if the React body never mounted, say so instead of leaving a blank page */
+window.addEventListener("load", function () {
+  setTimeout(function () {
+    if (document.querySelector('[data-react-mounted="console"]')) return;
+    var host = document.getElementById("pane");
+    if (host) host.innerHTML = '<div class="hub-error">page failed to load</div>';
+  }, 3000);
+});
+</script>
+</body>
+</html>

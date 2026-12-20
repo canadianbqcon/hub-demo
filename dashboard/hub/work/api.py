@@ -1,6 +1,7 @@
 from __future__ import annotations
 from datetime import date, timedelta
 from flask import Blueprint, jsonify, render_template
+import json
 import logging
 
 # Single source of truth for the launcher list — see hub_modules.py. (Used to be
@@ -54,6 +55,18 @@ def _hours(start: str, end: str) -> float:
     return round(((b - a) % 1440 or 1440) / 60, 2)
 
 
+def _board() -> dict:
+    """The window.JC blob /jc/ draws its Open, Close and Stock tabs from. The board's
+    lists live there, not in work.db's checklist_template rows (retired, still in the db)."""
+    from jc.api import _FRONTEND
+    page = (_FRONTEND / "barback.html").read_text()
+    return json.JSONDecoder().raw_decode(page, page.index("window.JC=") + len("window.JC="))[0]
+
+
+def _tasks(sections: list) -> int:
+    return sum(len(s["items"]) for s in sections)
+
+
 def summary(today: str | None = None) -> dict:
     """J&Co at a glance for the Work page: the next two weeks of shifts, the last
     stub, the year's gross, the last paid shifts, and what each board section holds.
@@ -91,26 +104,23 @@ def summary(today: str | None = None) -> dict:
             )
         ]
     with wdb._conn() as w:
-        items = dict(w.execute(
-            "SELECT t.key, COUNT(i.id) FROM checklist_template t"
-            " LEFT JOIN checklist_template_item i ON i.template_id = t.id GROUP BY t.key"
-        ).fetchall())
         rec = dict(w.execute("SELECT kind, COUNT(*) FROM recipes GROUP BY kind").fetchall())
         n_items = w.execute("SELECT COUNT(*) FROM storage_item").fetchone()[0]
         n_areas = w.execute("SELECT COUNT(*) FROM storage_area").fetchone()[0]
+    board = _board()
     tools = [
         # [label, detail, /jc/ tab id]
-        ["Open", f"{items.get('opening_barback', 0)} tasks before doors", "open"],
-        ["Close", f"{items.get('closing_barback', 0)} tasks at last call", "close"],
+        ["Open", f"{_tasks(board['open'])} tasks before doors", "open"],
+        ["Close", f"{_tasks(board['close'])} tasks at last call", "close"],
         ["Batch prep", f"{rec.get('batch', 0)} batches, {rec.get('prep', 0)} preps", "prep"],
         ["Cocktails", f"{rec.get('cocktail', 0)} specs", "cocktails"],
         ["Map", f"{n_items} items in {n_areas} areas", "map"],
-        ["Stock", f"Low boy fill, {items.get('lowboy_fill', 0)} items", "stock"],
+        ["Stock", f"{len(board['stock'])} items to count", "stock"],
     ]
     return {
         "today": today,
         "up": up,
-        "last_pay": dict(zip(("start", "end", "net", "gross", "hours"), last)) if last else None,
+        "last_pay": dict(zip(("start", "end", "net", "gross", "hours"), last, strict=False)) if last else None,
         "ytd": {"gross": round(ytd[0], 2), "net": round(ytd[1], 2), "stubs": ytd[2]},
         "paid": paid,
         "tools": tools,

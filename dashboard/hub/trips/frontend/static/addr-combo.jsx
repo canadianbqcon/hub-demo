@@ -31,8 +31,13 @@ function style() {
 }
 
 /* props: id, value, onChange(string), maxLength. The page owns the value; picking an
-   option hands the address to onChange exactly as typing would. */
-function AddrCombo({ id, value, onChange, maxLength }) {
+   option hands the address to onChange exactly as typing would.
+   Optional, for another lookup (the calendar's Google place search): source(q) -> Promise of items
+   (any shape; its answer replaces the list, empty closes it), render(item) draws a row, resolve(item)
+   -> the string a pick writes (may be a Promise; item.text shows meanwhile), wait and min set the
+   pause and the shortest query, listClass styles the list, name / className / placeholder pass to
+   the input. */
+function AddrCombo({ id, value, onChange, maxLength, source, render, resolve, wait = WAIT, min = 3, listClass = "", name, className, placeholder }) {
   const [listId] = useState(() => { style(); uid += 1; return `acombo${uid}`; });
   const inputRef = useRef(null), listRef = useRef(null);
   const timer = useRef(0);
@@ -92,6 +97,10 @@ function AddrCombo({ id, value, onChange, maxLength }) {
   const search = (q) => {
     seq += 1;
     const mine = seq;
+    if (source) {
+      source(q).then((res) => { if (mine === seq) show(res || []); }).catch(() => { if (mine === seq) close(); });
+      return;
+    }
     fetch(`/trips/api/prefs/address-search?q=${encodeURIComponent(q)}`)
       .then((r) => r.json())
       .then((out) => {
@@ -107,7 +116,12 @@ function AddrCombo({ id, value, onChange, maxLength }) {
   const pick = (i) => {
     if (i < 0 || i >= itemsRef.current.length) return;
     clearTimeout(timer.current);
-    onChange(itemsRef.current[i]);
+    seq += 1;   // an answer still in flight must not reopen the list under the pick
+    const it = itemsRef.current[i];
+    if (resolve) {
+      onChange(it.text || "");
+      Promise.resolve(resolve(it)).then((v) => { if (v) onChange(v); }, () => {});
+    } else onChange(it);
     close();
     if (inputRef.current) inputRef.current.focus();
   };
@@ -118,8 +132,8 @@ function AddrCombo({ id, value, onChange, maxLength }) {
     const q = v.trim();
     clearTimeout(timer.current);
     if (itemsRef.current.indexOf(q) !== -1) return;   // a pick, not typing
-    if (q.length < 3) { close(); return; }
-    timer.current = setTimeout(() => { search(q); }, WAIT);
+    if (q.length < min) { seq += 1; close(); return; }
+    timer.current = setTimeout(() => { search(q); }, wait);
   };
 
   const keys = (ev) => {
@@ -134,24 +148,25 @@ function AddrCombo({ id, value, onChange, maxLength }) {
     // Enter with nothing highlighted falls through to the page
     else if (ev.key === "Enter" && at >= 0) { pick(at); ev.preventDefault(); }
     // Escape closes the list and stops there, so a page-level Escape does not also fire
-    else if (ev.key === "Escape") { close(); ev.preventDefault(); ev.nativeEvent.stopImmediatePropagation(); }
+    // (React's own bubbling too: the calendar editor closes on an Escape that reaches its backdrop)
+    else if (ev.key === "Escape") { close(); ev.preventDefault(); ev.stopPropagation(); ev.nativeEvent.stopImmediatePropagation(); }
     else if (ev.key === "Tab") { close(); }
   };
 
   const active = open && at >= 0 ? `${listId}o${at}` : undefined;
   return (
     <>
-      <input id={id} type="text" maxLength={maxLength} value={value} onChange={typed} onKeyDown={keys}
+      <input id={id} name={name} className={className} placeholder={placeholder} type="text" maxLength={maxLength} value={value} onChange={typed} onKeyDown={keys}
         onBlur={() => { setTimeout(close, 120); }}
         autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={open ? "true" : "false"}
         aria-controls={listId} aria-activedescendant={active} data-acombo="1" ref={inputRef} />
       {ReactDOM.createPortal(
-        <ul className="acombo-list" id={listId} role="listbox" hidden={!open} ref={listRef}>
+        <ul className={`acombo-list ${listClass}`.trim()} id={listId} role="listbox" hidden={!open} ref={listRef}>
           {open && items.map((a, i) => (
             // mousedown, not click: blur fires first on a click and would close the list under the pointer
             <li key={i} className={`acombo-opt${at === i ? " is-at" : ""}`} role="option" id={`${listId}o${i}`}
               aria-selected={at === i ? "true" : "false"} data-i={i}
-              onMouseDown={(ev) => { ev.preventDefault(); pick(i); }} onMouseMove={() => { setAt(i); }}>{a}</li>
+              onMouseDown={(ev) => { ev.preventDefault(); pick(i); }} onMouseMove={() => { setAt(i); }}>{render ? render(a) : a}</li>
           ))}
         </ul>, document.body)}
     </>

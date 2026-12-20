@@ -1,0 +1,169 @@
+/* console page: mods on the tabbed 3-pane origin, qualified by .cn-page. Spacing only from the scale (--s-*);
+   colours and type from the Hub tokens, both themes. The look is the picked "Chat thread, steps folded into runs"
+   (Workbench console-conversation, option A); the checklist strip follows the measured rules in the spec instead. */
+
+body.console { font-family: var(--font-body); }
+
+.cn-page .hub-t3p-tab { flex-direction: column; align-items: flex-start; gap: var(--s-1); }
+/* rail: the status pill, then the herdr label under it, in every row (side by side, they wrapped in some rows and not others) */
+.cn-page .cn-rail-sub { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); font-size: var(--fs-caption); color: var(--fg-dim); min-width: 0; overflow-wrap: anywhere; }
+.cn-page .cn-rail-sub .hub-pill { flex: none; }
+.cn-page .cn-rail-note { margin: var(--s-2) var(--s-1); font-size: var(--fs-footnote); color: var(--fg-dim); }
+.cn-page .cn-new { width: 100%; margin-bottom: var(--s-2); }
+
+/* head */
+.cn-page .cn-head { flex-direction: row; justify-content: space-between; align-items: baseline; gap: var(--s-2); }
+.cn-page .cn-title { display: flex; flex-direction: column; gap: var(--s-0-5); min-width: 0; flex: 1; }
+.cn-page .cn-title h1 { font-family: var(--font-display); font-size: var(--fs-title); margin: 0; overflow-wrap: anywhere; }
+.cn-page .cn-title .hub-text-muted { font-size: var(--fs-footnote); overflow-wrap: anywhere; }
+.cn-page .cn-head-r { display: flex; align-items: center; gap: var(--s-2); flex: none; }
+.cn-page .cn-plan-btn, .cn-page .cn-back { display: none; }
+
+/* thread */
+/* the thread scrolls; the composer is a footer under it, never laid over it. The Hub's liquid theme pads
+   .hub-t3p-list for its floating status bar, so these two rules out-rank it. */
+body.console .cn-page .cn-list { display: flex; flex-direction: column; overflow: hidden; padding: 0; gap: 0; }
+.cn-page .cn-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: var(--s-3); }
+.cn-page .cn-thread { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+.cn-page .cn-thread > * { flex: none; }
+.cn-page .cn-md > :first-child { margin-top: 0; }
+.cn-page .cn-md p { margin: 0 0 var(--s-2); }
+.cn-page .cn-md p:last-child, .cn-page .cn-md > :last-child { margin-bottom: 0; }
+.cn-page .cn-md ul, .cn-page .cn-md ol { margin: 0 0 var(--s-2); padding-left: var(--s-5); }
+.cn-page .cn-md li ul, .cn-page .cn-md li ol { margin: var(--s-1) 0 0; }
+.cn-page .cn-md li + li { margin-top: var(--s-1); }
+.cn-page .cn-md li ul > li { list-style: circle; color: var(--fg-dim); }
+.cn-page .cn-md :is(h2, h3) { margin: var(--s-3) 0 var(--s-1); font-size: var(--fs-subhead); font-weight: 600; }
+.cn-page .cn-md hr { border: 0; border-top: 1px solid var(--line-soft); margin: var(--s-3) 0; }
+.cn-page .cn-md blockquote { margin: 0 0 var(--s-2); padding-left: var(--s-3); border-left: 2px solid var(--line); color: var(--fg-dim); }
+.cn-page .cn-md code { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--fs-footnote); padding: 0 var(--s-1); border-radius: var(--r-1); background: color-mix(in oklab, var(--fg) 8%, transparent); overflow-wrap: anywhere; }
+.cn-page .cn-md pre.cn-code { margin: 0 0 var(--s-2); padding: var(--s-2) var(--s-3); overflow-x: auto; border-radius: var(--r-2); background: color-mix(in oklab, var(--bg) 60%, transparent); font-size: var(--fs-footnote); line-height: 1.45; }
+.cn-page .cn-md pre.cn-code code { padding: 0; background: none; font-size: inherit; overflow-wrap: normal; }
+.cn-page .cn-table-wrap { overflow-x: auto; margin: 0 0 var(--s-2); }
+.cn-page .cn-table { width: auto; border-collapse: collapse; font-size: var(--fs-footnote); }
+.cn-page .cn-table th, .cn-page .cn-table td { padding: var(--s-1-5) var(--s-3) var(--s-1-5) 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line-soft); }
+.cn-page .cn-table th { font-weight: 600; color: var(--fg-dim); }
+.cn-page .cn-link { color: var(--accent); text-underline-offset: 2px; overflow-wrap: anywhere; }
+.cn-page .cn-at { font-size: var(--fs-caption); color: var(--fg-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cn-page .cn-claude { font-size: var(--fs-subhead); line-height: 1.5; max-width: 58ch; min-width: 0; overflow-wrap: anywhere; }
+.cn-page .cn-other { font-size: var(--fs-caption); color: var(--fg-dim); overflow-wrap: anywhere; }
+.cn-page .cn-older { text-align: center; }
+
+/* your message: a right-aligned bubble with its time under it */
+.cn-page .cn-bubble p { white-space: pre-line; }
+.cn-page .cn-you { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-1); }
+.cn-page .cn-bubble { max-width: 70%; min-width: 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-4) var(--r-4) var(--r-1) var(--r-4); background: color-mix(in oklab, var(--accent) 22%, var(--bg-elev)); font-size: var(--fs-subhead); overflow-wrap: anywhere; }
+.cn-page .cn-more { margin-top: var(--s-1-5); cursor: pointer; }
+.cn-page .cn-imgs { display: flex; gap: var(--s-1); margin-top: var(--s-1-5); }
+
+/* steps: a run folds to one line; each step opens to its output */
+.cn-page .cn-run > summary, .cn-page .cn-step > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: var(--s-2); font-size: var(--fs-footnote); color: var(--fg-dim); }
+.cn-page .cn-run > summary::-webkit-details-marker, .cn-page .cn-step > summary::-webkit-details-marker { display: none; }
+.cn-page .cn-run > summary::before, .cn-page .cn-step > summary::before { content: "▸"; font-size: var(--fs-caption); width: var(--s-2-5); flex: none; }
+.cn-page .cn-run[open] > summary::before, .cn-page .cn-step[open] > summary::before { content: "▾"; }
+.cn-page .cn-run { padding: var(--s-1-5) var(--s-3); border-radius: var(--r); background: color-mix(in oklab, var(--fg) 4%, transparent); max-width: 58ch; min-width: 0; }
+.cn-page .cn-run[open] { display: flex; flex-direction: column; gap: var(--s-1); }
+.cn-page .cn-run-n { color: var(--fg); font-weight: 600; }
+.cn-page .cn-step { padding-left: var(--s-3); min-width: 0; }
+.cn-page .cn-step-tool { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--fs-caption); color: var(--fg-dim); min-width: 4ch; }
+.cn-page .cn-step-d { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-page .cn-step-st { font-size: var(--fs-caption); }
+.cn-page .cn-step-st.is-ok { color: var(--good-ink); }
+.cn-page .cn-step-st.is-err { color: var(--alert); }
+.cn-page .cn-step-out { margin: var(--s-1) 0 var(--s-1) var(--s-4); padding: var(--s-2); max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: var(--fs-caption); border-radius: var(--r-2); background: color-mix(in oklab, var(--bg) 60%, transparent); }
+
+/* report: notes, then one row per question, the send control spans the footer */
+.cn-page .cn-report { container-type: inline-size; display: flex; flex-direction: column; gap: var(--s-3); margin-top: var(--s-3); padding: var(--s-3); border-radius: var(--r-3); background: color-mix(in oklab, var(--fg) 5%, transparent); }
+.cn-page .cn-report.is-live { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--warn) 50%, transparent); }
+.cn-page .cn-notes { font-size: var(--fs-footnote); }
+.cn-page .cn-notes-l, .cn-page .cn-q-t { display: block; font-weight: 600; font-size: var(--fs-subhead); margin-bottom: var(--s-1); }
+.cn-page .cn-qs { display: flex; flex-direction: column; gap: var(--s-3); }
+.cn-page .cn-q { display: flex; flex-direction: column; gap: var(--s-1); padding-top: var(--s-3); border-top: 1px solid var(--line-soft); }
+.cn-page .cn-q-rest { font-size: var(--fs-footnote); }
+.cn-page .cn-q-subs, .cn-page .cn-q-ans { margin: 0; padding-left: var(--s-4); font-size: var(--fs-footnote); color: var(--fg-dim); }
+.cn-page .cn-q-ctl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-2); align-items: center; margin-top: var(--s-1-5); }
+.cn-page .cn-q-ctl .hub-btn-row { min-width: 0; }
+.cn-page .cn-q-ctl .hub-btn { max-width: 100%; }
+/* a pick-one's answers are sentences: one full-width button each, stacked, the note box under them */
+.cn-page .cn-q-ctl.is-pick { grid-template-columns: minmax(0, 1fr); }
+.cn-page .cn-q-ctl.is-pick .hub-btn-row { flex-direction: column; align-items: stretch; }
+.cn-page .cn-q-ctl.is-pick .hub-btn { height: auto; min-height: var(--ctl-h, 36px); padding: var(--s-1-5) var(--s-4); border-radius: var(--s-5); white-space: normal; text-align: left; line-height: 1.3; }
+.cn-page .cn-pick.is-on { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.cn-page .cn-note { width: 100%; box-sizing: border-box; height: var(--ctl-h, 32px); min-width: 0; padding: 0 var(--s-3); border-radius: var(--r-pill, 999px); border: 1px solid var(--line); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-footnote); }
+.cn-page .cn-q-wb .cn-q-t { margin: 0; }
+.cn-page .cn-send-answers { width: 100%; }
+
+/* a narrow card (a phone, a half window): the buttons take a full row, the note box the one under it */
+@container (max-width: 520px) {
+  .cn-page .cn-q-ctl { grid-template-columns: minmax(0, 1fr); }
+  .cn-page .cn-q-ctl:not(.is-pick) .hub-btn-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+}
+
+/* permission card */
+.cn-page .cn-perm { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--warn) 60%, transparent); }
+.cn-page .cn-perm-d { margin: 0 0 var(--s-2); font-size: var(--fs-subhead); }
+.cn-page .cn-perm-cmd { margin: 0 0 var(--s-2); padding: var(--s-2) var(--s-3); white-space: pre-wrap; word-break: break-all; font-size: var(--fs-footnote); border-radius: var(--r-2); background: color-mix(in oklab, var(--bg) 60%, transparent); }
+.cn-page .cn-perm-why { margin: 0; font-size: var(--fs-caption); color: var(--fg-dim); }
+.cn-page .cn-perm-act { display: grid; grid-template-columns: 1fr 1fr; margin-top: var(--s-3); }
+
+/* composer: pinned to the foot of the column */
+.cn-page .cn-compose { flex: none; display: flex; flex-direction: column; gap: var(--s-2); margin: 0 var(--s-3) var(--s-3); padding: var(--s-3); border-radius: var(--r-card, 16px); background: var(--bg-elev); }
+.cn-page .cn-compose textarea { width: 100%; box-sizing: border-box; resize: none; border: 1px solid var(--line); border-radius: var(--r-3); padding: var(--s-2) var(--s-3); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-subhead); }
+.cn-page .cn-compose .hub-btn-row { justify-content: flex-end; }
+.cn-page .cn-files { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.cn-page .cn-file { display: inline-flex; align-items: center; gap: var(--s-1-5); }
+.cn-page .cn-file-x { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.cn-page :is(.cn-note, .cn-compose textarea)::placeholder { color: var(--fg-dim); opacity: 1; }
+.cn-page .cn-err { font-size: var(--fs-footnote); color: var(--alert); overflow-wrap: anywhere; }
+
+/* checklist strip: his spacing rules. Card padding 16 on all four sides, so the dot's left edge is the heading's
+   and no text comes nearer than 16 to the card's right edge; a step is a 12px dot column plus the text,
+   8 apart; the dot is centred on the first line; steps are 12 apart; reasons carry no bullets and start at the text. */
+body.console :is(.cn-plan, .cn-perm).hub-plate-card { padding: var(--s-4); }
+body.console :is(.cn-plan, .cn-perm).hub-plate-card > .hub-section-head { padding: 0 0 var(--s-3); gap: var(--s-3); }
+.cn-page .cn-plan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-3); }
+.cn-page .cn-plan-list > li { position: relative; display: grid; grid-template-columns: var(--s-3) minmax(0, 1fr); column-gap: var(--s-2); align-items: start; font-size: var(--fs-footnote); line-height: 1.4; margin: 0; padding: 0; }
+.cn-page .cn-plan-list > li > * { position: relative; }
+.cn-page .cn-plan-mark { display: flex; align-items: center; height: 1.4em; }
+.cn-page .cn-plan-dot { box-sizing: border-box; width: var(--s-3); height: var(--s-3); border-radius: 50%; border: 1.5px solid var(--line-strong); }
+.cn-page .cn-plan-body { min-width: 0; }
+.cn-page .cn-plan-t { display: block; overflow-wrap: anywhere; }
+.cn-page .cn-plan-why { margin: var(--s-1-5) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-1); font-size: var(--fs-caption); line-height: 1.4; color: var(--fg-dim); overflow-wrap: anywhere; }
+.cn-page .cn-plan-why code { font-size: var(--fs-caption); }
+.cn-page .cn-plan-none { margin: 0; font-size: var(--fs-footnote); color: var(--fg-dim); }
+.cn-page .cn-plan-list .is-done .cn-plan-t { color: var(--fg-dim); text-decoration: line-through; }
+.cn-page .cn-plan-list .is-done .cn-plan-dot { background: var(--good); border-color: var(--good); }
+.cn-page .cn-plan-list .is-cur .cn-plan-t { font-weight: 600; }
+.cn-page .cn-plan-list .is-cur .cn-plan-dot { border-color: var(--accent); }
+/* the current step's band reaches 8px past the padded width, inside the card's padding, and takes no layout space */
+.cn-page .cn-plan-list > li.is-cur::before { content: ""; position: absolute; inset: calc(-1 * var(--s-1-5)) calc(-1 * var(--s-2)); border-radius: var(--r-2); background: color-mix(in oklab, var(--accent) 14%, transparent); pointer-events: none; }
+
+/* the 901-1199 band stacks the list over the strip (origin); give the thread most of the height */
+@media (min-width: 901px) and (max-width: 1199px) {
+  .cn-page .hub-t3p-side { overflow-y: auto; }
+}
+
+/* phone: the rail is the first screen, an open tab fills the width with a back control,
+   the checklist folds open under the conversation header */
+@media (max-width: 900px) {
+  body.console .hub-t3p-rail { position: static; z-index: auto; width: auto; transform: none; visibility: visible; border-right: 0; overflow: visible; }
+  body.console[data-cn-view="tab"] .hub-t3p-rail { display: none; }
+  body.console[data-cn-view="list"] .hub-t3p-pane { display: none; }
+  .cn-page .cn-back { display: inline-flex; flex: none; }
+  .cn-page .cn-plan-btn { display: inline-flex; }
+  .cn-page .cn-head { align-items: center; }
+  .cn-page .cn-title .hub-text-muted { display: none; }
+  .cn-page .cn-title h1 { font-size: var(--fs-subhead); font-family: var(--font); font-weight: 600; }
+  .cn-page .cn-head-r .hub-pill { display: none; }
+  .cn-page .hub-t3p-side { display: none; }
+  .cn-page .cn-split.is-plan-open .hub-t3p-side { display: flex; }
+  .cn-page .cn-split.is-plan-open .hub-detail-rail { overflow: visible; }
+  .cn-page .cn-claude, .cn-page .cn-run { max-width: none; }
+  .cn-page .cn-bubble { max-width: 85%; }
+  body.console .cn-page .cn-list { overflow: visible; flex: 1 0 auto; }
+  /* a short thread still puts the composer at the foot of the screen */
+  .cn-page .cn-split:not(.is-plan-open) { grid-template-rows: 1fr; align-content: stretch; }
+  .cn-page .cn-scroll { overflow: visible; flex: 1 0 auto; }
+  /* the document scrolls here, so the composer sticks above the Hub's phone dock */
+  .cn-page .cn-compose { position: sticky; bottom: calc(var(--dock-h, 0px) + var(--s-2)); margin-bottom: var(--s-2); box-shadow: 0 -6px 18px color-mix(in oklab, var(--bg) 70%, transparent); }
+}

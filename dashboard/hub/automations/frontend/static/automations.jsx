@@ -82,11 +82,30 @@ window.AutomationsUI = window.AutomationsUI || {};
   const stack = (key, title, rows) => ({key, title, rows});
   const nonEmpty = (stacks) => stacks.filter((s) => s.rows.length);
 
+  // updater log -> rows by day: "app a -> b: result" becomes app · a → b · result; one result shared by several
+  // apps in a day becomes one row with the count and the app names (12 "installer exit 1603" lines -> 1 row)
+  const UPD_RE = /^\d{4}-\d\d-\d\d \d\d:\d\d (\S+) (\S+) -> (\S+): (.+)$/;
+  const updRows = (lines) => {
+    const out = [], same = new Map();
+    for (const l of lines) {
+      const day = (l.t || "").slice(0, 10), m = l.text.match(UPD_RE);
+      const base = {kind: "upd", state: "ok", t: hhmm(l.t), bad: l.bad, day, line: l, lines: [l]};
+      if (!m) { out.push({...base, sel: `u:${l.n}`, from: l.text.replace(/^\d{4}-\d\d-\d\d \d\d:\d\d /, ""), subj: "", sub: ""}); continue; }
+      const [, app, a, b, result] = m, k = `${day}|${result}`;
+      if (same.has(k)) { const g = same.get(k); g.apps.push(app); g.lines.push(l); continue; }
+      const g = {...base, sel: `u:${l.n}`, app, a, b, result, apps: [app]};
+      same.set(k, g); out.push(g);
+    }
+    return out.map((g) => !g.apps ? g : g.apps.length > 1
+      ? {...g, from: `${g.apps.length} apps`, subj: g.result, sub: g.apps.join(" · ")}
+      : {...g, from: g.app, subj: g.result, sub: `${g.a} → ${g.b}`});
+  };
+
   const runBits = (r) => {
     const bits = [];
     for (const k of ["considered", "moved", "proposed", "added", "updated", "errors", "failed"]) if (r[k]) bits.push(`${k} ${r[k]}`);
     if (r.cost_usd) bits.push(`$${Number(r.cost_usd).toFixed(4)}`);
-    if (r.outcome && !["ok", "saved"].includes(r.outcome)) bits.unshift(r.outcome + (r.reason ? `: ${r.reason}` : ""));
+    if (r.outcome && !["ok", "saved", "idle"].includes(r.outcome)) bits.unshift(r.outcome + (r.reason ? `: ${r.reason}` : ""));
     return bits.join(" · ") || r.detail || "";
   };
 
@@ -102,14 +121,14 @@ window.AutomationsUI = window.AutomationsUI || {};
   const isFin = (r) => r.lane.startsWith("finance");
   const ruleSrc = (r) => ({note: r.scope === "once" ? "your note, judged this email only" : "your note", streak: `${(r.answers || []).length} answers in a row`,
     sender: "file-without-asking list", payee: `${r.count} of ${r.total} answers`})[r.source] || r.source;
-  const ruleLast = (r) => r.source === "note" ? r.at : r.answers && r.answers.length ? r.answers[r.answers.length - 1].at : "";
+  const ruleLast = (r) => r.source === "note" ? r.at : r.answers?.length ? r.answers[r.answers.length - 1].at : "";
   const RULE_STACKS = [["proposed", "to confirm"], ["confirmed", "confirmed"], ["off", "off"], ["rejected", "rejected"]];
   // the row already names who, so line 2 is only what happens (marks 044523 #1: the full sentence repeated the sender)
   const ruleEffect = (r) => {
     if (isFin(r) && r.category) return `→ ${r.category}`;
     const w = r.who || "";
     let d = (r.does || "").split(` from ${w}`).join("").split(` ${w} `).join(" ");
-    if (w && d.toLowerCase().startsWith(w.toLowerCase() + " ")) d = d.slice(w.length + 1);
+    if (w && d.toLowerCase().startsWith(`${w.toLowerCase()} `)) d = d.slice(w.length + 1);
     return cap(d);
   };
   const ruleRow = (r) => {
@@ -125,8 +144,9 @@ window.AutomationsUI = window.AutomationsUI || {};
 
     const gmail = nonEmpty(feed ? [
       // waiting mail is settled on its thread in /mail; this tab keeps a count and the way there
-      stack("waiting", "waiting on you", feed.waiting.length ? [{sel: "g:waiting", kind: "link", t: "", from: `${feed.waiting.length} waiting on you`,
-        subj: "settle them in Mail", sub: "", bad: false, day: "", href: "/mail/?label=waiting"}] : []),
+      // one link row, no eyebrow: a "waiting · 1" group around "13 waiting" read as two counts
+      stack("waiting", "", feed.waiting.length ? [{sel: "g:waiting", kind: "link", t: "", from: `${feed.waiting.length} waiting on you`,
+        subj: "→ mail", sub: "", bad: false, day: "", href: "/mail/?label=waiting"}] : []),
       stack("noted", "handed to Claude", feed.noted.map((i) => mailRow("noted", i))),
       stack("failed", "failed", sorted.filter((e) => e.bad).map((e) => mailRow("sorted", e.item, e))),
       // stale: he moved it in Mail or Gmail while it waited on him, so the lane did nothing
@@ -157,14 +177,16 @@ window.AutomationsUI = window.AutomationsUI || {};
       decisions = byDay(rows.map((r) => ext(r.row, {day: new Date(r.ms).toLocaleDateString("en-CA")})));
     }
 
+    // status shows only when it is not ok; failed rows carry their day (the failed group spans two days)
     const runRows = ev.filter((e) => e.kind === "run" || e.kind === "digest").map((e) => e.kind === "run"
-      ? {sel: `r:${e.run.job}:${e.t}`, kind: "run", t: hhmm(e.t), from: e.run.job, subj: e.run.status, sub: runBits(e.run), bad: e.bad, day: e.day, run: e.run, e}
+      ? {sel: `r:${e.run.job}:${e.t}`, kind: "run", t: e.bad ? `${shortDay(e.t)} ${hhmm(e.t)}` : hhmm(e.t), from: e.run.job,
+        subj: e.run.status === "ok" ? "" : e.run.status, sub: runBits(e.run), bad: e.bad, day: e.day, run: e.run, e}
       : {sel: `n:${e.date}`, kind: "digest", t: hhmm(e.t), from: "news digest", subj: "", sub: `saved ${e.bullets} bullets`, bad: false, day: e.day, e});
     const runs = nonEmpty([stack("failed", "failed", runRows.filter((r) => r.bad)), ...byDay(runRows.filter((r) => !r.bad))]);
 
     let updates = [];
     if (upd && upd.state === "ok") {
-      updates = nonEmpty([stack("log", "updater log", upd.lines.map((l) => ({sel: `u:${l.t}:${l.text}`, kind: "upd", state: "ok", t: hhmm(l.t), from: l.text, subj: "", sub: "", bad: l.bad, day: "", line: l})))]);
+      updates = nonEmpty(byDay(updRows(upd.lines)));
     } else if (upd) {  // missing or error: one row so the detail can say why
       updates = [stack("log", "updater log", [{sel: "u:state", kind: "upd", state: upd.state, t: "", from: "updater log",
         subj: "", sub: upd.state === "missing" ? "the updater runs on the PC" : "could not read the updater log", bad: upd.state === "error", day: ""}])];
@@ -210,7 +232,7 @@ window.AutomationsUI = window.AutomationsUI || {};
         sub: `chain ${j.chain}${j.summary ? ` · ${j.summary}` : ""}`, bad: BAD_JOB.includes(j.status), day: "", job: j, burn: b}));
       const head = {sel: `b:${b.run}`, kind: "burnrun", t: hhmm(b.started_at), from: "run summary", subj: b.status,
         sub: `${b.merged} merged · ${b.failed} failed · ${burnWindow(b)}`, bad: b.failed > 0, day: "", burn: b};
-      return stack(`burn:${b.run}`, `${shortDay(b.started_at)} ${hhmm(b.started_at)} · ${burnWindow(b)}`, [head].concat(jobs));
+      return stack(`burn:${b.run}`, `${shortDay(b.started_at)} ${hhmm(b.started_at)}`, [head].concat(jobs));  // the window lives once, on the summary row
     });
   }
 
@@ -233,7 +255,7 @@ window.AutomationsUI = window.AutomationsUI || {};
   function Row({r, selected, onPick}) {
     const meat = <span className="hub-row-meat">
       <span className="hub-row-title">{r.from}</span>
-      {r.subj ? <span className="hub-row-sub am-row-subj">{r.subj}</span> : null}
+      {r.subj ? <span className="hub-row-sub am-row-subj">{r.bad ? <span className="hub-pill is-alert">{r.subj}</span> : r.subj}</span> : null}
       {r.sub ? <span className="hub-row-sub am-row-sub">{r.sub}</span> : null}
     </span>;
     const right = <span className="hub-row-right am-row-t">{r.t}</span>;
@@ -301,14 +323,14 @@ window.AutomationsUI = window.AutomationsUI || {};
     </Dock>;
   }
 
-  // a row he answered in words: Claude carries the note out on the next /gmail run
+  // a row he answered in words: Claude carries the note out on the next /email run
   function GmailNoted({i}) {
     return <React.Fragment>
       <Head from={i.sender} chip="note sent" title={i.subject} when={gmDate(i.received_at)} acts={<OpenLink i={i} />} />
       <Sheet label="summary">
         <p className="am-sum">{i.details || i.summary}</p>
         <p className="am-why"><b>your note</b>{i.note}</p>
-        <p className="am-note">the next /gmail run does this</p>
+        <p className="am-note">the next /email run does this</p>
       </Sheet>
     </React.Fragment>;
   }
@@ -401,7 +423,9 @@ window.AutomationsUI = window.AutomationsUI || {};
       <p className="am-sum"><span className="hub-pill">{LANES[d.lane] || d.lane}</span> <span className={`hub-pill${bad ? " is-alert" : st === "applied" ? " is-good" : ""}`}>{st}</span> {d.made_by === "auto" ? "auto" : "you"} · {d.action}</p>
       {diff ? <p className="am-sum">{diff}</p> : null}
       {d.reason ? <p className="am-why">{d.reason}</p> : null}
-      {d.rule ? <p className="am-why">rule: <a href="#" className="rx-link" onClick={(ev) => { ev.preventDefault(); cx.go("rules", `l:${d.rule.id}`); }}>{d.rule.text}</a></p>
+      {d.rule ? <p className="am-why">rule:{" "}
+        {/* biome-ignore lint/a11y/useValidAnchor: inline text link that switches tabs in-page; a button would need its own link styling */}
+        <a href="#" className="rx-link" onClick={(ev) => { ev.preventDefault(); cx.go("rules", `l:${d.rule.id}`); }}>{d.rule.text}</a></p>
         : d.made_by === "auto" ? <p className="am-why">model's own call, no rule</p> : null}
       </Sheet>
     </React.Fragment>;
@@ -469,8 +493,9 @@ window.AutomationsUI = window.AutomationsUI || {};
       </React.Fragment>;
     }
     return <React.Fragment>
-      <Head from="updater log" title={row.line.t || "update line"} when={`line ${row.line.n}`} />
-      <Sheet label="log line"><p className={`am-sum${row.bad ? " is-bad" : ""}`}>{row.line.text}</p></Sheet>
+      <Head from="updater log" title={row.line.t || "update line"} when={row.lines.length > 1 ? `${row.lines.length} lines` : `line ${row.line.n}`} />
+      <Sheet label={row.lines.length > 1 ? "log lines" : "log line"}>{row.lines.map((l) =>
+        <p key={l.n} className={`am-sum${l.bad ? " is-bad" : ""}`}>{l.text}</p>)}</Sheet>
     </React.Fragment>;
   }
 
@@ -499,7 +524,7 @@ window.AutomationsUI = window.AutomationsUI || {};
     // the folder list can load after this card mounts: fall back to its first folder at render,
     // or the box shows a folder while save stays off (2026-11-08, found answering mark 072053 #1)
     const fold = fold0 || labels[0] || "";
-    useEffect(() => { if (cx.outcome && cx.outcome.key.startsWith(key) && cx.outcome.kind === "ok") { setEditing(false); setBack(false); setWhy(""); } }, [cx.outcome]);
+    useEffect(() => { if (cx.outcome?.key.startsWith(key) && cx.outcome.kind === "ok") { setEditing(false); setBack(false); setWhy(""); } }, [cx.outcome]);
     const sb = r.sent_back;
     // Claude rewrites a sent-back rule in the background: look again until it lands
     useEffect(() => { if (sb && sb.status === "revising") { const t = setTimeout(() => cx.reload(["rules"]), 4000); return () => clearTimeout(t); } }, [cx.res.rules.data]);
@@ -532,6 +557,7 @@ window.AutomationsUI = window.AutomationsUI || {};
       <RuleEvidence r={r} />
       {n ? <div className="am-why"><b>acted {n} time{n > 1 ? "s" : ""} in the last 7 days</b>
         <ul className="rx-ev">{r.recent.slice(0, 4).map((d) => <li key={d.id}><span className="rx-ev-t">{shortDay(d.made_at)}</span>
+          {/* biome-ignore lint/a11y/useValidAnchor: inline text link that switches tabs in-page; a button would need its own link styling */}
           <a href="#" className="rx-link" onClick={(ev) => { ev.preventDefault(); cx.go("decisions", `d:${d.id}`); }}>{d.title}</a><span className="rx-ev-a">{d.action}</span></li>)}
           {n > 4 ? <li className="rx-more">and {n - 4} more on the decisions tab</li> : null}</ul></div> : null}
       </Sheet>
@@ -721,7 +747,7 @@ window.AutomationsUI = window.AutomationsUI || {};
                 onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.currentTarget.click(); } }}>{t}</span>)}</div> : null}
             {cur.stacks.map((s) => { const shut = s.fold && !rejOpen && !s.rows.some((r) => r.sel === sel); return <React.Fragment key={s.key}>
               {s.fold ? <button type="button" className="hub-list-eyebrow rx-fold" aria-expanded={!shut} onClick={() => setRejOpen(!rejOpen)}>{shut ? "▸" : "▾"} {s.title} · {s.rows.length}</button>
-                : <div className="hub-list-eyebrow">{s.title} · {s.rows.length}</div>}
+                : s.title ? <div className="hub-list-eyebrow">{s.title} · {s.rows.length}</div> : null}
               {shut ? null : s.rows.map((r) => <Row key={r.sel} r={r} selected={r.sel === sel} onPick={pickRow} />)}
             </React.Fragment>; })}
             {loadingNow ? <div className="hub-empty-state">loading…</div> : null}

@@ -304,7 +304,7 @@ def members_by_cluster(conn: sqlite3.Connection, cluster_ids, sources: dict) -> 
     for i in range(0, len(ids), 900):
         chunk = ids[i:i + 900]
         rows += conn.execute(
-            "SELECT id, source_id, title, url, published_at, pinned, cluster_id FROM items "
+            "SELECT id, source_id, title, url, published_at, pinned, cluster_id FROM items "  # noqa: S608  # only ? placeholders are interpolated, values bound
             f"WHERE cluster_id IN ({', '.join('?' * len(chunk))})", chunk  # noqa: S608  placeholders only
         ).fetchall()
     for r in sorted(rows, key=lambda r: r["id"]):  # member order stays item-id order, as before

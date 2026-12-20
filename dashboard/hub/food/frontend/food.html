@@ -4,24 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" type="image/png" href="/static/assets/favicon.png">
-<script>
-  /* no-flash theme init — sets data-theme/data-surface before first paint.
-     Same contract as every other hub page. */
-  (function () {
-    var r = document.documentElement;
-    try {
-      var t = localStorage.getItem("hub.theme");
-      if (t === "glass") t = "liquid";
-      r.setAttribute("data-theme", (["cobalt","liquid"].indexOf(t) >= 0) ? t : "liquid");
-      if (t === "liquid") r.setAttribute("data-glass", localStorage.getItem("hub.glass") === "solid" ? "solid" : "frost");
-      var s = localStorage.getItem("hub.surface");
-      if (s !== "light" && s !== "dark") {
-        s = (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
-      }
-      r.setAttribute("data-surface", s);
-    } catch (e) { r.setAttribute("data-theme", "liquid"); r.setAttribute("data-surface", "dark"); }
-  })();
-</script>
+<script src="/static/js/hub-boot.js?v=1"></script>
 <title>HUB · food</title>
 <!-- webfonts: one same-origin, render-blocking stylesheet carrying BOTH themes'
      faces. Replaces the Google Fonts <link> this head used to inject from JS:
@@ -74,14 +57,14 @@
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
 <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
-<link rel="stylesheet" href="/static/css/themes/liquid.css?v=10">
+<link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <link rel="stylesheet" href="/static/css/map.css?v=5">
 <!-- food-view.css dresses the area renderer (static/js/food-view.js); this page and the
      trips board's food tab both load it, so the two surfaces cannot drift apart. food.css
      is only this page's shell — the globe index, the columns, the crumb. -->
 <link rel="stylesheet" href="/static/css/food-view.css?v=5">
 <link rel="stylesheet" href="{{ url_for('food.static', filename='food.css') }}?v=21">
-<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=42"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
+<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 </head>
 <body class="food">
 
@@ -98,7 +81,7 @@
 </div>
 
 <script defer src="/jsx/static/js/basemap.jsx?v=1"></script>
-<script defer src="/jsx/static/js/food-view.jsx?v=1"></script>
+<script defer src="/jsx/static/js/food-view.jsx?v=2"></script>
 <script defer src="/jsx/food/frontend/static/food.jsx?v=1"></script>
 <script>
 /* load fallback: if the React body never mounted, say so instead of leaving a blank page */

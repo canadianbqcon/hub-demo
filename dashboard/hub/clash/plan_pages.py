@@ -8,7 +8,7 @@ import uuid
 
 from flask import abort, jsonify, redirect, request, send_from_directory, url_for
 
-from . import db, gamedata
+from . import db
 from .api import _err, _shell, _tag, bp
 
 MAX_IMG = 10 * 1024 * 1024
@@ -29,6 +29,7 @@ def layouts_page():
 # ---- layouts ----
 
 def _dir():
+    assert db._db_path is not None  # db.init() runs at startup
     d = db._db_path.parent / "clash" / "layouts"
     d.mkdir(parents=True, exist_ok=True)
     return d
@@ -134,6 +135,7 @@ def layouts_add():
     f, e = _fields(b)
     if e:
         return _err(e, 400)
+    assert f is not None  # no error means the fields parsed
     name = ""
     up = request.files.get("image")
     if up and up.filename:
@@ -153,6 +155,7 @@ def layouts_edit():
     f, e = _fields(b)
     if e:
         return _err(e, 400)
+    assert f is not None  # no error means the fields parsed
     with db.conn() as c:
         row = c.execute("SELECT * FROM layout WHERE id=?", (b.get("id"),)).fetchone()
         if not row:

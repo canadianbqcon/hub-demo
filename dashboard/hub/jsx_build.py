@@ -7,7 +7,9 @@ runs here instead, once per file edit, and the browser gets plain JS.
 
 The transform is done by the SAME vendored babel build the browser was using
 (static/vendor/babel.min.js is UMD, so node can require() it), which is what keeps
-this from being a rewrite: identical compiler, identical preset, identical output.
+this from being a rewrite: identical compiler, identical preset, identical code. The one
+deliberate difference: comments are stripped (`comments: false`, 2026-12-10, a quarter
+off the topbar bundle); the token stream is otherwise the same.
 
 No build step. Nothing to run before an edit shows up — the cache is keyed on the
 file's mtime, so saving a .jsx invalidates it and the next request recompiles. That
@@ -29,7 +31,10 @@ HUB = Path(__file__).resolve().parent
 BABEL = HUB / "static" / "vendor" / "babel.min.js"
 
 # These are the EXACT options @babel/standalone applied to a `type="text/babel"` script
-# tag (presets ["react", "env"], those three plugins), and copying them is load-bearing,
+# tag (presets ["react", "env"], those three plugins), plus `comments: false`, which only
+# drops comments (tests/jsx_globals_check.py reparses this stripped output and reads only
+# declaration names, so it is unaffected).
+# Copying the rest is load-bearing,
 # not cosmetic. It ran each file through a real <script> element, so every top-level name
 # shares one global scope — the only reason a `const {useState} = React;` at the top of
 # ten different files does not throw "already declared" is that preset-env with no targets
@@ -37,17 +42,18 @@ BABEL = HUB / "static" / "vendor" / "babel.min.js"
 # and the home page dies on the second file. preset-react stays on the classic runtime for
 # the same reason the CDN tag was pinned to babel 7.x: the automatic runtime emits
 # `import "react/jsx-runtime"`, an import statement in a classic script, which is a blank page.
-_NODE = """
-const babel = require(process.argv[1]);
-const src = require('fs').readFileSync(process.argv[2], 'utf8');
-process.stdout.write(babel.transform(src, {
+_OPTS = """{
   presets: [['react', {runtime: 'classic'}], 'env'],
   plugins: ['transform-class-properties', 'transform-object-rest-spread',
             'transform-flow-strip-types'],
-  filename: process.argv[2],
   compact: false,
-}).code);
-"""
+  comments: false,
+}"""
+_NODE = """
+const babel = require(process.argv[1]);
+const src = require('fs').readFileSync(process.argv[2], 'utf8');
+process.stdout.write(babel.transform(src, Object.assign({filename: process.argv[2]}, OPTS)).code);
+""".replace("OPTS", _OPTS)
 
 _cache: dict[Path, tuple[float, str]] = {}
 
@@ -60,7 +66,7 @@ _DISK = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "hub-
 
 
 def _disk_key(path: Path, st) -> Path:
-    raw = f"{path}|{st.st_mtime_ns}|{st.st_size}|{BABEL.stat().st_mtime_ns}"
+    raw = f"{path}|{st.st_mtime_ns}|{st.st_size}|{BABEL.stat().st_mtime_ns}|{_OPTS}"
     return _DISK / (hashlib.md5(raw.encode(), usedforsecurity=False).hexdigest() + ".js")
 
 

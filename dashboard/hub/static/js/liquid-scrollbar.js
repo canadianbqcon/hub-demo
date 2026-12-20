@@ -2,14 +2,15 @@
    Loaded on every page by theme-switch.js; liquid-scrollbar.css shows it only while the theme is liquid,
    and other themes keep their native bars.
    Each scroller's native bar is hidden and a rail is drawn over its right edge: a permanent frosted groove
-   with a clear glass droplet in it. A scroller marked data-sb-out gets its rail just past its right edge instead. The droplet runs on one per-frame spring, never per scroll event: a mouse
+   with a clear glass droplet in it, and the pane keeps 20px of right padding so the groove never covers content.
+   A scroller marked data-sb-out (a gap sits past its edge) gets its rail in that gap instead. The droplet runs on one per-frame spring, never per scroll event: a mouse
    wheel moves the page in fixed steps, and a thumb set straight from each step jumps. It glides to where the
    page is and stretches with the glide's own speed, so it swells and settles without spikes.
    A scroller inside a card (Workbench hub-scrollbar-in-card pick, 2026-10-20: "Rim that lights only while you
    scroll", with the wide grip) gets a second kind of bar: a thin lit stretch of the card's right rim, nearly dark
    at rest, lit while the card scrolls or the pointer is on it, over an 18px grip that swells into a pill on hover
    and glides the card to wherever the rim is pressed. */
-(function () {
+(() => {
   var K = 320, C = 2 * Math.sqrt(K);   // critically damped: settles without overshoot
   var layer = document.createElement("div"); layer.id = "sb-layer"; document.body.appendChild(layer);
   var bars = [], doc = document.scrollingElement, PAD = 26;   // PAD keeps a rim bar clear of the card's rounded corners
@@ -22,8 +23,8 @@
   // inside a card: the scroller or a near ancestor is a rounded box with its own fill or glass. The page never is.
   function card(sc) {
     if (sc === doc) return null;
-    for (var el = sc, i = 0; el && el !== document.body && i < 5; el = el.parentElement, i++) {
-      var s = getComputedStyle(el);
+    for (let el = sc, i = 0; el && el !== document.body && i < 5; el = el.parentElement, i++) {
+      const s = getComputedStyle(el);
       if (parseFloat(s.borderTopLeftRadius) >= 10 && (!/rgba\(0, 0, 0, 0\)|transparent/.test(s.backgroundColor) || s.backdropFilter !== "none")) return el;
     }
     return null;
@@ -31,24 +32,31 @@
   function make(sc) {
     sc.classList.add("sb-host");
     var cd = card(sc);
-    var rail = document.createElement("div"); rail.className = "sb-rail" + (cd ? " sb-sub" : "");
+    var rail = document.createElement("div"); rail.className = `sb-rail${cd ? " sb-sub" : ""}${sc === doc ? " sb-doc" : ""}`;
     rail.innerHTML = '<div class="sb-thumb"><i class="sb-spec"></i></div>';
     layer.appendChild(rail);
     var b = { sc: sc, cd: cd, rail: rail, thumb: rail.firstChild, y: null, vy: 0, s: 0, drag: false, out: sc.hasAttribute("data-sb-out"), quiet: 0 };
-    (sc === doc ? window : sc).addEventListener("scroll", function () { b.quiet = performance.now() + 900; run(); }, { passive: true });
+    // the rule: a bar never sits on content. A plain pane's groove runs 2-16px in from its right edge, so a pane
+    // with less than 20px of right padding gets 20px (.sb-pad), on every page (mark 095430 #1: "fix wherever else this is happening")
+    // A first child that already pads 16px right clears the groove on its own (Workbench compare's .hub-e3p-cards).
+    // ponytail: first child only; a pane whose later children carry the padding still gets sb-pad.
+    var kid = sc.firstElementChild;
+    if (!cd && sc !== doc && !b.out && (parseFloat(getComputedStyle(sc).paddingRight) || 0) < 20 &&
+        !(kid && (parseFloat(getComputedStyle(kid).paddingRight) || 0) >= 16)) sc.classList.add("sb-pad");
+    (sc === doc ? window : sc).addEventListener("scroll", () => { b.quiet = performance.now() + 900; run(); }, { passive: true });
     if (cd) {
-      cd.addEventListener("pointerenter", function () { rail.classList.add("sb-near"); });
-      cd.addEventListener("pointerleave", function () { rail.classList.remove("sb-near"); });
+      cd.addEventListener("pointerenter", () => { rail.classList.add("sb-near"); });
+      cd.addEventListener("pointerleave", () => { rail.classList.remove("sb-near"); });
       // a press on the rim itself (not the thumb) glides the card to that spot
-      rail.addEventListener("pointerdown", function (e) {
+      rail.addEventListener("pointerdown", (e) => {
         if (e.target !== rail) return;
         var g = geo(b), r = rail.getBoundingClientRect();
         sc.scrollTo({ top: (e.clientY - r.top - g.th / 2) / Math.max(1, g.H - g.th) * g.max, behavior: "smooth" });
       });
     }
-    rail.addEventListener("pointerenter", function () { rail.classList.add("sb-hover"); });
-    rail.addEventListener("pointerleave", function () { rail.classList.remove("sb-hover"); });
-    b.thumb.addEventListener("pointerdown", function (e) {
+    rail.addEventListener("pointerenter", () => { rail.classList.add("sb-hover"); });
+    rail.addEventListener("pointerleave", () => { rail.classList.remove("sb-hover"); });
+    b.thumb.addEventListener("pointerdown", (e) => {
       e.preventDefault(); b.thumb.setPointerCapture(e.pointerId); rail.classList.add("sb-drag"); b.drag = true;
       var y0 = e.clientY, s0 = sc.scrollTop;
       function mv(ev) { var g = geo(b); sc.scrollTop = s0 + (ev.clientY - y0) * g.max / Math.max(1, g.H - g.th); }
@@ -65,8 +73,8 @@
   // (its padding plus the card's margin), and a groove from the column's edge poked above the card (mark 2026-11-10-105631 #1)
   function inset(sc, side) {
     var kid = side === "top" ? sc.firstElementChild : sc.lastElementChild, s = getComputedStyle(sc);
-    var m = kid ? parseFloat(getComputedStyle(kid)["margin" + (side === "top" ? "Top" : "Bottom")]) || 0 : 0;
-    return Math.max(6, (parseFloat(s["padding" + (side === "top" ? "Top" : "Bottom")]) || 0) + Math.max(0, m));
+    var m = kid ? parseFloat(getComputedStyle(kid)[`margin${side === "top" ? "Top" : "Bottom"}`]) || 0 : 0;
+    return Math.max(6, (parseFloat(s[`padding${side === "top" ? "Top" : "Bottom"}`]) || 0) + Math.max(0, m));
   }
   function geo(b) {
     var sc = b.sc, r = rect(b), full = !b.cd && sc !== doc;
@@ -81,15 +89,15 @@
     rail.style.display = "";
     // a card's rail is centred on the card's right rim (its 18px grip straddles the edge)
     var left = b.cd ? b.cd.getBoundingClientRect().right - 9 : g.r.right + (b.out ? 2 : -14);
-    rail.style.top = (g.r.top + g.pad) + "px"; rail.style.height = g.H + "px"; rail.style.left = left + "px";
-    b.thumb.style.height = g.th + "px";
+    rail.style.top = `${g.r.top + g.pad}px`; rail.style.height = `${g.H}px`; rail.style.left = `${left}px`;
+    b.thumb.style.height = `${g.th}px`;
     return g;
   }
   var running = false, last = 0;
   function run() { if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
   function frame(now) {
     var dt = Math.min(1 / 30, (now - last) / 1000) || 1 / 60, live = false; last = now;
-    bars.forEach(function (b) {
+    bars.forEach((b) => {
       var g = layout(b); if (!g) return;
       var target = g.max > 0 ? b.sc.scrollTop / g.max * (g.H - g.th) : 0;
       if (b.y === null || b.drag) { b.y = target; b.vy = 0; }
@@ -101,12 +109,12 @@
       b.s += (Math.min(1, Math.abs(b.vy) / 800) - b.s) * (1 - Math.exp(-dt / 0.09));
       // it never grows the thumb past the track, and grows from the end it is nearest, so it stays inside
       b.s = Math.min(b.s, Math.max(0, (g.H / g.th - 1) / 0.4));
-      b.thumb.style.transformOrigin = "50% " + (span > 0 ? b.y / span * 100 : 50).toFixed(1) + "%";
+      b.thumb.style.transformOrigin = `50% ${(span > 0 ? b.y / span * 100 : 50).toFixed(1)}%`;
       var busy = now < b.quiet;
       b.rail.classList.toggle("sb-live", busy || b.drag);
       if (busy || Math.abs(target - b.y) > 0.3 || Math.abs(b.vy) > 2 || b.s > 0.004) live = true; else { b.y = target; b.vy = 0; b.s = 0; }
       // the translate property, not transform: transform sits inside the scale, so a stretched thumb's offset was scaled too and it overshot the track
-      b.thumb.style.translate = "0 " + b.y.toFixed(2) + "px";
+      b.thumb.style.translate = `0 ${b.y.toFixed(2)}px`;
       b.rail.style.setProperty("--sb-v", b.s.toFixed(3));
     });
     if (live) requestAnimationFrame(frame); else running = false;
@@ -114,7 +122,7 @@
   function scan() {
     queued = false;
     if (!doc.classList.contains("sb-host") && doc.scrollHeight > innerHeight + 4) make(doc);
-    document.querySelectorAll("body *").forEach(function (el) {
+    document.querySelectorAll("body *").forEach((el) => {
       if (!el.classList.contains("sb-host") && el.id !== "sb-layer" && !el.closest("#sb-layer") && scrollable(el)) make(el);
     });
   }
@@ -122,7 +130,7 @@
   // native bar showing until its next tick. Content that grows without a DOM change (images) still
   // shows up through the resize observer, and the slow poll is the backstop.
   var queued = false;
-  var sized = new ResizeObserver(function () { run(); });
+  var sized = new ResizeObserver(() => { run(); });
   function soon() { if (!queued) { queued = true; requestAnimationFrame(scan); } run(); }
   scan();
   new MutationObserver(soon).observe(document.body, { childList: true, subtree: true });

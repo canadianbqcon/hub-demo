@@ -10,7 +10,7 @@ The schedule is data-driven from scheduler-config.json (ships empty — the user
 decides which skills run, at which times, and which machine owns the schedule).
 
 Safety boundary (load-bearing):
-  /gmail and /finance perform their external writes via Bash-run Python (the Google
+  /email and /finance perform their external writes via Bash-run Python (the Google
   API client and the book module), NOT via Claude Code tools. So Claude Code's
   --disallowedTools cannot deny "the Gmail modify scope" or "the book write
   endpoint" — there is no such tool to deny, and denying Bash outright also
@@ -31,7 +31,6 @@ import json
 import logging
 import os
 import re
-import socket
 import subprocess
 import sys
 import threading
@@ -42,6 +41,7 @@ from pathlib import Path
 import demo_views
 import wheel
 import window_chain
+import limit_wake
 from finances import shift_calendar
 from vault_path import vault_root
 
@@ -57,7 +57,12 @@ RUN_LOG = VAULT / "log" / "scheduler-runs.jsonl"
 # Every lock a job can hold; a handover waits on all of them. Test-checked against the code.
 LOCK_PATHS = [LOCK_PATH] + [VAULT / ".pending" / f"{n}.lock" for n in (
     "transit-reload", "gmail-lane", "voice-memo", "news-digest", "file-sort",
-    "downloads-tidy", "demo-refresh", "clash-patch", "clash-meta", "clash-gamedata")]
+    "downloads-tidy", "demo-refresh", "clash-patch", "clash-meta", "clash-gamedata", "forge-rebake", "ups-track", "forge-purposes", "chess-refresh")]
+# Jobs that can run for hours get their own worker thread (and their own lock), never a seat in the
+# slot's sequential batch: forge-rebake's ~4 h week1 bake at the head of 06:00 held orders-scan,
+# owed-payments, file-sort and /job-sweep behind it, and a Hub restart mid-bake lost them all for
+# the day (2026-11-25..27).
+SOLO_JOBS = {"forge-rebake"}
 # The notify sources the machine without the wheel still reconciles (Tasks 9 and 12 add them).
 NON_HOLDER_SOURCES = ("wheel", "merges")
 # Skill jobs running as a child process, by skill: {"name", "pid", "since"}. The wheel API reads it to
@@ -73,12 +78,12 @@ CLAUDE_BIN = os.environ.get("CLAUDE_BIN", str(Path.home() / ".local" / "bin" / "
 # to completion unattended. Irreversible skills take external actions (a Gmail
 # modify, a book write) and are gated — see _enforce_boundary.
 #
-# Note the asymmetry: /gmail CAN be made credential-read-only (a gmail.readonly
+# Note the asymmetry: /email CAN be made credential-read-only (a gmail.readonly
 # token; services.gmail() returns it under VAULT_HEADLESS_READONLY=1, so writes
 # 403). /finance CANNOT — it writes book.db directly, so there is no read-only
 # credential to hand it. Until a read-only profile exists, /finance has no
 # satisfiable readonly_cred_profile and stays blocked.
-IRREVERSIBLE_SKILLS = {"/gmail", "/finance"}
+IRREVERSIBLE_SKILLS = {"/email", "/gmail", "/finance"}  # /gmail kept: old name of /email
 
 POLL_SECONDS = 30  # check twice a minute so an HH:MM slot is never missed
 
@@ -101,6 +106,21 @@ def load_config():
 def job_may_start():
     """The wheel is ours and no handover is draining. Checked before a lock and again after."""
     return wheel.holds() and wheel.local_state().get("state") != "releasing"
+
+
+def _refresh_seen():
+    """First tick after boot: fetch origin's wheel record and keep it if it outranks ours, so a machine
+    taken over while it was down runs no job before vault-autosync steps it down. Offline: leaves it."""
+    try:
+        from wheel import api
+        vault = wheel.default_vault()
+        api._fetch(vault)
+        o = api._origin_record(vault)
+        own = wheel.read_record(vault / "data" / "wheel.json")
+        if o and own and wheel.outranks(o[0], own):
+            wheel._atomic_write(vault / "data" / "wheel-seen.json", o[0])
+    except Exception:
+        logger.exception("wheel seen refresh failed")
 
 
 def _wheel_skip(base):
@@ -145,7 +165,7 @@ def _gmail_drafts_dir():
 
 
 def _backfill_gmail_draft_if_missing(started):
-    """Guarantee a successful draft-only /gmail run ALWAYS leaves a surfaceable
+    """Guarantee a successful draft-only /email run ALWAYS leaves a surfaceable
     artifact, so Sam is always notified the run happened.
 
     The SessionStart hook (vault-gmail-draft-surface.py) nudges Sam only when
@@ -178,9 +198,9 @@ def _backfill_gmail_draft_if_missing(started):
         "generated_by": "scheduler-backfill",
         "run_started": started.isoformat(),
         "note": (
-            "Headless /gmail run completed but emitted no structured draft (it did "
+            "Headless /email run completed but emitted no structured draft (it did "
             "not take the draft-only branch). The inbox was NOT pre-classified into "
-            "this file. Running /gmail will surface this, archive the empty stub, "
+            "this file. Running /email will surface this, archive the empty stub, "
             "and run a fresh interactive triage."
         ),
         "decisions": [],
@@ -302,6 +322,8 @@ def run_book_sync_job(job):
     new rows and approves the sure ones; it can take a minute or two and never
     fails the sync (its result or error lands in the record's `autocat`). Then
     finances.memo_lane fills blank memos from matching Gmail receipts (record's `memo`).
+    Last, automations.mail_calendar.mark_paid marks card-bill calendar events paid once the
+    card's payments since the statement cover them (record's `bills_paid`).
     """
     def work():
         from finances import autocat, memo_lane, simplefin
@@ -321,11 +343,23 @@ def run_book_sync_job(job):
         except Exception as e:
             logger.exception("memo lane failed")
             memo = {"status": "error", "reason": str(e)}
+        try:  # card payments just pulled mark their bill's calendar event paid
+            from automations import db as auto_db, mail_calendar
+            from finances import book
+            with book._conn() as bc:
+                ac_conn = auto_db.connect()
+                try:
+                    paid = mail_calendar.mark_paid(ac_conn, bc)
+                finally:
+                    ac_conn.close()
+        except Exception as e:
+            logger.exception("mark_paid failed")
+            paid = {"status": "error", "reason": str(e)}
         # error = the pull itself failed (nothing fetched); partial = a bank-side warning
         status = "error" if out.get("status") == "error" else "partial" if out["errors"] else "ok"
         rec = {"status": status, "added": out["added"],
                "updated": out["updated"], "superseded": out["superseded"],
-               "errors": len(out["errors"]), "autocat": ac, "memo": memo}
+               "errors": len(out["errors"]), "autocat": ac, "memo": memo, "bills_paid": paid}
         if out["errors"]:  # the Automations page shows outcome as the run's reason
             rec["outcome"] = "; ".join(out["errors"])
         return rec
@@ -334,24 +368,20 @@ def run_book_sync_job(job):
 
 
 def run_orders_scan_job(job):
-    """Fold order and shipping email into the `orders` table, unattended.
+    """The daily backup for order and shipping email the Gmail lane missed.
 
-    Same read-only shape as owed-payments: Gmail is only searched and read (no
-    label, no move, no send) and the only write is to data/purchases.db, which
-    this pipeline owns. No claude subprocess -- orders_mail's parsers are
-    deterministic regexes, and its merge only ever fills a BLANK field, so an
-    unattended run can never overwrite a tracking number Sam typed himself.
-
-    This is what makes tracking numbers arrive on their own. The scan already
-    existed behind the "scan email" button, which meant a parcel's tracking
-    number only appeared if he happened to press it after the shipping email
-    landed -- and a shipping email arrives while you are not looking at the tab.
+    The lane reads each order email with Haiku on every pass (automations/mail_orders.py);
+    this 06:00 run reads, the same way, whatever order mail of the last 45 days nothing has
+    read yet (a lane that was down, mail filed before the lane saw it). Gmail is only searched
+    and read; the writes are data/purchases.db and the mail_orders ledger. The merge only fills
+    a BLANK field, so an unattended run never overwrites a tracking number Sam typed. It
+    waits up to 10 minutes for a lane pass holding the lane lock.
     """
     def work():
         from purchases import db as purchases_db
         from purchases import orders_mail
 
-        report = orders_mail.scan(purchases_db, days=int(job.get("days", 45)))
+        report = orders_mail.scan(purchases_db, days=int(job.get("days", 45)), wait=600)
         if report.get("error"):
             return {"status": "failed", "outcome": report["error"]}
         created, updated = report.get("created", []), report.get("updated", [])
@@ -500,7 +530,30 @@ def run_forge_rebake_job(job):
             "catalog_stale": catalog != live,
         }
 
-    return _locked_run("forge-rebake", job, work)
+    return _locked_run("forge-rebake", job, work, lock_path=LOCK_PATH.parent / "forge-rebake.lock")
+
+
+def run_forge_purposes_job(job):
+    """Hourly: copy graded cards into the purpose book, post the next card, flag stale entries.
+
+    No claude subprocess: forge/purposes.py is deterministic. Own lock, so nothing
+    else's lock ever skips it.
+    """
+    def work():
+        if str(FORGE_DIR) not in sys.path:
+            sys.path.insert(0, str(FORGE_DIR))
+        import purposes
+        r = purposes.ingest()
+        card = r["next"] or purposes.next_card()    # ingest already posts the next card; next_card is a no-op then
+        flagged = purposes.stale()
+        # a refused card (edited after it went out) holds the whole queue, so the run says failed
+        return {"status": "failed" if r["refused"] else "ok", "ingested": len(r["graded"]),
+                "card": str(card) if card else None, "stale": len(flagged), "refused": r["refused"],
+                "outcome": f"ingested {len(r['graded'])}, card {card.name if card else 'none'}, stale {len(flagged)}"
+                           + (f", refused: {'; '.join(r['refused'])}" if r["refused"] else "")}
+
+    return _locked_run("forge-purposes", job, work,
+                       lock_path=VAULT / ".pending" / "forge-purposes.lock")
 
 
 def run_vault_map_refresh_job(job):
@@ -530,6 +583,21 @@ def run_transit_reload_job(job):
         return motis_reload.reload()
 
     return _locked_run("transit-reload", job, work, VAULT / ".pending" / "transit-reload.lock")
+
+
+def run_chess_refresh_job(job):
+    """Pull new chess.com games, analyse them with Stockfish and relabel (chess_review/refresh.py).
+    A subprocess, not an import: the engine pass forks a worker pool, which must never fork the Hub.
+    refresh.py's own lock skips the run while a hand-started engine pass holds data/chess.db."""
+    def work():
+        p = subprocess.run([sys.executable, "-m", "chess_review.refresh"], cwd=str(Path(__file__).resolve().parent),
+                           capture_output=True, text=True, timeout=6 * 3600)
+        last = (p.stdout.strip().splitlines() or [""])[-1]
+        if p.returncode:
+            raise RuntimeError(f"exit {p.returncode}: {(p.stderr.strip().splitlines() or [''])[-1]}")
+        return {"status": "skipped" if last.startswith("skipped") else "ok", "outcome": last}
+
+    return _locked_run("chess-refresh", job, work, VAULT / ".pending" / "chess-refresh.lock")
 
 
 RELOGIN_TASK = "Log in to Spotify again for the music pull"
@@ -605,7 +673,7 @@ def run_file_sort_job(job):
     Downloads, Desktop and the capture folders into Demo Files.
 
     Rules only (automations/file_sort.py); a file no rule places stays put, and one
-    planner item points at /file-sort to read and ask about them, never a second
+    planner item points at /files to read and ask about them, never a second
     while one is open.
     """
     def work():
@@ -622,7 +690,7 @@ def run_file_sort_job(job):
             import tasks
             if not any(t.get("name") == SORT_TASK.lower() for t in tasks.list_active()):
                 tasks.add(SORT_TASK, section="loose ends",
-                          description="Run /file-sort: Claude reads each one and asks where it goes")
+                          description="Run /files: Claude reads each one and asks where it goes")
         return res
 
     return _locked_run("file-sort", job, work, VAULT / ".pending" / "file-sort.lock")
@@ -710,6 +778,19 @@ def run_branch_check_job(job):
     return _locked_run("branch-check", job, work)
 
 
+def run_code_mode_track_job(job):
+    """Measure Code Mode sessions against normal ones (automations/code_mode_track.py).
+
+    Read-only on transcripts; writes log/code-mode-sessions-<machine>.jsonl and its
+    state file, and parks a planner item per new error kind plus a weekly review.
+    """
+    def work():
+        from automations import code_mode_track
+        return code_mode_track.run()
+
+    return _locked_run("code-mode-track", job, work)
+
+
 def _demo_refresh_job(cmd, job):
     """tools/demo_export/refresh.py prepare|publish; its own lock, since prepare runs minutes."""
     script = Path(__file__).resolve().parents[2] / "tools" / "demo_export" / "refresh.py"
@@ -780,12 +861,14 @@ def run_clash_meta_job(job):
 def run_clash_gamedata_job(job):
     """Daily: game-data tracker (clash/updates.py). The job lock below only stops two scheduler runs overlapping;
     check() still takes the gamedata lock it shares with the Refresh button and clash.cli. A rejected build is a
-    failed run: the same version is picked and rejected every day until it is fixed, and the data stays old."""
+    failed run (so is a build whose report did not store): the same version is picked and rejected every day until it is fixed, and the data stays old."""
     def work():
-        from clash import db as clash_db, patch, peek, updates
+        from clash import cdn, db as clash_db, patch, peek, updates
         if clash_db._db_path is None:
             clash_db.init(VAULT / "data" / "clash.db")
         res = updates.check(updates.fetch_json, patch.http_get_bytes, clash_db.now())
+        # the game's own files when a build ships before npm catches up (2026-12-08: Blacksmith 11 missed for days)
+        build = cdn.watch(clash_db.now(), patch.http_get_bytes, cdn.http_get)
         try:  # the wiki's next-Town-Hall levels; a wiki failure never fails the package check
             pk = peek.refresh()
         except Exception as e:
@@ -794,9 +877,20 @@ def run_clash_gamedata_job(job):
             cut = updates.cut_running(clash_db.now())
         except Exception as e:
             cut = {"error": str(e)}
-        return {"status": "failed" if res["status"] in ("error", "rejected") else "ok", "gamedata": res, "peek": pk, "time_cuts": cut}
+        bad = res["status"] in ("error", "rejected") or build["status"] in ("error", "rejected") or bool(build.get("report_error"))
+        return {"status": "failed" if bad else "ok", "gamedata": res, "build": build, "peek": pk, "time_cuts": cut}
 
     return _locked_run("clash-gamedata", job, work, VAULT / ".pending" / "clash-gamedata.lock")
+
+
+def run_ups_track_job(job):
+    """Five a day: read ups.com tracking for open UPS orders and close the delivered ones (purchases/ups_track.py).
+    Own lock so book-sync never skips it; a failed read rings the bell itself, since _locked_run only logs."""
+    def work():
+        from purchases import ups_track
+        return ups_track.run()
+
+    return _locked_run("ups-track", job, work, VAULT / ".pending" / "ups-track.lock")
 
 
 # Job name in scheduler-config.json -> the Python function that runs it. These are
@@ -806,6 +900,7 @@ def run_clash_gamedata_job(job):
 PYTHON_JOBS = {
     "shift-sync": run_shift_sync_job,
     "forge-rebake": run_forge_rebake_job,
+    "forge-purposes": run_forge_purposes_job,
     "clash-api": run_clash_api_job,
     "clash-patch": run_clash_patch_job,
     "clash-gamedata": run_clash_gamedata_job,
@@ -813,15 +908,18 @@ PYTHON_JOBS = {
     "owed-payments": run_owed_payments_job,
     "book-sync": run_book_sync_job,
     "orders-scan": run_orders_scan_job,
+    "ups-track": run_ups_track_job,
     "vault-map-refresh": run_vault_map_refresh_job,
     "transit-reload": run_transit_reload_job,
     "music-pull": run_music_pull_job,
+    "chess-refresh": run_chess_refresh_job,
     "gmail-lane": run_gmail_lane_job,
     "voice-memo": run_voice_memo_job,
     "news-digest": run_news_digest_job,
     "file-sort": run_file_sort_job,
     "downloads-tidy": run_downloads_tidy_job,
     "branch-check": run_branch_check_job,
+    "code-mode-track": run_code_mode_track_job,
     "demo-views": lambda job: _locked_run("demo-views", job, lambda: {"status": "ok", **demo_views.check()}),
     "demo-refresh": lambda job: _demo_refresh_job("prepare", job),
     "demo-publish": lambda job: _demo_refresh_job("publish", job),
@@ -987,10 +1085,10 @@ def run_skill(job):
             "outcome": outcome,
         }
         _write_run_record(rec)
-        # Notification guarantee: a successful draft-only /gmail run must always
+        # Notification guarantee: a successful draft-only /email run must always
         # leave a surfaceable draft, even if the model never wrote one. Never let
         # a backfill failure mask the run record.
-        if skill == "/gmail" and status == "ok":
+        if skill in ("/email", "/gmail") and status == "ok":
             try:
                 _backfill_gmail_draft_if_missing(started)
             except Exception:
@@ -1025,6 +1123,21 @@ def _run_window_chain(job):
             "status": "failed",
             "outcome": f"{type(exc).__name__}: {exc}",
         }
+    if rec:
+        _write_run_record(rec)
+    return rec
+
+
+def _run_limit_wake(job):
+    """Trigger-based job: once per five-hour boundary, wake the Claude tabs the
+    usage limit stopped (limit_wake.py). LLM-free here; the woken tabs spend
+    their own usage. Ticks that wake nothing return None and are not logged."""
+    try:
+        rec = limit_wake.tick()
+    except Exception as exc:
+        logger.exception("limit-wake tick failed")
+        rec = {"job": "limit-wake", "scheduled_time": "", "date": _now().isoformat(),
+               "status": "failed", "outcome": f"{type(exc).__name__}: {exc}"}
     if rec:
         _write_run_record(rec)
     return rec
@@ -1151,7 +1264,7 @@ def _run_notify_push(job, only=None):
 # LLM-free" is no longer what distinguishes this category. A registry rather
 # than a name test in _tick so the config/runner pairing stays checkable from
 # one place.
-TRIGGER_JOBS = {"window-chain": _run_window_chain, "news-poll": _run_news_poll,
+TRIGGER_JOBS = {"window-chain": _run_window_chain, "limit-wake": _run_limit_wake, "news-poll": _run_news_poll,
                 "sitesearch-alerts": _run_sitesearch_alerts, "mail-sync": _run_mail_sync,
                 "forge-rank": _run_forge_rank, "tft-refresh": _run_tft_refresh,
                 "notify-push": _run_notify_push}
@@ -1199,6 +1312,24 @@ def _dispatch_job(job: dict, hhmm: str, day: str) -> tuple[str, dict] | None:
     return (job["skill"], job)
 
 
+def _missed_slots(cfg: dict, hhmm: str, day: str) -> list[tuple[str, dict]]:
+    """Today's fixed HH:MM slots already past with no run record: what a Hub
+    restart cost. Only each job's latest past slot is considered, so a 06:00 +
+    18:00 job restarted at 19:00 runs once, and one whose 15:00 ran never
+    replays a missed 07:00. Hourly and every-N slots are left alone: their next
+    slot comes within the hour anyway.
+    ponytail: a run killed mid-way leaves no record and runs again here."""
+    latest = {}
+    for job in cfg.get("jobs", []):
+        slot, name = job.get("time", ""), job.get("job") or job.get("skill")
+        if (name in TRIGGER_JOBS or not job.get("enabled") or not re.fullmatch(r"\d\d:\d\d", slot)
+                or slot >= hhmm or (job.get("days") and _now().strftime("%a").lower() not in job["days"])):
+            continue
+        if name not in latest or latest[name]["time"] < slot:
+            latest[name] = job
+    return [d for d in (_dispatch_job(j, j["time"], day) for j in latest.values()) if d]
+
+
 class SkillScheduler:
     """Background daemon thread that fires due jobs from scheduler-config.json."""
 
@@ -1209,6 +1340,8 @@ class SkillScheduler:
         # job once its run record lands, so the second 30s tick inside the same
         # minute would otherwise dispatch it again.
         self._fired = set()
+        self._caught_up = None  # the day the missed-slot catch-up last ran
+        self._seen_fresh = False  # origin's wheel record fetched once since boot
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -1229,7 +1362,17 @@ class SkillScheduler:
             self._stop.wait(POLL_SECONDS)
 
     def _tick(self):
+        if not self._seen_fresh:
+            self._seen_fresh = True
+            _refresh_seen()
         cfg = load_config()
+        now = _now()
+        day = now.date().isoformat()
+        # First tick of the day in this process (Hub start, or midnight) runs the
+        # slots a restart skipped. Spent even without the wheel: slots the other
+        # machine ran are not in this machine's run log yet, so a wheel handover
+        # must not replay them.
+        catch_up, self._caught_up = self._caught_up != day, day
         if not wheel.holds():
             # No wheel: only notify-push fires, and it reconciles just the sources that stay true here.
             for job in cfg.get("jobs", []):
@@ -1239,12 +1382,10 @@ class SkillScheduler:
             return
         if not job_may_start():
             return  # releasing: nothing new starts
-        now = _now()
         hhmm = now.strftime("%H:%M")
-        day = now.date().isoformat()
         due = []
-        for job in cfg.get("jobs", []):
-            d = _dispatch_job(job, hhmm, day)
+        missed = _missed_slots(cfg, hhmm, day) if catch_up else []
+        for d in missed + [_dispatch_job(job, hhmm, day) for job in cfg.get("jobs", [])]:
             if d and (d[0], d[1].get("time", ""), day) not in self._fired:
                 self._fired.add((d[0], d[1].get("time", ""), day))
                 due.append(d)
@@ -1256,6 +1397,10 @@ class SkillScheduler:
         # losers never get another attempt that day. 06:00 hit this: /job-sweep
         # won the lock and all six python jobs skipped. Python jobs go first
         # (seconds each), then skill jobs (minutes each).
+        for name, job in [d for d in due if d[0] in SOLO_JOBS]:
+            threading.Thread(target=PYTHON_JOBS[name], args=(job,), name=f"skill-run:{name}",
+                             daemon=True).start()
+        due = [d for d in due if d[0] not in SOLO_JOBS]
         if due:
             due.sort(key=lambda d: d[0] not in PYTHON_JOBS)
 

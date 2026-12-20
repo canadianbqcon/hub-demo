@@ -9,7 +9,6 @@ the home card all read a cluster the same way.
 from __future__ import annotations
 
 import sys
-import json
 import sqlite3
 import threading
 import time
@@ -86,7 +85,7 @@ def _all_clusters(conn, sections=None, since: str | None = None) -> list[dict]:
     if since:
         where.append("last_seen >= ?")  # isoformat on both sides, so string order is time order
         args.append(since)
-    sql = "SELECT * FROM clusters" + (" WHERE " + " AND ".join(where) if where else "")
+    sql = "SELECT * FROM clusters" + (" WHERE " + " AND ".join(where) if where else "")  # noqa: S608  # literal clauses with ? placeholders
     return [dict(r) for r in conn.execute(sql, tuple(args)).fetchall()]  # noqa: S608  placeholders only, values bound
 
 

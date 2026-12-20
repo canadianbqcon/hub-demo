@@ -20,8 +20,12 @@ from flask import Blueprint, jsonify, render_template, request, send_from_direct
 
 # package imports: a bare "import store" would collide with workbench's store module
 from marks import render, store  # noqa: E402
+from numbered_choices import other_lines  # noqa: E402  (dashboard/ is on sys.path via marks.store)
+from workbench import store as wb_store  # noqa: E402  package import: bare "store" is marks'
+from workbench.api import holds  # noqa: E402  the waiting answers: a mark answer is one of them
 
 bp = Blueprint("marks", __name__, template_folder="frontend", url_prefix="/marks")
+wb_store.answer_db_errors(bp)   # the ledger lives in workbench.db: one answer for its trouble (run 31, 215)
 
 MAX_UPLOAD = 25 * 1024 * 1024  # ponytail: two viewport PNGs at 4K fit with room to spare
 
@@ -113,6 +117,8 @@ def save_mark():
         return jsonify({"error": f"mark store unreadable: {e}"}), 500
     except ValueError:
         return jsonify({"error": "bad session name"}), 400
+    except store.DbBusy:
+        return jsonify({"error": "workbench db busy, try again"}), 503
     return jsonify({"session": session, "n": n})
 
 
@@ -156,8 +162,11 @@ def walk():
         # NN-play.js: a script that plays the fix's motion in the live page (the walk card's Motion play view)
         if (store.marks_root() / session / f"{m['n']:02d}-play.js").exists():
             pics["play"] = f"/marks/api/png/{session}/{m['n']:02d}-play.js"
-        out.append({k: m.get(k) for k in ("n", "url", "title", "comment", "kind", "status", "fix_note", "reply", "options", "answered", "quote")}
-                   | pics | {"notes": _notes(m, rounds.get(str(m["n"]), []))})
+        out.append({k: m.get(k) for k in ("n", "url", "title", "comment", "kind", "status", "fix_note", "reply", "options", "answered", "quote", "by")}
+                   | pics | {"notes": _notes(m, rounds.get(str(m["n"]), []))}
+                   # a held mark's answer buttons and its question lines, parsed once (numbered_choices)
+                   | {"choices": store.held_choices(m), "ask": other_lines(m.get("fix_note"), True),
+                      "waits": store.waiting_on_him(m)})
     # the session header feeds the walk page's head card (when, which machine, which code)
     return jsonify({"session": session, "marks": out} | {k: data.get(k) for k in ("started", "machine", "code_commit")})
 
@@ -166,13 +175,7 @@ def walk():
 def walk_sessions():
     """Every session with marks, for Workbench's Marks group: `waiting` are fixes for his
     Close / Send back, `open` are marks still on Claude (sent-back ones included)."""
-    out = []
-    for s in store.list_sessions():
-        # waiting on him: fixed marks, plus held ones carrying Claude's question (fix_note, no reply yet)
-        n = sum(m.get("status") == "fixed" or bool(m.get("status") == "fixing" and m.get("fix_note") and not m.get("reply") and not m.get("options"))
-                for m in s["marks"])
-        out.append({"session": s["session"], "waiting": n, "open": len(s["marks"]) - n})
-    return jsonify([o for o in out if o["waiting"] or o["open"]])
+    return jsonify(store.session_counts())
 
 
 @bp.get("/api/png/<session>/<name>")
@@ -186,35 +189,81 @@ def png(session, name):
     return send_from_directory(folder, name, max_age=0)
 
 
+WALK = "/marks/api/walk/decide"
+
+
 @bp.post("/api/walk/decide")
 def walk_decide():
     """close: delete the mark (same as `cli.py close`). send_back: back to
     fixing with his words as `reply`, which `cli.py wait` hands the session.
     options: back to fixing flagged for a Workbench option set (store.decide).
-    All write the ledger row first (store.decide)."""
+    All write the ledger row first (store.decide). The direct path of a waiting answer (holds.py)."""
     if not _same_site():
         return jsonify({"error": "cross-site answer refused"}), 403
-    d = request.get_json(silent=True) or {}
-    session, n, verdict, reply = d.get("session"), d.get("n"), d.get("verdict"), (d.get("reply") or "").strip()
-    if verdict not in ("close", "send_back", "options") or not isinstance(n, int):
-        return jsonify({"error": "verdict must be close, send_back or options, n an integer"}), 400
-    if verdict == "send_back" and not reply:
-        return jsonify({"error": "say what is still off"}), 400
     try:
-        if verdict == "close":
-            stuck = store.decide(session, n, "close")
-            if stuck:
-                return jsonify({"error": f"could not delete {stuck[0]}; close it again"}), 409
-        else:
+        return jsonify(holds.direct(WALK, request.get_json(silent=True) or {}))
+    except holds.Refused as e:
+        return jsonify({"error": e.error}), e.status
+
+
+def _closed(session, n) -> bool:
+    """The ledger holds this mark's Close: a gone mark was closed, not lost (run 23, 171)."""
+    try:
+        return wb_store.mark_closed(session, n)
+    except (FileNotFoundError, sqlite3.Error):
+        return False
+
+
+def check_mark(d: dict) -> dict:
+    """Every refusal walk_decide makes, nothing written. A Close on a mark the ledger shows closed is
+    accepted: apply finds it gone and counts it done."""
+    if not isinstance(d, dict):
+        d = {}
+    session, n, verdict, reply = d.get("session"), d.get("n"), d.get("verdict"), d.get("reply") or ""
+    if verdict not in ("close", "send_back", "options") or not isinstance(n, int) or isinstance(n, bool) \
+            or not isinstance(reply, str):
+        raise holds.Refused(400, "verdict must be close, send_back or options, n an integer")
+    reply = reply.strip()
+    if verdict == "send_back" and not reply:
+        raise holds.Refused(400, "say what is still off")
+    ans = {"kind": "mark", "targets": [f"mark:{session}:{n}"], "session": session, "n": n,
+           "verdict": verdict, "reply": reply}
+    try:
+        store.check_decide(session, n, verdict)
+    except ValueError:
+        raise holds.Refused(400, "bad session name") from None
+    except store.NotWaiting as e:
+        raise holds.Refused(409, f"{e}, nothing recorded") from e
+    except (store.NoMark, FileNotFoundError):
+        if not (verdict == "close" and _closed(session, n)):
+            raise holds.Refused(404, f"mark {n} is already closed") from None
+    return ans
+
+
+def apply_mark(ans: dict, _conn=None) -> dict:
+    """The write: files under the marks session lock, the ledger row on its own connection (own_txn).
+    store.decide re-runs every check, so an answer given elsewhere inside the 5 s is refused here."""
+    session, n, verdict, reply = ans["session"], ans["n"], ans["verdict"], ans["reply"]
+    try:
+        stuck = store.decide(session, n, "close") if verdict == "close" else \
             store.decide(session, n, verdict, reply=reply)
     except ValueError:
-        return jsonify({"error": "bad session name"}), 400
-    except store.NotWaiting:
-        return jsonify({"error": "already answered"}), 409
+        raise holds.Refused(400, "bad session name") from None
+    except store.NotWaiting as e:
+        raise holds.Refused(409, f"{e}, nothing recorded") from e
     except store.LedgerError as e:
-        return jsonify({"error": f"could not record the answer, nothing changed: {e}"}), 503
-    except (KeyError, FileNotFoundError):
-        return jsonify({"error": f"mark {n} is already closed"}), 404
+        if holds._busy(e.__cause__) and e.__cause__ is not None:
+            raise e.__cause__   # a busy ledger at promotion: the row stays waiting for the next tick  # noqa: B904  # re-raises the original ledger error itself
+        raise holds.Refused(503, f"could not record the answer, nothing changed: {e}") from e
+    except (store.NoMark, FileNotFoundError):
+        if verdict == "close" and _closed(session, n):
+            return {"ok": True}   # closed elsewhere, or by this answer before a restart
+        raise holds.Refused(404, f"mark {n} is already closed") from None
     except OSError as e:
-        return jsonify({"error": f"recorded, but could not update the mark: {e}; answer again"}), 409
-    return jsonify({"ok": True})
+        raise holds.Refused(409, f"recorded, but could not update the mark: {e}; answer again") from e
+    if stuck:
+        raise holds.Refused(409, f"could not delete {stuck[0]}; close it again")
+    return {"ok": True}
+
+
+holds.register(WALK, check_mark, {"mark": (apply_mark, True)})

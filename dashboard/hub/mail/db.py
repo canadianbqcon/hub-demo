@@ -9,6 +9,7 @@ from __future__ import annotations
 import sqlite3
 import threading
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 from news.db import _ensure_schema
@@ -30,6 +31,17 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     apply_pragmas(conn)  # warehouse PRAGMA baseline (WAL, synchronous, busy_timeout, foreign_keys, temp_store)
     return conn
+
+
+def mark_left(conn, mid, before, after, removed=False) -> bool:
+    """Stamp left_inbox_at when a message has left the Inbox: `before` had INBOX (or Gmail's history
+    reported its removal) and `after` is not in the Inbox, Spam, Sent or Draft. Label lists. Keeps the
+    first stamp; True only when newly stamped. No commit."""
+    if {"INBOX", "SPAM", "SENT", "DRAFT"} & set(after) or not (removed or "INBOX" in before):
+        return False
+    return conn.execute(
+        "UPDATE message SET left_inbox_at = ? WHERE account_id = 1 AND id = ? AND left_inbox_at IS NULL",
+        (datetime.now(timezone.utc).isoformat(timespec="seconds"), mid)).rowcount > 0
 
 
 _readers: dict[str, sqlite3.Connection] = {}

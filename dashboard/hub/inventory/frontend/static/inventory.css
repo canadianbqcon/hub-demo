@@ -4,48 +4,62 @@ body.inventory :is(button, input, textarea, select) { font: inherit; color: inhe
 body.inventory .inv-head { display: flex; gap: var(--s-2); align-items: center; width: 100%; margin-bottom: var(--s-3); }
 body.inventory .inv-q { flex: 1; min-width: 0; }
 body.inventory .inv-n { margin-left: auto; font-size: var(--fs-caption); color: var(--fg-faint); font-variant-numeric: tabular-nums; }
-body.inventory .inv-sz { font-style: normal; font-weight: 400; color: var(--fg-faint); margin-left: 6px; }
-body.inventory .inv-note { margin: 6px 0 2px; color: var(--fg-dim); font-size: var(--fs-footnote); }
+body.inventory .inv-kind { display: inline-grid; grid-template-columns: 3ch 8ch; column-gap: var(--s-2); justify-items: end; font-variant-numeric: tabular-nums; }
+body.inventory .inv-sz { font-style: normal; font-weight: 400; color: var(--fg-faint); }
+body.inventory .inv-note { margin: var(--s-1-5) 0 var(--s-0-5); color: var(--fg-dim); font-size: var(--fs-footnote); }
 body.inventory .inv-cmd { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: var(--fs-caption); color: var(--fg-dim); overflow-wrap: anywhere; background: none; padding: 0; }
-body.inventory .inv-cmds { display: grid; gap: 2px; min-width: 0; }
+body.inventory .inv-cmds { display: grid; gap: var(--s-0-5); min-width: 0; }
 body.inventory .inv-cmd-alt { color: var(--fg-faint); }
 body.inventory .inv-list, body.inventory .inv-list * { min-width: 0; }
 body.inventory .inv-list .hub-plate-card > :not(.hub-section-head) { margin-inline: var(--s-4); }
 body.inventory .inv-list .hub-plate-card { padding-bottom: var(--s-2); }
-body.inventory .inv-det { display: grid; gap: 6px; padding: var(--s-2) 0 10px; }
-body.inventory .inv-kv { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: var(--fs-footnote); }
+body.inventory .inv-det { display: grid; gap: var(--s-1-5); padding: var(--s-2) 0 var(--s-2-5); }
+body.inventory .inv-kv { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: var(--s-2-5); align-items: baseline; font-size: var(--fs-footnote); }
 body.inventory .inv-kv > span { color: var(--fg-faint); }
-body.inventory .inv-det-act { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 2px; }
+body.inventory .inv-det-act { display: flex; flex-wrap: wrap; gap: var(--s-2-5); align-items: center; margin-top: var(--s-0-5); }
 body.inventory .inv-when { color: var(--fg-faint); font-size: var(--fs-caption); }
 body.inventory .inv-num { font-variant-numeric: tabular-nums; color: var(--fg-dim); font-size: var(--fs-footnote); white-space: nowrap; text-align: right; }
 body.inventory .hub-t3p-side .hub-kv-row b { white-space: nowrap; }
 body.inventory .inv-exnote { color: var(--fg-faint); font-size: var(--fs-caption); margin: 0 0 var(--s-2); overflow-wrap: anywhere; }
 
-body.inventory .it-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
-body.inventory .it-tabs .hub-tab em { font-style: normal; color: var(--fg-faint); margin-left: 4px; font-size: var(--fs-caption); }
-body.inventory .it-on { display: flex; flex-wrap: wrap; gap: 6px; font-weight: 400; }
-body.inventory .it-on i { font-style: normal; font-size: var(--fs-caption); padding: 1px 8px; border-radius: var(--r-pill); border: 1px solid var(--line); }
-body.inventory .it-yes { color: var(--good); }
-body.inventory .it-unk { color: var(--fg-faint); }
+body.inventory .it-tabs { display: flex; gap: var(--s-1); margin-bottom: var(--s-2-5); }
+body.inventory .it-tabs .hub-tab em { font-style: normal; color: var(--fg-faint); margin-left: var(--s-1); font-size: var(--fs-caption); }
+body.inventory .it-on { display: flex; flex-wrap: wrap; gap: var(--s-1-5); font-weight: 400; }
 
-body.inventory .ij-map { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-body.inventory .ij-b { flex-basis: 0; min-width: 96px; height: auto; display: grid; gap: 2px; padding: 10px 12px; min-height: 64px; place-content: end start; justify-items: start; text-align: left; border-radius: 12px; }
-body.inventory .ij-b b { font-weight: 500; font-size: var(--fs-footnote); max-width: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
-body.inventory .ij-b span { color: var(--fg-faint); font-size: var(--fs-caption); white-space: nowrap; }
+/* disk map: a proportional bar (hub-share), then one legend row per kind that also picks the kind */
+body.inventory .ij-share { margin-bottom: var(--s-2-5); }
+body.inventory .ij-map { display: grid; gap: var(--s-0-5); margin-bottom: var(--s-2-5); }
+body.inventory .ij-b { height: auto; min-height: 36px; display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: var(--s-2-5); align-items: center; padding: var(--s-1-5) var(--s-3); text-align: left; border-radius: var(--r-3, 12px); }
+body.inventory .ij-sw { width: 10px; height: 10px; border-radius: var(--r-pill); }
+body.inventory .ij-b b { font-weight: 500; font-size: var(--fs-footnote); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.inventory .ij-b span { color: var(--fg-faint); font-size: var(--fs-caption); white-space: nowrap; font-variant-numeric: tabular-nums; }
 body.inventory .ij-b { border: 1px solid var(--line); }
 body.inventory .ij-b.on { border-color: var(--accent); background: var(--accent-faint); }
 body.inventory .ij-r { border-top: 1px solid var(--line); }
-body.inventory .ij-r > summary { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; cursor: pointer; list-style: none; }
+body.inventory .ij-r > summary { display: flex; justify-content: space-between; gap: var(--s-3); padding: var(--s-2) 0; cursor: pointer; list-style: none; }
 body.inventory .ij-r > summary::-webkit-details-marker { display: none; }
 body.inventory .ij-r b { font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body.inventory .inv-upd-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+body.inventory .inv-upd-top { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin-bottom: var(--s-2-5); }
 body.inventory .inv-upd-top .inv-when { margin-right: auto; }
-body.inventory .inv-upd-r { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 7px 0; border-top: 1px solid var(--line); }
+body.inventory .inv-upd-r { display: flex; gap: var(--s-3); align-items: center; justify-content: space-between; padding: var(--s-2) 0; border-top: 1px solid var(--line); }
 body.inventory .inv-upd-n { display: grid; gap: 1px; }
 body.inventory .inv-upd-n b { font-weight: 500; color: var(--fg); overflow-wrap: anywhere; }
 body.inventory .inv-upd { flex: none; }
 @media (max-width: 700px) { body.inventory .inv-kv { grid-template-columns: 1fr; gap: 1px; }
   /* three tabs do not fit 390px; the theme's pill row scrolls them off-screen with no scrollbar */
-  html[data-theme] body.inventory .hub-tabs.it-tabs { flex-wrap: wrap; overflow: visible; border-radius: 18px; }
-  html[data-theme] body.inventory .hub-tabs.it-tabs .hub-tab { padding: 6px 12px; } }
-@media (max-width: 900px) { body.inventory .inv-head { width: auto; margin-inline: 10px; } body.inventory .it-tabs, body.inventory .ij-map, body.inventory .inv-upd-top { margin-inline: 10px; } }
+  html[data-theme] body.inventory .hub-tabs.it-tabs { flex-wrap: nowrap; overflow: visible; border-radius: var(--r-4, 18px); }
+  body.inventory .it-full { display: none; }
+  html[data-theme] body.inventory .hub-tabs.it-tabs .hub-tab { padding: var(--s-1-5) var(--s-3); } }
+body.inventory .it-short { display: none; }
+@media (max-width: 700px) { body.inventory .it-short { display: inline; } }
+@media (max-width: 900px) { body.inventory .ij-r > summary, body.inventory .ij-b { min-height: 44px; } body.inventory .inv-upd-r { min-height: 44px; } body.inventory .inv-head { width: auto; margin-inline: var(--s-2-5); } body.inventory .it-tabs, body.inventory .ij-map, body.inventory .inv-upd-top { margin-inline: var(--s-2-5); } }
+
+/* liquid, side by side: rail card, list card and the side cards share one top and one bottom (the rail card runs 86 to 834;
+   the columns started 10px lower and the list was a flat square slab). The list is a rounded --lq-card like mail's, its
+   program groups inside it are tiles (a card in a card is cleared) */
+@media (min-width: 901px) {
+  [data-theme="liquid"] body.inventory .hub-t3p-list-col { margin: calc(var(--s-2-5) * -1) 0 var(--s-2-5) var(--s-2-5); padding: var(--s-3); border: 0; border-radius: var(--r-5, 24px); background: var(--lq-card, var(--bg-elev)); box-shadow: inset 0 0 0 1px var(--line-soft), var(--lq-card-sh); overflow: clip; }
+  [data-theme="liquid"] body.inventory .inv-list .hub-plate-card { background: var(--lq-tile); box-shadow: none; }
+  [data-theme="liquid"] body.inventory .hub-t3p-side { margin: calc(var(--s-2-5) * -1) 0 var(--s-2-5); }
+  [data-theme="liquid"] body.inventory .hub-t3p-side .hub-detail-rail-inner { padding-top: 0; }
+}

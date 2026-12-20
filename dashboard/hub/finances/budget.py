@@ -39,10 +39,23 @@ from finances import book
 
 from . import db
 
-# Categories that are not consumption. Payback is money fronted for other people
-# and collected back; Interest is the cost of the debt itself, which debt.py
-# already simulates -- subtracting it here as well would charge it twice.
-NOT_SPEND = {"Payback", "Interest", "Reimbursements"}
+# Categories that are not consumption: Payback is money fronted for other people
+# and collected back. Fees & Interest IS spending (Sam, 2026-11-25: he wants
+# to see what interest and fees cost him), so the Spending page counts it.
+NOT_SPEND = {"Payback", "Reimbursements"}
+
+# The plan is the one place interest must stay out of typical spend: debt.py
+# already simulates it, so counting it here too would charge it twice. Fees in
+# the same category are real spend and stay in.
+INTEREST_CATEGORY = "Fees & Interest"
+
+
+def plan_excluded(t: dict) -> bool:
+    """Not part of the plan's typical spend: not-spend categories plus interest."""
+    # ponytail: a fee is told from interest by "fee" in the payee; a fee payee
+    # without that word gets read as interest. Split the category if that bites.
+    return t["category"] in NOT_SPEND or (
+        t["category"] == INTEREST_CATEGORY and "fee" not in (t.get("payee") or "").lower())
 
 # Gross-to-net is measured from real pay periods rather than assumed, but a fresh
 # job with no net recorded yet has to fall back on something.
@@ -92,9 +105,9 @@ def spend_rate(txns: list[dict], since: str, today: str) -> dict:
     in the month it happens to be. A daily rate uses every day exactly once.
     """
     spend = sum(t["amount"] for t in txns
-                if t["date"] >= since and t["category"] not in NOT_SPEND)
+                if t["date"] >= since and not plan_excluded(t))
     excluded = sum(t["amount"] for t in txns
-                   if t["date"] >= since and t["category"] in NOT_SPEND)
+                   if t["date"] >= since and plan_excluded(t))
     days = max((date.fromisoformat(today) - date.fromisoformat(since)).days, 1)
     return {
         "since": since,
@@ -163,7 +176,10 @@ def derive(today: str | None = None, months_ahead: int = 6,
     """
     today = today or date.today().isoformat()
     # One API call. Iterating the live YNAB API is what blew the 200 req/hr limit.
-    txns = book.fetch_spend(since_date=SPEND_SINCE)
+    txns = book.fetch_spend(since_date=SPEND_SINCE, net_refunds=True)
+    # Repayments into Payback are already outside spend; netting them only turns
+    # the excluded column negative.
+    txns = [t for t in txns if t["amount"] > 0 or not plan_excluded(t)]
 
     rate = spend_rate(txns, SPEND_SINCE, today)
     typical_spend = spend_override if spend_override is not None else rate["monthly"]

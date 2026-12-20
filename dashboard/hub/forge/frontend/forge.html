@@ -51,7 +51,7 @@ document.documentElement.setAttribute("data-surface", "dark");
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
 <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
-<link rel="stylesheet" href="/static/css/themes/liquid.css?v=10">
+<link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <link rel="stylesheet" href="static/forge-base.css">
 <link rel="stylesheet" href="static/loadout.css">
 
@@ -74,7 +74,7 @@ document.documentElement.setAttribute("data-surface", "dark");
     /* the shell's left rail (forge-base.css "shell") is a column here, beside head..pane;
        the bottom padding is the status pill's band, so it never sits on a pane's last row */
     grid-template-columns: [rail] var(--rail-w) [main] minmax(0, 1fr);
-    column-gap: 16px; padding: 0 var(--gut) 64px;
+    column-gap: var(--s-4); padding: 0 var(--gut) 64px;
   }
   body.builder #forge-root > .fs-search { grid-row: search; }
   body.builder #forge-root > .frail { grid-row: head / -1; margin-bottom: 0; overflow-y: auto; align-self: stretch; align-content: start; position: static; }
@@ -82,7 +82,7 @@ document.documentElement.setAttribute("data-surface", "dark");
   .stepnav { grid-row: steps; }
   @media (max-width: 900px) {
     body { grid-template-columns: [rail main] minmax(0, 1fr); }
-    body.builder #forge-root > .frail { grid-row: rail; align-self: start; margin-bottom: 10px; }
+    body.builder #forge-root > .frail { grid-row: rail; align-self: start; margin-bottom: var(--s-2-5); }
   }
   /* the builder is locked to the viewport, so on a phone the rail keeps only the four
      sections and the status pill goes: search, the tile and the pill's band would take
@@ -90,7 +90,7 @@ document.documentElement.setAttribute("data-surface", "dark");
   @media (max-width: 640px) {
     body.builder { padding-bottom: 0; }
     body.builder .fs-status { display: none; }
-    body.builder .frail { padding: 4px; }
+    body.builder .frail { padding: var(--s-1); }
     body.builder .fs-search, body.builder .frail .fs-tilecta { display: none; }
   }
   #step1, #step2, #step3 { grid-row: pane; min-height: 0; }
@@ -102,8 +102,8 @@ document.documentElement.setAttribute("data-surface", "dark");
     /* the shop and the set are the same width on purpose: an item is 48px on both sides,
        so equal columns means a row of six in a block reads at the same rhythm as the shop */
     grid-template-columns: 214px minmax(0, 1fr) minmax(0, 1fr);
-    gap: 26px;
-    padding: 20px 20px 0;
+    gap: var(--s-6);
+    padding: var(--s-5) var(--s-5) 0;
     min-height: 0;
     overflow: hidden;
   }
@@ -111,7 +111,7 @@ document.documentElement.setAttribute("data-surface", "dark");
      shelf and the saved-set list from ending flush against the viewport edge. */
   .col {
     min-width: 0; min-height: 0;
-    display: grid; gap: 16px; align-content: start;
+    display: grid; gap: var(--s-4); align-content: start;
     overflow-y: auto;
     /* every column is a query container so the things inside it can size off the column
        they actually live in rather than off the window. See the .ins-body rule below. */
@@ -126,7 +126,7 @@ document.documentElement.setAttribute("data-surface", "dark");
      unreachable. A column locked to the viewport gets a scrollbar, never a crop. */
   .col-rail { overflow-y: auto; }
 
-  .col-head { display: flex; align-items: baseline; gap: 10px; }
+  .col-head { display: flex; align-items: baseline; gap: var(--s-2-5); }
   .col-head h2 { font-size: var(--t-md); font-weight: 600; letter-spacing: -0.01em; margin: 0; }
   .col-head .count {
     font: 500 var(--t-xs)/1 var(--mono);
@@ -135,12 +135,12 @@ document.documentElement.setAttribute("data-surface", "dark");
   }
 
   /* ── stat rail: the client's own shop filter, checkboxes that intersect ── */
-  .rail { display: grid; gap: 14px; }
-  .rail-top { display: flex; align-items: baseline; gap: 8px; }
+  .rail { display: grid; gap: var(--s-3); }
+  .rail-top { display: flex; align-items: baseline; gap: var(--s-2); }
   .rail-top h2 { font-size: var(--t-md); font-weight: 600; letter-spacing: -0.01em; margin: 0; }
   #clearStats {
     margin-left: auto;
-    padding: 2px 8px;
+    padding: var(--s-0-5) var(--s-2);
     font-size: var(--t-xs);
     color: var(--dim);
     background: none;
@@ -150,7 +150,7 @@ document.documentElement.setAttribute("data-surface", "dark");
 
   .rail-group { display: grid; gap: 1px; }
   .rail-group > h3 {
-    margin: 0 0 4px;
+    margin: 0 0 var(--s-1);
     font-size: var(--t-xs);
     font-weight: 600;
     letter-spacing: .09em;
@@ -160,11 +160,11 @@ document.documentElement.setAttribute("data-surface", "dark");
   .stat {
     display: grid;
     grid-template-columns: 22px 1fr auto;
-    gap: 9px;
+    gap: var(--s-2);
     align-items: center;
     width: 100%;
     text-align: left;
-    padding: 4px 8px;
+    padding: var(--s-1) var(--s-2);
     font-size: var(--t-sm);
     color: var(--ink-2);
     background: none;
@@ -175,7 +175,7 @@ document.documentElement.setAttribute("data-surface", "dark");
     width: 22px;
     height: 22px;
     display: block;
-    border-radius: 2px;
+    border-radius: var(--r-1, 4px);
     filter: saturate(.75);
     transition: filter var(--fast) var(--ease);
   }
@@ -206,12 +206,12 @@ document.documentElement.setAttribute("data-surface", "dark");
     background: var(--surface);
     border: 1px solid var(--line-lit);
     border-radius: var(--r-lg);
-    padding: 14px 16px 16px;
+    padding: var(--s-3) var(--s-4) var(--s-4);
     display: grid;
-    gap: 12px;
+    gap: var(--s-3);
   }
   .inspect[hidden] { display: none; }
-  .ins-top { display: grid; grid-template-columns: 48px 1fr auto auto; gap: 12px; align-items: start; }
+  .ins-top { display: grid; grid-template-columns: 48px 1fr auto auto; gap: var(--s-3); align-items: start; }
   .ins-top img { width: 48px; height: 48px; border-radius: var(--r-sm); border: 1px solid var(--line); }
   .ins-top h3 { margin: 0; font-size: var(--t-md); font-weight: 600; letter-spacing: -0.01em; }
   .ins-top .sub {
@@ -221,18 +221,18 @@ document.documentElement.setAttribute("data-surface", "dark");
     color: var(--dim);
   }
   .ins-top .sub b { color: var(--gold); font-weight: 600; }
-  .ins-top .x { padding: 3px 9px; color: var(--dim); background: none; border-color: transparent; }
+  .ins-top .x { padding: var(--s-0-5) var(--s-2); color: var(--dim); background: none; border-color: transparent; }
   .ins-top .x:hover { color: var(--danger); border-color: var(--danger); background: none; }
-  .ins-top .put { padding: 4px 11px; font-size: var(--t-sm); white-space: nowrap; }
+  .ins-top .put { padding: var(--s-1) var(--s-2-5); font-size: var(--t-sm); white-space: nowrap; }
 
-  .ins-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 22px; align-items: start; }
+  .ins-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-3) var(--s-5); align-items: start; }
   /* keyed to the column, not the window: the set column is ~1130px on a maximised monitor
      and ~360px in the three-column half-width layout, and the inspector is docked inside it
      and only ever sees that. A viewport media query gets this wrong in both directions --
      the old one fired at 900px, by which point the column had been ~360px for ages. */
   @container (max-width: 520px) {
     .ins-body { grid-template-columns: 1fr; }
-    .ins-top { grid-template-columns: 48px minmax(0, 1fr) auto; gap: 8px 12px; }
+    .ins-top { grid-template-columns: 48px minmax(0, 1fr) auto; gap: var(--s-2) var(--s-3); }
     .ins-top .x { grid-area: 1 / 3; }
     .ins-top .put { grid-area: 2 / 2 / 3 / 4; justify-self: start; }
   }
@@ -241,12 +241,12 @@ document.documentElement.setAttribute("data-surface", "dark");
   .ins dl {
     display: grid;
     grid-template-columns: 20px auto minmax(0, 1fr);
-    gap: 3px 8px;
+    gap: var(--s-0-5) var(--s-2);
     align-items: center;
-    margin: 0 0 11px;
+    margin: 0 0 var(--s-2-5);
   }
   .ins dl > div { display: contents; }
-  .ins dl img { width: 20px; height: 20px; display: block; border-radius: 2px; }
+  .ins dl img { width: 20px; height: 20px; display: block; border-radius: var(--r-1, 4px); }
   .ins dl .glyph-none { width: 20px; height: 20px; }
   .ins dt {
     font: 600 var(--t-sm)/1.5 var(--mono);
@@ -255,23 +255,23 @@ document.documentElement.setAttribute("data-surface", "dark");
     text-align: right;
   }
   .ins dd { margin: 0; font-size: var(--t-sm); color: var(--ink-2); }
-  .ins .pas { font-size: var(--t-sm); color: var(--ink-2); margin: 0 0 7px; text-wrap: pretty; }
+  .ins .pas { font-size: var(--t-sm); color: var(--ink-2); margin: 0 0 var(--s-1-5); text-wrap: pretty; }
   .ins .pas:last-child { margin-bottom: 0; }
   .ins .pas b { color: var(--accent); font-weight: 600; display: block; }
 
   /* both sources in full. The tile caption is one number; this is the reading
      behind it, and the slot-by-slot lolalytics figures that have nowhere else to
      go - an item bought second and an item bought fifth are different items. */
-  .ins .figs { display: grid; gap: 6px; margin: 0 0 11px; }
+  .ins .figs { display: grid; gap: var(--s-1-5); margin: 0 0 var(--s-2-5); }
   .ins .figs h4 {
-    margin: 2px 0 0;
+    margin: var(--s-0-5) 0 0;
     font-size: var(--t-xs); font-weight: 600;
     letter-spacing: .09em; text-transform: uppercase; color: var(--dim);
   }
   .ins .fline {
     display: grid;
     grid-template-columns: 52px minmax(0, 1fr);
-    gap: 9px;
+    gap: var(--s-2);
     align-items: baseline;
     font-size: var(--t-sm);
     color: var(--ink-2);
@@ -286,13 +286,13 @@ document.documentElement.setAttribute("data-surface", "dark");
   .ins .fline b.up { color: var(--accent); }
   .ins .fline b.down { color: var(--danger); }
   .ins .fline b.thin { color: var(--dim); }
-  .ins .fnote { margin: 0 0 9px; font-size: var(--t-xs); color: var(--dim); text-wrap: pretty; }
+  .ins .fnote { margin: 0 0 var(--s-2); font-size: var(--t-xs); color: var(--dim); text-wrap: pretty; }
 
   /* build path: what it becomes above, what it is made of below. Each node reads
      itself - name, gold, stats - rather than hiding it in a tooltip, and each
      node is draggable, so the part you decided you wanted goes straight to a block. */
-  .tree { display: grid; gap: 8px; align-content: start; }
-  .tier { display: grid; gap: 5px; }
+  .tree { display: grid; gap: var(--s-2); align-content: start; }
+  .tier { display: grid; gap: var(--s-1); }
   .tier .lab {
     font-size: var(--t-xs); color: var(--dim);
     letter-spacing: .08em; text-transform: uppercase;
@@ -300,17 +300,17 @@ document.documentElement.setAttribute("data-surface", "dark");
   .tier .node {
     display: grid;
     grid-template-columns: 34px minmax(0, 1fr) auto;
-    gap: 9px;
+    gap: var(--s-2);
     align-items: center;
     width: 100%;
     text-align: left;
-    padding: 5px 8px;
+    padding: var(--s-1) var(--s-2);
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--r-sm);
     cursor: grab;
   }
-  .tier .node img { width: 34px; height: 34px; display: block; border-radius: 2px; pointer-events: none; }
+  .tier .node img { width: 34px; height: 34px; display: block; border-radius: var(--r-1, 4px); pointer-events: none; }
   .tier .node .nn { min-width: 0; }
   .tier .node .nn strong { display: block; font-size: var(--t-sm); font-weight: 600; color: var(--ink); }
   .tier .node .nn span {
@@ -327,17 +327,17 @@ document.documentElement.setAttribute("data-surface", "dark");
   .tier .node.self { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-bg); }
   .tier .node.dragging { opacity: .4; cursor: grabbing; }
   .tier.rail-arrow { gap: 0; }
-  .tier.rail-arrow .arrow { color: var(--dim); font-size: var(--t-sm); line-height: 1; padding-left: 14px; }
+  .tier.rail-arrow .arrow { color: var(--dim); font-size: var(--t-sm); line-height: 1; padding-left: var(--s-3); }
 
   /* ── the shop: shelves, each split into the sections the client sells ─── */
-  #shelves { display: grid; gap: 24px; }
-  .shelf { display: grid; gap: 12px; }
+  #shelves { display: grid; gap: var(--s-6); }
+  .shelf { display: grid; gap: var(--s-3); }
   .shelf-head {
     display: flex;
     align-items: baseline;
-    gap: 9px;
+    gap: var(--s-2);
     border-bottom: 1px solid var(--line);
-    padding-bottom: 6px;
+    padding-bottom: var(--s-1-5);
   }
   .shelf-head h3 { margin: 0; font-size: var(--t-base); font-weight: 600; }
   .shelf-head .n, .sub-head .n {
@@ -349,8 +349,8 @@ document.documentElement.setAttribute("data-surface", "dark");
 
   /* scoped to .shelf on purpose: the inspector's cost line is also a .sub, and an
      unscoped rule made it a grid and let the filter pass hide it */
-  .shelf .sub { display: grid; gap: 7px; }
-  .sub-head { display: flex; align-items: baseline; gap: 8px; }
+  .shelf .sub { display: grid; gap: var(--s-1-5); }
+  .sub-head { display: flex; align-items: baseline; gap: var(--s-2); }
   .sub-head h4 {
     margin: 0;
     font-size: var(--t-xs);
@@ -364,7 +364,7 @@ document.documentElement.setAttribute("data-surface", "dark");
      the hover title, which meant reading the shop one tooltip at a time. The
      caption slot is always rendered, even empty, so tiles in a row keep a common
      baseline whether or not coachless measured the item. */
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, 48px); gap: 7px 7px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, 48px); gap: var(--s-1-5) var(--s-1-5); }
   .grid[hidden], .shelf[hidden], .shelf .sub[hidden], .empty[hidden] { display: none; }
   .item {
     position: relative;
@@ -378,7 +378,7 @@ document.documentElement.setAttribute("data-surface", "dark");
   }
   .item[data-shelf="Components"] { border-color: var(--line-lit); }
   .item[data-shelf="Legendary"] { border-color: var(--accent-lo); }
-  .item img { width: 46px; height: 46px; display: block; border-radius: 2px; pointer-events: none; }
+  .item img { width: 46px; height: 46px; display: block; border-radius: var(--r-1, 4px); pointer-events: none; }
   .item:hover { border-color: var(--accent); transform: translateY(-2px); }
   .item[aria-current="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-bg); }
   .item.dragging { opacity: .4; cursor: grabbing; }
@@ -392,7 +392,7 @@ document.documentElement.setAttribute("data-surface", "dark");
     background: var(--bg);
     border: 1px solid var(--line);
     border-radius: var(--r-sm);
-    padding: 0 3px;
+    padding: 0 var(--s-0-5);
     pointer-events: none;
   }
   /* the caption: coachless WPA over its sample, both tabular so a column of
@@ -401,8 +401,8 @@ document.documentElement.setAttribute("data-surface", "dark");
     display: grid;
     min-height: 27px;
     align-content: center;
-    gap: 2px;
-    padding: 3px 0 1px;
+    gap: var(--s-0-5);
+    padding: var(--s-0-5) 0 1px;
     pointer-events: none;
   }
   .item .fig b {
@@ -422,22 +422,22 @@ document.documentElement.setAttribute("data-surface", "dark");
   .empty {
     border: 1px dashed var(--line);
     border-radius: var(--r-lg);
-    padding: 20px;
+    padding: var(--s-5);
     color: var(--dim);
     font-size: var(--t-sm);
     display: grid;
-    gap: 10px;
+    gap: var(--s-2-5);
     justify-items: start;
   }
   .empty b { color: var(--ink); font-weight: 600; font-size: var(--t-base); }
 
   /* ── your set ─────────────────────────────────────────────────────────── */
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: var(--s-1-5); }
   .chip {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    padding: 3px 11px 3px 3px;
+    gap: var(--s-1-5);
+    padding: var(--s-0-5) var(--s-2-5) var(--s-0-5) var(--s-0-5);
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 999px;
@@ -451,12 +451,12 @@ document.documentElement.setAttribute("data-surface", "dark");
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--r-lg);
-    margin-bottom: 10px;
+    margin-bottom: var(--s-2-5);
     transition: border-color var(--mid) var(--ease), background var(--mid) var(--ease);
   }
   .block[data-active="true"] { border-color: var(--accent-lo); background: var(--accent-bg); }
   .block.over { border-color: var(--accent); background: var(--accent-bg); }
-  .bhead { display: flex; align-items: center; gap: 5px; padding: 9px 10px; }
+  .bhead { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) var(--s-2-5); }
   .bhead input {
     flex: 1;
     min-width: 0;
@@ -464,14 +464,14 @@ document.documentElement.setAttribute("data-surface", "dark");
     font-weight: 600;
     background: none;
     border-color: transparent;
-    padding: 4px 7px;
+    padding: var(--s-1) var(--s-1-5);
   }
   .bhead input:hover { border-color: var(--line); }
-  .bhead button { padding: 4px 9px; font-size: var(--t-sm); line-height: 1.2; color: var(--dim); background: none; border-color: transparent; }
+  .bhead button { padding: var(--s-1) var(--s-2); font-size: var(--t-sm); line-height: 1.2; color: var(--dim); background: none; border-color: transparent; }
   .bhead button:hover:not(:disabled) { color: var(--ink); background: var(--raised); border-color: var(--line); }
   .bhead .kill:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); background: none; }
 
-  .slots { display: flex; flex-wrap: wrap; gap: 7px; padding: 0 10px 10px; min-height: 58px; align-content: flex-start; }
+  .slots { display: flex; flex-wrap: wrap; gap: var(--s-1-5); padding: 0 var(--s-2-5) var(--s-2-5); min-height: 58px; align-content: flex-start; }
   .slots:not(:has(.slot))::after {
     content: attr(data-hint);
     align-self: center;
@@ -508,7 +508,7 @@ document.documentElement.setAttribute("data-surface", "dark");
     background: var(--bg);
     border: 1px solid var(--line);
     border-radius: var(--r-sm);
-    padding: 0 3px;
+    padding: 0 var(--s-0-5);
     pointer-events: none;
   }
   .slot .count {
@@ -557,7 +557,7 @@ document.documentElement.setAttribute("data-surface", "dark");
     /* .slots already pads 10px below, so this pulls back into it and re-pays the
        bottom itself; the left pad matches so the arrow lands under slot zero. */
     margin: -4px 0 0;
-    padding: 0 10px 10px;
+    padding: 0 var(--s-2-5) var(--s-2-5);
     font-size: var(--t-xs);
     color: var(--dim);
     text-wrap: pretty;
@@ -571,15 +571,15 @@ document.documentElement.setAttribute("data-surface", "dark");
     background: var(--raised);
     border: 1px solid var(--line);
     border-radius: var(--r-sm);
-    padding: 1px 5px;
+    padding: 1px var(--s-1);
     color: var(--ink-2);
   }
 
   /* ── export ───────────────────────────────────────────────────────────── */
-  .actions { display: flex; flex-wrap: wrap; gap: 7px; }
+  .actions { display: flex; flex-wrap: wrap; gap: var(--s-1-5); }
   #out {
     margin: 0;
-    padding: 12px 14px;
+    padding: var(--s-3) var(--s-3);
     font: var(--fs-footnote)/1.6 var(--mono);
     background: var(--surface);
     border: 1px solid var(--line);
@@ -588,11 +588,11 @@ document.documentElement.setAttribute("data-surface", "dark");
     white-space: pre-wrap;
     word-break: break-word;
   }
-  .steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 9px; counter-reset: s; }
+  .steps { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-2); counter-reset: s; }
   .steps li {
     display: grid;
     grid-template-columns: 19px 1fr;
-    gap: 10px;
+    gap: var(--s-2-5);
     align-items: baseline;
     color: var(--dim);
     font-size: var(--t-sm);
@@ -608,23 +608,23 @@ document.documentElement.setAttribute("data-surface", "dark");
   }
   .steps b { color: var(--ink-2); font-weight: 600; }
 
-  .saves ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .saves ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1-5); }
   .saves li {
     display: grid;
     grid-template-columns: 1fr auto auto;
-    gap: 6px;
+    gap: var(--s-1-5);
     align-items: center;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--r-md);
-    padding: 7px 8px 7px 11px;
+    padding: var(--s-1-5) var(--s-2) var(--s-1-5) var(--s-2-5);
   }
   .saves .nm { min-width: 0; }
   /* Wraps rather than ellipsizes: autobuild names its sets "Auto <keystone> <champ> <role>",
      and the part an ellipsis cut was the champion, which is the whole identity of the row. */
   .saves .nm strong { display: block; font-size: var(--t-sm); font-weight: 600; overflow-wrap: anywhere; }
   .saves .nm span { font: 500 var(--t-xs)/1.4 var(--mono); font-variant-numeric: tabular-nums; color: var(--dim); }
-  .saves li button { padding: 4px 9px; font-size: var(--t-xs); }
+  .saves li button { padding: var(--s-1) var(--s-2); font-size: var(--t-xs); }
   .saves li .del:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); }
   .saves .none, .empty-note { color: var(--dim); font-size: var(--t-sm); margin: 0; }
 
@@ -655,8 +655,8 @@ document.documentElement.setAttribute("data-surface", "dark");
      means anything in the context of the keystone above it — so changing the
      keystone repaints all three columns. */
   .buildhead {
-    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-    padding: 11px 20px;
+    display: flex; align-items: center; gap: var(--s-2-5); flex-wrap: wrap;
+    padding: var(--s-2-5) var(--s-5);
   }
   .buildhead #title { width: 260px; font-size: var(--t-base); }
   .buildhead #champIn { width: 175px; }
@@ -664,7 +664,7 @@ document.documentElement.setAttribute("data-surface", "dark");
     font: 500 var(--t-xs)/1 var(--mono);
     letter-spacing: .06em; text-transform: uppercase;
     color: var(--accent); border: 1px solid var(--accent-lo); background: var(--accent-bg);
-    border-radius: 999px; padding: 4px 9px;
+    border-radius: 999px; padding: var(--s-1) var(--s-2);
   }
   /* An Auto set is read-only (only Autobuild writes it). The guarantee is in JS:
      persist() and autosave() put the stored set back on any edit. Here the edit-only
@@ -676,14 +676,14 @@ document.documentElement.setAttribute("data-surface", "dark");
 
   .stepnav {
     position: sticky; top: var(--topbar-h); z-index: var(--z-sticky);
-    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    padding: 10px 20px;
+    display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap;
+    padding: var(--s-2-5) var(--s-5);
     background: var(--bg);
     border-bottom: 1px solid var(--line);
   }
   .stepnav button {
-    display: inline-flex; align-items: center; gap: 9px;
-    padding: 6px 14px 6px 8px;
+    display: inline-flex; align-items: center; gap: var(--s-2);
+    padding: var(--s-1-5) var(--s-3) var(--s-1-5) var(--s-2);
     font-size: var(--t-sm);
     color: var(--dim);
     background: none;
@@ -707,15 +707,15 @@ document.documentElement.setAttribute("data-surface", "dark");
 
   .runepage {
     display: grid;
-    gap: 16px;
-    margin: 16px 20px 0;
-    padding: 16px 18px;
+    gap: var(--s-4);
+    margin: var(--s-4) var(--s-5) 0;
+    padding: var(--s-4) var(--s-4);
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--r-lg);
   }
   #step1[hidden], #step2[hidden], #step3[hidden] { display: none; }
-  .meta-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .meta-head { display: flex; align-items: baseline; gap: var(--s-2-5); flex-wrap: wrap; }
   .meta-head h2 { font-size: var(--t-md); font-weight: 600; letter-spacing: -0.01em; margin: 0; }
   .meta-head .sub { font-size: var(--t-xs); color: var(--dim); }
   .meta-note { font-size: var(--t-xs); color: var(--dim); margin: 0; max-width: 68ch; }
@@ -732,15 +732,15 @@ document.documentElement.setAttribute("data-surface", "dark");
        rest of the row empty. Count off a 1fr max and cap the grid instead. */
     grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
     max-width: 1302px;        /* two 640px columns and the gap between them */
-    gap: 22px;
+    gap: var(--s-5);
     align-items: stretch;
   }
-  .rune-side { display: grid; gap: 22px; align-content: start; }
+  .rune-side { display: grid; gap: var(--s-5); align-content: start; }
 
   /* The primary column is a flex column for the gap rhythm only. Nothing in it
      flexes to fill any more; the keystone row's `flex: 1` is gone. */
-  #primaryCol { display: flex; flex-direction: column; gap: 11px; }
-  #primaryCol .treebody { display: flex; flex-direction: column; gap: 11px; }
+  #primaryCol { display: flex; flex-direction: column; gap: var(--s-2-5); }
+  #primaryCol .treebody { display: flex; flex-direction: column; gap: var(--s-2-5); }
   /* the id in the rule above outranks .treebody[hidden], so the hidden four came
      back the moment the primary column went flex. Restate it at the same weight. */
   #primaryCol .treebody[hidden] { display: none; }
@@ -750,7 +750,7 @@ document.documentElement.setAttribute("data-surface", "dark");
      columns do NOT finish level as a result, and that is the settled call: the
      left one ends ~156px short of the shard stack. verify_frontend.py asserts the
      ratios, not the column heights. */
-  #primaryCol .rrow.keys { display: grid; gap: 2px; }
+  #primaryCol .rrow.keys { display: grid; gap: var(--s-0-5); }
 
   /* which lane is which source, printed once per rune column rather than on
      every row: the numbers repeat 60 times, the labels do not need to */
@@ -763,8 +763,8 @@ document.documentElement.setAttribute("data-surface", "dark");
   .srcbar {
     display: grid;
     grid-template-columns: 36px minmax(0, 1fr) 42px 34px 44px 36px;
-    gap: 1px 7px;
-    padding: 0 9px 4px;   /* 8px padding + the 1px border a .rpick has and this does not */
+    gap: 1px var(--s-1-5);
+    padding: 0 var(--s-2) var(--s-1);   /* 8px padding + the 1px border a .rpick has and this does not */
     font-size: var(--fs-caption);
     letter-spacing: .06em;
     text-transform: uppercase;
@@ -773,13 +773,13 @@ document.documentElement.setAttribute("data-surface", "dark");
   }
   .srcbar > span { text-align: right; white-space: nowrap; overflow: hidden; }
   .srcbar .a { grid-area: 1 / 3 / 2 / 5; }
-  .srcbar .b { grid-area: 1 / 5 / 2 / 7; padding-left: 8px; border-left: 1px solid var(--line); }
+  .srcbar .b { grid-area: 1 / 5 / 2 / 7; padding-left: var(--s-2); border-left: 1px solid var(--line); }
   .srcbar .u1 { grid-area: 2 / 3 / 3 / 4; }
   .srcbar .u2 { grid-area: 2 / 4 / 3 / 5; }
-  .srcbar .u3 { grid-area: 2 / 5 / 3 / 6; padding-left: 8px; border-left: 1px solid var(--line); }
+  .srcbar .u3 { grid-area: 2 / 5 / 3 / 6; padding-left: var(--s-2); border-left: 1px solid var(--line); }
   .srcbar .u4 { grid-area: 2 / 6 / 3 / 7; }
   .srcbar .a, .srcbar .u1, .srcbar .u2 { color: var(--dim); }
-  .rune-col { display: grid; gap: 11px; align-content: start; }
+  .rune-col { display: grid; gap: var(--s-2-5); align-content: start; }
   .rune-col > h3 {
     margin: 0;
     font-size: var(--t-xs); font-weight: 600;
@@ -792,11 +792,11 @@ document.documentElement.setAttribute("data-surface", "dark");
      not in perkstyles' asset map (every one of those was checked). It used to be
      stretched to 46px inside this button, which is where the mush came from. The
      button keeps its 56px hit area; the art just stops being upscaled. */
-  .treepick { display: flex; flex-wrap: wrap; gap: 7px; }
+  .treepick { display: flex; flex-wrap: wrap; gap: var(--s-1-5); }
   .treepick button {
     width: 56px; height: 56px;
     display: grid; place-items: center;
-    padding: 5px;
+    padding: var(--s-1);
     background: var(--raised);
   }
   .treepick button img { width: 32px; height: 32px; display: block; filter: saturate(.5) opacity(.6); }
@@ -805,11 +805,11 @@ document.documentElement.setAttribute("data-surface", "dark");
   .treepick button[aria-pressed="true"] img { filter: none; }
   .treepick button:disabled img { filter: grayscale(1) opacity(.25); }
 
-  .rrow { display: grid; gap: 2px; }
+  .rrow { display: grid; gap: var(--s-0-5); }
   .rrow > .lab {
     font-size: var(--t-xs); color: var(--dim);
     letter-spacing: .08em; text-transform: uppercase;
-    padding: 4px 6px 1px;
+    padding: var(--s-1) var(--s-1-5) 1px;
   }
   /* Six columns: icon, name, then two fixed reading lanes of (figure, sample).
      Fixed rather than auto so every row in a column lines its numbers up even
@@ -817,11 +817,11 @@ document.documentElement.setAttribute("data-surface", "dark");
   .rpick {
     display: grid;
     grid-template-columns: 36px minmax(0, 1fr) 42px 34px 44px 36px;
-    gap: 7px;
+    gap: var(--s-1-5);
     align-items: center;
     width: 100%;
     text-align: left;
-    padding: 4px 8px;
+    padding: var(--s-1) var(--s-2);
     font-size: var(--t-sm);
     color: var(--ink-2);
     background: none;
@@ -829,7 +829,7 @@ document.documentElement.setAttribute("data-surface", "dark");
     border-radius: var(--r-sm);
   }
   /* the seam between the two sources, so a glance knows which number it is on */
-  .rpick .wpa.lane { border-left: 1px solid var(--line); padding-left: 8px; }
+  .rpick .wpa.lane { border-left: 1px solid var(--line); padding-left: var(--s-2); }
   /* right edge, same as .rgames and the header above it: a column of numbers
      lines up on its right or it does not line up at all */
   .rpick .wpa { text-align: right; }
@@ -846,20 +846,20 @@ document.documentElement.setAttribute("data-surface", "dark");
     color: var(--ink);
   }
   .rpick[aria-pressed="true"] img { filter: none; }
-  .rpick.key { grid-template-columns: 42px minmax(0, 1fr) 42px 34px 44px 36px; padding: 5px 8px; }
+  .rpick.key { grid-template-columns: 42px minmax(0, 1fr) 42px 34px 44px 36px; padding: var(--s-1) var(--s-2); }
   .rpick.key img { width: 42px; height: 42px; }
   .rpick.key .nm { font-size: var(--t-base); font-weight: 500; }
 
   /* A shard is a stat, not a rune, and the client draws it at .59x a minor. Its
      first track shrinks with it; the four figure tracks are unchanged, so their
      right edges still line up with the header above them. */
-  #shardCol .rpick { grid-template-columns: 18px minmax(0, 1fr) 42px 34px 44px 36px; padding: 1px 8px; }
+  #shardCol .rpick { grid-template-columns: 18px minmax(0, 1fr) 42px 34px 44px 36px; padding: 1px var(--s-2); }
   #shardCol .rpick img { width: 18px; height: 18px; }
 
   /* Four of the five trees are built and hidden rather than deleted, so a tree
      switch is a display toggle and not sixty icons thrown away and re-decoded.
      Both need the explicit [hidden] rule: their own display wins over the UA's. */
-  .treebody { display: grid; gap: 11px; }
+  .treebody { display: grid; gap: var(--s-2-5); }
   .treebody[hidden], .srcbar[hidden] { display: none; }
 
   /* The picker survives a click now, so the pick can move instead of cutting.
@@ -880,7 +880,7 @@ document.documentElement.setAttribute("data-surface", "dark");
   }
   .quiet { margin: 0; color: var(--dim); font-size: var(--t-sm); }
 
-  #metaOnly { padding: 3px 9px; font-size: var(--t-xs); }
+  #metaOnly { padding: var(--s-0-5) var(--s-2); font-size: var(--t-xs); }
   #metaOnly[aria-pressed="true"] {
     background: var(--accent-bg); border-color: var(--accent-lo); color: var(--accent);
   }
@@ -906,7 +906,7 @@ document.documentElement.setAttribute("data-surface", "dark");
   .item .meta-edge.up { background: var(--accent); }
   .item .meta-edge.down { background: var(--danger); }
   .shop-legend {
-    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap;
     font-size: var(--t-xs); color: var(--dim);
   }
   .shop-legend b { font-weight: 600; color: var(--ink-2); }
@@ -925,7 +925,7 @@ document.documentElement.setAttribute("data-surface", "dark");
     position: fixed;
     z-index: 200;
     width: 330px;
-    padding: 11px 13px;
+    padding: var(--s-2-5) var(--s-3);
     background: var(--surface);
     border: 1px solid var(--line-lit);
     border-radius: var(--r-md);
@@ -934,8 +934,8 @@ document.documentElement.setAttribute("data-surface", "dark");
   }
   .hovercard[hidden] { display: none; }
   .hovercard h4 {
-    display: flex; align-items: baseline; gap: 8px;
-    margin: 0 0 7px;
+    display: flex; align-items: baseline; gap: var(--s-2);
+    margin: 0 0 var(--s-1-5);
     font-size: var(--t-sm); font-weight: 600; color: var(--ink);
   }
   .hovercard h4 b {
@@ -955,12 +955,12 @@ document.documentElement.setAttribute("data-surface", "dark");
   .hovercard dl {
     display: grid;
     grid-template-columns: 18px auto minmax(0, 1fr);
-    gap: 3px 8px;
+    gap: var(--s-0-5) var(--s-2);
     align-items: center;
-    margin: 0 0 8px;
+    margin: 0 0 var(--s-2);
   }
   .hovercard dl > div { display: contents; }
-  .hovercard dl img { width: 18px; height: 18px; display: block; border-radius: 2px; }
+  .hovercard dl img { width: 18px; height: 18px; display: block; border-radius: var(--r-1, 4px); }
   .hovercard dl .glyph-none { width: 18px; height: 18px; }
   .hovercard dt {
     font: 600 var(--t-xs)/1.5 var(--mono);
@@ -969,16 +969,16 @@ document.documentElement.setAttribute("data-surface", "dark");
     text-align: right;
   }
   .hovercard dd { margin: 0; font-size: var(--t-xs); color: var(--ink-2); }
-  .hovercard .hc-pas { margin: 0 0 7px; }
+  .hovercard .hc-pas { margin: 0 0 var(--s-1-5); }
   .hovercard .hc-pas b { color: var(--accent); font-weight: 600; }
   .hovercard .hc-figs {
     display: grid;
     /* capped: a bare `auto` gave Riot's longest label the whole card and left the
        figures one word per line */
     grid-template-columns: fit-content(40%) minmax(0, 1fr);
-    gap: 2px 8px;
-    margin-top: 8px;
-    padding-top: 8px;
+    gap: var(--s-0-5) var(--s-2);
+    margin-top: var(--s-2);
+    padding-top: var(--s-2);
     border-top: 1px solid var(--line);
     font-size: var(--t-xs);
     color: var(--ink-2);
@@ -994,14 +994,14 @@ document.documentElement.setAttribute("data-surface", "dark");
   .hovercard .hc-figs b.thin { color: var(--dim); }
   /* the rewritten tooltip lines, struck where they were dropped: the old line has
      to read as the old line, or a removal looks like current text */
-  .hovercard .hc-txt { margin-top: 8px; }
+  .hovercard .hc-txt { margin-top: var(--s-2); }
   .hovercard .hc-txt p:last-child { margin-bottom: 0; }
   .hovercard .hc-txt s { text-decoration-thickness: 1px; }
   /* Riot's own reasoning, last and quietest: it is the longest thing on the card
      and the strip's question is what moved, not why */
   .hovercard .hc-why {
-    margin: 8px 0 0;
-    padding-top: 8px;
+    margin: var(--s-2) 0 0;
+    padding-top: var(--s-2);
     border-top: 1px solid var(--line);
     color: var(--dim);
   }
@@ -1015,7 +1015,7 @@ document.documentElement.setAttribute("data-surface", "dark");
   /* Capped with the columns above it. A full-bleed list of one-sentence rows
      reads as a table nobody wrote, and the note is the content — it wants a
      measure, not the whole window. */
-  .alts { display: grid; gap: 9px; margin: 0; max-width: 1302px; }
+  .alts { display: grid; gap: var(--s-2); margin: 0; max-width: 1302px; }
   .alts[hidden] { display: none; }
   .alts > h3 {
     margin: 0; font-size: var(--t-sm); font-weight: 600; color: var(--ink);
@@ -1024,12 +1024,11 @@ document.documentElement.setAttribute("data-surface", "dark");
   .alt {
     display: grid;
     grid-template-columns: 34px minmax(0, 1fr) auto;
-    gap: 2px 11px;
+    gap: var(--s-0-5) var(--s-2-5);
     align-items: center;
-    padding: 8px 10px;
+    padding: var(--s-2) var(--s-2-5);
     background: var(--raised);
     border: 1px solid var(--line);
-    border-left: 2px solid var(--accent-lo);
     border-radius: var(--r-sm);
   }
   /* Every cell placed explicitly. Auto-placement puts the items that name a
@@ -1037,7 +1036,7 @@ document.documentElement.setAttribute("data-surface", "dark");
      cells claimed columns 1 and 2 and shoved the text into column 3 — the icon,
      then the buttons, then the name, in that order. */
   .alt > img { grid-area: 1 / 1 / span 2 / 2; }
-  .alt img { width: 30px; height: 30px; border-radius: 4px; display: block; }
+  .alt img { width: 30px; height: 30px; border-radius: var(--r-1, 4px); display: block; }
   .alt .who { grid-area: 1 / 2 / 2 / 3; margin: 0; font-size: var(--t-sm); color: var(--ink); }
   .alt .who .instead { display: block; color: var(--dim); font-size: var(--t-xs); }
   .alt .note {
@@ -1046,8 +1045,8 @@ document.documentElement.setAttribute("data-surface", "dark");
     white-space: pre-line; text-wrap: pretty;
   }
   .alt .note:empty::after { content: 'No note yet.'; color: var(--dim); font-style: italic; }
-  .alt .acts { grid-area: 1 / 3 / span 2 / 4; display: flex; gap: 4px; }
-  .alt .acts button { padding: 3px 7px; font-size: var(--t-xs); }
+  .alt .acts { grid-area: 1 / 3 / span 2 / 4; display: flex; gap: var(--s-1); }
+  .alt .acts button { padding: var(--s-0-5) var(--s-1-5); font-size: var(--t-xs); }
   .alt .acts .kill:hover { color: var(--danger); border-color: var(--danger); }
 
   /* Armed: the next pick is recorded as an alternative instead of taken. The
@@ -1061,24 +1060,24 @@ document.documentElement.setAttribute("data-surface", "dark");
      guidance and you have to be able to read back what you typed. */
   dialog.notedlg {
     width: min(520px, 92vw);
-    padding: 16px 18px;
+    padding: var(--s-4) var(--s-4);
     color: var(--ink);
     background: var(--surface);
     border: 1px solid var(--line-lit);
     border-radius: var(--r-lg);
   }
   dialog.notedlg::backdrop { background: oklch(0 0 0 / .6); }
-  dialog.notedlg h3 { margin: 0 0 4px; font-size: var(--t-md); font-weight: 600; }
-  dialog.notedlg p { margin: 0 0 10px; font-size: var(--t-xs); color: var(--dim); }
+  dialog.notedlg h3 { margin: 0 0 var(--s-1); font-size: var(--t-md); font-weight: 600; }
+  dialog.notedlg p { margin: 0 0 var(--s-2-5); font-size: var(--t-xs); color: var(--dim); }
   dialog.notedlg textarea {
     width: 100%; min-height: 96px; resize: vertical;
-    padding: 9px 10px;
+    padding: var(--s-2) var(--s-2-5);
     font: 400 var(--t-sm)/1.6 inherit;
     color: var(--ink); background: var(--bg);
     border: 1px solid var(--line); border-radius: var(--r-sm);
   }
   dialog.notedlg textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  dialog.notedlg .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  dialog.notedlg .actions { display: flex; justify-content: flex-end; gap: var(--s-2); margin-top: var(--s-3); }
 
   /* A slot's note affordance mirrors its x: same size, same corner rhythm, other
      side. It stays lit once there is a note on it, because the whole point is
@@ -1104,9 +1103,8 @@ document.documentElement.setAttribute("data-surface", "dark");
      measurement; this is the one line on the card that knows why the item is in
      this build, and it is worth nothing at the bottom of a stat list. */
   .hovercard .hc-note {
-    margin: 0 0 8px;
-    padding-left: 8px;
-    border-left: 2px solid var(--accent);
+    margin: 0 0 var(--s-2);
+    padding-left: 0;
     font-size: var(--t-xs); line-height: 1.6; color: var(--ink);
     white-space: pre-line; text-wrap: pretty;
   }
@@ -1119,7 +1117,7 @@ document.documentElement.setAttribute("data-surface", "dark");
 
 <script src="/static/vendor/react.production.min.js"></script>
 <script src="/static/vendor/react-dom.production.min.js"></script>
-<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=42"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
+<script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 <!-- the logic modules (itemset, patchstrip, loadout, build-overlay) reach the JSX through window.ForgeLib -->
 <script type="module" src="static/forge-lib-bridge.js"></script>
 <!-- defer keeps document order: the part files assign into window.ForgeUI, forge.jsx mounts last -->

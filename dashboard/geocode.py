@@ -83,7 +83,12 @@ def _drop_unit(q: str) -> str:
     # St, Apt 4 B" came out as "123 Main St B" and "345 Main St, Unit 5 Building
     # A, Denver" as "345 Main St Building A, Denver" — queries for addresses that
     # do not exist, which is the failure this function exists to remove.
-    return re.sub(rf",\s*{_UNIT}\.?\s*[^,]*", "", q, flags=re.I)
+    q = re.sub(rf",\s*{_UNIT}\.?\s*[^,]*", "", q, flags=re.I)
+    # A unit with no label: its own comma field ("100 Example St, 1, Brooklyn", Banana Republic's
+    # ship-to) or welded on with a hash ("100 Example St #1, Brooklyn"). Up to 4 characters, so a
+    # 5-digit ZIP field is never taken for one.
+    q = re.sub(r",\s*#?\d{1,4}[A-Za-z]?(?=\s*,)", "", q)
+    return re.sub(r"\s*#\s*\w{1,6}(?=\s*,)", "", q)
 
 
 def _extract_city_state(loc: str) -> str:

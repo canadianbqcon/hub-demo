@@ -112,6 +112,7 @@ function VideoView({ f }) {
   const [bad, setBad] = useState(false);
   useEffect(() => setBad(false), [f.url]);
   return <div className="vw-vid">
+    {/* biome-ignore lint/a11y/useMediaCaption: plays his own video files, which have no caption tracks */}
     <video key={f.url} className="vw-video" src={f.url} controls preload="metadata" onError={() => setBad(true)} />
     {bad ? <div className="vw-ph"><span>This video can't play in the browser.</span>
       <a className="hub-btn vw-lnk" href={f.url} download>Download {f.orig}</a></div> : null}
@@ -148,7 +149,7 @@ function Stage({ item, ver = 0, onDims, onPick }) {
     body = <VideoView f={f} />;
   } else if (f && src) {
     body = <img className="vw-img" key={src} src={src} alt={item.title}
-                onLoad={(e) => onDims && onDims({ src, v: `${e.target.naturalWidth} × ${e.target.naturalHeight}` })} />;
+                onLoad={(e) => onDims?.({ src, v: `${e.target.naturalWidth} × ${e.target.naturalHeight}` })} />;
   } else if (f) {
     const st = item.preview_status || "";
     body = <div className="vw-ph"><Glyph k="photo" cls="vw-g vw-g--big" />
@@ -162,7 +163,7 @@ function Stage({ item, ver = 0, onDims, onPick }) {
     {listed ? <div className="vw-files">{item.files.map((x) => {
       const mi = media.indexOf(x);
       return <div key={x.name} className={`vw-frow${mi >= 0 && mi === ver ? " active" : ""}`}>
-        {mi >= 0 ? <button type="button" className="hub-btn vw-lnkbtn" onClick={() => onPick && onPick(mi)}>{x.orig}</button> : <span>{x.orig}</span>}
+        {mi >= 0 ? <button type="button" className="hub-btn vw-lnkbtn" onClick={() => onPick?.(mi)}>{x.orig}</button> : <span>{x.orig}</span>}
         <span className="vw-dim">{size(x.size)}</span>
         <a className="vw-dl" href={x.url} download aria-label={`Download ${x.orig}`}><Glyph k="down" /></a>
       </div>;
@@ -188,7 +189,7 @@ function Zoom({ item, media, ver, setVer, onClose, zoomedRef }) {
 
   const place = () => {
     const w = want.current, b = box.current, i = img.current;
-    if (!w || !b || !i || !i.naturalWidth) return;
+    if (!w || !b || !i?.naturalWidth) return;
     b.scrollLeft = w.fx * i.naturalWidth - w.px;
     b.scrollTop = w.fy * i.naturalHeight - w.py;
     want.current = null;
@@ -255,13 +256,14 @@ function Zoom({ item, media, ver, setVer, onClose, zoomedRef }) {
   );
 }
 
-// "send to terminal": lists live Claude tabs when opened; picking one types a line into
-// that tab pointing it at this item, so the session starts on it
-function SendTo({ item }) {
+// "send to terminal": lists live Claude tabs when opened; picking one types one line into
+// that tab pointing it at these items (the open one, or the grid's selection)
+function SendTo({ ids, label = "send to Claude" }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState(null);
   const [msg, setMsg] = useState({ text: "", bad: false });
-  useEffect(() => { setOpen(false); setMsg({ text: "", bad: false }); }, [item.id]);
+  const key = ids.join(" ");
+  useEffect(() => { setOpen(false); setMsg({ text: "", bad: false }); }, [key]);
   const toggle = () => {
     if (open) return setOpen(false);
     setOpen(true); setList(null);
@@ -271,7 +273,7 @@ function SendTo({ item }) {
   const go = (t) => {
     setOpen(false); setMsg({ text: `Sending to ${t.label}…`, bad: false });
     fetch("/viewer/api/send", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ item: item.id, pane: t.pane }) })
+      body: JSON.stringify({ items: ids, pane: t.pane }) })
       .then((r) => r.json().then((j) => (r.ok ? setMsg({ text: `Sent to ${t.label}`, bad: false })
         : setMsg({ text: `Not sent: ${j.error || r.status}`, bad: true }))))
       .catch(() => setMsg({ text: "Not sent: could not reach the Hub", bad: true }));
@@ -279,7 +281,7 @@ function SendTo({ item }) {
   return (
     <span className="vw-menu vw-send">
       {msg.text ? <span className={msg.bad ? "vw-bad" : ""} role="status">{msg.text}</span>
-        : <button type="button" className="hub-btn vw-lnkbtn" aria-expanded={open} onClick={toggle}>send to Claude</button>}
+        : <button type="button" className="hub-btn vw-lnkbtn" aria-expanded={open} disabled={!ids.length} onClick={toggle}>{label}</button>}
       {open ? <span className="vw-pop">
         {list === null ? <span className="vw-dim">Finding terminals…</span>
           : !list.length ? <span className="vw-dim">No Claude terminals open in herdr</span>
@@ -317,7 +319,7 @@ function Detail({ item, now, ver, setVer, onFull, sheet, onClose }) {
         <div className="hub-detail-card">
           <div className="hub-detail-card-head">Details</div>
           <div className="hub-kv-row vw-kv"><span>From</span><b>{item.source || "Claude"}</b></div>
-          {item.files[0] && item.files[0].src ? <div className="hub-kv-row vw-kv vw-kv--stack"><span>Source</span><b>{dir(item.files[0].src)}</b></div> : null}
+          {item.files[0]?.src ? <div className="hub-kv-row vw-kv vw-kv--stack"><span>Source</span><b>{dir(item.files[0].src)}</b></div> : null}
           {item.files[0] ? <div className="hub-kv-row vw-kv vw-kv--stack"><span>Stored in</span><b>{dir(item.files[0].path)}</b></div> : null}
           <div className="hub-kv-row vw-kv"><span>Shown</span><b>{when(item.created)}</b></div>
           <div className="hub-kv-row vw-kv"><span>Size</span><b>{[d, size(total)].filter(Boolean).join(" · ")}</b></div>
@@ -331,16 +333,13 @@ function Detail({ item, now, ver, setVer, onFull, sheet, onClose }) {
         </div>
       </div> : null}
       <div className="vw-line vw-details">
-        <span><b>{item.source || "Claude"}</b> · {ago(item.created, now)}</span>
-        {d ? <span>{d}</span> : null}
-        {ps ? <span>{ps}</span> : null}
         {item.files.length ? <span className="vw-menu">
           <button type="button" className="hub-btn vw-lnkbtn" aria-expanded={menu} onClick={() => setMenu(!menu)}>
             {item.files.length} {item.files.length === 1 ? "file" : "files"} ↓</button>
           {menu ? <span className="vw-pop">{item.files.map((f) =>
             <a key={f.name} href={f.url} download>{f.orig}</a>)}</span> : null}
         </span> : null}
-        {item.files.length || item.url ? <SendTo item={item} /> : null}
+        {item.files.length || item.url ? <SendTo ids={[item.id]} /> : null}
         <button type="button" className="hub-btn vw-lnkbtn" aria-expanded={panel} onClick={() => setPanel(!panel)}>details</button>
       </div>
     </React.Fragment>
@@ -349,10 +348,12 @@ function Detail({ item, now, ver, setVer, onFull, sheet, onClose }) {
 
 // ── the grid ────────────────────────────────────────────────────────────────
 
-function Card({ it, on, now, fresh, onPick }) {
+function Card({ it, on, now, fresh, onPick, picking, chosen }) {
   const th = thumbOf(it);
   return (
-    <button type="button" className={`vw-card vw-tile${on ? " active" : ""}`} data-id={it.id} aria-pressed={on} onClick={() => onPick(it.id)}>
+    <button type="button" className={`vw-card vw-tile${on && !picking ? " active" : ""}${chosen ? " is-chosen" : ""}`} data-id={it.id}
+            aria-pressed={picking ? chosen : on} onClick={(e) => onPick(it.id, e)}>
+      {picking ? <span className="vw-check" aria-hidden="true">{chosen ? "✓" : ""}</span> : null}
       {th ? <img className="vw-th" src={th} alt="" loading="lazy" />
           : <span className="vw-th vw-th--g"><Glyph k={it.kind === "upload" ? "upload" : it.kind} /></span>}
       <b>{it.title}</b>
@@ -376,6 +377,9 @@ function ViewerApp() {
   const [fresh, setFresh] = useState(() => new Set());   // ids that arrived while he was busy
   const [up, setUp] = useState({ msg: "", bad: false });
   const [drop, setDrop] = useState(false);
+  const [picking, setPicking] = useState(false);       // select mode: a click toggles a card
+  const [chosen, setChosen] = useState(() => new Set());
+  const anchor = useRef(null);     // last toggled card, for shift-click ranges
   const lastOk = useRef(0);
   const picker = useRef(null);
   const cur = useRef({});          // what the poll needs to know about the screen
@@ -448,26 +452,43 @@ function ViewerApp() {
 
   useEffect(() => { $("crumbSection").textContent = fname; }, [fname]);
   useEffect(() => {
-    $("statusMsg").textContent = items ? `${all.length} items · ${mine} from you · kept 30 days` : "loading";
+    $("statusMsg").textContent = items ? `${all.length} ${all.length === 1 ? "item" : "items"} · ${mine} from you · kept 30 days` : "loading";
     $("statusMeta").textContent = error ? `feed error · ${error}`
       : lastOk.current ? `updated ${Math.max(0, Math.round((now - lastOk.current) / 1000))} s ago` : "";
   }, [items, error, now]);
 
   cur.current.onTop = !!(open && all[0] && open.id === all[0].id);
   // a phone tap on a photo opens it full screen; any other change of item closes the overlay
-  useEffect(() => { setVer(0); setFull(fullNext.current); fullNext.current = false; }, [open && open.id]);
+  useEffect(() => { setVer(0); setFull(fullNext.current); fullNext.current = false; }, [open?.id]);
   const media = open ? mediaOf(open) : [];
-  const pick = (id) => {
+  // select mode, or Ctrl/Cmd/Shift-click from anywhere: toggle the card (shift adds the range
+  // from the last toggled card) instead of opening it
+  const toggle = (id, e) => {
+    setPicking(true);
+    const ids = shown.map((x) => x.id), a = ids.indexOf(anchor.current), b = ids.indexOf(id);
+    setChosen((s) => {
+      const n = new Set(s);
+      if (e.shiftKey && a >= 0 && b >= 0) ids.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((x) => { n.add(x); });
+      else if (n.has(id)) n.delete(id); else n.add(id);
+      return n;
+    });
+    anchor.current = id;
+  };
+  const done = () => { setPicking(false); setChosen(new Set()); anchor.current = null; };
+  // newest first, and only what is still in the feed
+  const chosenIds = all.filter((x) => chosen.has(x.id)).map((x) => x.id);
+  const pick = (id, e) => {
+    if (e && (picking || e.ctrlKey || e.metaKey || e.shiftKey)) return toggle(id, e);
     setSel(id);
     setFresh((s) => { if (!s.has(id)) return s; const n = new Set(s); n.delete(id); return n; });
     if (!window.matchMedia(PHONE).matches) return;
     const it = all.find((x) => x.id === id), m = it ? mediaOf(it) : [];
-    if (m[0] && m[0].kind === "photo") { setVer(0); setFull(true); fullNext.current = id !== (open && open.id); } else setSheet(true);
+    if (m[0] && m[0].kind === "photo") { setVer(0); setFull(true); fullNext.current = id !== (open?.id); } else setSheet(true);
   };
 
   // upload: XHR for the progress, the server's own error text on 4xx/5xx
   const send = (files) => {
-    if (!files || !files.length) return;
+    if (!files?.length) return;
     const fd = new FormData();
     for (const f of files) fd.append("files", f);
     const x = new XMLHttpRequest();
@@ -480,7 +501,7 @@ function ViewerApp() {
       if (x.status >= 200 && x.status < 300) {
         setUp({ msg: `Uploaded ${files.length} ${files.length === 1 ? "file" : "files"}`, bad: false });
         setFilter("everything");
-        load.current && load.current();
+        load.current?.();
         setTimeout(() => setUp((u) => (u.bad ? u : { msg: "", bad: false })), 4000);
       } else setUp({ msg: `Upload failed: ${err || x.status}`, bad: true });
     };
@@ -514,7 +535,7 @@ function ViewerApp() {
     const onPaste = (e) => {
       const el = e.target;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
-      const fs = [...((e.clipboardData && e.clipboardData.files) || [])];
+      const fs = [...((e.clipboardData?.files) || [])];
       if (!fs.length) return;
       e.preventDefault();
       pasted(fs);
@@ -526,7 +547,7 @@ function ViewerApp() {
   // context: localhost yes, the tailnet's http address no, so there it points at Ctrl+V
   const pasteBtn = async () => {
     const bad = (msg) => setUp({ msg, bad: true });
-    if (!(navigator.clipboard && navigator.clipboard.read)) return bad("Paste button needs localhost: press Ctrl+V instead");
+    if (!(navigator.clipboard?.read)) return bad("Paste button needs localhost: press Ctrl+V instead");
     try {
       const fs = [];
       for (const it of await navigator.clipboard.read()) {
@@ -543,7 +564,7 @@ function ViewerApp() {
     <React.Fragment>
       <section className={`col hub-t3p-col funnel hub-t3p-rail${drawer ? " is-open" : ""}`} id="vwRail">
         <nav className="hub-nav-rail vw-nav">
-          <button type="button" className="hub-btn vw-up" onClick={() => picker.current && picker.current.click()}>
+          <button type="button" className="hub-btn vw-up" onClick={() => picker.current?.click()}>
             <Glyph k="upload" />Upload</button>
           <button type="button" className="hub-btn vw-up vw-paste" title="Paste a screenshot (Ctrl+V anywhere on the page also takes copied files)" onClick={pasteBtn}>
             <Glyph k="paste" />Paste</button>
@@ -563,7 +584,16 @@ function ViewerApp() {
           <div className="hub-pane-col hub-t3p-list-col">
             <div className="hub-pane-head hub-t3p-head vw-head">
               <div className="vw-head-t"><b>{fname}</b><span className="vw-dim">{shown.length} {shown.length === 1 ? "item" : "items"} · newest first</span></div>
+              {!picking && shown.length ? <button type="button" className="hub-btn vw-lnkbtn vw-selbtn" title="Pick several (Ctrl-click or Shift-click a card also works)"
+                onClick={() => setPicking(true)}>Select</button> : null}
             </div>
+            {picking ? <div className="vw-line vw-selbar" role="toolbar" aria-label="Selection">
+              <b>{chosenIds.length} selected</b>
+              <button type="button" className="hub-btn vw-lnkbtn" onClick={() => setChosen((s) => new Set([...s, ...shown.map((x) => x.id)]))}>
+                select all {shown.length}</button>
+              <button type="button" className="hub-btn vw-lnkbtn" onClick={done}>done</button>
+              <SendTo ids={chosenIds} label={`send ${chosenIds.length} to Claude`} />
+            </div> : null}
             <div className="vw-chips hub-tabs hub-tabs--segmented" role="tablist" aria-label="Kinds">
               {chips.map((k) => <button key={k.key} type="button" role="tab" data-kind={k.key} aria-selected={filter === k.key}
                 className={`hub-tab vw-chip${filter === k.key ? " active" : ""}`} onClick={() => setKind(k.key)}>
@@ -573,7 +603,8 @@ function ViewerApp() {
             {error && !items ? <div className="hub-error">couldn't load the feed: {error}</div>
               : items && !shown.length ? <div className="vw-empty">Nothing here yet.</div> : null}
             <div className="vw-grid">
-              {shown.map((it) => <Card key={it.id} it={it} on={open && open.id === it.id} fresh={fresh.has(it.id)} now={now} onPick={pick} />)}
+              {shown.map((it) => <Card key={it.id} it={it} on={open && open.id === it.id} fresh={fresh.has(it.id)} now={now} onPick={pick}
+                                       picking={picking} chosen={chosen.has(it.id)} />)}
             </div>
           </div>
           <div className="hub-t3p-side vw-pane">

@@ -12,56 +12,20 @@
 <link rel="apple-touch-icon" href="/static/assets/apple-touch-icon.png">
 <link rel="manifest" href="/static/assets/manifest-trips.webmanifest">
 <meta name="apple-mobile-web-app-title" content="trips">
-<script>
-  /* no-flash theme init — same contract as gate.html / trips.html. */
-  (function () {
-    var r = document.documentElement;
-    try {
-      var t = localStorage.getItem("hub.theme");
-      if (t === "glass") t = "liquid";
-      r.setAttribute("data-theme", (["cobalt","liquid"].indexOf(t) >= 0) ? t : "liquid");
-      if (t === "liquid") r.setAttribute("data-glass", localStorage.getItem("hub.glass") === "solid" ? "solid" : "frost");
-      var s = localStorage.getItem("hub.surface");
-      if (s !== "light" && s !== "dark") {
-        s = (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
-      }
-      r.setAttribute("data-surface", s);
-    } catch (e) { r.setAttribute("data-theme", "liquid"); r.setAttribute("data-surface", "dark"); }
-
-    /* Preload the active theme's two latin faces, right here, because this is the
-       first code that knows which theme is active. Without it the faces are not
-       discovered until fonts.css has parsed AND layout has reached text that uses
-       them — late enough on a slow link to paint a frame in the fallback stack and
-       reflow, which is the load flash this whole change is about. Two files, ~40 KB. */
-    var FACES = {
-      cobalt: ["/static/vendor/fonts/archivo-black-normal-latin.woff2",
-               "/static/vendor/fonts/space-grotesk-normal-latin.woff2"]
-    };
-    /* whole paths, not a prefix plus a name: test_trips_public scrapes every
-       static-asset literal out of this template and asserts the public mirror
-       serves it, so spelling them out is what puts these four behind that
-       check. (It also means a quoted partial path anywhere in this file reads
-       as an asset and fails there — keep prose out of quotes.) */
-    (FACES[r.getAttribute("data-theme")] || []).forEach(function (href) {
-      var l = document.createElement("link");
-      l.rel = "preload"; l.as = "font"; l.type = "font/woff2"; l.crossOrigin = "anonymous";
-      l.href = href;
-      document.head.appendChild(l);
-    });
-  })();
-</script>
+<script src="/static/js/hub-boot.js?v=1"></script>
 <title>account</title>
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
 <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
-<link rel="stylesheet" href="/static/css/themes/liquid.css?v=10">
+<link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <!-- trips.css whole, not a slice of it. The card on this page is the board's
      card, same markup, and its styling lives in that file's .ccard blocks. -->
-<link rel="stylesheet" href="/trips/static/trips.css?v=145">
-<link rel="stylesheet" href="/trips/static/account.css?v=19">
+<link rel="stylesheet" href="/trips/static/trips.css?v=167">
+<link rel="stylesheet" href="/trips/static/account.css?v=24">
+<link rel="stylesheet" href="/trips/static/passport.css?v=2">
 <script defer src="/hub-modules.js"></script>
-<script defer src="/static/js/theme-switch.js?v=42"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
+<script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 
 </head>
 <body class="acct{% if wall_mode != 'hub' %} guest{% endif %}">
@@ -73,10 +37,9 @@
   {% if wall_mode == "hub" %}
   <a data-slot="right" class="launcher board-link" href="/trips/" title="the trip board"><span class="launcher-long">back to </span>the board</a>
   {% else %}
-  <!-- Terser on the mirror because it sits next to a second chip; on Hub it is
-       alone in the bar and says where it goes. -->
+  <!-- Terser on the mirror; sign out lives in the gear panel there (his mark
+       2026-12-15). -->
   <a data-slot="right" class="launcher board-link" href="/trips/" title="the trip board">the board</a>
-  <a data-slot="right" class="launcher" href="/gate/out" title="sign out">sign out</a>
   {% endif %}
 </header>
 
@@ -84,6 +47,9 @@
      one piece of chrome on this page that is allowed to be loud, because it is
      the reason the board is not open yet. -->
 <div class="acct-gate" id="acctGate" hidden></div>
+
+<!-- the passport: account.jsx portals it in here, above the two columns -->
+<div id="acctTicket"></div>
 
 <div class="acct-wrap">
 
@@ -168,10 +134,11 @@
      someone. */
   var ME = {{ (me or None) | tojson }};
 </script>
-<script src="/trips/static/crewcard.js?v=2"></script>
-<script defer src="/jsx/trips/frontend/static/addr-combo.jsx?v=1"></script>
-<script defer src="/jsx/trips/frontend/static/account-core.jsx?v=1"></script>
-<script defer src="/jsx/trips/frontend/static/account.jsx?v=1"></script>
+<script src="/trips/static/crewcard.js?v=3"></script>
+<script defer src="/jsx/trips/frontend/static/addr-combo.jsx?v=2"></script>
+<script defer src="/jsx/trips/frontend/static/account-core.jsx?v=2"></script>
+<script defer src="/trips/static/passport.js?v=1"></script>
+<script defer src="/jsx/trips/frontend/static/account.jsx?v=9"></script>
 <script>
 /* load fallback: account.jsx marks div.acct-wrap once React has mounted */
 window.addEventListener("load", function () {

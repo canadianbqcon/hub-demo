@@ -110,6 +110,7 @@ def post(source, title, body=None, url=None, push=False, due_at=None, key=None, 
                     (key, source, title, body, url, now, due or now, "pending" if push else "none"),
                 )
                 nid = cur.lastrowid
+                assert nid is not None  # just inserted
             else:
                 nid = old["id"]
                 new_due, read_at, state = old["due_at"], old["read_at"], old["push_state"]
@@ -137,14 +138,23 @@ def post(source, title, body=None, url=None, push=False, due_at=None, key=None, 
             conn.close()
 
 
-def cancel(key, *, conn=None) -> bool:
-    """Delete the row `key` names while it is not yet due. True when it did."""
+def cancel(key=None, *, prefix=None, conn=None) -> bool:
+    """Delete the row `key` names while it is not yet due, or every not-yet-due row whose key starts with
+    `prefix`. True when any went."""
     key = (key or "").strip() or None  # same normalization as post()
+    prefix = (prefix or "").strip() or None
+    if not key and not prefix:
+        return False
     own = conn is None
     if own:
         conn = connect()
     try:
-        cur = conn.execute("DELETE FROM notification WHERE key=? AND due_at > ?", (key, _now()))
+        if key:
+            cur = conn.execute("DELETE FROM notification WHERE key=? AND due_at > ?", (key, _now()))
+        else:
+            assert prefix is not None  # the early return above kept key or prefix
+            cur = conn.execute("DELETE FROM notification WHERE substr(key, 1, ?)=? AND due_at > ?",
+                               (len(prefix), prefix, _now()))
         conn.commit()
         return cur.rowcount > 0
     finally:
@@ -167,6 +177,7 @@ def clear(key=None, *, prefix=None, conn=None) -> int:
         if key:
             cur = conn.execute("DELETE FROM notification WHERE key=?", (key,))
         else:
+            assert prefix is not None  # the early return above kept key or prefix
             cur = conn.execute("DELETE FROM notification WHERE substr(key, 1, ?)=? AND due_at <= ?",
                                (len(prefix), prefix, _now()))
         conn.commit()

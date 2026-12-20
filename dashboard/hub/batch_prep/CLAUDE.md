@@ -1,5 +1,7 @@
 # CLAUDE.md — dashboard/hub/batch_prep/ (J&Co batch-prep surface)
 
+**2026-12-12:** the React page files (`batch.jsx`, `batch-core.jsx`, `batch-rows.jsx`, `batch.css`) and `barback/frontend/static/barback.css` were deleted as unused; `/jc/` draws from `jc/frontend/static/`. `batch.js` (scaling engine, node-tested) stays. Notes below that name the deleted files are history.
+
 Scoped rules for the batch-prep module. For cross-module dashboard rules (wiki–implementation sync, code standards, STRICT conversion), see `dashboard/CLAUDE.md` — it loads in addition to this file when you work here.
 
 This module lives under the Hub dashboard (port 5002). Since the 2026-07-29 J&Co merge it owns **data + behaviour only, not a page**: its markup lives in the juniper & co umbrella (`dashboard/hub/jc/`, route `/jc/`) as two of that page's three tabs — **batch prep** (`#batch`, recipes + prep day) and **the map** (`#map`, the storage map, now a peer section rather than a third stop on this module's old bottom nav). `/batch/` 308-redirects to `/jc/#batch`; `/batch/api/batch/*` and `/batch/static/*` are unchanged. See `dashboard/hub/jc/api.py`. It is the **first UI ever onto `work.db`** (renamed from `jc.db` 2026-06-06; see [[wiki/decisions/onboard-work-module]]) — previously headless. Onboarded via [[wiki/decisions/onboard-jc-batch-prep]]; design contract at `docs/archive/specs/2026-06-05-jc-batch-prep-dashboard-design.md`.

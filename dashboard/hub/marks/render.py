@@ -27,6 +27,7 @@ INK = (0xE5, 0x17, 0x3F)  # --mk-ink, the mark layer's red
 PAD_MIN, PAD_SCALE = 120, 0.5
 # data-glass reads "refract" when frost runs the refraction pass; it is stored as frost
 GLASS_STORED = {"refract": "frost"}
+BARE_CLASS = re.compile(r"\.(?:\\.|[\w-])+")  # every .class in a selector, CSS escapes included
 
 
 def _look_script(look, store=None):
@@ -108,12 +109,18 @@ def phone_insets(phone):
             if k in ("safe_t", "safe_b") and isinstance(v, str) and re.fullmatch(r"\d{1,3}(\.\d+)?px", v.strip())}
 
 
-def shoot(url, viewport, scroll, rect, cookie=None, look=None, store=None, highlight=True, click=None, phone=None):
+def shoot(url, viewport, scroll, rect, cookie=None, look=None, store=None, highlight=True, click=None, phone=None,
+          locate=None, changed=None):
     """(viewport shot, frame crop). highlight=False for the after shot, which
     shows the fix in the same frame with nothing painted over it. click is a CSS
     selector clicked after load, for a view the page keeps only in memory (the jobs
     page's Application tab, where the resume sits). phone is a phone-view mark's
-    recorded insets: the page gets them and loses its scrollbars, as in the frame."""
+    recorded insets: the page gets them and loses its scrollbars, as in the frame.
+    locate is a CSS selector Claude marked itself (cli.py new): the element is scrolled
+    into view, and an empty rect dict is filled in place with its box, so the caller
+    keeps the rect it framed. The after shot replays the same scroll and crops the kept rect.
+    changed is a CSS selector for what a fix changed: the after shot boxes each match in the mark's red
+    (his 2026-12-10 ask on a Claude mark: "select the areas where the change was made")."""
     # url comes from the browser: a Hub path only, or "@evil.com" would turn
     # HUB_URL into userinfo and send the shot (and any cookie) off the machine
     if not hub_path(url):
@@ -150,8 +157,18 @@ def shoot(url, viewport, scroll, rect, cookie=None, look=None, store=None, highl
                 pg.goto(HUB_URL + url, wait_until="networkidle", timeout=30000)
                 if urlparse(pg.url).path.startswith("/login"):
                     return None
-                if click:
-                    pg.click(click, timeout=10000)
+                # "A || B" clicks A then B, for a view two steps deep (calendar: Create, then More options);
+                # "||" never appears in a CSS selector
+                for step in (click or "").split("||"):
+                    step = step.strip()
+                    if not step:
+                        continue
+                    # a phone tab sits in a closed drawer, where a pointer click never lands: the DOM click
+                    # still runs its onClick (same as bin/hub-viewport-audit.py)
+                    if pg.locator(step).first.is_visible():
+                        pg.click(step, timeout=10000)
+                    else:
+                        pg.eval_on_selector(step, "e => e.click()")
                     pg.wait_for_load_state("networkidle", timeout=30000)
                 pg.evaluate("document.fonts.ready.then(() => true)")
                 pg.add_style_tag(content=DISABLE_ANIM_CSS)
@@ -163,10 +180,24 @@ def shoot(url, viewport, scroll, rect, cookie=None, look=None, store=None, highl
                 pg.evaluate("([x, y]) => window.scrollTo(x, y)",
                             [scroll.get("x", 0), scroll.get("y", 0)])
                 # Hub pages scroll inner panes; a selector that no longer matches is skipped
-                panes = [q for q in (scroll.get("panes") or [])[:20]
-                         if isinstance(q, dict) and isinstance(q.get("sel"), str)]
-                pg.evaluate("ps => ps.forEach(q => { try { const e = document.querySelector(q.sel);"
+                # Hub pages scroll inner panes. His browser's extensions add classes (hentry on <html>,
+                # entry-content on <body>) a headless page lacks, so a selector that misses is retried
+                # bare: tag and position only. Mark mode's note input was recorded as a pane before
+                # 2026-11-24 and is dropped. A selector that still misses is skipped.
+                panes = [{**q, "bare": BARE_CLASS.sub("", q["sel"])} for q in (scroll.get("panes") or [])[:20]
+                         if isinstance(q, dict) and isinstance(q.get("sel"), str) and ".mk-layer" not in q["sel"]]
+                pg.evaluate("ps => ps.forEach(q => { try { const e = document.querySelector(q.sel)"
+                            " || document.querySelector(q.bare);"
                             " if (e) e.scrollTo(+q.x || 0, +q.y || 0); } catch (x) {} })", panes)
+                if locate:
+                    el = pg.locator(locate).first
+                    el.scroll_into_view_if_needed(timeout=10000)
+                    b = None if rect else el.bounding_box()
+                    if b:  # a hidden element has no box: rect stays empty and cli.py new reports the miss
+                        rect.update({k: round(b[k]) for k in ("x", "y")}, w=round(b["width"]), h=round(b["height"]))
+                if changed:
+                    pg.add_style_tag(content=changed + "{outline:2px solid rgb%s!important;outline-offset:2px!important;"
+                                     "box-shadow:0 0 0 9999px transparent,inset 0 0 0 999px rgba%s!important}" % (INK, INK + (0.18,)))
                 pg.wait_for_timeout(400)
                 full = pg.screenshot(timeout=30000)
             finally:

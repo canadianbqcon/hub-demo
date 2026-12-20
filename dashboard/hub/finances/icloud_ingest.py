@@ -1,5 +1,5 @@
 # vault-code/dashboard/hub/finances/icloud_ingest.py
-"""Mechanical, testable helpers for the /icloud general-inbox handler.
+"""Mechanical, testable helpers for the /files icloud general-inbox handler.
 
 Claude does the content parse and shows results for Sam to confirm; this
 module handles only the deterministic parts: listing candidates, routing files

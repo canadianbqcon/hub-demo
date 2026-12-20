@@ -90,6 +90,7 @@ _INTEREST = {
 }
 
 _TRAVEL_CHOICES: dict[str, tuple[str, dict[str, str]]] = {
+    "c3a9e5d7": ("precheck", {"Yes": "yes", "No": "no"}),
     "5c8a45e9": ("active_hours", {
         "About 4 hours, then I'm done for the day": "4-hrs",
         "About 6 hours, a full morning or a full afternoon": "6-hrs",
@@ -261,6 +262,9 @@ _FOOD_TEXT = {
 # same way; `parse_response` looks for it in a Google payload, never finds it, and
 # stores nothing, which is correct — nobody is asked this on Google.
 _DRINKS_QID = "dbd21f0c"
+# `_PRECHECK_QID` is likewise dashboard-only: Google's Travel form never asks it,
+# so a Google response parses without a `precheck` key.
+_PRECHECK_QID = "c3a9e5d7"
 _FOOD_CHECKBOX = {"5b4e3f02": "diets", _DRINKS_QID: "drinks"}
 
 _FOOD_GRID = {
@@ -357,12 +361,13 @@ _DIET_OPTIONS = [
 # because the honest answer is usually more than one, which is exactly what the
 # coffee/tea radio could not hold. Not locked to five the way the single-pick
 # scales are — a list you tick is not an answer range, and `diets` runs to eight.
-_DRINK_OPTIONS = ["Water only", "Coffee", "Tea", "Boba", "Smoothies"]
+_DRINK_OPTIONS = ["Water only", "Coffee", "Tea"]
 
 _CHECKBOX_OPTIONS = {"diets": _DIET_OPTIONS, "drinks": _DRINK_OPTIONS}
 
 _TITLES = {
     # travel
+    "c3a9e5d7": "Do you have TSA PreCheck or Global Entry?",
     "5c8a45e9": "How many hours of active time do you prefer per day?",
     "473316d6": "How important is downtime between activities?",
     "13883349": "What time do you like to start the day?",
@@ -406,7 +411,7 @@ _SECTIONS = {
         # than one free-text line). Asking them twice produced two answers per
         # person that could disagree, which they did.
         ("Energy & pace", ["5c8a45e9", "473316d6", "13883349", "31509aae", "6ec5233f"]),
-        ("Logistics & range", ["7e87e43e", "263da1fe", "7121566e"]),
+        ("Logistics & range", [_PRECHECK_QID, "7e87e43e", "263da1fe", "7121566e"]),
         ("Hard limits", ["4e43efd1", "310691da", "386e85ce"]),
     ],
     FOOD: [

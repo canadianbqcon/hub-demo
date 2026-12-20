@@ -18,6 +18,7 @@ import json
 import os
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
 from contextlib import contextmanager
@@ -28,6 +29,7 @@ from pathlib import Path
 if str(Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vault_path import vault_root  # noqa: E402
+from numbered_choices import choices_of  # noqa: E402
 
 _CODE_REPO = Path(__file__).resolve().parents[3]
 
@@ -121,11 +123,17 @@ def new_session(machine=None, root=None) -> str:
     return name
 
 
+class DbBusy(Exception):
+    """workbench.db stayed locked past its busy_timeout while a recreated session looked up its
+    next mark number; the save is refused rather than numbered from 1 over the ledger's rows."""
+
+
 def add_mark(session, meta, crop=None, full=None, root=None) -> int:
     folder = _folder(session, root)
     # A closed-out session's folder is gone: recreate it with a fresh header.
-    # next_n restarts at 1 then, which is acceptable because every old mark
-    # and PNG went with the folder. Machine is recovered from the name.
+    # Its numbers carry on past the ledger's, never restart at 1: the ledger keeps
+    # the old marks' rows by number (mark_closed, mark_sendbacks; run 24 finding 176).
+    # Machine is recovered from the name.
     machine = session.split("-", 4)[-1]
     with _locked(folder, create_machine=machine):
         data = _read(folder)
@@ -135,6 +143,18 @@ def add_mark(session, meta, crop=None, full=None, root=None) -> int:
             if m.get("cid") == cid:
                 return m["n"]
         n = data["next_n"]
+        if n == 1:   # a new or recreated folder
+            from workbench import store as wb_store  # package import: bare "store" is this module
+            try:
+                # root: a test's marks folder; its ledger sits beside it, never the live one (run 25, 183)
+                n = wb_store.mark_max(session, Path(root).parent / "workbench.db" if root else None) + 1
+            except sqlite3.Error as e:
+                # a ledger with no table has no rows to collide with; any other db error (locked past
+                # _conn's 2 s busy_timeout, disk I/O, cannot open) refuses: the cid makes a retry safe (runs 26-27, 189/192)
+                if "no such table" not in str(e):
+                    raise DbBusy(str(e)) from e
+            except (OSError, ValueError):
+                pass   # no workbench.db: no rows to collide with
         if crop is not None:
             (folder / f"{n:02d}-crop.png").write_bytes(crop)
         if full is not None:
@@ -149,6 +169,32 @@ def add_mark(session, meta, crop=None, full=None, root=None) -> int:
 
 def load(session, root=None) -> dict:
     return _read(_folder(session, root))
+
+
+def held_choices(m) -> list:
+    """A held mark's answer buttons: Claude set it aside with a question (fix_note) that he has not
+    answered; [] for any other mark. The walk API sends them, so page and drawer parse nothing."""
+    if m.get("status") == "fixing" and m.get("fix_note") and not m.get("reply") and not m.get("options"):
+        ch = choices_of(m["fix_note"])
+        return ch if len(ch) >= 2 else []   # one numbered line is not a question (cli.py asks for 2+)
+    return []
+
+
+def waiting_on_him(m) -> bool:
+    """The one rule for what waits on his Workbench click: a fixed mark (Close / Send back), or a
+    held one whose question carries 2+ numbered answers (held_choices, the walk card's buttons). Used by the
+    Workbench count, `cli.py waiting` and the Stop gate's Waiting-line check, so they cannot drift."""
+    return m.get("status") == "fixed" or bool(held_choices(m))
+
+
+def session_counts(root=None) -> list:
+    """Sessions with marks: `waiting` on his Close / Send back, `open` still on Claude. Workbench's
+    Marks group and the drawer's list (workbench/live.py) both read it."""
+    out = []
+    for s in list_sessions(root=root):
+        n = sum(map(waiting_on_him, s["marks"]))
+        out.append({"session": s["session"], "waiting": n, "open": len(s["marks"]) - n})
+    return [o for o in out if o["waiting"] or o["open"]]
 
 
 def list_sessions(open_only=False, root=None) -> list:
@@ -169,17 +215,60 @@ def list_sessions(open_only=False, root=None) -> list:
     return out
 
 
+class NoMark(KeyError):
+    """No mark n in the session: callers that say "already closed" catch this, never a bare
+    KeyError, so a malformed marks.json surfaces as an error (run 27, 194)."""
+
+
 def _find(data, n):
     for m in data["marks"]:
         if m["n"] == n:
             return m
-    raise KeyError(f"no mark {n}")
+    raise NoMark(f"no mark {n}")
 
 
 # ---- lanes: which Claude session owns a mark --------------------------------
-# A mark's `owner` is {pid, start, label} of the claude process working it. Claims
+# A mark's `owner` is {pid, start, sid, label} of the claude process working it. Claims
 # run under the session flock, so two tabs never both win a mark; a dead owner
 # frees its marks. Hub-side verdicts (decide without `me`) are never blocked.
+# sid is Claude's session id, which a resumed tab keeps while its pid changes: the PC rebooted
+# between a report and his Close, the tab came back as a new pid, and the wake that rewrites the
+# report's Waiting line went to nobody (2026-12-15). Lanes resolve through live_pid().
+
+SESSIONS = Path.home() / ".claude" / "sessions"  # Claude Code's <pid>.json: sessionId, procStart
+
+
+def _sid(pid, start, sessions=None):
+    """Claude's session id for a pid, from the file Claude Code keeps per running process.
+    procStart must equal `start`, so a reused pid never lends its session to an old lane."""
+    try:
+        d = json.loads((Path(sessions or SESSIONS) / f"{int(pid)}.json").read_text())
+    except (TypeError, ValueError, OSError):
+        return None
+    return d.get("sessionId") if start is None or str(d.get("procStart")) == str(start) else None
+
+
+def _start(pid, proc="/proc"):
+    try:
+        return (Path(proc) / str(int(pid)) / "stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (TypeError, ValueError, OSError, IndexError):
+        return None
+
+
+def resumed_pid(sid, proc="/proc", sessions=None):
+    """The live claude pid running session `sid` now, else None."""
+    if not sid:
+        return None
+    for comm in Path(proc).glob("[0-9]*/comm"):
+        try:
+            if comm.read_text().strip() != "claude":
+                continue
+        except OSError:
+            continue
+        pid = int(comm.parent.name)
+        if _sid(pid, _start(pid, proc), sessions) == sid:
+            return pid  # ponytail: first match; two tabs on one session id is a --resume twice, rare
+    return None
 
 def _proc(pid):
     """(comm, start) of a live pid, else None. start is /proc's boot-relative
@@ -199,11 +288,25 @@ def _proc(pid):
     return int(parts[0]), os.path.basename(parts[1].strip()), start
 
 
-def lane_alive(owner) -> bool:
+def _lane_sid(owner):
+    """The lane's session id: stored on lanes made since 2026-12-15, else read from Claude's file
+    for its pid while that file lasts (a crash or reboot leaves it; a clean exit deletes it)."""
+    return owner.get("sid") or _sid(owner.get("pid"), owner.get("start"))
+
+
+def live_pid(owner):
+    """The pid of the claude process working this lane now: its own while it lives, else the tab
+    that resumed its session. None when neither runs."""
     if not isinstance(owner, dict):
-        return False
+        return None
     p = _proc(owner.get("pid"))
-    return bool(p) and p[1] == "claude" and owner.get("start") in (None, p[2])
+    if p and p[1] == "claude" and owner.get("start") in (None, p[2]):
+        return int(owner["pid"])
+    return resumed_pid(_lane_sid(owner))
+
+
+def lane_alive(owner) -> bool:
+    return live_pid(owner) is not None
 
 
 def watching_lanes() -> set:
@@ -239,7 +342,8 @@ def watching_lanes() -> set:
 def lane_of(pid, label=None):
     """The lane for a live claude pid (a hand-over target), else None."""
     p = _proc(pid)
-    return {"pid": int(pid), "start": p[2], "label": label} if p and p[1] == "claude" else None
+    return {"pid": int(pid), "start": p[2], "sid": _sid(pid, p[2]), "label": label} \
+        if p and p[1] == "claude" else None
 
 
 def my_lane(label=None):
@@ -250,13 +354,19 @@ def my_lane(label=None):
         if not p:
             return None
         if p[1] == "claude":
-            return {"pid": pid, "start": p[2], "label": label}
+            return {"pid": pid, "start": p[2], "sid": _sid(pid, p[2]), "label": label}
         pid = p[0]
     return None
 
 
 def same_lane(a, b) -> bool:
-    return bool(a and b) and a.get("pid") == b.get("pid") and a.get("start") == b.get("start")
+    """One tab: same process, or the same Claude session resumed under a new pid."""
+    if not (a and b):
+        return False
+    if a.get("pid") == b.get("pid") and a.get("start") == b.get("start"):
+        return True
+    s = _lane_sid(a)
+    return bool(s) and s == _lane_sid(b)
 
 
 _HANDOFF_MARK_RE = re.compile(r"(\d{4}-\d{2}-\d{2}-\d{6}-[A-Za-z0-9._-]+?):(\d+)")
@@ -339,7 +449,13 @@ def set_status(session, n, status, root=None, me=None, **fields) -> None:
         data = _read(folder)
         m = _find(data, n)
         _check(m, me)
-        m.update(fields, status=status)
+        new = {**m, **fields, "status": status}
+        if new["status"] == "fixing" and not new.get("reply") and not new.get("options") \
+                and not held_choices(new):
+            # a held mark is his to answer by click: without 2+ numbered answers it draws no buttons and
+            # never reaches his Waiting list (run 31 finding 212: the rule lived only in cli.py)
+            raise NoQuestion(f"mark {n}: a fixing note is a question: give it 2+ numbered answers, one per line")
+        m.update(new)
         _write(folder, data)
 
 
@@ -361,6 +477,10 @@ class NotWaiting(Exception):
     """The mark is not `fixed`: it was already answered, or never fixed."""
 
 
+class NoQuestion(ValueError):
+    """set_status would hold a mark (fixing, no reply) whose note carries fewer than 2 numbered answers."""
+
+
 class LedgerError(Exception):
     """The ledger write failed; the mark was left as it was."""
 
@@ -376,7 +496,7 @@ def close(session, n, root=None) -> list:
         return _close_locked(folder, data, n)
 
 
-def decide(session, n, verdict, reply=None, record=None, root=None, me=None) -> list:
+def decide(session, n, verdict, reply=None, record=None, root=None, me=None, closed=None) -> list:
     """His answer to a fixed mark, ledger row first. Under the session lock:
     refuse unless the mark is `fixed` (NotWaiting), build the snapshot, call
     `record` (a failure raises LedgerError with the mark untouched), then
@@ -385,13 +505,15 @@ def decide(session, n, verdict, reply=None, record=None, root=None, me=None) -> 
     or "make options: <his note>" when he typed one (a
     sent_back row, so the ledger needs no new verdict and `watch` wakes on it
     unchanged). Returns the files a close could not delete; the row stands and
-    the mark stays `fixed`, so a repeat Close finishes and adds a second row.
+    the mark stays `fixed`, so a repeat Close finishes; `closed(session, n)` true skips the
+    ledger row then, so the repeat adds no second one (amendment h).
     `me` is set only by the terminal's close: another live lane's mark raises
     Owned. His Hub clicks pass no `me` and keep the owner, so a send-back wakes only that lane."""
     if record is None:
         # package import: a bare "import store" would collide with marks' own store
         from workbench import store as wb_store
         record = wb_store.record_mark
+        closed = closed or wb_store.mark_closed
     folder = _folder(session, root)
     with _locked(folder):
         data = _read(folder)
@@ -400,18 +522,22 @@ def decide(session, n, verdict, reply=None, record=None, root=None, me=None) -> 
             raise Owned(n, m["owner"])
         # a held mark (fixing, Claude's question in fix_note, no reply yet) takes his answer as a send-back,
         # so a question set aside for him is answered on Workbench, not in the terminal (2026-11-11)
-        held = m.get("status") == "fixing" and m.get("fix_note") and not m.get("reply") and verdict == "send_back"
+        held = bool(held_choices(m)) and verdict == "send_back"
         if m.get("status") != "fixed" and not held:
             raise NotWaiting(f"mark {n} is {m.get('status')}, not fixed")
         after = folder / f"{n:02d}-after.png"
         snapshot = {"v": 1, "n": n, **{k: m.get(k) for k in ("url", "comment", "kind", "fix_note")},
                     "status_before": m["status"],
                     "after_sha256": hashlib.sha256(after.read_bytes()).hexdigest() if after.is_file() else None}
+        if me is None and m.get("owner"):
+            # his Hub click: the conductor wakes this tab so its Waiting line is rewritten (2026-12-07)
+            snapshot["wake"] = m["owner"]
         close_it = verdict == "close"
         if verdict == "options":
             reply = f"{OPTIONS_REPLY}: {reply}" if reply else OPTIONS_REPLY
         try:
-            record(session, n, "approved" if close_it else "sent_back", reply, snapshot)
+            if not (close_it and closed and closed(session, n)):
+                record(session, n, "approved" if close_it else "sent_back", reply, snapshot)
         except Exception as e:
             raise LedgerError(str(e)) from e
         if close_it:
@@ -420,6 +546,20 @@ def decide(session, n, verdict, reply=None, record=None, root=None, me=None) -> 
                  sent_at=time.time())  # the conductor keys a send-back on this, so equal words twice still wake
         _write(folder, data)
         return []
+
+
+def _waits(m, n, verdict) -> None:
+    """NotWaiting unless the mark takes this answer now: a fixed mark takes any; a held mark (fixing,
+    Claude's question in fix_note, no reply yet) takes his answer as a send-back, so a question set
+    aside for him is answered on Workbench, not in the terminal (2026-11-11)."""
+    if m.get("status") != "fixed" and not (held_choices(m) and verdict == "send_back"):
+        raise NotWaiting(f"mark {n} is {m.get('status')}, not fixed")
+
+
+def check_decide(session, n, verdict, root=None) -> None:
+    """decide()'s refusals with nothing written (holds.py checks a click before it waits):
+    ValueError for a bad session, NoMark, NotWaiting."""
+    _waits(_find(load(session, root), n), n, verdict)
 
 
 def to_options(session, n, set_dir, words, record, root=None, me=None) -> list:

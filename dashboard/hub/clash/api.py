@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
-from functools import lru_cache
+from typing import Any, TypeGuard
 
 import wheel
-from flask import Blueprint, jsonify, render_template, request
+from flask import Blueprint, g, has_app_context, jsonify, render_template, request
 
 from . import coc_api, db, export, gamedata, modifiers, notify_glue, unlock
 
@@ -147,7 +147,9 @@ def _plan(c, h, uid, now):
     p = db.helper_plan(_wins(c, uid, now), t, db.parse(u["finishes_at"]).timestamp(), ready, rate)
     return {"upgrade_id": uid, "name": gamedata.entity(u["data_id"])["name"], "uses": len(p["uses"]),
             "finish": _tiso(p["finish"]), "waste_secs": p["waste"],
-            "second_last_at": p["second_last"] and _tiso(p["second_last"])}
+            "second_last_at": p["second_last"] and _tiso(p["second_last"]),
+            "first_at": _tiso(p["uses"][0]) if p["uses"] else None,
+            "last_at": _tiso(p["uses"][-1]) if p["uses"] else None}
 
 
 def _helpers(c, tag):
@@ -197,17 +199,14 @@ def boost():
     if not isinstance(b, dict) or not isinstance(b.get("tag"), str) or not isinstance(b.get("kind"), str) \
             or b["kind"] not in BOOSTS:
         return _err("kind must be one of " + ", ".join(BOOSTS), 400)
-    fac, rate = BOOSTS[b["kind"]]
-    mins = b.get("minutes", 60)  # minutes left on a potion already running (his ask 2026-11-16)
-    if type(mins) is not int or not 1 <= mins <= 60:
-        return _err("minutes must be a whole number from 1 to 60", 400)
+    fac, rate = BOOSTS[b["kind"]]  # always a fresh hour: the paste carries a potion already running (2026-11-23)
     with db.conn() as c:
         acct = _acct(c, b.get("tag"))
         if not acct:
             return _err("Unknown account", 404)
         db._begin(c)
         last = _last_window(c)
-        n = db.boost(c, acct["tag"], fac, rate, db.now(), kind=b["kind"], secs=mins * 60)
+        n = db.boost(c, acct["tag"], fac, rate, db.now(), kind=b["kind"])
         win = c.execute("SELECT last_insert_rowid()").fetchone()[0]  # the facility's hour, inserted last
         ids = _new_windows(c, last)
     return jsonify({"moved": n, "undo": {"ids": ids, "win": win}})
@@ -267,6 +266,7 @@ def helper_working():
             or isinstance(b.get("data_id"), bool) or not _iso(b.get("until")):
         return _err("tag, data_id and until (ISO time) are required", 400)
     now, until = db.now(), _iso(b["until"])
+    assert until is not None  # the check above made sure it parses
     with db.conn() as c:
         db._begin(c)
         acct = _acct(c, b["tag"])
@@ -303,7 +303,7 @@ def helper_use():
     """Put the Builder's Apprentice or Lab Assistant on one running upgrade for its hour. preview: true writes
     nothing and returns the new finish; recur: true keeps putting it back on that upgrade each time it is ready
     (mark 2026-11-11-043645 #1), with the plan (uses, projected finish, last use's waste)."""
-    b = request.get_json(silent=True)
+    b: Any = request.get_json(silent=True)  # Any: the lambda below only runs after the dict check
     ok = lambda k: isinstance(b.get(k), int) and not isinstance(b.get(k), bool) and 0 < b[k] < 2**62  # noqa: E731
     if not isinstance(b, dict) or not isinstance(b.get("tag"), str) or not ok("data_id") \
             or (b.get("upgrade_id") is not None and not ok("upgrade_id")) \
@@ -342,6 +342,7 @@ def helper_use():
         if preview:
             if recur:
                 p = _plan(c, row, u["id"], now)
+                assert p is not None  # the helper has a work rate (checked above) and the upgrade row exists
                 return jsonify({"finishes_at": p["finish"], "plan": p})
             t, wins = db.parse(now).timestamp(), _wins(c, u["id"], now)
             work = db._work(wins, t, db.parse(u["finishes_at"]).timestamp())
@@ -360,6 +361,7 @@ def helper_use():
                   (ready, u["id"] if recur else row["recur_upgrade_id"], acct["tag"], h["data_id"]))
         out = {"finishes_at": fin, "ready_at": ready, "undo": undo}
         if recur:
+            assert plan  # recur is truthy here, so plan is _plan()'s result, which is set under the same checks as the preview
             out.update(plan=plan, finishes_at=plan["finish"])
     return jsonify(out)
 
@@ -396,8 +398,7 @@ def helper_recur_stop():
         return _err("tag and data_id are required", 400)
     with db.conn() as c:
         acct = _acct(c, b["tag"])
-        row = acct and c.execute("SELECT recur_upgrade_id FROM helper WHERE tag=? AND data_id=?", (acct["tag"], b["data_id"])).fetchone()
-        if not row:
+        if not acct or not c.execute("SELECT recur_upgrade_id FROM helper WHERE tag=? AND data_id=?", (acct["tag"], b["data_id"])).fetchone():
             return _err("No such helper", 404)
         c.execute("UPDATE helper SET recur_upgrade_id=NULL WHERE tag=? AND data_id=?", (acct["tag"], b["data_id"]))
     notify_glue.helper_unrecur(acct["tag"], b["data_id"])
@@ -429,16 +430,13 @@ def village():
         if not acct:
             return jsonify(out)
         th = acct["th_level"]
+        g.mod_tab = (acct["tag"], modifiers.table(c, acct["tag"]))  # one read for every price below (_eff)
         for r in c.execute("SELECT data_id, level, cnt, predicted FROM structure WHERE tag=? ORDER BY data_id, level DESC", (acct["tag"],)):
             try:
                 e = gamedata.entity(r["data_id"])
             except KeyError:
                 continue  # unknown id kept in the store, not drawn
-            out["structures"].append({
-                "data_id": r["data_id"], "name": e["name"], "icon": gamedata.icon(r["data_id"], r["level"]), "category": e["category"],
-                "level": r["level"], "cnt": r["cnt"], "max": max(gamedata.max_level(r["data_id"], th), r["level"]), "predicted": r["predicted"],
-                "facility": _facility(e["category"]),
-                "next": _next(r["data_id"], r["level"]), "order": unlock.order(e["name"])})
+            out["structures"].append(_struct(r["data_id"], r["level"], r["cnt"], r["predicted"], th))
         for r in c.execute("SELECT * FROM upgrade WHERE tag=? ORDER BY finishes_at", (acct["tag"],)):
             try:
                 e = gamedata.entity(r["data_id"])
@@ -456,14 +454,16 @@ def village():
         proj = {h["recur"]["upgrade_id"]: h["recur"]["finish"] for h in out["helpers"] if h["recur"]}
         for u in out["upgrades"]:
             u["proj"] = proj.get(u["id"])
-        out["queue"] = _queue(c, acct, [{**u, "finishes_at": u["proj"] or u["finishes_at"]} for u in out["upgrades"]])
+        proj_up = [{**u, "finishes_at": u["proj"] or u["finishes_at"]} for u in out["upgrades"]]
+        out["queue"] = _queue(c, acct, proj_up)
         # builder lock (2026-11-16, "start locking upgrades to a specific builder"): an item is placed on the builder
         # that frees first once, then pinned to the row it is drawn on, so later finishes and pastes never move it
         _freeze(c, acct, out["queue"])
         c.commit()
-        # mark 2026-11-16-015441 #1: a Town Hall upgrade on the timeline reveals the next hall's levels in their groups
-        out["th_at"] = _th_at(acct, out["upgrades"], out["queue"])
-        out["wall"] = _wall(out["structures"], out["upgrades"] + out["queue"], th, out["th_at"])
+        tl = proj_up + out["queue"]  # the projected timeline: a lock's due time matches its bar under a recurring helper
+        out["cap"] = cap(th, tl)
+        recs = _virtual(c, acct, out["cap"])
+        out["wall"] = _wall(out["structures"], tl, th, _effective(c, acct, tl, True, recs), out["cap"], recs)
         _cut_wall(c, acct["tag"], th, out["wall"], out["now"])
         for x in out["structures"] + out["upgrades"] + out["queue"] + out["wall"]:
             x["sc_base"] = gamedata.sc_base(x["data_id"])  # supercharge split for the level label
@@ -483,50 +483,168 @@ def _no_copy(acct, data_id, frm):
     return f"Needs Town Hall {need} first" if need and need > acct["th_level"] else "No copy at that level"
 
 
-def _th_at(acct, upgrades, queue=()):
-    """When this village's Town Hall reaches th + 1 on the timeline (a running or queued hall upgrade), else None."""
-    th = acct["th_level"]
-    ends = [u.get("proj") or u["finishes_at"] for u in upgrades if u["data_id"] == db.TOWN_HALL and u["from_level"] == th]
-    ends += [q["end"] for q in queue if q["data_id"] == db.TOWN_HALL and q["from_level"] == th]
-    return min(ends, default=None)
-
-
 def _unreleased(data_id, frm):
     """The release time of a Town Hall level not yet in the game, else None (mark 2026-11-16-022122 #1)."""
     rel = data_id == db.TOWN_HALL and gamedata.release_at(frm + 1)
     return rel if rel and rel > db.now() else None
 
 
-def _lock(c, tag, data_id, frm):
-    """(building, level, name, on_timeline) when level frm + 1 waits on another building's level the village lacks
-    (Lab for troops, Hero Hall for heroes, Pet House, Blacksmith), else None. on_timeline: a running or queued
-    upgrade makes that level, so this one queues behind it (mark 2026-11-16-022122 #1 round 2)."""
-    g = gamedata.requires(data_id, frm + 1)
-    if not g:
-        return None
-    bid, lv = g
-    have = c.execute("SELECT MAX(level) FROM structure WHERE tag=? AND data_id=? AND cnt>0", (tag, bid)).fetchone()[0]
-    if have is None or have >= lv:  # ponytail: a village without the building at all is incomplete data, not a lock
-        return None
-    on = c.execute("SELECT (SELECT COUNT(*) FROM upgrade WHERE tag=? AND data_id=? AND from_level=?) + "
-                   "(SELECT COUNT(*) FROM queue_item WHERE tag=? AND data_id=? AND from_level=?)",
-                   (tag, bid, lv - 1) * 2).fetchone()[0] > 0
-    return bid, lv, gamedata.entity(bid)["name"], on
+def cap(th, timeline):
+    """The highest Town Hall the village can reach on the timeline: th plus the consecutive hall upgrades, running or queued."""
+    froms = {t["from_level"] for t in timeline if t["data_id"] == db.TOWN_HALL}
+    while th in froms:
+        th += 1
+    return th
 
 
-def _th_gate(acct, data_id, frm, th_up):
-    """Why level frm + 1 cannot queue at this Town Hall, or None. The next hall's levels queue once a hall upgrade
-    is on the timeline (they start after it); starting one stays refused until the hall is real."""
-    # ponytail: only the next hall is gated; levels further out were never offered and keep the old behaviour
+def _th_gate(data_id, frm, cap_):
+    """Why level frm + 1 cannot queue under Town Hall `cap_` (the hall the timeline reaches; the real hall to start), or None."""
     need = gamedata.unlock_th(data_id, frm + 1)
-    return f"Needs Town Hall {need} first" if need == acct["th_level"] + 1 and not th_up else None
+    return f"Needs Town Hall {need} first" if need and need > cap_ else None
 
 
-def _wall(structures, timeline, th, th_at=None):
+def _struct(d, level, cnt, predicted, th):
+    e = gamedata.entity(d)
+    return {"data_id": d, "name": e["name"], "icon": gamedata.icon(d, level), "category": e["category"],
+            "level": level, "cnt": cnt, "max": max(gamedata.max_level(d, th), level), "predicted": predicted,
+            "facility": _facility(e["category"]), "next": _next(d, level), "order": unlock.order(e["name"])}
+
+
+def _nge(stored, b, lv):
+    """Copies of building b at level lv or higher."""
+    return sum(n for (d, lrow), n in stored.items() if d == b and lrow >= lv)
+
+
+def _smax(stored):
+    """data_id -> highest level holding a copy (a building with no row is absent)."""
+    out: dict = {}
+    for (d, lv), n in stored.items():
+        if n > 0:
+            out[d] = max(out.get(d, -1), lv)
+    return out
+
+
+def _stored(c, tag):
+    """(data_id, level) -> copies stored; an id the game data does not know is kept in the store but never counted."""
+    ix = gamedata._index()
+    return {(r[0], r[1]): r[2] for r in c.execute("SELECT data_id, level, cnt FROM structure WHERE tag=?", (tag,)) if r[0] in ix}
+
+
+def _virtual(c, acct, cap_):
+    """Copies the village should have but does not store (gamedata.expected), nothing written."""
+    copies: dict = {}
+    for (d, lv), n in _stored(c, acct["tag"]).items():
+        copies.setdefault(d, {})[lv] = n
+    return gamedata.expected(copies, acct["th_level"], cap_)
+
+
+def _effective(c, acct, timeline, all_units=False, recs=None):
+    """(data_id, level) -> copies: stored plus virtual. A virtual unit counts once the building that unlocks it is
+    real or made by a timeline row (all_units: every unit, for the wall's locked tiles)."""
+    have = _stored(c, acct["tag"])
+    smax = _smax(have)
+    if recs is None:
+        recs = _virtual(c, acct, cap(acct["th_level"], timeline))
+    for r in recs:
+        u = gamedata.unlocked_by(r["data_id"]) if r["kind"] == "unit" else None
+        if u and not all_units and smax.get(u[0], 0) < u[1] and not any(
+                t["data_id"] == u[0] and t["from_level"] + 1 >= u[1] for t in timeline):
+            continue
+        have[(r["data_id"], r["level"])] = have.get((r["data_id"], r["level"]), 0) + r["cnt"]
+    return have
+
+
+def _hall_rules(stored, th, recs):
+    """HALL_RULES unmet out of hall th, as gates (data_id, level, count): rule 1 one gate per building with a copy not
+    yet built (placed or not), the rest a building at a level. An untracked rule is no gate (the wall lists it)."""
+    out = []
+    for r in gamedata.HALL_RULES:
+        if not r["tracked"] or th < r["from_th"] or (r["at"] and th != r["at"]):
+            continue
+        if r["kind"] == "placed":
+            miss: dict = {}
+            for x in recs:  # the Crafting Station counts by its modules (a missing one means the station is not placed)
+                if x["kind"] in ("building", "module") and x["hall"] <= th:
+                    miss[x["data_id"]] = miss.get(x["data_id"], 0) + x["cnt"]
+            for b, m in miss.items():  # count = copies built (level 1 up) + a level 0 one under way + the missing ones
+                out.append((b, 1, _nge(stored, b, 1) + sum(n for (d, lrow), n in stored.items() if d == b and lrow == 0) + m))
+        else:
+            b = gamedata._slug(r["slug"])["dataId"]
+            lv = r["level"] or gamedata.max_level(b, th)
+            if _nge(stored, b, lv) < 1:
+                out.append((b, lv, 1))
+    return out
+
+
+def _prereqs(stored, th, recs):
+    """(need, halls): need(d, frm, k, resv) lists what level frm + 1 of d still waits on at t0 as
+    [(data_id, level, count)]: the Town Hall (k-th missing copy's own hall for a building at level 0), another
+    building's level (requires; a missing row fails open), the unit's unlocking building (a unit with no stored
+    copy; a missing row is level 0), and a merge's source copies (resv reserves them across copies)."""
+    smax = _smax(stored)
+    vh: dict = {}
+    for r in recs:
+        if r["kind"] == "building":
+            vh.setdefault(r["data_id"], []).extend([r["hall"]] * r["cnt"])
+    halls = lambda d: [0] * sum(n for (i, lrow), n in stored.items() if i == d and lrow == 0) + sorted(vh.get(d, []))  # noqa: E731
+
+    def need(d, frm, k=0, resv=None):
+        out = []
+        if d == db.TOWN_HALL and frm == th:  # ponytail: a second queued hall (frm > th) is gated by cap and its items only, not the rules
+            out += _hall_rules(stored, th, recs)
+        if frm == 0:
+            hs = halls(d)
+            hall = hs[k] if k < len(hs) else 0
+        else:
+            hall = gamedata.unlock_th(d, frm + 1)
+        if hall and hall > th:
+            out.append((db.TOWN_HALL, hall, 1))
+        if frm >= 1 and not any(i == d for i, _ in stored):
+            if gamedata._index().get(d, {}).get("category") == "crafted-module":  # no Hub row makes a module: _gate_lock reads it as the station lock
+                out.append((d, 1, 1))
+            elif (u := gamedata.unlocked_by(d)) and smax.get(u[0], 0) < u[1]:
+                out.append((u[0], u[1], 1))
+        if g := gamedata.requires(d, frm + 1):
+            if g[0] in smax and smax[g[0]] < g[1]:  # ponytail: no row for the building at all is incomplete data, not a lock
+                out.append((g[0], g[1], 1))
+        slug = gamedata._index().get(d, {}).get("id")
+        if frm == 0 and slug in gamedata.MERGES:
+            for base, lvl, n in gamedata.MERGES[slug]:
+                b = gamedata._slug(base)["dataId"]
+                if resv is not None:
+                    resv[(b, lvl)] = resv.get((b, lvl), 0) + n
+                    if _nge(stored, b, lvl) < resv[(b, lvl)]:
+                        out.append((b, lvl, resv[(b, lvl)]))
+        return out
+    return need, halls
+
+
+def _ends(timeline, d, lv):
+    """Sorted times the timeline makes level lv of building d (a running timer's finish, a queued item's end)."""
+    return sorted(t["finishes_at"] if "finishes_at" in t else t["end"]
+                  for t in timeline if t["data_id"] == d and t["from_level"] + 1 == lv)
+
+
+def _gate_lock(stored, timeline, g):
+    """One gate (data_id, level, count) as {name, level, count, at}: at is when the timeline makes the count-th copy, None when it does not."""
+    b, lv, n = g
+    more = n - sum(c for (d, lrow), c in stored.items() if d == b and lrow >= lv)
+    ends = _ends(timeline, b, lv)
+    if gamedata.entity(b)["category"] == "crafted-module":  # no Hub row makes a module: the station is placed in game
+        return {"name": "Crafting Station", "level": None, "count": 1, "at": None,
+                "text": "Place the Crafting Station in game, then paste an export"}
+    return {"name": gamedata.entity(b)["name"], "level": lv, "count": n, "at": ends[more - 1] if 0 < more <= len(ends) else None}
+
+
+def _wall(structures, timeline, th, eff=None, cap_=None, virt=()):
     """The upgrade wall (mark 2026-11-11-043219 #5): every copy on the timeline (running or queued) counts at
     the level it reaches there, so a tile is only what is left to do and can queue the next level. A copy
-    that exists only on the timeline is `ahead`: it can be queued, never started, until that level is real."""
-    have = {(s["data_id"], s["level"]): s["cnt"] for s in structures}
+    that exists only on the timeline is `ahead`: it can be queued, never started, until that level is real.
+    `eff` is the effective-copy map (stored plus virtual), `virt` the virtual records; a tile whose next level cannot
+    start now carries `locks` [{name, level, count, at}] and `lock` (an unqueued gate if any, else the latest)."""
+    stored = {(s["data_id"], s["level"]): s["cnt"] for s in structures}
+    have = dict(eff) if eff is not None else dict(stored)
+    cap_ = cap_ or cap(th, timeline)
     ahead: dict = {}
     for t in sorted(timeline, key=lambda t: t["from_level"]):  # a chain moves one copy up level by level
         frm, to = (t["data_id"], t["from_level"]), (t["data_id"], t["from_level"] + 1)
@@ -540,24 +658,53 @@ def _wall(structures, timeline, th, th_at=None):
     # same tile (four Air Defenses at 16 plus the new fifth queued up to 16 read x5), startable since real ones exist
     for k in [k for k in ahead if have.get(k, 0) > 0]:
         have[k] += ahead.pop(k)
-    base ={s["data_id"]: s for s in structures}
-    cap = th + 1 if th_at else th
+    base = {s["data_id"]: s for s in structures}
+    for r in virt:
+        if r["data_id"] not in base:
+            base[r["data_id"]] = _struct(r["data_id"], r["level"], 0, 0, th)
+    vkeys = {(r["data_id"], r["level"]) for r in virt}
+    smax = _smax(stored)
+    need, halls = _prereqs(stored, th, virt)
+    resv: dict = {}  # source copies the queued merges already hold
+    for t in timeline:
+        if "finishes_at" not in t and t["from_level"] == 0:
+            need(t["data_id"], 0, 0, resv)
+    lock = lambda g: _gate_lock(stored, timeline, g)  # noqa: E731
     out = []
     for flag, src in ((False, have), (True, ahead)):
         for (d, lv), n in src.items():
             if n > 0:
                 s = base[d]
-                nxt = _next(d, lv)
+                virtual = not flag and (d, lv) in vkeys
+                nxt = None if virtual and lv >= gamedata.max_level(d, cap_) else _next(d, lv)  # a max-1 unit buys nothing
                 # a card shows the level it buys, the same art its timeline bar draws once queued; a maxed card keeps its own
                 # (2026-11-16, his picks: TH19 art before queueing, then every building to match the timeline)
                 t = {**s, "level": lv, "cnt": n, "ahead": flag, "icon": gamedata.icon(d, lv + 1 if nxt else lv),
                      "predicted": s["predicted"] and not flag,
-                     "max": max(gamedata.max_level(d, cap), lv), "next": nxt, "peek": gamedata.peeked(d, lv + 1)}
-                if th_at and s["category"] != "town-hall" and gamedata.unlock_th(d, lv + 1) == th + 1:
-                    t["needs_th"] = {"th": th + 1, "at": th_at}  # queueable, starts when the hall finishes
-                g = gamedata.requires(d, lv + 1)
-                if g and max((x["level"] for x in structures if x["data_id"] == g[0]), default=g[1]) < g[1]:
-                    t["gate"] = {"name": gamedata.entity(g[0])["name"], "level": g[1]}  # queues behind that upgrade
+                     "max": max(gamedata.max_level(d, cap_), lv), "next": nxt, "peek": gamedata.peeked(d, lv + 1)}
+                if virtual:
+                    t["virtual"] = True
+                # what makes level 1 of an item the village does not own: an event or Trader buy, else the building
+                # that unlocks it (a unit) or its Blacksmith level (equipment), also when level 1 is its max
+                own = []
+                if virtual and lv == 1:
+                    if s["category"] == "hero-equipment" and gamedata.event_piece(d):
+                        own.append({"name": "Event or Trader", "level": None, "count": 1, "at": "untracked",
+                                    "text": "Buy in an event or from the Trader"})
+                    elif (u := gamedata.unlocked_by(d) or gamedata.requires(d, 1)) and smax.get(u[0], 0) < u[1]:
+                        own.append(lock((u[0], u[1], 1)))
+                ls, unt = list(own), []
+                if nxt and lv < t["max"] and (s["category"] != "town-hall" or (lv == th and not flag)):
+                    # the tile's first remaining copy: a level-0 tile is the missing copies after the timeline took the front ones
+                    k = max(len(halls(d)) - n if lv == 0 and not flag else 0, 0)
+                    if lv == 0 and not flag and k < len(halls(d)) and halls(d)[k] > th:
+                        t["hall"] = halls(d)[k]  # that copy's own hall: the page tiers it there, not at the first copy's
+                    ls += [x for x in (lock(g) for g in need(d, lv, k, dict(resv))) if x not in ls]
+                    unt = [{"name": f"{r['slug'].replace('-', ' ').title()} at max (not tracked)", "at": "untracked"}
+                           for r in gamedata.HALL_RULES if s["category"] == "town-hall" and not r["tracked"] and th == r["at"]]
+                if ls or unt:
+                    t["locks"] = ls + unt
+                    t["lock"] = next((x for x in ls if x["at"] is None), None) or (max(ls, key=lambda x: x["at"]) if ls else unt[0])
                 if rel := _unreleased(d, lv):
                     t["release"] = rel  # a hall not out yet queues to its release instead of starting
                 out.append(t)
@@ -577,9 +724,11 @@ def _cut_wall(c, tag, th, wall, at):
 def _eff(c, tag, th, data_id, from_level, facility, step, at):
     """Duration and cost of one upgrade step if it starts at `at` (Gold Pass and event cuts, before any potion)."""
     cat, scb = gamedata.entity(data_id)["category"], gamedata.sc_base(data_id)
+    tab = g.get("mod_tab") if has_app_context() else None  # set by village() only, so no route reads a stale copy
     cls = "crafted" if cat == "crafted-module" else "supercharge" if scb and from_level + 1 > scb else cat
     return modifiers.effective(c, {"facility": facility, "resource": step["buildCostResource"], "cls": cls,
-                                   "secs": step["buildTime"], "cost": step["buildCost"], "th": th}, at, tag)
+                                   "secs": step["buildTime"], "cost": step["buildCost"], "th": th}, at, tag,
+                               tab[1] if tab and tab[0] == tag else None)
 
 
 def _queue(c, acct, upgrades=None):
@@ -590,14 +739,17 @@ def _queue(c, acct, upgrades=None):
     for u in upgrades:
         u["group"] = gamedata.group(u["data_id"])
     items = []
-    have = {(r["data_id"], r["level"]): r["cnt"]
-            for r in c.execute("SELECT data_id, level, cnt FROM structure WHERE tag=?", (acct["tag"],))}
+    stored = _stored(c, acct["tag"])
     rows = c.execute("SELECT q.* FROM queue_item q WHERE q.tag=? ORDER BY q.position, q.id", (acct["tag"],)).fetchall()
     def made_by(rs):  # a level's copy exists now, or a running or queued upgrade from the level below will make it
         return {(u["data_id"], u["from_level"] + 1) for u in upgrades} | {(r["data_id"], r["from_level"] + 1) for r in rs}
     while True:  # dropping a row can strand the rows chained on it, so repeat until every survivor is vouched for
         made = made_by(rows)
-        th_up = (db.TOWN_HALL, acct["th_level"] + 1) in made
+        tl = [{"data_id": u["data_id"], "from_level": u["from_level"]} for u in upgrades] + \
+             [{"data_id": r["data_id"], "from_level": r["from_level"]} for r in rows]
+        cap_ = cap(acct["th_level"], tl)
+        recs = _virtual(c, acct, cap_)
+        have = _effective(c, acct, tl, False, recs)  # stored plus virtual copies vouch for a level
         steps = {}
         for r in rows:
             try:
@@ -605,7 +757,7 @@ def _queue(c, acct, upgrades=None):
             except KeyError:
                 steps[r["id"]] = (None, None)
         bad = [r for r in rows if not (((r["data_id"], r["from_level"]) in have or (r["data_id"], r["from_level"]) in made)
-                                       and _th_gate(acct, r["data_id"], r["from_level"], th_up) is None and steps[r["id"]][1])]
+                                       and _th_gate(r["data_id"], r["from_level"], cap_) is None and steps[r["id"]][1])]
         if not bad:
             break
         for r in bad:  # fresh read inside _unpin, so a successor already rewired onto a row dropped later is rewired again
@@ -614,14 +766,23 @@ def _queue(c, acct, upgrades=None):
             notify_glue.unqueued(r["id"])
         gone = {r["id"] for r in bad}
         rows = [r for r in rows if r["id"] not in gone]
+    need, _ = _prereqs(stored, acct["th_level"], recs)
+    run0 = {}
+    for u in upgrades:
+        if u["from_level"] == 0:
+            run0[u["data_id"]] = run0.get(u["data_id"], 0) + 1
+    resv, seen = {}, {}  # merge sources reserved so far; level-0 items met per building (the k-th takes the k-th missing copy)
     for r in rows:
         e, step = steps[r["id"]]
+        k = run0.get(r["data_id"], 0) + seen.get(r["data_id"], 0) if r["from_level"] == 0 else 0
+        seen[r["data_id"]] = seen.get(r["data_id"], 0) + (r["from_level"] == 0)
         items.append({**dict(r), "name": e["name"], "category": e["category"], "icon": gamedata.icon(r["data_id"], r["from_level"] + 1), "secs": step["buildTime"],
                       "resource": step["buildCostResource"], "cost": step["buildCost"],
                       "group": gamedata.group(r["data_id"]),
-                      "needs_th": gamedata.unlock_th(r["data_id"], r["from_level"] + 1) == acct["th_level"] + 1,
-                      "not_before": _unreleased(r["data_id"], r["from_level"]),
-                      "gate": (lk := _lock(c, acct["tag"], r["data_id"], r["from_level"])) and lk[:2]})
+                      "gates": need(r["data_id"], r["from_level"], k, resv),
+                      # an unreleased hall waits for its release; a planned start (mark 223241 #3) waits for its time
+                      "not_before": max(filter(None, (_unreleased(r["data_id"], r["from_level"]), r["start_at"])), default=None,
+                                        key=lambda t: db.parse(t).timestamp())})
     def eff(q, at):
         return _eff(c, acct["tag"], acct["th_level"], q["data_id"], q["from_level"], q["facility"],
                     {"buildTime": q["secs"], "buildCost": q["cost"], "buildCostResource": q["resource"]}, at)
@@ -727,7 +888,7 @@ def _pin(c, acct, ids, pin, real=None):
     else:
         return "pin needs after or lane"
     _unpin(c, tag, me)
-    c.execute("UPDATE queue_item SET after_q=?, after_u=?, pin_lane=? WHERE " + same[0] + " AND tag=? AND id<>?",
+    c.execute("UPDATE queue_item SET after_q=?, after_u=?, pin_lane=? WHERE " + same[0] + " AND tag=? AND id<>?",  # noqa: S608  # WHERE fragment is one of two literals above
               (me, None, None, *same[1], tag, me))
     c.execute("UPDATE queue_item SET after_q=?, after_u=?, pin_lane=? WHERE id=?", (*new, me))
     ids.insert(spot, pin["id"])
@@ -741,9 +902,39 @@ def _remind(queue):
         notify_glue.queued(q)
 
 
-def _body_ints(b, *keys):
+def _body_ints(b: Any, *keys: str) -> TypeGuard[dict[str, Any]]:
     return isinstance(b, dict) and all(isinstance(b.get(k), int) and not isinstance(b.get(k), bool)
                                        and 0 <= b[k] < 2**62 for k in keys)
+
+
+def _idle(c, tag, data_id, frm):
+    """(stored copies at the level, running upgrades from it)."""
+    have = c.execute("SELECT cnt FROM structure WHERE tag=? AND data_id=? AND level=?", (tag, data_id, frm)).fetchone()
+    running = c.execute("SELECT COUNT(*) FROM upgrade WHERE tag=? AND data_id=? AND from_level=?", (tag, data_id, frm)).fetchone()[0]
+    return (have[0] if have else 0), running
+
+
+def _virtual_at(c, acct, data_id, frm):
+    """The virtual record (gamedata.expected at the real hall) for this level, or None: what bounds a materialized copy."""
+    return next((r for r in _virtual(c, acct, acct["th_level"]) if (r["data_id"], r["level"]) == (data_id, frm) and r["cnt"] > 0), None)
+
+
+def _materialize(c, tag, data_id, frm):
+    """Write one virtual copy as a stored row (cnt + 1, predicted 1) inside the caller's transaction. A merged building
+    also takes its MERGES source copies out of the store (lowest level that qualifies), as the game does."""
+    c.execute("INSERT INTO structure (tag, data_id, level, cnt, predicted) VALUES (?,?,?,1,1) "
+              "ON CONFLICT(tag, data_id, level) DO UPDATE SET cnt = cnt + 1, predicted = 1, "
+              "observed_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')", (tag, data_id, frm))
+    for base, lvl, n in gamedata.MERGES.get(gamedata._index().get(data_id, {}).get("id"), ()):
+        b = gamedata._slug(base)["dataId"]
+        for _ in range(n):
+            # an idle copy first: one with a running timer keeps it (its finish moves that copy); then any, as before
+            r = c.execute("SELECT s.level FROM structure s WHERE s.tag=? AND s.data_id=? AND s.level>=? AND s.cnt>0 "
+                          "ORDER BY s.cnt <= (SELECT COUNT(*) FROM upgrade u WHERE u.tag=s.tag AND u.data_id=s.data_id "
+                          "AND u.from_level=s.level), s.level LIMIT 1", (tag, b, lvl)).fetchone()
+            if r:  # ponytail: a source already gone (a paste moved it) is skipped, not an error
+                c.execute("DELETE FROM structure WHERE tag=? AND data_id=? AND level=? AND cnt=1", (tag, b, r[0]))
+                c.execute("UPDATE structure SET cnt = cnt - 1 WHERE tag=? AND data_id=? AND level=?", (tag, b, r[0]))
 
 
 class Refused(Exception):
@@ -758,32 +949,39 @@ def _add(c, acct, data_id, from_level, goblin=False):
     try:
         e, step = gamedata.entity(data_id), _step(data_id, from_level)
     except KeyError:
-        raise Refused("data_id and from_level must name a known structure", 400)
+        raise Refused("data_id and from_level must name a known structure", 400) from None
     if step is None or e["category"] in _NO_TIMER:
         raise Refused("No next level to queue", 400)
     fac = _FACILITY.get(e["category"], "builder")
     if goblin and fac == "pet_house":
         raise Refused("The pet house has no goblin", 400)
     key = (acct["tag"], data_id, from_level)
+    tl = [{"data_id": r[0], "from_level": r[1], "end": ""} for r in c.execute(
+        "SELECT data_id, from_level FROM upgrade WHERE tag=? UNION ALL SELECT data_id, from_level FROM queue_item WHERE tag=?",
+        (acct["tag"],) * 2)]
+    cap_ = cap(acct["th_level"], tl)
+    recs = _virtual(c, acct, cap_)
+    eff = _effective(c, acct, tl, True, recs)  # stored plus virtual copies; a locked unit is a copy too, its lock is checked below
     # copies at the level now, plus the ones running or queued upgrades from the level below will make,
     # less the ones already upgrading or queued from it: level N+1 can queue behind level N
     n = lambda sql, lv: c.execute(sql, (acct["tag"], data_id, lv)).fetchone()[0]  # noqa: E731
     ups = lambda lv: n("SELECT COUNT(*) FROM upgrade WHERE tag=? AND data_id=? AND from_level=?", lv) \
         + n("SELECT COUNT(*) FROM queue_item WHERE tag=? AND data_id=? AND from_level=?", lv)  # noqa: E731
-    free = n("SELECT COALESCE(SUM(cnt), 0) FROM structure WHERE tag=? AND data_id=? AND level=?", from_level) \
-        + ups(from_level - 1) - ups(from_level)
-    if free <= 0 and not n("SELECT COUNT(*) FROM structure WHERE tag=? AND data_id=? AND level>=?", 0):
+    free = eff.get((data_id, from_level), 0) + ups(from_level - 1) - ups(from_level)
+    if free <= 0 and not any(d == data_id and k > 0 for (d, _), k in eff.items()):
         raise Refused(_no_copy(acct, data_id, from_level), 400)  # a catalog item the village does not own
     if free <= 0:
         raise Refused("Every copy at that level is already upgrading or queued", 409)
-    th_up = c.execute(
-        "SELECT (SELECT COUNT(*) FROM upgrade WHERE tag=? AND data_id=? AND from_level=?) + "
-        "(SELECT COUNT(*) FROM queue_item WHERE tag=? AND data_id=? AND from_level=?)",
-        (acct["tag"], db.TOWN_HALL, acct["th_level"]) * 2).fetchone()[0]
-    if why := _th_gate(acct, data_id, from_level, th_up):
+    if why := _th_gate(data_id, from_level, cap_):
         raise Refused(why, 400)
-    if (lk := _lock(c, acct["tag"], data_id, from_level)) and not lk[3]:
-        raise Refused(f"Needs {lk[2]} {lk[1]} first: queue that upgrade and this one waits for it", 400)
+    stored = _stored(c, acct["tag"])
+    need, _ = _prereqs(stored, acct["th_level"], recs)
+    resv: dict = {}  # merge sources the queued merges already hold
+    for (qd,) in c.execute("SELECT data_id FROM queue_item WHERE tag=? AND from_level=0 ORDER BY position, id", (acct["tag"],)):
+        need(qd, 0, 0, resv)
+    for gate in need(data_id, from_level, ups(0) if from_level == 0 else 0, resv):
+        if (lk := _gate_lock(stored, tl, gate))["at"] is None:  # no running or queued upgrade makes it
+            raise Refused(lk.get("text") or f"Queue {lk['name']} {lk['level']} first", 400)
     return c.execute("INSERT INTO queue_item (tag, data_id, from_level, facility, goblin, position) VALUES "
                      "(?,?,?,?,?,(SELECT COALESCE(MAX(position), 0) + 1 FROM queue_item WHERE tag=?))",
                      (*key, fac, int(goblin), acct["tag"])).lastrowid
@@ -868,7 +1066,7 @@ def queue_multi():
                 try:
                     qid = _add(c, acct, b["data_id"], lv, goblin)
                 except Refused as r:
-                    raise Refused(f"Level {lv + 1}: {r.msg}", r.status)
+                    raise Refused(f"Level {lv + 1}: {r.msg}", r.status) from r
                 c.execute("UPDATE queue_item SET after_q=?, after_u=?, pin_lane=? WHERE id=?", (*pin, qid))
                 ids.append(qid)
                 pin = (qid, None, None)
@@ -894,6 +1092,31 @@ def queue_remove():
     return jsonify({"id": b["id"]})
 
 
+@bp.route("/api/queue/start_at", methods=["POST"])
+def queue_start_at():
+    """Plan when a queued item starts (mark 2026-12-06-223241 #3): {tag, id, at: ISO time | null}. It never starts
+    before `at`, even with its lane free; null clears it (as soon as a lane frees)."""
+    b = request.get_json(silent=True)
+    if not _body_ints(b, "id") or not isinstance(b.get("tag"), str) or "at" not in b:
+        return _err("tag, id and at (an ISO time or null) are required", 400)
+    at = b["at"]
+    if at is not None:
+        try:
+            t = datetime.fromisoformat(at)
+        except (TypeError, ValueError):
+            t = None
+        if t is None or t.tzinfo is None:  # a time with no zone could be anyone's clock
+            return _err("at must be an ISO time with a zone, or null", 400)
+        at = t.astimezone(timezone.utc).strftime(db.FMT)
+    with db.conn() as c:
+        db._begin(c)
+        if c.execute("UPDATE queue_item SET start_at=? WHERE id=? AND tag=?", (at, b["id"], b["tag"])).rowcount == 0:
+            return _err("No such queue item", 404)
+        q = _queue(c, _acct(c, b["tag"]))
+    _remind(q)
+    return jsonify({"queue": q})
+
+
 @bp.route("/api/queue/complete", methods=["POST"])
 def queue_complete():
     """A queued upgrade that is already done in game: the copy levels up now and the item leaves the queue (mark 082806 #1)."""
@@ -905,8 +1128,10 @@ def queue_complete():
         r = c.execute("SELECT * FROM queue_item WHERE id=?", (b["id"],)).fetchone()
         if r is None:
             return _err("No such queue item", 404)
-        if not c.execute("SELECT 1 FROM structure WHERE tag=? AND data_id=? AND level=?",
-                         (r["tag"], r["data_id"], r["from_level"])).fetchone():
+        have, running = _idle(c, r["tag"], r["data_id"], r["from_level"])
+        if have <= running and (acct := _acct(c, r["tag"])) and _virtual_at(c, acct, r["data_id"], r["from_level"]):
+            _materialize(c, r["tag"], r["data_id"], r["from_level"])  # every stored copy is busy: the missing one is the one done
+        elif not have:
             return _err("No copy at that level yet: an earlier level is still upgrading", 409)
         _unpin(c, r["tag"], b["id"], r)
         db._move_count(c, r["tag"], r["data_id"], r["from_level"], r["from_level"] + 1, 1)
@@ -917,7 +1142,8 @@ def queue_complete():
 
 @bp.route("/api/queue/order", methods=["PUT"])
 def queue_order():
-    """Reorder one village's queue: {tag, ids: [every queued id, in the new order], pin?: see _pin}."""
+    """Reorder one village's queue: {tag, ids: [every queued id, in the new order], pin? | pins?: [pin]: see _pin}.
+    `pins` replays several drops in one write: a selected group dragged together (mark 110228 #1)."""
     b = request.get_json(silent=True)
     ids = b.get("ids") if isinstance(b, dict) else None
     if not isinstance(b, dict) or not isinstance(b.get("tag"), str) or not isinstance(ids, list) \
@@ -930,11 +1156,13 @@ def queue_order():
             return _err("Unknown account", 404)
         if set(ids) != {r["id"] for r in c.execute("SELECT id FROM queue_item WHERE tag=?", (acct["tag"],))}:
             return _err("ids must list every queued item exactly once", 409)
-        if b.get("pin") is not None:
+        pins = p if isinstance(p := b.get("pins"), list) else [b["pin"]] if b.get("pin") is not None else []
+        if pins:
             _freeze(c, acct)
-            ids = _pin(c, acct, ids, b["pin"])
+        for pin in pins:
+            ids = _pin(c, acct, ids, pin)
             if isinstance(ids, str):
-                c.rollback()  # a refused drop leaves the freeze unwritten too
+                c.rollback()  # a refused drop leaves the freeze and every earlier pin unwritten too
                 return _err(ids, 400)
         c.executemany("UPDATE queue_item SET position=? WHERE id=?", [(i + 1, q) for i, q in enumerate(ids)])
         q = _queue(c, acct)
@@ -959,7 +1187,7 @@ def queue_plan():
         acct = _acct(c, b["tag"])
         if acct is None:
             return _err("Unknown account", 404)
-        pins = b.get("pins") if isinstance(b.get("pins"), list) else [b["pin"]] if b.get("pin") is not None else []
+        pins = p if isinstance(p := b.get("pins"), list) else [b["pin"]] if b.get("pin") is not None else []
         if pins:
             _freeze(c, acct)  # the layout as drawn, before the cards a preview added
         fake = {}  # real row id -> the placeholder the page knows it by
@@ -999,7 +1227,8 @@ def start():
     if b.get("finishes_at") and fin is None:
         return _err("finishes_at is not a time", 400)
     qid = b.get("queue_id")
-    qid = qid if isinstance(qid, int) and not isinstance(qid, bool) else None
+    if qid is not None and not _body_ints(b, "queue_id"):  # bounded: a huge id is an OverflowError (500) in sqlite
+        return _err("queue_id must be a queue item id", 400)
     with db.conn() as c:
         db._begin(c)  # the copy and running counts below and the insert are one unit, so a double Start runs once
         acct = _acct(c, b.get("tag"))
@@ -1017,36 +1246,45 @@ def start():
             secs = _eff(c, acct["tag"], acct["th_level"], data_id, frm, _FACILITY.get(e["category"], "builder"),
                         step, db.now())["secs"]
             fin = (datetime.now(timezone.utc) + timedelta(seconds=secs)).strftime(db.FMT)
-        have = c.execute("SELECT cnt FROM structure WHERE tag=? AND data_id=? AND level=?", (acct["tag"], data_id, frm)).fetchone()
-        if not have:
+        have, running = _idle(c, acct["tag"], data_id, frm)
+        recs = _virtual(c, acct, acct["th_level"])
+        virt = have <= running and any((r["data_id"], r["level"]) == (data_id, frm) and r["cnt"] > 0 for r in recs)  # a missing copy this Start would write
+        if not have and not virt:
             return _err(_no_copy(acct, data_id, frm), 400)
-        if why := _th_gate(acct, data_id, frm, False):
+        if why := _th_gate(data_id, frm, acct["th_level"]):
             return _err(why, 400)
-        if lk := _lock(c, acct["tag"], data_id, frm):
-            return _err(f"Needs {lk[2]} {lk[1]} first", 400)
+        stored = _stored(c, acct["tag"])
+        need, _ = _prereqs(stored, acct["th_level"], recs)
+        if g := need(data_id, frm, have if virt else 0, {}):  # any unmet prerequisite is a lock: no Start
+            lk = _gate_lock(stored, (), g[0])
+            return _err(lk.get("text") or f"Needs {lk['name']} {lk['level']} first", 400)
         if rel := _unreleased(data_id, frm):
             return _err(f"Town Hall {frm + 1} is not out until {rel}; queue it and it starts then", 400)
-        running = c.execute("SELECT COUNT(*) FROM upgrade WHERE tag=? AND data_id=? AND from_level=?",
-                            (acct["tag"], data_id, frm)).fetchone()[0]
-        if running >= have[0]:
+        if running >= have and not virt:
             return _err("Every copy at that level is already upgrading", 409)
         g = gamedata.group(data_id)
         if g and any(gamedata.group(r[0]) == g for r in c.execute(
                 "SELECT data_id FROM upgrade WHERE tag=? AND data_id<>?", (acct["tag"], data_id))):
             return _err("Another module of this crafted defense is upgrading; queue this one after it", 409)
+        if virt:
+            _materialize(c, acct["tag"], data_id, frm)  # same transaction as the timer: a refused Start below rolls it back
         try:
             uid = db.start_upgrade(c, acct["tag"], data_id, frm, _FACILITY.get(e["category"], "builder"), fin,
                                  extra=qrow["goblin"] if qrow else 0)
         except ValueError as ex:
+            c.rollback()
             return _err(str(ex), 400)
         except db.FacilityFull as ex:
+            c.rollback()
             return _err(str(ex), 409)
         except sqlite3.IntegrityError:
+            c.rollback()
             return _err("That upgrade is already running", 409)
         if not b.get("finishes_at") and not (qrow and qrow["instant"] == "book"):  # a typed-in time is read off the game, boost already in it
             fin = db.inherit_boosts(c, uid, db.now()) or fin
         if qid is not None:  # a queued item he started: it leaves the queue
             # it runs on the row it was locked to, and what was chained after it follows on that row
+            assert qrow is not None  # set and checked above whenever qid is
             export.hand_over(c, acct["tag"], uid, {"id": qid, "goblin": qrow["goblin"]})
             notify_glue.unqueued(qid)
         else:  # Start on a card: a queued copy of the same level leaves the queue too, as a paste does
@@ -1058,8 +1296,7 @@ def start():
 @bp.route("/api/finish", methods=["POST"])
 def finish():
     b = request.get_json(silent=True) or {}
-    fin = _iso(b.get("finishes_at"))
-    if fin is None or not isinstance(b.get("id"), int):
+    if not _body_ints(b, "id") or (fin := _iso(b.get("finishes_at"))) is None:
         return _err("id and finishes_at are required", 400)
     with db.conn() as c:
         try:
@@ -1074,7 +1311,7 @@ def finish():
 @bp.route("/api/undo", methods=["POST"])
 def undo():
     b = request.get_json(silent=True) or {}
-    if not isinstance(b.get("id"), int):
+    if not _body_ints(b, "id"):
         return _err("id is required", 400)
     with db.conn() as c:
         db.undo_upgrade(c, b["id"])
@@ -1082,7 +1319,7 @@ def undo():
 
 
 def _pass(c, tag):
-    got = {r[0]: r[1] for r in c.execute("SELECT facility, tier FROM modifier WHERE tag=?", (tag,))}
+    got = modifiers.tiers(c, tag)
     return {f: got.get(f) for f in _FACILITIES}  # null = blank tier (counts as 0)
 
 

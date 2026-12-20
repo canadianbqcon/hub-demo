@@ -81,13 +81,18 @@ VI. Finances
             c. Promo          promotional emails from card issuers
         5. Portfolio          trading and stock transactions (not tax docs)
         6. Customer Service
-            [root]        support tickets, conversations
+            [root]        support tickets tied to a purchase or charge: orders, deliveries, billing,
+                          cancellations, returns. Warranty and repair threads (RMA, replacement
+                          parts) → VIII. Customer Service, as is anything with no money or order
             a. Refunds        successful refunds, money back
         7. Education          tuition payments, school fees, academic services
     C. Discounts          discount emails containing an explicit code the user must manually enter. Account-applied offers (no code) → DELETE.
 VII. Rewards & Gifts
     a. Digital            digital reward codes, virtual collectibles, free digital content
     b. Non-Digital        physical gift cards, tangible rewards
+VIII. Customer Service    support with no purchase or charge behind it: account login and recovery,
+                          account or data deletion, app help, API or data-use questions, list removal,
+                          warranty and repair back-and-forth (created 2026-11-24)
 ```
 
 ## Deferred folders (as of 2026-05-25)

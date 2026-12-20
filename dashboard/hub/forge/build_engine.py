@@ -156,7 +156,7 @@ def _ranked(lola: dict, slot: int, floor: int) -> list[tuple[float, int, dict]]:
     return sorted(out, reverse=True)
 
 
-def stats_items(champ: str, role: str, enemy_t: dict, stores: dict) -> tuple[list, dict, list]:
+def stats_items(champ: str, role: str, enemy_t: dict, stores: dict) -> tuple[list, dict | None, list]:
     lola = ((stores["lolalytics"].get("champions") or {}).get(champ) or {}).get(role) or {}
     coach = (((stores["stats"].get("champions") or {}).get(champ) or {}).get("roles") or {}).get(role) or {}
     # Off the pool, coachless' item column comes from the every-champion roster bake.
@@ -219,7 +219,7 @@ def stats_items(champ: str, role: str, enemy_t: dict, stores: dict) -> tuple[lis
     return items, boots, skipped
 
 
-def mino_items(draft_names: dict, me_role: str, draft: dict, stores: dict) -> list | None:
+def mino_items(draft_names: dict, draft: dict, stores: dict) -> list | None:
     """Mino's tree, or None when the Mino store lacks someone in the draft."""
     mino = stores.get("mino") or {}
     # Mino keys its table by Data Dragon id (LeeSin); the catalog maps names to it.
@@ -287,10 +287,45 @@ MAX_SWAPS = 2   # backstop: never more than two late slots go to counters
 CORE_BLOCKS = {"Root", "Core"}
 
 
-def own_set(champ: str, role: str, sets: list[dict]) -> dict | None:
-    """His newest saved set for this champion and role; autobuilt sets are not his."""
-    mine = [s for s in sets if s.get("champion") == champ and s.get("role") == role and s.get("auto") is not True]
+def own_set(champ: str, role: str, sets: list[dict], patch: str | None = None,
+            keystone: int | None = None) -> dict | None:
+    """His saved set for this champion and role; autobuilt sets are not his. With `patch`,
+    only sets on that patch. Among several, one under `keystone` wins, then the newest by
+    `updated` (else `created`)."""
+    mine = [s for s in sets if s.get("champion") == champ and s.get("role") == role and s.get("auto") is not True
+            and (patch is None or s.get("patch") == patch)]
+    if keystone is not None and any((s.get("runes") or {}).get("keystone") == keystone for s in mine):
+        mine = [s for s in mine if (s.get("runes") or {}).get("keystone") == keystone]
     return max(mine, key=lambda s: s.get("updated") or s.get("created") or "", default=None)
+
+
+BASE_BLOCKS = ("Core", "Post-Core", "Capstone")
+
+
+def set_base(sset: dict, lola: dict, cat: dict) -> tuple[list, dict | None]:
+    """Slots and boots drawn from his set: slot 1 is the Root item with the most lolalytics
+    slot-1 games (else Core's first), then Core, Post-Core, Capstone in order. Only completed,
+    non-boots catalog items; plain Boots skipped; boots = the Boots block's most-bought pair."""
+    blocks = {b.get("type"): [int(x["id"]) for x in b.get("items") or []] for b in sset.get("blocks") or []}
+
+    def done(i):
+        it = cat.get(str(i))
+        return bool(it) and not it.get("to") and (it.get("g") or 0) > 0 \
+            and not {"Boots", "Consumable", "Trinket"} & set(it.get("t") or [])
+    rn = lambda i: (((lola.get("items") or {}).get(str(i)) or {}).get("1") or {}).get("n", 0)  # noqa: E731
+    root = [i for i in blocks.get("Root", []) if done(i)]
+    order = ([max(root, key=rn)] if root else []) + [i for t in BASE_BLOCKS for i in blocks.get(t, [])]
+    ids: list[int] = []
+    for i in order:
+        if len(ids) < SLOTS and i not in ids and done(i) and legal(ids + [i], cat) is None:
+            ids.append(i)
+    label = sset.get("name") or "your set"
+    items = [{"slot": n + 1, "itemId": i, "source": "set", "why": f"From {label}."} for n, i in enumerate(ids)]
+    bt = [i for i in blocks.get("Boots", []) if i != 1001 and "Boots" in (cat.get(str(i), {}).get("t") or [])]
+    brow = lambda i: (lola.get("boots") or {}).get(str(i)) or {}  # noqa: E731
+    pick = max(bt, key=lambda i: brow(i).get("n", 0), default=None)
+    boots = {"itemId": pick, "slot": brow(pick).get("at"), "source": "set", "why": f"From {label}."} if pick else None
+    return items, boots
 
 
 def _row(traits: dict, c: str) -> dict:
@@ -401,7 +436,7 @@ def page_ok(page: dict, runes: dict) -> str | None:
     if r(ks).get("row") != 0:
         return "keystone is not a keystone"
     tree = r(ks)["tree"]
-    if sorted(r(i).get("row") for i in prim) != [1, 2, 3] or any(r(i).get("tree") != tree for i in prim):
+    if sorted(r(i).get("row") or 0 for i in prim) != [1, 2, 3] or any(r(i).get("tree") != tree for i in prim):
         return "primary rows are not one each from the keystone's tree"
     st = {r(i).get("tree") for i in sec}
     rows = [r(i).get("row") for i in sec]
@@ -623,7 +658,7 @@ def run(champ: str, role: str, draft: dict, stores: dict, keystone: int | None =
     source = "statistics"
     if champ == "Viego":
         dn = {"me": champ, "allies": allies, "enemies": enemy_names, "enemyRoles": roles}
-        tree = mino_items(dn, role, draft, stores)
+        tree = mino_items(dn, draft, stores)
         if tree is not None:
             source = "mino"
             cat = stores["catalog"]
@@ -637,14 +672,25 @@ def run(champ: str, role: str, draft: dict, stores: dict, keystone: int | None =
     if items is None:
         items, boots, s = stats_items(champ, role, enemy_t, stores)
         skipped += s
-    sset = own_set(champ, role, stores.get("sets") or [])
-    if sset:
+    live = stores.get("live")
+    sset = own_set(champ, role, stores.get("sets") or [], live, keystone)
+    lola = ((stores["lolalytics"].get("champions") or {}).get(champ) or {}).get(role) or {}
+    if sset and source == "mino":
+        # Mino's tree reads this draft; a set is one fixed list (2026-12-03: Collector Viego's
+        # Core put Guardian Angel 5th into Caitlyn and Garen where Mino says Hubris, Gluttonous).
+        # The set still picks the rune page below.
+        skipped.append({"rule": "set", "why": f"Items from Mino's tree for this draft; {sset.get('name')} sets the runes only."})
+    elif sset:
+        base, sboots = set_base(sset, lola, stores["catalog"])
+        if base:
+            items, boots, source = base, sboots, "set"
         items, boots = set_swaps(items, boots, sset, enemy_names, allies, stores)
+    elif live:
+        skipped.append({"rule": "set", "why": f"No set of yours for {champ} {role} on {live}, so the build is not based on one and has no counter swaps."})
     else:
         skipped.append({"rule": "set", "why": f"No saved set of yours for {champ} {role}, so no counter swaps."})
     heal = None
     ids = {x["itemId"] for x in items}
-    lola = ((stores["lolalytics"].get("champions") or {}).get(champ) or {}).get(role) or {}
     buys = {int(i) for i, sl in (lola.get("items") or {}).items()
             if sum(x["n"] for x in sl.values()) >= RULE_MIN_GAMES}
     # Only when the choice is real: either item is in his build or he buys them.
@@ -707,6 +753,7 @@ def load_stores() -> dict:
         return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
     cat = read(static / "catalog.json", {"items": []})
     s.update({
+        "live": ".".join(str(cat.get("ver") or "").split(".")[:2]) or None,
         "catalog": {i["id"]: i for i in cat["items"]},
         "ddid": {c["n"]: c["i"] for c in cat.get("champs") or []},
         "runes": read(static / "runes.json", {"runes": {}})["runes"],

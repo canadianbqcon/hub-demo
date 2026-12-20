@@ -25,7 +25,7 @@ function Panel({ section, title, children, className = "" }) {
 // Phone Home is a row of swipe pages (mark 2026-11-11 050234: "like a home screen on
 // iphone"); layout.css makes .lh-main the pager at <=640px. These dots show which page
 // is up and jump on tap. Hidden above 640px, where .lh-main is the normal grid.
-const PAGE_SEL = ".lh-main .lp, .lh-main .lp-glance";
+const PAGE_SEL = ".lh-main .lp";
 function PageDots() {
   const [state, setState] = appUseState({ i: 0, n: 0 });
   appUseEffect(() => {
@@ -33,7 +33,7 @@ function PageDots() {
     if (!main) return;
     const read = () => {
       const w = main.clientWidth || 1;
-      setState({ i: Math.round(main.scrollLeft / w), n: main.querySelectorAll(".lp, .lp-glance").length });
+      setState({ i: Math.round(main.scrollLeft / w), n: main.querySelectorAll(".lp").length });
     };
     read();
     main.addEventListener("scroll", read, { passive: true });
@@ -41,7 +41,8 @@ function PageDots() {
     return () => { main.removeEventListener("scroll", read); window.removeEventListener("resize", read); };
   }, []);
   const go = (k) => {
-    const page = document.querySelectorAll(PAGE_SEL)[k];
+    // pages in screen order: CSS order moves trip and news after the money pages
+    const page = [...document.querySelectorAll(PAGE_SEL)].sort((a, b) => a.offsetLeft - b.offsetLeft)[k];
     if (page) page.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "start" });
   };
   return (
@@ -119,25 +120,14 @@ function App() {
     return () => { cancelled = true; };
   }, []);
 
-  // tick
+  // tick on each minute boundary: nothing fed by `now` shows seconds (Tasks and the
+  // status bar run their own clocks), and a 1s tick re-rendered the whole hero.
   appUseEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(id);
+    let id;
+    const tick = () => { const d = new Date(); setNow(d); id = setTimeout(tick, 60000 - d.getSeconds() * 1000 - d.getMilliseconds() + 50); };
+    id = setTimeout(tick, 60000 - Date.now() % 60000 + 50);
+    return () => clearTimeout(id);
   }, []);
-
-  // The three today-scoped caps — today's calendar (LEFT), the done recap
-  // (MIDDLE), and bring+due (RIGHT) — must all end on the same row, so
-  // "tomorrow" (left), "cards" (middle), and the active/completed tabs
-  // (right) all start flush together. This used to be a ~100-line
-  // ResizeObserver+ref recompute effect that measured each column and
-  // patched in inline padding/min-height — it kept drifting on edge cases
-  // (rounds 8, 9, 11 in git history) because it was re-deriving, in JS, what
-  // CSS grid already does natively: a shared row track auto-sizes to the
-  // tallest item placed in it. `.col-pre` (everything above the divider) is
-  // grid-row 1 and `.col-rest-divider` (the divider + everything after) is
-  // grid-row 2, both on a subgrid shared with the other two columns (see
-  // home.css `.body`/`.col`) — the divider lands on the same pixel row in
-  // all three columns with no measuring.
 
   // NYC weather fetched once here; shared by the today zone + footer strip.
   const wx = useNycWeather();
@@ -170,8 +160,7 @@ function App() {
       ? `no internet — calendar and money are from ${relAgo(h.CACHED_AT, now)}. everything else is current.`
       : null;
 
-  // Derive the whole today zone once (pure); the header + the three column caps
-  // each consume a slice. selectedIso drives which day the zone shows.
+  // Derive the whole today zone once (pure); the hero consumes it. selectedIso drives which day the zone shows.
   const view = computeTodayView({
     now,
     schedule: h.SCHEDULE || EMPTY_SCHEDULE,
@@ -187,10 +176,8 @@ function App() {
     <div className="hub-shell shell" data-screen-label="home dashboard">
       <Topbar />
 
-      {/* Home: a today row (today panel left; weather and glance cards right, both
-          ending on one line) then three columns of titled panels. Each Panel
-          carries data-section so the layout tests can name it. Recap left the page
-          2026-09-03; log/daily-recap.md is still written, nothing here reads it. */}
+      {/* Home: the today hero (the first screen) then three columns of titled panels.
+          Each Panel carries data-section so the layout tests can name it. */}
       <div className="scroll-region">
         {apiError && (
           <div className="hub-error hub-error-home" role="alert">
@@ -204,28 +191,16 @@ function App() {
             <button type="button" className="hub-btn hub-error-retry" onClick={refresh}>retry</button>
           </div>
         )}
-        <main className="lh-main">
-          <div className="lh-top">
-            <Panel section="today" className="lp-today">
-              <WeekStrip view={view} onSelectDay={setSelectedIso} />
-              <TodayHeader
-                view={view}
-                now={now}
-                onSelectDay={setSelectedIso}
-                schedule={h.SCHEDULE || EMPTY_SCHEDULE}
-                wx={wx}
-                todayIso={todayIso}
-              />
-              <TodayCalendarCap view={view} now={now} />
-            </Panel>
-            <div className="lh-top-r">
-              <Panel section="weather" className="lp-wx"><DayWeather view={view} /></Panel>
-              <div className="lp-glance" data-section="glance">
-                <GettingThere view={view} now={now} />
-                <TodayPrepCap view={view} onRefresh={refresh} />
-              </div>
-            </div>
-          </div>
+        <main className="lh-main hx-main">
+          {/* the today hero (Split screen, picked on Workbench 2026-12-09): the first screen exactly */}
+          <Panel section="today" className="lp-hero">
+            {view.BL ? (
+              <TodayHero view={view} now={now} schedule={h.SCHEDULE || EMPTY_SCHEDULE} ready={home != null} wx={wx} todayIso={todayIso}
+                onSelectDay={setSelectedIso} onRefresh={refresh} />
+            ) : null}
+          </Panel>
+          {/* the modules as inset grouped lists (picked on Workbench 2026-12-09): week | planner, trip |
+              cards, subs, news. Phone and one-column widths read week, planner, money, trip, news (layout.css order). */}
           <div className="lh-three">
             <div className="lh-stack">
               <Panel section="week" title="week ahead" className="lp-week">
@@ -233,16 +208,15 @@ function App() {
               </Panel>
             </div>
             <div className="lh-stack">
-              <Panel section="cards"><CreditCards cards={h.CARDS || EMPTY_CARDS} now={now} syncedAt={h.CARDS_SYNCED_AT} /></Panel>
-              <Panel section="subs" className="lp-subs"><Subscriptions subs={h.SUBS || EMPTY_SUBS} /></Panel>
-              {/* under subscriptions (2026-11-03 mark "move to middle column under subscriptions") */}
+              <Panel section="planner" className="lp-planner">
+                <Planner tasks={h.TASKS || EMPTY_TASKS} completed={h.TASKS_COMPLETED || EMPTY_TASKS} todayIso={todayIso} showingToday={selectedIso === todayIso} />
+              </Panel>
               <Panel section="trip" className="lp-trip"><TripCard trip={h.TRIP || null} /></Panel>
-              <Panel section="news" className="lp-news"><NewsCard news={h.NEWS || null} /></Panel>
             </div>
             <div className="lh-stack">
-              <Panel section="planner" className="lp-planner">
-                <Tasks initial={h.TASKS || EMPTY_TASKS} initialCompleted={h.TASKS_COMPLETED || EMPTY_TASKS} hideDueThrough={todayIso} title="planner" />
-              </Panel>
+              <Panel section="cards"><CreditCards cards={h.CARDS || EMPTY_CARDS} now={now} syncedAt={h.CARDS_SYNCED_AT} /></Panel>
+              <Panel section="subs" className="lp-subs"><Subscriptions subs={h.SUBS || EMPTY_SUBS} /></Panel>
+              <Panel section="news" className="lp-news"><NewsCard news={h.NEWS || null} /></Panel>
             </div>
           </div>
         </main>

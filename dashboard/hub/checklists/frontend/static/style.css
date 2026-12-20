@@ -35,7 +35,7 @@
   border-bottom: 1px solid var(--line-strong);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--s-1);
 }
 
 .cl-sidebar-title {
@@ -47,13 +47,6 @@
   text-transform: lowercase;
   color: var(--violet-label);
   line-height: 1;
-}
-
-.cl-sidebar-meta {
-  font-size: var(--fs-caption);
-  font-style: italic;
-  text-transform: lowercase;
-  color: var(--fg-mute);
 }
 
 /* ── Sidebar body ────────────────────────────────────────────────────────────── */
@@ -78,24 +71,7 @@
   border-top: 1px solid var(--line);
 }
 
-.cl-new-btn {
-  width: 100%;
-  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
-  height: var(--ctl-h); padding: 0 12px; line-height: 1;
-  background: var(--accent);
-  color: var(--on-accent, #20223f);
-  border: 0;
-  border-radius: var(--r-card);
-  font-family: var(--font-body);
-  font-feature-settings: var(--feat-meta);
-  font-size: var(--fs-footnote);
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: lowercase;
-  cursor: pointer;
-  transition: background 120ms ease-out, border-color 120ms ease-out;
-}
-.cl-new-btn:hover { background: var(--accent-dim); }
+.cl-new-btn { width: 100%; }   /* shared hub-btn--accent, stretched to the footer */
 
 /* ── Sidebar groups ──────────────────────────────────────────────────────────── */
 
@@ -126,7 +102,7 @@
 
 .cl-group-actions {
   display: flex;
-  gap: 2px;
+  gap: var(--s-0-5);
   opacity: 0;
   transition: opacity 0.1s;
 }
@@ -139,7 +115,7 @@
   font-size: var(--fs-subhead);
   line-height: 1;
   color: var(--fg-faint);
-  padding: 0 3px;
+  padding: 0 var(--s-1);
   transition: color 0.1s;
 }
 .cl-group-del:hover { color: var(--alert); }
@@ -147,7 +123,7 @@
 
 .cl-group-body {
   min-height: 4px;
-  margin: 0 0 var(--s-2) 18px;
+  margin: 0 0 var(--s-2) var(--s-4);
   border-left: 1px solid var(--line);
   transition: background 0.1s, outline 0.1s;
 }
@@ -174,7 +150,7 @@
   opacity: 0.35; /* visible-but-quiet by default (was 0 — reorder was undiscoverable without a hover) */
   cursor: grab;
   flex-shrink: 0;
-  padding: 0 2px;
+  padding: 0 var(--s-0-5);
   line-height: 1;
   transition: opacity 0.1s;
 }
@@ -192,7 +168,7 @@
 .cl-title::after {
   content: "✎";
   display: inline-block;
-  margin-left: 6px;
+  margin-left: var(--s-1-5);
   font-size: var(--fs-footnote);
   color: var(--fg-faint);
   opacity: 0;
@@ -210,7 +186,7 @@
   display: flex;
   align-items: center;
   gap: var(--s-2);
-  padding: 7px var(--s-3) 7px var(--s-3);
+  padding: var(--s-1-5) var(--s-3) var(--s-1-5) var(--s-3);
   cursor: pointer;
   font-size: var(--fs-footnote);
   color: var(--fg-dim);
@@ -244,7 +220,7 @@
   width: 100%;
   border: 1px solid var(--accent);
   border-radius: var(--r-card);
-  padding: 2px 6px;
+  padding: var(--s-0-5) var(--s-1-5);
   font-family: var(--font-body);
   font-size: var(--fs-footnote);
   background: var(--bg-elev);
@@ -260,7 +236,7 @@
   background: none;
   border: 1px dashed var(--line);
   border-radius: var(--r-card);
-  padding: 5px 10px;
+  padding: var(--s-1-5) var(--s-2-5);
   font-family: var(--font-body);
   font-size: var(--fs-footnote);
   color: var(--fg-mute);
@@ -274,7 +250,7 @@
 .cl-add-group-input {
   font-family: var(--font-body);
   font-size: var(--fs-footnote);
-  padding: 4px 8px;
+  padding: var(--s-1) var(--s-2);
   border: 1px solid var(--accent);
   border-radius: var(--r-card);
   background: var(--bg-elev);
@@ -291,7 +267,7 @@
   color: var(--fg-mute);
   background: var(--line);
   border-radius: var(--r-pill);
-  padding: 1px 6px;
+  padding: 1px var(--s-1-5);
   flex-shrink: 0;
   margin-left: var(--s-2);
 }
@@ -301,7 +277,7 @@
 }
 .cl-progress-pill.complete {
   background: color-mix(in srgb, var(--good) 18%, transparent);
-  color: var(--good);
+  color: var(--good-ink);
 }
 
 /* ── Main detail panel ───────────────────────────────────────────────────────── */
@@ -345,7 +321,7 @@
   letter-spacing: 0.01em;
   text-transform: lowercase;
   color: var(--fg);
-  margin-bottom: 4px;
+  margin-bottom: var(--s-1);
   cursor: text;
   transition: color 0.1s;
 }
@@ -363,8 +339,8 @@
   color: var(--fg);
   outline: none;
   width: 100%;
-  padding: 0 0 2px;
-  margin-bottom: 4px;
+  padding: 0 0 var(--s-0-5);
+  margin-bottom: var(--s-1);
   display: block;
 }
 
@@ -379,34 +355,11 @@
   gap: var(--s-2);
   flex-shrink: 0;
   align-items: center;
-  padding-top: 4px;
+  padding-top: var(--s-1);
 }
 
 /* ── Buttons ─────────────────────────────────────────────────────────────────── */
 
-.cl-btn {
-  padding: 6px 14px;
-  border-radius: var(--r-card);
-  font-family: var(--font-body);
-  font-feature-settings: var(--feat-meta);
-  font-size: var(--fs-footnote);
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: lowercase;
-  cursor: pointer;
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--fg-dim);
-  transition: background 0.1s, border-color 0.1s, color 0.1s;
-}
-.cl-btn:hover { background: var(--bg-elev); border-color: var(--accent-dim); color: var(--fg); }
-
-.cl-btn-danger {
-  background: transparent;
-  border-color: var(--line);
-  color: var(--fg-mute);
-}
-.cl-btn-danger:hover { background: transparent; border-color: var(--alert); color: var(--alert); }
 
 /* ── Progress bar ────────────────────────────────────────────────────────────── */
 
@@ -417,23 +370,11 @@
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--fg-mute);
-  margin-bottom: 6px;
+  margin-bottom: var(--s-1-5);
 }
 
-.cl-progress-bar {
-  height: 3px;
-  background: var(--line);
-  border-radius: var(--r-pill);
-  overflow: hidden;
-}
-
-.cl-progress-fill {
-  height: 100%;
-  background: var(--accent);
-  border-radius: var(--r-pill);
-  transition: width 0.25s ease;
-}
-.cl-progress-fill.complete { background: var(--good); }
+.hub-track.cl-progress-bar { height: 3px; background: var(--line); }
+.cl-progress-bar .hub-bar { transition: width 0.25s ease; }
 
 /* ── Section ─────────────────────────────────────────────────────────────────── */
 
@@ -463,7 +404,7 @@
   cursor: pointer;
   font-size: var(--fs-caption);
   color: var(--fg-faint);
-  padding: 0 3px;
+  padding: 0 var(--s-1);
   line-height: 1;
   flex-shrink: 0;
   align-self: center;
@@ -488,7 +429,7 @@
 
 .cl-section-actions {
   display: flex;
-  gap: 2px;
+  gap: var(--s-0-5);
   opacity: 0;
   transition: opacity 0.1s;
 }
@@ -501,7 +442,7 @@
   font-size: var(--fs-subhead);
   line-height: 1;
   color: var(--fg-faint);
-  padding: 0 3px;
+  padding: 0 var(--s-1);
   transition: color 0.1s;
 }
 .cl-section-del:hover { color: var(--alert); }
@@ -517,7 +458,7 @@
   background: none;
   border: 1px dashed var(--line);
   border-radius: var(--r-card);
-  padding: 5px 12px;
+  padding: var(--s-1-5) var(--s-3);
   font-family: var(--font-body);
   font-size: var(--fs-footnote);
   color: var(--fg-mute);
@@ -529,7 +470,7 @@
 .cl-add-section-input {
   border: 1px solid var(--accent);
   border-radius: var(--r-card);
-  padding: 5px 10px;
+  padding: var(--s-1-5) var(--s-2-5);
   font-family: var(--font-body);
   font-size: var(--fs-footnote);
   background: var(--bg-elev);
@@ -544,7 +485,7 @@
   display: flex;
   align-items: center;
   gap: var(--s-3);
-  padding: 9px 0;
+  padding: var(--s-2-5) 0;
   border-bottom: 1px solid var(--line);
   user-select: none;
 }
@@ -574,7 +515,7 @@
   cursor: pointer;
   font-size: var(--fs-subhead);
   color: var(--fg-faint);
-  padding: 0 4px;
+  padding: 0 var(--s-1);
   transition: opacity 0.1s, color 0.1s;
   flex-shrink: 0;
 }
@@ -585,7 +526,7 @@
 /* Keyboard reorder (move up/down) — same hover/focus-reveal pattern as .cl-item-del */
 .cl-item-move-group {
   display: flex;
-  gap: 2px;
+  gap: var(--s-0-5);
   flex-shrink: 0;
 }
 .cl-item-move {
@@ -596,7 +537,7 @@
   font-size: var(--fs-footnote);
   line-height: 1;
   color: var(--fg-faint);
-  padding: 2px 4px;
+  padding: var(--s-0-5) var(--s-1);
   transition: opacity 0.1s, color 0.1s;
 }
 .cl-item:hover .cl-item-move:not(:disabled) { opacity: 1; }
@@ -628,7 +569,7 @@
 
 /* ── Add-item row ────────────────────────────────────────────────────────────── */
 
-.cl-add-item-row { border-top: 1px dashed var(--line-soft); border-bottom: 0; margin: 0 18px; }
+.cl-add-item-row { border-top: 1px dashed var(--line-soft); border-bottom: 0; margin: 0 var(--s-5); }
 /* the ghost row sits in the list: handle column kept invisible, dashed circle where the checkbox is */
 .cl-add-item-row .cl-drag-handle { visibility: hidden; }
 .cl-add-item-ghost { width: 16px; height: 16px; flex-shrink: 0; box-sizing: border-box; border: 1px dashed var(--fg-ghost); border-radius: 50%; }
@@ -649,7 +590,7 @@
 .cl-add-item-input:focus { border-color: var(--accent); background: var(--bg-elev); }
 
 .cl-add-item-submit {
-  padding: 5px 12px;
+  padding: var(--s-1-5) var(--s-3);
   border-radius: var(--r-card);
   background: var(--accent);
   color: var(--on-accent, #20223f);
@@ -671,66 +612,7 @@
    is the stacking: .cl-toast sits at 150, so the scrim has to clear it. */
 .hub-modal-scrim.cl-modal-backdrop { z-index: 200; }
 
-.cl-modal {
-  background: var(--bg-elev);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-card);
-  box-shadow: var(--modal-shadow, 0 12px 40px rgba(0,0,0,0.4));
-  padding: var(--s-6) var(--s-6);
-  width: 380px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-4);
-}
-
-.cl-modal h2 {
-  font-family: var(--font-display);
-  font-feature-settings: var(--feat-display);
-  font-size: var(--fs-title);
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  text-transform: lowercase;
-  color: var(--violet-label);
-}
-
-.cl-modal label {
-  font-size: var(--fs-caption);
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--fg-mute);
-  display: block;
-  margin-bottom: 5px;
-}
-
-.cl-modal input,
-.cl-modal select {
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-card);
-  background: var(--bg);
-  color: var(--fg);
-  font-family: var(--font-body);
-  font-size: var(--fs-footnote);
-  outline: none;
-  transition: border-color 0.1s;
-}
-.cl-modal input:focus,
-.cl-modal select:focus { border-color: var(--accent); }
-
-.cl-modal-actions {
-  display: flex;
-  gap: var(--s-2);
-  justify-content: flex-end;
-}
-
-.cl-modal-actions .cl-btn-primary {
-  background: var(--accent);
-  color: var(--on-accent, #20223f);
-  border: 1px solid var(--accent);
-}
-.cl-modal-actions .cl-btn-primary:hover { background: var(--accent-dim); border-color: var(--accent-dim); color: var(--on-accent, #20223f); }
+.cl-new-fields { display: grid; gap: var(--s-2-5); margin: 0 0 var(--s-4); }
 
 /* ── Toast — non-blocking write-failure / undo notice ────────────────────────── */
 
@@ -739,7 +621,7 @@
   left: 50%;
   transform: translateX(-50%);
   background: var(--bg-elev);
-  padding: 9px 16px;
+  padding: var(--s-2-5) var(--s-4);
   font-family: var(--font-body);
   color: var(--fg);
   z-index: 150;
@@ -765,7 +647,7 @@
   .cl-main {
     width: 100%;
     min-height: 0;
-    padding: var(--s-4) var(--s-4) 120px;
+    padding: var(--s-4) var(--s-4) calc(120px + var(--pins-h, 0px));
   }
 
   .cl-header {
@@ -790,10 +672,12 @@
    paint climbs to (0,3,0) where it meets that rule. */
 
 [data-theme="liquid"] .cl-layout { gap: var(--lq-gap, 10px); padding: 0 var(--lq-gap, 10px) var(--lq-gap, 10px); }
+/* side by side the list slab's left edge sits on the top bar's content edge, as the other three-pane rails do */
+@media (min-width: 901px) { [data-theme="liquid"] .cl-layout { padding-left: var(--s-6); } }
 
 /* sidebar: one thick-glass slab, rows as rounded selections */
 [data-theme="liquid"] .cl-layout > .cl-sidebar {
-  border: 0; border-radius: 26px;
+  border: 0; border-radius: var(--r-5, 26px);
   background: var(--lg-thick-fill);
   -webkit-backdrop-filter: blur(24px) saturate(200%);
   backdrop-filter: blur(var(--lg-thick-blur)) saturate(var(--lg-thick-sat));
@@ -802,88 +686,62 @@
 }
 [data-theme="liquid"] .cl-sidebar-header { border-bottom: 0; padding-bottom: var(--s-2); }
 [data-theme="liquid"] .cl-sidebar-title { font: 700 var(--fs-title)/1.15 var(--font); letter-spacing: -.01em; text-transform: none; color: var(--fg); }
-[data-theme="liquid"] .cl-sidebar-meta { font-style: normal; text-transform: none; font-size: var(--fs-footnote); color: var(--fg-dim); }
-[data-theme="liquid"] .cl-sidebar-body { padding: 2px var(--s-2); }
+[data-theme="liquid"] .cl-sidebar-body { padding: var(--s-0-5) var(--s-2); }
 [data-theme="liquid"] .cl-sidebar-footer { border-top: 0; }
-[data-theme="liquid"] .cl-new-btn {
-  height: 36px; border-radius: 999px; background: var(--accent); color: var(--on-accent);
-  font-size: var(--fs-subhead); font-weight: 600; letter-spacing: 0; text-transform: none;
-}
-[data-theme="liquid"] .cl-new-btn:hover { background: var(--accent); filter: brightness(1.1); }
 
 [data-theme="liquid"] .cl-group-header { padding: var(--s-3) var(--s-3) var(--s-1); }
 /* folders as inset grouped glass: a quiet caption above, the folder's lists on one rounded platter */
 [data-theme="liquid"] .cl-group + .cl-group { border-top: 0; margin-top: var(--s-1); }
-[data-theme="liquid"] .cl-group-header { padding: var(--s-3) var(--s-3) 6px; }
+[data-theme="liquid"] .cl-group-header { padding: var(--s-3) var(--s-3) var(--s-1-5); }
 [data-theme="liquid"] .cl-group-label { font-size: var(--fs-footnote); font-weight: 600; letter-spacing: 0; color: var(--fg-mute); }
-[data-theme="liquid"] .cl-group-body { margin: 0; padding: 4px; border-left: 0; border-radius: 18px; background: var(--lg-vib); }
-[data-theme="liquid"] .cl-sidebar-item { padding: 8px 12px; border-left: 0; border-radius: 14px; }
+[data-theme="liquid"] .cl-group-body { margin: 0; padding: var(--s-1); border-left: 0; border-radius: var(--r-4, 18px); background: var(--lg-vib); }
+[data-theme="liquid"] .cl-sidebar-item { padding: var(--s-2) var(--s-3); border-left: 0; border-radius: var(--r-3, 14px); }
 [data-theme="liquid"] .cl-sidebar-item:hover { background: var(--lg-vib); }
 [data-theme="liquid"] .cl-sidebar-item.active { background: var(--lg-row-on); color: var(--fg); font-weight: 600; border-left-color: transparent; }
 [data-theme="liquid"] .cl-sidebar-item.cl-drop-before { box-shadow: inset 0 2px 0 0 var(--accent); }
 [data-theme="liquid"] .cl-sidebar-item.cl-drop-after { box-shadow: inset 0 -2px 0 0 var(--accent); }
-[data-theme="liquid"] .cl-progress-pill { font-size: var(--fs-caption); font-weight: 600; padding: 1px 8px; background: var(--lq-tile); color: var(--fg-dim); }
+[data-theme="liquid"] .cl-progress-pill { font-size: var(--fs-caption); font-weight: 600; padding: 1px var(--s-2); background: var(--lq-tile); color: var(--fg-dim); }
 [data-theme="liquid"] .cl-sidebar-item.active .cl-progress-pill { background: var(--lq-tile); color: var(--accent); }
-[data-theme="liquid"] .cl-progress-pill.complete { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); }
+[data-theme="liquid"] .cl-progress-pill.complete { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good-ink); }
 [data-theme="liquid"] :is(.cl-add-group-btn, .cl-add-section-btn) { border: 0; border-radius: 999px; background: var(--lq-fill); color: var(--fg); font-size: var(--fs-footnote); font-weight: 600; }
 [data-theme="liquid"] :is(.cl-add-group-btn, .cl-add-section-btn):hover { background: var(--lq-fill-hover); color: var(--fg); }
-[data-theme="liquid"] .cl-group-header.cl-group-drop-target { border-radius: 14px; }
+[data-theme="liquid"] .cl-group-header.cl-group-drop-target { border-radius: var(--r-3, 14px); }
 
 /* detail: a solid slab */
 [data-theme="liquid"] .cl-layout > .cl-main {
-  background: var(--bg-elev); border-radius: 26px; box-shadow: var(--lq-slab-shade);
+  background: var(--bg-elev); border-radius: var(--r-5, 26px); box-shadow: var(--lq-slab-shade);
   padding: var(--s-6) var(--s-6) 180px;
 }
 [data-theme="liquid"] .cl-header { border-bottom: 0; padding-bottom: var(--s-2); margin-bottom: var(--s-3); }
 [data-theme="liquid"] .cl-title { font: 700 var(--fs-title)/1.15 var(--font); letter-spacing: -.01em; text-transform: none; }
-[data-theme="liquid"] .cl-title-input { font: 700 var(--fs-title)/1.15 var(--font); letter-spacing: -.01em; border-bottom: 0; border-radius: 12px; padding: 4px 10px; background: var(--lq-tile); box-shadow: inset 0 0 0 2px var(--accent); }
+[data-theme="liquid"] .cl-title-input { font: 700 var(--fs-title)/1.15 var(--font); letter-spacing: -.01em; border-bottom: 0; border-radius: var(--r-3, 12px); padding: var(--s-1) var(--s-2-5); background: var(--lq-tile); box-shadow: inset 0 0 0 2px var(--accent); }
 [data-theme="liquid"] .cl-description { font-style: normal; font-size: var(--fs-body); }
 [data-theme="liquid"] .cl-progress-text { font-size: var(--fs-footnote); letter-spacing: 0; text-transform: none; color: var(--fg-dim); }
-[data-theme="liquid"] .cl-progress-bar { height: 8px; background: var(--lq-fill); }
+[data-theme="liquid"] .hub-track.cl-progress-bar { height: 8px; background: var(--lq-fill); }
 [data-theme="liquid"] .cl-section-header { border-bottom: 0; padding-bottom: var(--s-1); }
 [data-theme="liquid"] .cl-section-title { font: 600 var(--fs-body)/1.25 var(--font); letter-spacing: 0; text-transform: none; color: var(--fg); }
-[data-theme="liquid"] .cl-section-header.cl-section-drop-target { border-radius: 14px; }
+[data-theme="liquid"] .cl-section-header.cl-section-drop-target { border-radius: var(--r-3, 14px); }
 
 /* rows: liquid.css gives every item after the first an inset top hairline
    (--lq-hair) on this shared class; the flat bottom rule is dropped so the two
    do not double up. Hover is the neutral vibrancy fill (--bg-elev is the slab);
    (0,4,0) so it beats that rule's background shorthand. */
-[data-theme="liquid"] .cl-item.hub-checklist-item { border-bottom: 0; border-radius: 12px; }
+[data-theme="liquid"] .cl-item.hub-checklist-item { border-bottom: 0; border-radius: var(--r-3, 12px); }
 [data-theme="liquid"] .cl-item.hub-checklist-item:hover { background-color: var(--lg-vib); }
-[data-theme="liquid"] .cl-add-item-input { border: 0; border-radius: 999px; padding: 7px 14px; }
+[data-theme="liquid"] .cl-add-item-input { border: 0; border-radius: 999px; padding: var(--s-2) var(--s-4); }
 [data-theme="liquid"] .cl-add-item-input:focus { background: var(--lq-tile); box-shadow: inset 0 0 0 2px var(--accent); }
 [data-theme="liquid"] .cl-add-item-submit { border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 600; letter-spacing: 0; text-transform: none; }
 [data-theme="liquid"] :is(.cl-item-del, .cl-section-del, .cl-group-del, .cl-item-move) { border-radius: 999px; }
-[data-theme="liquid"] .cl-item-rename-input { border-bottom: 0; border-radius: 10px; padding: 3px 8px; background: var(--lq-tile); box-shadow: inset 0 0 0 2px var(--accent); }
-[data-theme="liquid"] :is(.cl-rename-input, .cl-add-group-input, .cl-add-section-input) { border: 0; border-radius: 12px; background: var(--lq-tile); box-shadow: inset 0 0 0 2px var(--accent); }
-
-/* header buttons: gray capsules */
-[data-theme="liquid"] .cl-btn { height: 32px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--lq-fill); color: var(--fg); font-size: var(--fs-footnote); font-weight: 600; letter-spacing: 0; text-transform: none; }
-[data-theme="liquid"] .cl-btn:hover { background: var(--lq-fill-hover); color: var(--fg); }
-[data-theme="liquid"] .cl-btn-danger { color: var(--alert); }
-[data-theme="liquid"] .cl-btn-danger:hover { background: var(--lq-fill-hover); color: var(--alert); }
-
-/* new-checklist modal: the .hub-modal slab owns the chrome; fields are tiles */
-[data-theme="liquid"] .cl-modal {
-  width: min(440px, 100%); border: 0; border-radius: 34px; background: var(--bg-elev); box-shadow: none; padding: 20px;
-}
-[data-theme="liquid"] .cl-modal h2 { font: 700 var(--fs-title)/1.2 var(--font); letter-spacing: -.01em; text-transform: none; color: var(--fg); }
-[data-theme="liquid"] .cl-modal label { font-size: var(--fs-footnote); font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--fg-dim); margin: 0 0 4px 4px; }
-[data-theme="liquid"] .cl-modal :is(input, select) {
-  min-height: 48px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--lq-tile); color: var(--fg);
-  font: 600 var(--fs-body)/1.2 var(--font); outline: 0;
-}
-[data-theme="liquid"] .cl-modal :is(input, select):focus { border: 0; outline: 0; box-shadow: inset 0 0 0 2px var(--accent); }
-[data-theme="liquid"] .cl-modal-actions .cl-btn-primary { background: var(--accent); color: var(--on-accent); border: 0; }
-[data-theme="liquid"] .cl-modal-actions .cl-btn-primary:hover { background: var(--accent); filter: brightness(1.1); color: var(--on-accent); }
+[data-theme="liquid"] .cl-item-rename-input { border-bottom: 0; border-radius: var(--r-3, 10px); padding: var(--s-1) var(--s-2); background: var(--lq-tile); box-shadow: inset 0 0 0 2px var(--accent); }
+[data-theme="liquid"] :is(.cl-rename-input, .cl-add-group-input, .cl-add-section-input) { border: 0; border-radius: var(--r-3, 12px); background: var(--lq-tile); box-shadow: inset 0 0 0 2px var(--accent); }
 
 [data-theme="liquid"] .cl-toast { border-radius: 999px; }
 [data-theme="liquid"] .cl-toast-undo { color: var(--accent); font-weight: 600; }
 
 @media (max-width: 768px) {
-  [data-theme="liquid"] .cl-layout { gap: var(--lq-gap, 10px); padding: 0 8px 8px; overflow-y: auto; }
+  [data-theme="liquid"] .cl-layout { gap: var(--lq-gap, 10px); padding: 0 var(--s-2) var(--s-2); overflow-y: auto; }
   [data-theme="liquid"] .cl-layout > .cl-sidebar { border-bottom: 0; flex-shrink: 0; }
-  [data-theme="liquid"] .cl-layout > .cl-main { overflow: visible; flex: 0 0 auto; padding: var(--s-4) var(--s-4) 120px; }
+  [data-theme="liquid"] .cl-layout > .cl-main { overflow: visible; flex: 0 0 auto; padding: var(--s-4) var(--s-4) calc(120px + var(--pins-h, 0px)); }
 }
 
 [data-theme="liquid"] .cl-add-item-ghost { width: 22px; height: 22px; }
@@ -896,6 +754,6 @@
    the page's own phone sidebar rule would otherwise override, and the liquid inset, live here */
 @media (max-width: 768px) {
   .cl-layout > .cl-sidebar { width: min(80vw, 320px); max-height: none; }
-  [data-theme="liquid"] .cl-layout > .cl-sidebar { inset: 8px auto calc(74px + var(--dock-gap, 12px)) 8px; border-radius: 32px; }
+  [data-theme="liquid"] .cl-layout > .cl-sidebar { inset: 8px auto calc(74px + var(--pins-h, 0px) + var(--dock-gap, 12px)) 8px; border-radius: 32px; }
 }
 @media (max-width: 768px) and (prefers-reduced-motion: reduce) { .cl-layout > .cl-sidebar { transition: none; } }

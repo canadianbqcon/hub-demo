@@ -12,53 +12,16 @@
 <link rel="apple-touch-icon" href="/static/assets/apple-touch-icon.png">
 <link rel="manifest" href="/static/assets/manifest-trips.webmanifest">
 <meta name="apple-mobile-web-app-title" content="trips">
-<script>
-  /* no-flash theme init — same contract as gate.html / trips.html. */
-  (function () {
-    var r = document.documentElement;
-    try {
-      var t = localStorage.getItem("hub.theme");
-      if (t === "glass") t = "liquid";
-      r.setAttribute("data-theme", (["cobalt","liquid"].indexOf(t) >= 0) ? t : "liquid");
-      if (t === "liquid") r.setAttribute("data-glass", localStorage.getItem("hub.glass") === "solid" ? "solid" : "frost");
-      var s = localStorage.getItem("hub.surface");
-      if (s !== "light" && s !== "dark") {
-        s = (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
-      }
-      r.setAttribute("data-surface", s);
-    } catch (e) { r.setAttribute("data-theme", "liquid"); r.setAttribute("data-surface", "dark"); }
-
-    /* Preload the active theme's two latin faces, right here, because this is the
-       first code that knows which theme is active. Without it the faces are not
-       discovered until fonts.css has parsed AND layout has reached text that uses
-       them — late enough on a slow link to paint a frame in the fallback stack and
-       reflow, which is the load flash this whole change is about. Two files, ~40 KB. */
-    var FACES = {
-      cobalt: ["/static/vendor/fonts/archivo-black-normal-latin.woff2",
-               "/static/vendor/fonts/space-grotesk-normal-latin.woff2"]
-    };
-    /* whole paths, not a prefix plus a name: test_trips_public scrapes every
-       static-asset literal out of this template and asserts the public mirror
-       serves it, so spelling them out is what puts these four behind that
-       check. (It also means a quoted partial path anywhere in this file reads
-       as an asset and fails there — keep prose out of quotes.) */
-    (FACES[r.getAttribute("data-theme")] || []).forEach(function (href) {
-      var l = document.createElement("link");
-      l.rel = "preload"; l.as = "font"; l.type = "font/woff2"; l.crossOrigin = "anonymous";
-      l.href = href;
-      document.head.appendChild(l);
-    });
-  })();
-</script>
+<script src="/static/js/hub-boot.js?v=1"></script>
 <title>Trip details</title>
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
 <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
-<link rel="stylesheet" href="/static/css/themes/liquid.css?v=10">
+<link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <!-- trips.css whole, not a slice of it. The card on this page is the board's
      card, same markup, and its styling lives in that file's .ccard blocks. -->
-<link rel="stylesheet" href="/trips/static/trips.css?v=145">
+<link rel="stylesheet" href="/trips/static/trips.css?v=167">
 <link rel="stylesheet" href="/trips/static/account.css?v=11">
 <style>
   /* page-local layout only: every part is a shared hub- component */
@@ -66,7 +29,7 @@
   body.intake .ix-rows { display: flex; flex-direction: column; gap: var(--s-3); margin: var(--s-4) 0; }
   body.intake .ix-head { display: flex; align-items: center; justify-content: space-between; }
   body.intake .hub-card { gap: var(--s-3); }
-  body.intake .hub-field input, body.intake .hub-field textarea { width: 100%; box-sizing: border-box; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-card); padding: 8px 10px; min-height: 40px; }
+  body.intake .hub-field input, body.intake .hub-field textarea { width: 100%; box-sizing: border-box; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-card); padding: var(--s-2) var(--s-2-5); min-height: 40px; }
   body.intake .hub-field textarea { min-height: 64px; }
   body.intake .ix-lines { margin: 0 0 var(--s-4); padding-left: var(--s-4); }
   body.intake .ix-bar { display: flex; align-items: center; gap: var(--s-4); margin-top: var(--s-5); }
@@ -75,7 +38,7 @@
 </style>
 
 <script defer src="/hub-modules.js"></script>
-<script defer src="/static/js/theme-switch.js?v=42"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
+<script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 
 </head>
 <body class="trips guest intake">
@@ -83,7 +46,6 @@
 <header class="topbar">
   <span data-slot="crumb" class="crumb" id="crumbName">trip details</span>
   <a data-slot="right" class="launcher" href="/trips/" title="the trip board">the board</a>
-  <a data-slot="right" class="launcher" href="/gate/out" title="sign out">sign out</a>
 </header>
 
 <main class="ix-wrap" id="ixMain">

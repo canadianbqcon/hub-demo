@@ -1,6 +1,11 @@
 # vault-code/dashboard/hub/finances/payments_scan.py
 """Read Venmo and Zelle payment notifications out of Gmail into the owed tab.
 
+Also reads Venmo requests made TO him ("Priya Shah requests $13.32") into owed
+lines with dir = -1 (`owed.record_request`). Those used to wait on a manual
+/email run, while the 5-minute Gmail lane had already filed the email out of the
+inbox, so a request could sit unrecorded for weeks (2026-12-15).
+
 This is the automatic half of the owed loop. Neither Venmo nor Zelle can be
 asked for money by an API, but both announce an arrival by email, and those two
 emails are machine-parseable down to the payer, the amount, the note and the
@@ -36,6 +41,7 @@ QUERY = "(from:venmo.com OR from:chase.com) newer_than:{days}d"
 
 _MONEY = r"([\d,]+\.\d{2})"
 _VENMO_SUBJECT = re.compile(r"^(?P<who>.+?) paid (?:you |your )?\$" + _MONEY)
+_VENMO_REQUEST = re.compile(r"^(?:Reminder:\s*)?(?P<who>.+?) requests \$" + _MONEY)
 _VENMO_TXN = re.compile(r"Transaction ID\s*([0-9]{6,})")
 _ZELLE_AMOUNT = re.compile(r"Amount\s*\$" + _MONEY)
 _ZELLE_TXN = re.compile(r"Transaction number\s*([A-Za-z0-9]{4,})")
@@ -93,6 +99,40 @@ def _received(msg: dict) -> str:
     return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).astimezone().date().isoformat()
 
 
+def _note_before(lines: list[str], anchor: str) -> str:
+    """The note sits between the amount and the anchor link. Venmo renders the
+    amount split across cells ($ / 744 / . / 00), so a candidate that is one of
+    those fragments is skipped rather than taken as the note."""
+    if anchor not in lines:
+        return ""
+    idx = lines.index(anchor)
+    for cand in reversed(lines[max(0, idx - 3):idx]):
+        if re.fullmatch(r"[$.]|\d{1,3}|[\d,]+", cand):
+            continue
+        return cand
+    return ""
+
+
+def parse_venmo_request(subject: str, lines: list[str], msg_id: str,
+                        received: str) -> dict | None:
+    """"Priya Shah requests $13.32" (or its "Reminder:"), or None.
+
+    The requester comes from the subject, as with payments. The handle after
+    "Requested by" is kept as the dedupe key because two people can share a name.
+    """
+    m = _VENMO_REQUEST.match(subject.strip())
+    if not m:
+        return None
+    handle = ""
+    if "Requested by" in lines:
+        idx = lines.index("Requested by")
+        if idx + 1 < len(lines) and lines[idx + 1].startswith("@"):
+            handle = lines[idx + 1]
+    return {"person": m.group("who").strip(), "amount": _money(m.group(2)),
+            "note": _note_before(lines, "See Request"), "handle": handle,
+            "received": received, "msg_id": msg_id}
+
+
 def parse_venmo(subject: str, lines: list[str], msg_id: str, received: str) -> dict | None:
     """A Venmo payment-received notification, or None if this is another Venmo mail.
 
@@ -112,17 +152,7 @@ def parse_venmo(subject: str, lines: list[str], msg_id: str, received: str) -> d
     flat = _flat(lines)
     txn = _VENMO_TXN.search(flat)
 
-    # The note sits between the amount and the "See transaction" link. Venmo
-    # renders the amount split across cells ($ / 744 / . / 00), so the candidate
-    # is skipped when it is one of those fragments rather than a note.
-    note = ""
-    if "See transaction" in lines:
-        idx = lines.index("See transaction")
-        for cand in reversed(lines[max(0, idx - 3):idx]):
-            if re.fullmatch(r"[$.]|\d{1,3}|[\d,]+", cand):
-                continue
-            note = cand
-            break
+    note = _note_before(lines, "See transaction")
 
     # Two of Venmo's layouts carry no Transaction ID at all. The Gmail message id
     # is the fallback key: unique, stable, and never reused, so the row still
@@ -186,6 +216,15 @@ def parse_message(msg: dict) -> dict | None:
     return None
 
 
+def parse_request(msg: dict) -> dict | None:
+    """A Venmo request made to him, or None for every other message."""
+    headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
+    if "venmo.com" not in headers.get("From", ""):
+        return None
+    return parse_venmo_request(headers.get("Subject", ""), _lines(msg.get("payload", {})),
+                               msg["id"], _received(msg))
+
+
 def scan(days: int = 60, limit: int = 200) -> dict:
     """Read the window, record what is new, auto-apply only the exact matches."""
     import gmail
@@ -195,9 +234,14 @@ def scan(days: int = 60, limit: int = 200) -> dict:
         userId="me", q=QUERY.format(days=days), maxResults=limit).execute()
     ids = [m["id"] for m in listing.get("messages", [])]
 
-    found = recorded = applied = 0
+    found = recorded = applied = requests = 0
     for mid in ids:
         msg = service.users().messages().get(userId="me", id=mid, format="full").execute()
+        req = parse_request(msg)
+        if req:
+            if owed.record_request(req) is not None:
+                requests += 1
+            continue
         parsed = parse_message(msg)
         if not parsed:
             continue
@@ -209,7 +253,8 @@ def scan(days: int = 60, limit: int = 200) -> dict:
         if owed.auto_apply(pid):
             applied += 1
 
-    return {"scanned": len(ids), "payments": found, "new": recorded, "auto_applied": applied}
+    return {"scanned": len(ids), "payments": found, "new": recorded, "auto_applied": applied,
+            "new_requests": requests}
 
 
 if __name__ == "__main__":
@@ -234,7 +279,7 @@ if __name__ == "__main__":
             userId="me", q=QUERY.format(days=args.days), maxResults=200).execute()
         for m in listing.get("messages", []):
             full = service.users().messages().get(userId="me", id=m["id"], format="full").execute()
-            p = parse_message(full)
+            p = parse_request(full) or parse_message(full)
             if p:
                 print(json.dumps(p))
     else:

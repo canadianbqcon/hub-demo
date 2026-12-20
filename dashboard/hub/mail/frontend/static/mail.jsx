@@ -1,9 +1,8 @@
 /* mail: tabbed 3-pane page. Rail = search (from: and in: filters), Inbox / All / Sent / Drafts / Trash / Spam and the
-   label tree; middle = the thread list, either one line per sender (opens in place) or the
-   plain newest-first list; right = the open thread (ThreadPanel).
+   label tree; middle = the thread list, Focus (people's mail, bulk hidden) or Newest (everything);
+   right = the open thread (ThreadPanel).
 
-   Picked layout: Workbench set mail-layout, 2026-10-20, "One line per sender, opens in place".
-   URL state: ?label=<label id> and ?sender=<address> (the last sender opened).
+   URL state: ?label=<label id>.
    Reads and label writes only; there is no send, compose or Outlook code on this page.
    Promise chains, not async/await, and no object spread: babel's helpers would be top-level globals. */
 window.MailUI = window.MailUI || {};
@@ -12,7 +11,7 @@ window.MailUI = window.MailUI || {};
   const $ = (id) => document.getElementById(id);
 
   const J = (url, opts) => fetch(url, opts).then(
-    (r) => r.json().then((d) => { if (!r.ok) throw new Error((d && d.error) || `HTTP ${r.status}`); return d; },
+    (r) => r.json().then((d) => { if (!r.ok) throw new Error((d?.error) || `HTTP ${r.status}`); return d; },
       () => { throw new Error(`HTTP ${r.status}`); }));
   const post = (url, body) => J(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
 
@@ -45,15 +44,14 @@ window.MailUI = window.MailUI || {};
   const readUrl = () => {
     const p = new URLSearchParams(location.search);
     const label = p.get("label");
-    return {label: !label || label === "waiting" ? "INBOX" : label, sender: p.get("sender") || ""};
+    return {label: !label || label === "waiting" ? "INBOX" : label};
   };
-  const writeUrl = (label, sender) => {
+  const writeUrl = (label) => {
     const p = new URLSearchParams();
     p.set("label", label);
-    if (sender) p.set("sender", sender);
     history.replaceState(null, "", `${location.pathname}?${p.toString()}`);
   };
-  const readMode = () => { try { return localStorage.getItem(MODE_KEY) === "newest" ? "newest" : "sender"; } catch (_e) { return "sender"; } };
+  const readMode = () => { try { return localStorage.getItem(MODE_KEY) === "newest" ? "newest" : "focus"; } catch (_e) { return "focus"; } };
   const saveMode = (m) => { try { localStorage.setItem(MODE_KEY, m); } catch (_e) { /* private mode: the switch just is not remembered */ } };
 
   const when = (ms) => {
@@ -77,6 +75,7 @@ window.MailUI = window.MailUI || {};
     p.set("label", params.label);
     if (params.q) p.set("q", params.q);
     if (params.from !== undefined) p.set("from", params.from);  // "" is a sender key (no parsable From), not "everyone"
+    if (params.focus) p.set("focus", "1");
     if (cursor) p.set("cursor", cursor);
     return `/mail/api/threads?${p.toString()}`;
   };
@@ -84,16 +83,16 @@ window.MailUI = window.MailUI || {};
 
   // paged thread list for one set of params; reloads when params or `rev` change
   function useThreads(params, on, rev) {
-    const [st, setSt] = useState({threads: [], cursor: null, loading: false, err: null});
+    const [st, setSt] = useState({threads: [], cursor: null, hidden: 0, loading: false, err: null});
     const seq = useRef(0);
-    const key = `${params.label}|${params.q}|${params.from || ""}|${rev}`;
+    const key = `${params.label}|${params.q}|${params.from || ""}|${params.focus ? 1 : 0}|${rev}`;
     const load = (cursor) => {
       const n = ++seq.current;
-      setSt((s) => ({threads: s.threads, cursor: s.cursor, loading: true, err: null}));
+      setSt((s) => ({threads: s.threads, cursor: s.cursor, hidden: s.hidden, loading: true, err: null}));
       J(threadsUrl(params, cursor)).then((d) => {
-        if (n === seq.current) setSt((s) => ({threads: cursor ? s.threads.concat(d.threads) : d.threads, cursor: d.cursor, loading: false, err: null}));
+        if (n === seq.current) setSt((s) => ({threads: cursor ? s.threads.concat(d.threads) : d.threads, cursor: d.cursor, hidden: cursor ? s.hidden : (d.hidden || 0), loading: false, err: null}));
       }).catch((e) => {
-        if (n === seq.current) setSt((s) => ({threads: s.threads, cursor: s.cursor, loading: false, err: e.message}));
+        if (n === seq.current) setSt((s) => ({threads: s.threads, cursor: s.cursor, hidden: s.hidden, loading: false, err: e.message}));
       });
     };
     useEffect(() => { if (on) load(""); }, [key, on]);
@@ -189,12 +188,12 @@ window.MailUI = window.MailUI || {};
     // the whole label tree, always expanded, each with its own count (mark 224420 #2, "full expand always")
     const user = labels.filter((l) => l.type === "user");
     // double-click a parent label to fold its children (marks 093936 #2 / 095433 #3); open by default, remembered here
-    const [folded, setFolded] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem("mx-folded") || "[]")); } catch (e) { return new Set(); } });
-    const hasKids = (l) => user.some((k) => k.name.startsWith(l.name + "/"));
-    const hidden = (l) => [...folded].some((f) => l.name.startsWith(f + "/"));
+    const [folded, setFolded] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem("mx-folded") || "[]")); } catch { return new Set(); } });
+    const hasKids = (l) => user.some((k) => k.name.startsWith(`${l.name}/`));
+    const hidden = (l) => [...folded].some((f) => l.name.startsWith(`${f}/`));
     const fold = (l) => setFolded((s) => {
       const n = new Set(s); if (n.has(l.name)) n.delete(l.name); else n.add(l.name);
-      try { localStorage.setItem("mx-folded", JSON.stringify([...n])); } catch (e) { /* private window: fold for this visit only */ }
+      try { localStorage.setItem("mx-folded", JSON.stringify([...n])); } catch { /* private window: fold for this visit only */ }
       return n;
     });
     return <nav className="hub-nav-rail" id="mxNav">
@@ -233,92 +232,16 @@ window.MailUI = window.MailUI || {};
     </div>;
   }
 
-  // one line inside an opened sender
-  function SubRow({t, active, onOpen}) {
-    return <div className={`mx-sub${t.unread ? " is-unread" : ""}${active ? " active" : ""}`} role="button" tabIndex={0}
-      onClick={() => onOpen(t)} onKeyDown={keyAct(() => onOpen(t))}>
-      <span className="mx-sub-subj" title={t.subject}>{t.title || t.subject || "(no subject)"}{t.count > 1 ? <i> {t.count}</i> : null}</span>
-      <Chip t={t} />
-      <span className="mx-row-time">{when(t.newest_date)}</span>
-    </div>;
-  }
-
   function MoreButton({st, onMore}) {
     if (st.err) return <div className="hub-error mx-pad">{st.err}</div>;
     if (st.cursor) return <div className="mx-pad"><button type="button" className="hub-btn" disabled={st.loading} onClick={onMore}>Load more</button></div>;
     return null;
   }
 
-  // one sender: a native details line that opens in place to its threads
-  function SenderGroup({g, params, rev, isOpen, onToggle, selected, onOpen}) {
-    const [st, more] = useThreads({label: params.label, q: params.q, from: g.key}, isOpen, rev);
-    return <details className="hub-collapsible-group mx-acc" open={isOpen} onToggle={(ev) => { if (ev.currentTarget.open !== isOpen) onToggle(g.key, ev.currentTarget.open); }}>
-      <summary className={`hub-section-head mx-head${g.unread ? " is-unread" : ""}`}>
-        <b className="mx-who">{g.name}</b>
-        <span className="mx-count">{g.threads}</span>
-        <span className="mx-last" title={isOpen ? undefined : g.newest_subject}>{isOpen ? "" : g.newest_title || g.newest_subject}</span>
-        <Pip n={g.waiting} />
-        <span className="mx-row-time">{when(g.newest_date)}</span>
-      </summary>
-      {isOpen ? <div className="mx-acc-body">
-        {st.threads.map((t) => <SubRow key={t.thread_id} t={t} active={t.thread_id === selected} onOpen={onOpen} />)}
-        {st.loading && !st.threads.length ? <div className="mx-dim mx-pad">Loading...</div> : null}
-        <MoreButton st={st} onMore={more} />
-      </div> : null}
-    </details>;
-  }
-
-  // senders sharing a mail domain (google.com: Google, Google One, Google Play...) sit under one company heading.
-  // ponytail: the domain is its last two labels, so a co.uk sender groups by "co.uk"; use a public-suffix list if one shows up
-  const domainOf = (addr) => (addr.split("@")[1] || "").toLowerCase().split(".").slice(-2).join(".");
-  const companies = (list) => {
-    const by = new Map(), out = [];
-    list.forEach((g) => {
-      const d = domainOf(g.key);
-      if (!d) { out.push(g); return; }
-      if (!by.has(d)) { const c = {key: `co:${d}`, members: []}; by.set(d, c); out.push(c); }
-      by.get(d).members.push(g);
-    });
-    // biggest group first, by the count each line shows; ties keep newest-first (sort is stable)
-    const big = (a, b) => b.threads - a.threads;
-    return out.map((c) => {
-      if (!c.members || c.members.length < 2) return c.members ? c.members[0] : c;
-      const newest = c.members[0];  // the list arrives newest-first
-      c.members.sort(big);
-      const named = c.members.map((g) => g.name).filter((n) => n.indexOf("@") < 0).sort((a, b) => a.length - b.length);
-      const sum = (k) => c.members.reduce((n, g) => n + g[k], 0);
-      return {key: c.key, members: c.members, name: named[0] || c.key.slice(3), threads: sum("threads"), unread: sum("unread"),
-        waiting: sum("waiting"), newest_date: newest.newest_date, newest_subject: newest.newest_subject, newest_title: newest.newest_title};
-    }).sort(big);
-  };
-
-  // one company: a heading with its total, its senders under it as cards.
-  // Pick: Workbench set mail-company-group, 2026-10-20, "Company as a heading" + "turn sub groups into cards"
-  function CompanyGroup({c, openKeys, onToggle, groupProps}) {
-    // a sender named like the company (or with no name) reads by its mailbox: "noreply-accounts"
-    const sub = (g) => g.name === c.name || g.name.indexOf("@") >= 0 ? Object.assign({}, g, {name: g.key.split("@")[0]}) : g;
-    return <section className="mx-co-sec">
-      <div className="mx-co-h"><b>{c.name}</b><span className="mx-count">{c.threads}</span></div>
-      {c.members.map((g) => <SenderGroup key={g.key} g={sub(g)} isOpen={openKeys.has(g.key)} onToggle={onToggle} {...groupProps} />)}
-    </section>;
-  }
-
-  function SenderList({senders, params, rev, openKeys, onToggle, selected, onOpen, onChanged, say}) {
-    const groupProps = {params, rev, selected, onOpen, onChanged, say};
-    return <div className="mx-list mx-groups" data-sb-out="">
-      {senders.data === null && !senders.err ? <div className="hub-empty-state mx-pad">Loading...</div> : null}
-      {senders.err ? <div className="hub-error mx-pad">{senders.err}</div> : null}
-      {senders.data && !senders.data.length ? <div className="hub-empty-state mx-pad">Nothing here.</div> : null}
-      {companies(senders.data || []).map((g) => g.members
-        ? <CompanyGroup key={g.key} c={g} openKeys={openKeys} onToggle={onToggle} groupProps={groupProps} />
-        : <SenderGroup key={g.key} g={g} isOpen={openKeys.has(g.key)} onToggle={onToggle} {...groupProps} />)}
-    </div>;
-  }
-
-  function ThreadList({st, onMore, selected, onOpen}) {
+  function ThreadList({st, onMore, selected, onOpen, empty}) {
     return <div className="mx-list" data-sb-out="">
       {st.loading && !st.threads.length ? <div className="hub-empty-state mx-pad">Loading...</div> : null}
-      {!st.loading && !st.err && !st.threads.length ? <div className="hub-empty-state mx-pad">Nothing here.</div> : null}
+      {!st.loading && !st.err && !st.threads.length ? <div className="hub-empty-state mx-pad">{empty}</div> : null}
       {st.threads.map((t) => <ThreadRow key={t.thread_id} t={t} active={t.thread_id === selected} onOpen={onOpen} />)}
       <MoreButton st={st} onMore={onMore} />
     </div>;
@@ -377,7 +300,7 @@ window.MailUI = window.MailUI || {};
   // document (it loads nothing) before the body is written into the srcdoc
   const inert = (html) => {
     const doc = new DOMParser().parseFromString(html, "text/html");
-    doc.querySelectorAll("link, meta, base, script").forEach((n) => n.remove());
+    doc.querySelectorAll("link, meta, base, script").forEach((n) => { n.remove(); });
     return doc.documentElement.outerHTML;
   };
 
@@ -397,7 +320,7 @@ window.MailUI = window.MailUI || {};
     let text = m.body_text;
     if (!text && m.body_html) {
       const doc = new DOMParser().parseFromString(m.body_html, "text/html");
-      doc.querySelectorAll("style, script").forEach((n) => n.remove());
+      doc.querySelectorAll("style, script").forEach((n) => { n.remove(); });
       text = doc.body ? doc.body.textContent : "";
     }
     const t = `${m.subject || ""}\n${text || m.snippet || ""}`.replace(/\s+/g, " ").slice(0, 4000);
@@ -408,7 +331,7 @@ window.MailUI = window.MailUI || {};
       if (tight && /\d/.test(tight[1]) && /^\d{4,8}$|[a-z].*[A-Z]|[A-Z].*[a-z]/.test(tight[1])) return tight[1];
       const colon = /^[^.]{0,60}?:\s*([A-Za-z0-9]{6,10})\b/.exec(after);
       if (colon && /\d/.test(colon[1]) && /[A-Za-z]/.test(colon[1])) return colon[1];
-      const d = /(?<![\d$.,:\/#-])\b(\d{3}[- ]\d{3}|\d{4,8})\b(?![\d.,:\/%-])/.exec(after);
+      const d = /(?<![\d$.,:/#-])\b(\d{3}[- ]\d{3}|\d{4,8})\b(?![\d.,:/%-])/.exec(after);
       if (d && !/^(19|20)\d\d$/.test(d[1])) return d[1].replace(/[- ]/g, "");
       const b = /\b(\d{4,8})\b\W{0,4}is your(?: [\w-]+){0,3}$/i.exec(t.slice(Math.max(0, k.index - 40), k.index + k[0].length));
       if (b) return b[1];
@@ -424,30 +347,55 @@ window.MailUI = window.MailUI || {};
     return <button type="button" className={`hub-btn hub-btn--accent mx-head-btn ${className || ""}`} title="Copy the verification code" onClick={copy}>{said || `Copy ${code}`}</button>;
   }
 
+  // the text pieces a translation swaps: every text node with a letter in it, outside style and script
+  const textNodes = (d) => {
+    const out = [], w = d.createTreeWalker(d.body, NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) if (/\p{L}/u.test(n.data) && !/^(STYLE|SCRIPT|TITLE)$/.test(n.parentNode.nodeName)) out.push(n);
+    return out;
+  };
+  const paras = (t) => (t || "").split(/\n{2,}/).filter((s) => s.trim());
+
   function Msg({m, first}) {
     const [open, setOpen] = useState(first);
     const code = useMemo(() => codeOf(m), [m]);
     const who = m.from_name || m.from_addr;
+    // the email itself turns English, piece by piece, layout kept (mark 051525 #1, was a block below it);
+    // one Haiku call per click, then Show original / Translate flip without another call
+    const [tr, setTr] = useState(null);  // {busy} | {en: [...], on} | {err}
+    const frame = useRef(null), orig = useRef(null);
     // an email wider than the frame is zoomed down to fit, so neither axis ever scrolls (mark 223943 #2)
-    // ponytail: measured on load only (images included); a window resize that rewraps the email is not re-measured
+    // ponytail: measured on load and on a language flip; a window resize that rewraps the email is not re-measured
+    const size = (f) => {
+      const e = f.contentDocument.documentElement; e.style.zoom = 1;
+      e.style.zoom = Math.min(1, f.clientWidth / e.scrollWidth); f.style.height = `${e.scrollHeight}px`;
+    };
+    const showLang = () => {
+      const f = frame.current, d = f?.contentDocument; if (!d?.body || !orig.current) return;
+      const ns = textNodes(d), en = tr?.on && tr.en;
+      if (ns.length !== orig.current.length) return;
+      ns.forEach((n, i) => { const o = orig.current[i]; n.data = en ? o.match(/^\s*/)[0] + en[i] + o.match(/\s*$/)[0] : o; });
+      size(f);
+    };
     const fit = (ev) => {
       const f = ev.target, d = f.contentDocument; if (!d) return;
-      themeFrame(f); breakLongRuns(d); const e = d.documentElement;
-      const z = Math.min(1, f.clientWidth / e.scrollWidth);
-      e.style.zoom = z; f.style.height = `${e.scrollHeight}px`;
+      themeFrame(f); breakLongRuns(d); orig.current = d.body ? textNodes(d).map((n) => n.data) : null;
+      size(f); showLang();
     };
+    useEffect(showLang, [tr]);
     // the open newest message has no head row: the thread head above already names its sender and date,
     // and Hide floats as a glass pill over the email's top right (mark 222722 #1)
     const bare = first && open;
-    // English under the original, one Haiku call per click (mark 095433 #2); a second click hides it
-    const [tr, setTr] = useState(null);
     const translate = () => {
-      if (tr && !tr.busy) { setTr(null); return; }
+      if (tr?.en) { setTr({...tr, on: !tr.on}); return; }
+      // pieces read from the same srcdoc the frame parses, so their order matches the frame's text nodes
+      const texts = m.body_html ? textNodes(new DOMParser().parseFromString(srcdocFor(m.body_html), "text/html")).map((n) => n.data.trim())
+        : paras(m.body_text);
+      if (!texts.length) { setTr({err: "No text to translate"}); return; }
       setTr({busy: true}); setOpen(true);
-      post(`/mail/api/message/${encodeURIComponent(m.id)}/translate`, {}).then((r) => setTr({text: r.text}), (e) => setTr({err: e.message}));
+      post(`/mail/api/message/${encodeURIComponent(m.id)}/translate`, {texts}).then((r) => setTr({en: r.texts, on: true}), (e) => setTr({err: e.message}));
     };
-    const trBtn = (cls) => <button type="button" className={`hub-btn mx-head-btn ${cls || ""}`} disabled={!!(tr && tr.busy)} onClick={translate}>
-      {tr && tr.busy ? "Translating..." : tr ? "Hide English" : "Translate"}</button>;
+    const trBtn = (cls) => <button type="button" className={`hub-btn mx-head-btn ${cls || ""}`} disabled={!!(tr?.busy)} onClick={translate}>
+      {tr?.busy ? "Translating..." : tr?.on ? "Show original" : "Translate"}</button>;
     return <div className="hub-plate-card mx-msg">
       {bare ? null : <div className="hub-section-head">
         <span className="hub-section-head-t">{who}</span>
@@ -459,18 +407,15 @@ window.MailUI = window.MailUI || {};
       {!open ? <div className="mx-msg-snip">{m.snippet}</div> : <React.Fragment>
         <div className="mx-msg-main">
           {m.body_html
-            ? <div className="mx-body"><iframe className="mx-frame" title={`Message from ${who}`} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" onLoad={fit} srcDoc={srcdocFor(m.body_html)} /></div>
-            : <div className="mx-msg-text">{m.body_text}</div>}
+            ? <div className="mx-body"><iframe ref={frame} className="mx-frame" title={`Message from ${who}`} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" onLoad={fit} srcDoc={srcdocFor(m.body_html)} /></div>
+            : <div className="mx-msg-text">{tr?.on ? tr.en.join("\n\n") : m.body_text}</div>}
           {bare ? <div className="mx-float-acts">
             {code ? <CopyCode code={code} className="mx-hide" /> : null}
             {trBtn("mx-hide")}
             <button type="button" className="hub-btn mx-head-btn mx-hide" aria-expanded={true} onClick={() => setOpen(false)}>Hide</button>
           </div> : null}
         </div>
-        {tr && !tr.busy ? <div className="mx-tr">
-          <div className="hub-detail-card-head">English</div>
-          {tr.err ? <p className="hub-error">{tr.err}</p> : <div className="mx-tr-text">{tr.text}</div>}
-        </div> : null}
+        {tr?.err ? <p className="hub-error mx-tr">{tr.err}</p> : null}
         {(m.attachments || []).length ? <div className="mx-atts">{m.attachments.map((a) => a.attachmentId
           ? <a key={a.attachmentId} className="hub-link-chip" href={`/mail/api/attachment/${encodeURIComponent(m.id)}/${encodeURIComponent(a.attachmentId)}`}>{a.filename || "attachment"} ({sizeText(a.size)})</a>
           : null)}</div> : null}
@@ -504,8 +449,8 @@ window.MailUI = window.MailUI || {};
         <p className="mx-p"><span className="hub-pill mx-chip">Note sent</span> Your note: {d.note}</p>
         <p className="mx-cost">Reads as: {said}</p>
         <div className="mx-acts">{["once", "standing", "both"].map(pick)}</div>
-        <p className="mx-cost">{sc === "standing" ? "A rule waits on the Automations rules tab; this email still waits for your answer."
-          : "The next /gmail run carries it out."}</p></div>;
+        <p className="mx-cost">{sc === "standing" ? "Rule waits on Automations · email still needs your answer"
+          : "Applies on the next /email run"}</p></div>;
     }
     let go = null;
     if (d.state === "unconfirmed") go = b("unsubscribed", "Done, unsubscribed", "hub-btn--accent");
@@ -549,7 +494,7 @@ window.MailUI = window.MailUI || {};
       {shown ? <React.Fragment>
         <ul className="mx-bul">{(shown.bullets || []).map((b, i) => <li key={i}>{b}</li>)}</ul>
         {shown.needs ? <p className="mx-need"><b>Needs from you:</b> {shown.needs}</p> : null}
-        {shown.cut ? <p className="mx-cost">Older messages were left out.</p> : null}
+        {shown.cut ? <p className="mx-cost">Older messages left out</p> : null}
       </React.Fragment> : null}
       {err ? <p className="hub-error">{err}</p> : null}
       <div className="hub-btn-row"><button type="button" className="hub-btn" disabled={busy} onClick={go}>{busy ? "Summarizing..." : shown ? "Summarize again" : "Summarize"}</button></div>
@@ -594,8 +539,8 @@ window.MailUI = window.MailUI || {};
       <div className="hub-field"><label htmlFor="mxInstr">What should it say?</label>
         <textarea id="mxInstr" className="hub-input mx-ta" rows={2} value={instr} disabled={busy} placeholder="Ask for the new departure time before I accept" onChange={(ev) => setInstr(ev.target.value)} /></div>
       <div className="hub-btn-row"><button type="button" className="hub-btn hub-btn--accent" disabled={busy || !instr.trim()} onClick={make}>{busy === "draft" ? "Drafting..." : draft ? "Draft again" : "Draft reply"}</button></div>
-      {autoBusy && !draft ? <p className="mx-cost">Writing a likely reply...</p> : null}
-      {auto && draft ? <p className="mx-cost">Claude wrote this when you opened the email. Nothing is saved until you save it.</p> : null}
+      {autoBusy && !draft ? <p className="mx-cost">Writing a reply</p> : null}
+      {auto && draft ? <p className="mx-cost">Draft by Claude · not saved</p> : null}
       {draft ? <React.Fragment>
         <div className="hub-field"><label htmlFor="mxTo">To</label><input id="mxTo" className="hub-input" value={draft.to} onChange={(ev) => edit("to", ev.target.value)} /></div>
         <div className="hub-field"><label htmlFor="mxSub">Subject</label><input id="mxSub" className="hub-input" value={draft.subject} onChange={(ev) => edit("subject", ev.target.value)} /></div>
@@ -643,7 +588,7 @@ window.MailUI = window.MailUI || {};
     }, [dirty]);
 
     const userNames = labels.filter((l) => l.type === "user").map((l) => l.name);
-    const names = feedNames && feedNames.length ? feedNames : userNames;
+    const names = feedNames?.length ? feedNames : userNames;
     const ids = data ? data.messages.map((m) => m.id) : [];
     const setE = (k, v) => setErrs((e) => { const n = {}; Object.keys(e).forEach((j) => { n[j] = e[j]; }); n[k] = v; return n; });
 
@@ -651,7 +596,7 @@ window.MailUI = window.MailUI || {};
     const guarded = (key, fn, after) => {
       if (busy) return Promise.resolve();
       setBusy(key); setE(key, null);
-      return fn().then(() => after && after()).catch((e) => { setE(key, e.message); say(e.message); }).then(() => setBusy(""));
+      return fn().then(() => after?.()).catch((e) => { setE(key, e.message); say(e.message); }).then(() => setBusy(""));
     };
     const act = (action, label, done) => guarded("act", () => post(`${base}/act`, {action, message_ids: ids, label}),
       () => { say(done); setMovePick(false); onChanged(); return load(); });
@@ -681,12 +626,12 @@ window.MailUI = window.MailUI || {};
     };
 
     if (err && !data) return err === "no such thread"
-      ? <Empty t="Thread gone" x="It was archived, trashed or moved since the list loaded. Pick another on the left." />
+      ? <Empty t="Thread gone" x="Archived, trashed or moved" />
       : <div className="hub-empty-state">{err}</div>;
     if (!data) return <div className="hub-empty-state">Loading...</div>;
     const msgs = data.messages.slice().reverse();  // newest first, newest open
     const last = msgs[0];
-    const subj = (last && last.subject) || hint || "(no subject)";
+    const subj = (last?.subject) || hint || "(no subject)";
     const off = !!busy;
     // in a bin (or once everything here is trashed) Move and Trash go: a moved message would keep its TRASH label
     const binned = bin || data.messages.every((m) => m.label_ids.some((l) => BIN[l]));
@@ -736,7 +681,7 @@ window.MailUI = window.MailUI || {};
         {/* kept while closing so it leaves with the pane instead of vanishing first */}
         {id ? <button type="button" className="hub-btn hub-t3p-reader-close" aria-label="Close this email" title="Close" onClick={onBack}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6 L15 12 L9 18" /></svg></button> : null}
-        {id ? <ThreadBody key={`${id}|${bin ? 1 : 0}`} id={id} hint={hint} labels={labels} onChanged={onChanged} say={say} bin={bin} /> : <Empty t="No thread open" x="Pick one from the list to read it here." />}
+        {id ? <ThreadBody key={`${id}|${bin ? 1 : 0}`} id={id} hint={hint} labels={labels} onChanged={onChanged} say={say} bin={bin} /> : <Empty t="No thread open" x="Pick one from the list" />}
       </div>
     </section>;
   }
@@ -805,12 +750,12 @@ window.MailUI = window.MailUI || {};
           <span className="bx-acc-m"><span className="bx-from">{e.sender}</span><span className="mx-row-time">{clock(e.received_at)}</span></span>
         </summary>
         <div className="bx-acc-b">
-          {fb ? <p className="bx-fb">Summary unavailable, showing the lane's note.</p> : null}
+          {fb ? <p className="bx-fb">Summary unavailable · lane note shown</p> : null}
           {e.points.length ? <ul className="bx-pts">{e.points.map((t, i) => <li key={i}>{t}</li>)}</ul> : null}
           {e.links.some((l) => safeUrl(l.url))
             ? <div className="bx-links">{e.links.filter((l) => safeUrl(l.url)).map((l, i) =>
-              <a key={i} className="hub-btn bx-link" href={l.url} target="_blank" rel="noopener noreferrer">{l.label} <span className="bx-host">{l.host}</span></a>)}</div>
-            : <p className="bx-none">No links worth keeping in this email.</p>}
+              <a key={i} className="hub-btn bx-link" href={l.url} target="_blank" rel="noopener noreferrer"><span className="bx-lbl">{l.label}</span> <span className="bx-host">{l.host}</span></a>)}</div>
+            : <p className="bx-none">No links worth keeping</p>}
           <div className="bx-card-f">
             <div className="bx-pick">
               <span className="bx-pick-l">Everything from <b>{e.domain}</b></span>
@@ -819,9 +764,9 @@ window.MailUI = window.MailUI || {};
                 <button type="button" role="tab" aria-selected={p.choice === "unsub"} className={`hub-tab is-unsub${p.choice === "unsub" ? " active" : ""}`} onClick={() => pick(e, "unsub")}>Unsubscribe</button>
               </div>
               {p.choice === "unsub" && p.unsub_state === "done"
-                ? <p className="bx-unsub">Unsubscribed. New mail from {e.domain} is trashed with no entry; these stay until you delete them.</p> : null}
+                ? <p className="bx-unsub">Unsubscribed · new mail from {e.domain} is trashed</p> : null}
               {p.choice === "unsub" && p.unsub_state !== "done"
-                ? <p className="bx-unsub">Unsubscribe not confirmed yet. New mail from {e.domain} is trashed with no entry.
+                ? <p className="bx-unsub">Not confirmed yet · new mail from {e.domain} is trashed.
                   {p.url && safeUrl(p.url) ? <React.Fragment> <a className="hub-btn bx-link" href={p.url} target="_blank" rel="noopener noreferrer">Open unsubscribe page</a></React.Fragment> : null}
                   {" "}<button type="button" className="hub-btn" onClick={() => done(e)}>Done</button></p> : null}
             </div>
@@ -844,12 +789,12 @@ window.MailUI = window.MailUI || {};
             </div>
           </div>
         </div>
-        {trash ? <p className="bx-trashline">Deleted entries clear 30 days after you delete them.</p> : null}
+        {trash ? <p className="bx-trashline">Clears 30 days after delete</p> : null}
         <div className="mx-list bx-list" data-sb-out="">
           {st.err && !st.data ? <Empty t="Could not load the Brief" x={st.err} />
             : !st.data ? null
             : list.length ? <div className="bx-col">{rows}</div>
-            : <Empty t={trash ? "Brief trash is empty" : "Nothing in the Brief"} x={trash ? "Deleted entries wait here for 30 days, then clear." : "Newsletters the lane trashes land here."} />}
+            : <Empty t={trash ? "Brief trash is empty" : "Nothing in the Brief"} x={trash ? "Clears after 30 days" : "Trashed newsletters land here"} />}
         </div>
       </div>
       <div className="hub-t3p-side" />
@@ -859,8 +804,6 @@ window.MailUI = window.MailUI || {};
   function Body() {
     const first = useRef(readUrl());
     const [label, setLabel] = useState(first.current.label);
-    const [sender, setSender] = useState(first.current.sender);
-    const [openKeys, setOpenKeys] = useState(() => new Set(first.current.sender ? [first.current.sender] : []));
     const [q, setQ] = useState("");
     const [qLive, setQLive] = useState("");
     const [from, setFrom] = useState(null);  // {key, name}: the picked sender, kept across tabs
@@ -869,7 +812,6 @@ window.MailUI = window.MailUI || {};
     const [rev, setRev] = useState(0);
     const [briefN, setBriefN] = useState(0);
     const [labels, setLabels] = useState([]);
-    const [senders, setSenders] = useState({data: null, err: null});
     const [status, setStatus] = useState({loaded: false, synced_at: null});
     const [, setTick] = useState(0);
     const [openId, setOpenId] = useState(null);
@@ -880,9 +822,9 @@ window.MailUI = window.MailUI || {};
 
     // a search runs over All (or its In chip) whatever tab is open; a From chip alone keeps the tab
     const eff = qLive || scope ? (scope ? scope.id : "ALL") : label;
-    const params = {label: eff, q: qLive, from: from ? from.key : undefined};
+    const params = {label: eff, q: qLive, from: from ? from.key : undefined, focus: mode === "focus"};
     const inBrief = eff === "BRIEF";
-    const [newest, moreNewest] = useThreads(params, mode === "newest" && !inBrief, rev);
+    const [list, moreList] = useThreads(params, !inBrief, rev);
 
     // select a thread by id and show its panel
     const openThread = (id) => { setOpenId(id); setPanelOpen(true); };
@@ -891,7 +833,7 @@ window.MailUI = window.MailUI || {};
       known.current.set(t.thread_id, t); openThread(t.thread_id);
     };
     window.MailUI.openThread = openThread;
-    newest.threads.forEach((t) => known.current.set(t.thread_id, t));
+    list.threads.forEach((t) => { known.current.set(t.thread_id, t); });
 
     const changed = () => setRev((r) => r + 1);
     const say = (s) => setNote(s);
@@ -910,7 +852,7 @@ window.MailUI = window.MailUI || {};
     // search is debounced so a typed word is one query, not one per key
     useEffect(() => { const h = setTimeout(() => setQLive(keywords(q)), 250); return () => clearTimeout(h); }, [q]);
 
-    useEffect(() => { writeUrl(label, sender); }, [label, sender]);
+    useEffect(() => { writeUrl(label); }, [label]);
 
     // labels and the synced-ago line refresh on every change and on a timer
     const loadStatus = () => J("/mail/api/status").then((d) => setStatus({loaded: true, synced_at: d.synced_at})).catch(() => setStatus((s) => ({loaded: s.loaded, synced_at: s.synced_at})));
@@ -922,28 +864,12 @@ window.MailUI = window.MailUI || {};
 
     useEffect(() => { J("/mail/api/brief").then((d) => setBriefN(d.count)).catch(() => {}); }, []);
 
-    useEffect(() => {
-      if (mode !== "sender" || inBrief) return;
-      let live = true;
-      const p = new URLSearchParams();
-      p.set("label", eff);
-      if (qLive) p.set("q", qLive);
-      if (from) p.set("from", from.key);
-      J(`/mail/api/senders?${p.toString()}`).then((d) => { if (live) setSenders({data: d, err: null}); })
-        .catch((e) => { if (live) setSenders((s) => ({data: s.data, err: e.message})); });
-      return () => { live = false; };
-    }, [mode, eff, qLive, from && from.key, rev]);
-
     // a tab leaves the search: the keyword and the In chip go, the From chip stays
     const pickLabel = (id) => {
       setQ(""); setQLive(""); setScope(null);
-      setLabel(id); setSender(""); setOpenKeys(new Set()); setSenders({data: null, err: null}); setDrawer(false);
+      setLabel(id); setDrawer(false);
     };
     const pickMode = (m) => { saveMode(m); setMode(m); };
-    const toggleSender = (key, open) => {
-      setOpenKeys((s) => { const n = new Set(s); if (open) n.add(key); else n.delete(key); return n; });
-      setSender((cur) => open ? key : cur === key ? "" : cur);
-    };
     const refresh = () => {
       setSyncing(true);
       post("/mail/api/sync", {}).then(() => say("Synced"))
@@ -952,10 +878,9 @@ window.MailUI = window.MailUI || {};
     };
 
     const labelName = shown((TABS.find((f) => f[0] === eff) || [0, (labels.find((l) => l.id === eff) || {name: eff}).name])[1]);
-    const nThreads = mode === "sender" ? (senders.data || []).reduce((n, g) => n + g.threads, 0) : newest.threads.length;
-    const countLine = inBrief ? `${briefN} ${briefN === 1 ? "entry" : "entries"}` : mode === "sender"
-      ? (senders.data ? `${plural(senders.data.length, "sender")} · ${plural(nThreads, "thread")}` : "")
-      : `${nThreads}${newest.cursor ? "+" : ""} ${nThreads === 1 && !newest.cursor ? "thread" : "threads"}`;
+    const nThreads = list.threads.length;
+    const countLine = inBrief ? `${briefN} ${briefN === 1 ? "entry" : "entries"}`
+      : `${nThreads}${list.cursor ? "+" : ""} ${nThreads === 1 && !list.cursor ? "thread" : "threads"}${list.hidden > 0 ? ` · ${list.hidden} hidden` : ""}`;
 
     const mins = minutesSince(status.synced_at);
     const stale = status.loaded && (mins === null || mins > STALE_MIN);
@@ -971,18 +896,18 @@ window.MailUI = window.MailUI || {};
 
     return <React.Fragment>
       {ReactDOM.createPortal(<Rail labels={labels} label={eff} onPick={pickLabel} q={q} onQ={setQ} from={from} scope={scope} onScope={setScope} briefN={briefN}
-        onFrom={(f) => { setFrom(f); setOpenKeys(new Set(f ? [f.key] : [])); setSenders({data: null, err: null}); }} />, $("mxCol"))}
+        onFrom={setFrom} />, $("mxCol"))}
       {/* with no thread open the list takes the page; picking one slides the thread in (mark 224420 #3) */}
       {inBrief ? <Brief say={say} onCount={setBriefN} /> : null}
       {inBrief ? null : <div className={`hub-split hub-t3p-split is-reader mx-split${panelOpen && openId ? "" : " is-empty"}`}>
         <div className="hub-pane-col hub-t3p-list-col">
           <div className="hub-pane-head hub-t3p-head mx-list-h">
             <b title={labelName}>{labelName.split("/").pop()}</b>
-            <span className="mx-dim">{nThreads ? `${nThreads}${mode === "newest" && newest.cursor ? "+" : ""}` : ""}</span>
+            <span className="mx-dim">{nThreads ? `${nThreads}${list.cursor ? "+" : ""}` : ""}</span>
             <div className="mx-list-ctl">
-            <div className="hub-tabs hub-tabs--segmented mx-seg" role="tablist" aria-label="List order">
+            <div className="hub-tabs hub-tabs--segmented mx-seg" role="tablist" aria-label="List view">
               <button type="button" role="tab" aria-selected={mode === "newest"} className={`hub-tab${mode === "newest" ? " active" : ""}`} onClick={() => pickMode("newest")}>Newest</button>
-              <button type="button" role="tab" aria-selected={mode === "sender"} className={`hub-tab${mode === "sender" ? " active" : ""}`} onClick={() => pickMode("sender")}>By sender</button>
+              <button type="button" role="tab" aria-selected={mode === "focus"} className={`hub-tab${mode === "focus" ? " active" : ""}`} onClick={() => pickMode("focus")}>Focus</button>
             </div>
             <button type="button" className={`hub-btn mx-refresh${syncing ? " is-busy" : ""}`} disabled={syncing} onClick={refresh}
               aria-label={syncing ? "Syncing" : "Refresh"} title={syncing ? "Syncing..." : "Refresh"}>
@@ -990,10 +915,7 @@ window.MailUI = window.MailUI || {};
             </button>
             </div>
           </div>
-          {mode === "sender"
-            ? <SenderList senders={senders} params={params} rev={rev} openKeys={openKeys} onToggle={toggleSender}
-                selected={openId} onOpen={openRow} onChanged={changed} say={say} />
-            : <ThreadList st={newest} onMore={moreNewest} selected={openId} onOpen={openRow} />}
+          <ThreadList st={list} onMore={moreList} selected={openId} onOpen={openRow} empty={mode === "focus" ? "No threads in Focus." : "Nothing here."} />
         </div>
         <div className="hub-t3p-side">
           <ThreadPanel id={openId} hint={openThreadObj ? openThreadObj.subject : ""} open={panelOpen && !!openId} onBack={() => setPanelOpen(false)}
@@ -1019,6 +941,5 @@ window.MailUI = window.MailUI || {};
   }
   window.MailUI.App = App;
   window.MailUI.Rail = Rail;
-  window.MailUI.SenderList = SenderList;
   window.MailUI.ThreadList = ThreadList;
 })();
