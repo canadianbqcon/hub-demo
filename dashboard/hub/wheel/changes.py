@@ -197,7 +197,7 @@ def _parents_first(conn, tables) -> list[str]:
 
 
 def merge(conn, sender: str, part: dict, shift: float = 0.0, send_no: int | None = None,
-          checklists=None) -> dict:
+          checklists=None, copy: str | None = None) -> dict:
     """Merge one file's waiting changes from `sender` into this (holder's) file. conn must be in
     autocommit mode (isolation_level=None).
 
@@ -206,6 +206,8 @@ def merge(conn, sender: str, part: dict, shift: float = 0.0, send_no: int | None
     changed the same field. checklists = path of the checklists file, for the trips file's
     host packing ticks, whose items live there. A send_no at or below the last one accepted from
     the sender changes nothing ("stale"). Every other merge raises the file's rev, even an empty one.
+    copy = the sender's copy id: rows at or below the highest rev already merged from that copy are
+    skipped, so a resend after a lost answer lists nothing twice (kept as ('_seen', sender, 'rev@copy')).
 
     Returns {"accepted": n, "replaced": [...], "refused": [...], "rev": int, "stale": bool}. Written
     in the same transaction: each replaced and refused item as a hub_after row, and one 'effect' row
@@ -225,6 +227,7 @@ def merge(conn, sender: str, part: dict, shift: float = 0.0, send_no: int | None
                             (sender,)).fetchone()[0]
         if send_no is not None and last is not None and send_no <= last:
             out["stale"] = True
+            out["last"] = int(last)   # the sender's next number must go past this one
             out["rev"] = max_rev(conn)
             conn.execute("ROLLBACK")
             return out
@@ -233,11 +236,22 @@ def merge(conn, sender: str, part: dict, shift: float = 0.0, send_no: int | None
             conn.execute("DELETE FROM hub_changes WHERE tbl = '_send' AND pk = ?", (sender,))
             conn.execute(f"INSERT INTO hub_changes VALUES('_send', ?, ?, {_REV}, {_NOW}, ?)",
                          (sender, str(int(send_no)), sender))
+        if copy:
+            seen = 0
+            for (f,) in conn.execute("SELECT field FROM hub_changes WHERE tbl = '_seen' AND pk = ?", (sender,)):
+                r, _, cid = f.partition("@")
+                if cid == copy and r.isdigit():
+                    seen = max(seen, int(r))
+            revs = [r["rev"] for r in rows if type(r.get("rev")) is int]
+            rows = [r for r in rows if not (type(r.get("rev")) is int and r["rev"] <= seen)]
+            conn.execute("DELETE FROM hub_changes WHERE tbl = '_seen' AND pk = ?", (sender,))
+            conn.execute(f"INSERT INTO hub_changes VALUES('_seen', ?, ?, {_REV}, {_NOW}, ?)",
+                         (sender, f"{max([seen, *revs])}@{copy}", sender))
         m = _Merge(conn, sender, base, shift, IN_SCOPE.get(stem, []), out, bool(checklists))
         m.run(rows)
         for (t, pk), e in m.effects.items():
             conn.execute(f"INSERT INTO hub_after(kind, tbl, pk, payload, created) VALUES('effect', ?, ?, ?, {_NOW})",
-                         (t, pk, json.dumps({**e, "fields": sorted(e["fields"])}, default=str)))
+                         (t, pk, json.dumps({**e, "fields": sorted(e["fields"]), "by": sender}, default=str)))
         for kind in ("replaced", "refused"):
             for item in out[kind]:
                 conn.execute(f"INSERT INTO hub_after(kind, tbl, pk, payload, created) VALUES(?, ?, ?, ?, {_NOW})",
@@ -307,10 +321,13 @@ class _Merge:
 
     def guarded(self, fn, r):
         self.c.execute("SAVEPOINT item")
+        effects = {k: {**e, "fields": set(e["fields"])} for k, e in self.effects.items()}
+        accepted = self.out["accepted"]
         try:
             fn(r)
         except Exception as e:   # one unreadable item (time, key, value) is refused alone, never the whole send
             self.c.execute("ROLLBACK TO item")
+            self.effects, self.out["accepted"] = effects, accepted   # a write undone calls for no outside work
             self.refuse(r, "what it belongs to is gone" if "FOREIGN KEY" in str(e) else f"refused: {e}")
         self.c.execute("RELEASE item")
 
@@ -448,7 +465,8 @@ def receive(data_dir, sender: str, body: dict, shift: float = 0.0) -> dict:
         try:
             if part.get("rows"):   # a file sent only for its base is not merged, so its rev stays put
                 results[stem] = merge(conn, sender, part, shift, body.get("send_no"),
-                                      Path(data_dir) / "checklists.db" if stem == "trips" else None)
+                                      Path(data_dir) / "checklists.db" if stem == "trips" else None,
+                                      body.get("copy") if isinstance(body.get("copy"), str) else None)
             copies[stem] = (base64.b64encode(conn.serialize()).decode()
                             if max_rev(conn) > int(part.get("base") or 0) else None)
         finally:

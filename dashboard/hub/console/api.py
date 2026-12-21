@@ -300,6 +300,11 @@ def api_close(pane):
             return jsonify({"error": "the tab is waiting on you"}), 409
         if not herdr.box_empty(pane):
             return jsonify({"error": "the terminal box has text"}), 409
+        listed = herdr.panes()
+        if listed is None:
+            return jsonify({"error": "herdr could not list panes"}), 502
+        if any(p.get("tab_id") == live.get("tab_id") and p.get("pane_id") != pane for p in listed):
+            return jsonify({"error": "this tab has other panes: close it in the terminal"}), 409
         if not live.get("tab_id") or not herdr.tab_close(live["tab_id"]):
             return jsonify({"error": "herdr could not close the tab"}), 502
     return jsonify({"ok": True})

@@ -60,8 +60,10 @@ def api_trips_summary():
     return jsonify(_scoped(db.list_trips_summary()))
 
 
-def push_trip_effects(trip_id: int, deleted_event_id: str | None = None, create: bool = True) -> dict | None:
-    """Google Calendar work for one trip as it stands now; a failure is logged, never raised.
+def push_trip_effects(trip_id: int, deleted_event_id: str | None = None, create: bool = True,
+                      strict: bool = False) -> dict | None:
+    """Google Calendar work for one trip as it stands now; a failure is logged, never raised
+    (strict: raised too, and a calendar not signed in raises, so the offline worker retries).
 
     deleted_event_id: the trip is gone, remove its event. Otherwise the trip's event is updated, or
     made when it has none and `create` is set. Used right after a save on the machine with the
@@ -69,12 +71,16 @@ def push_trip_effects(trip_id: int, deleted_event_id: str | None = None, create:
     (gcal._existing_event_id keeps a repeat from adding a second event). Returns the trip row.
     """
     if not _api._cal_ready():
+        if strict:
+            raise RuntimeError("calendar not signed in")
         return None
     if deleted_event_id:
         try:
             _api.gcal.delete_event(deleted_event_id)
         except Exception:
             _api.logger.exception("delete_event failed")
+            if strict:
+                raise
         return None
     trip = db.get_trip(trip_id)
     if not trip or (not trip.get("cal_event_id") and not create):
@@ -86,6 +92,8 @@ def push_trip_effects(trip_id: int, deleted_event_id: str | None = None, create:
             trip["cal_event_id"] = cal_event_id
     except Exception:
         _api.logger.exception("push_trip failed")
+        if strict:
+            raise
     return trip
 
 

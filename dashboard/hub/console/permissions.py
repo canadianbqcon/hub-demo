@@ -67,14 +67,14 @@ def _sweep(now: float) -> None:  # the caller holds the lock
 
 
 def _shown(tool_input) -> str:
-    """Bash shows its command; a file tool shows its path, then every other field (an Edit's old and new text)."""
+    """Bash leads with its command, a file tool with its path, then every other field but the description
+    (an Edit's old and new text, a Bash's sandbox or background flag), so Allow never approves a hidden field."""
     if isinstance(tool_input, dict):
-        if isinstance(tool_input.get("command"), str):
-            return tool_input["command"]
-        if isinstance(tool_input.get("file_path"), str):
+        lead = next((k for k in ("command", "file_path") if isinstance(tool_input.get(k), str)), None)
+        if lead:
             rest = [f"{k}:\n{v}" if isinstance(v, str) else f"{k}: {json.dumps(v, ensure_ascii=False, default=str)}"
-                    for k, v in tool_input.items() if k not in ("file_path", "description")]
-            return "\n\n".join([tool_input["file_path"], *rest])
+                    for k, v in tool_input.items() if k not in (lead, "description")]
+            return "\n\n".join([tool_input[lead], *rest])
     return tool_input if isinstance(tool_input, str) else json.dumps(tool_input, ensure_ascii=False, default=str)
 
 
@@ -130,4 +130,6 @@ def answer(rid: str, behavior: str) -> None:
             raise Refused(404, "no such request")
         if r["state"] != "open":
             raise Refused(410, "this request is " + r["state"])
+        if behavior == "allow" and (r["cut"] or len(r["input"]) > SHOW):
+            raise Refused(409, "the card shows only part of this request: allow it in the terminal")
         r["state"], r["answer"] = "answered", behavior

@@ -104,7 +104,7 @@ body.console .cn-page .cn-list { display: flex; flex-direction: column; overflow
 .cn-page .cn-perm-d { margin: 0 0 var(--s-2); font-size: var(--fs-subhead); }
 .cn-page .cn-perm-cmd { margin: 0 0 var(--s-2); padding: var(--s-2) var(--s-3); white-space: pre-wrap; word-break: break-all; font-size: var(--fs-footnote); border-radius: var(--r-2); background: color-mix(in oklab, var(--bg) 60%, transparent); }
 .cn-page .cn-perm-why { margin: 0; font-size: var(--fs-caption); color: var(--fg-dim); }
-.cn-page .cn-perm-act { display: grid; grid-template-columns: 1fr 1fr; margin-top: var(--s-3); }
+.cn-page .cn-perm-act { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: var(--s-3); }  /* Allow + Deny split it; Deny alone spans it */
 
 /* composer: pinned to the foot of the column */
 .cn-page .cn-compose { flex: none; display: flex; flex-direction: column; gap: var(--s-2); margin: 0 var(--s-3) var(--s-3); padding: var(--s-3); border-radius: var(--r-card, 16px); background: var(--bg-elev); }

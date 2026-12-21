@@ -183,7 +183,8 @@ window.ConsoleUI = window.ConsoleUI || {};
           if (/^\s+\S/.test(L[i]) && !FENCE.test(L[i])) { items[items.length - 1].text += " " + L[i].trim(); i++; continue; }
           break;
         }
-        out.push(listNodes(items, {i: 0}, k));
+        const pos = {i: 0};  // an item dedented below the first item's indent starts a sibling list
+        while (pos.i < items.length) out.push(listNodes(items, pos, k + "l" + pos.i));
         continue;
       }
       const para = [];
@@ -392,10 +393,10 @@ window.ConsoleUI = window.ConsoleUI || {};
       </div>
       {r.desc ? <p className="cn-perm-d">{r.desc}</p> : null}
       <pre className="cn-perm-cmd">{r.input}</pre>
-      {r.cut ? <p className="cn-perm-why">The full text is in the terminal</p> : null}
+      {r.cut ? <p className="cn-perm-why">This card shows only part of the request. To allow it, answer in the terminal.</p> : null}
       {err ? <div className="cn-err" role="alert">{err}</div> : null}
       {line ? <p className="cn-perm-why">{line}</p> : <div className="hub-btn-row cn-perm-act">
-        <button type="button" className="hub-btn hub-btn--lg hub-btn--accent" onClick={() => answer("allow")}>Allow</button>
+        {r.cut ? null : <button type="button" className="hub-btn hub-btn--lg hub-btn--accent" onClick={() => answer("allow")}>Allow</button>}
         <button type="button" className="hub-btn hub-btn--lg hub-btn--danger" onClick={() => answer("deny")}>Deny</button>
       </div>}
     </div>;

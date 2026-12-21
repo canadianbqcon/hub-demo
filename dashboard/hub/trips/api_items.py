@@ -340,19 +340,24 @@ def api_update_activity(trip_id, aid):
 
 
 def push_activity_effects(trip_id: int, aid: int, deleted_event_id: str | None = None,
-                          row: dict | None = None) -> str | None:
-    """Google Calendar work for one activity as it stands now; a failure is logged, never raised.
+                          row: dict | None = None, strict: bool = False) -> str | None:
+    """Google Calendar work for one activity as it stands now; a failure is logged, never raised
+    (strict: raised too, and a calendar not signed in raises, so the offline worker retries).
 
     deleted_event_id: the activity is gone, remove its event. Otherwise a scheduled activity is
     pushed and an unscheduled one loses its event. Used right after a save on the machine with the
     wheel, and by the offline worker on the holder. Returns the activity's event id afterwards.
     """
+    if strict and not _api._cal_ready():
+        raise RuntimeError("calendar not signed in")
     if deleted_event_id:
         if _api._cal_ready():
             try:
                 _api.gcal.delete_event(deleted_event_id)
             except Exception:
                 _api.logger.exception("delete_event (activity delete) failed")
+                if strict:
+                    raise
         return None
     row = row or db.get_activity(aid, trip_id)
     if not row:
@@ -372,6 +377,8 @@ def push_activity_effects(trip_id: int, aid: int, deleted_event_id: str | None =
                 cal_event_id = new_id
         except Exception:
             _api.logger.exception("push_activity failed")
+            if strict:
+                raise
     elif cal_event_id and row.get("status") != "scheduled":
         try:
             _api.gcal.delete_event(cal_event_id)
@@ -379,6 +386,8 @@ def push_activity_effects(trip_id: int, aid: int, deleted_event_id: str | None =
             cal_event_id = None
         except Exception:
             _api.logger.exception("delete_event (unschedule) failed")
+            if strict:
+                raise
     return cal_event_id
 
 

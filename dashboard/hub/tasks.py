@@ -565,26 +565,27 @@ def _links(row) -> dict:
     return {k: row[k] for k in ("cal_event_id", "cal_calendar_id", "wiki_slug")}
 
 
-def apply_effects(task_key: str, kind: str, payload: dict | None = None) -> None:
+def apply_effects(task_key: str, kind: str, payload: dict | None = None, strict: bool = False) -> None:
     """The work outside tasks.db that follows a task change: for complete and reopen the calendar
     mark and the wiki status (from payload's cal_event_id, cal_calendar_id, wiki_slug and, for
     complete, completed_date), then the planner note for every kind (add, update, delete too).
 
     Runs right after the save on the machine with the wheel, and from the offline worker on the
     holder for a change that arrived from the other machine (wheel/offline.py), with the task's own
-    completion date rather than the day it was sent.
+    completion date rather than the day it was sent. strict (the offline worker): a calendar
+    failure or a calendar not signed in raises, so the entry is retried; the rest is safe to repeat.
     """
     p = payload or {}
     eid, cal, slug = p.get("cal_event_id"), p.get("cal_calendar_id") or "primary", p.get("wiki_slug")
     if kind == "complete":
         when = p.get("completed_date") or _today()
         if eid:
-            _safe_cal(lambda g: g.mark_event_complete(eid, cal, when))
+            _safe_cal(lambda g: g.mark_event_complete(eid, cal, when), strict)
         if slug:
             _flip_wiki_status(slug, done=True, when=when)
     elif kind == "reopen":
         if eid:
-            _safe_cal(lambda g: g.unmark_event_complete(eid, cal))
+            _safe_cal(lambda g: g.unmark_event_complete(eid, cal), strict)
         if slug:
             _flip_wiki_status(slug, done=False, when=None)
     regenerate()
@@ -599,7 +600,7 @@ def _after(task_key: str, kind: str, payload: dict | None = None) -> None:
     apply_effects(task_key, kind, payload)
 
 
-def _safe_cal(fn) -> None:
+def _safe_cal(fn, strict: bool = False) -> None:
     # Best-effort calendar mirror: tasks.db is authoritative and the calendar
     # checkmark is a cosmetic projection, so a sync failure must never break task
     # completion — hence the catch-all. complete() commits the task done *before*
@@ -611,8 +612,12 @@ def _safe_cal(fn) -> None:
 
         if gcal.is_authenticated():
             fn(gcal)
+        elif strict:
+            raise RuntimeError("calendar not signed in")
     except Exception as exc:
         logger.warning("calendar sync skipped: %s", exc)
+        if strict:
+            raise
 
 
 def _flip_wiki_status(wiki_slug: str, done: bool, when: str | None) -> None:
