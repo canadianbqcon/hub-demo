@@ -128,9 +128,10 @@ def test_clash_stat_counts_busy_builders(monkeypatch, tmp_path):
         return (datetime.now(timezone.utc) + timedelta(hours=d)).strftime("%Y-%m-%dT%H:%M:%SZ")
     c = sqlite3.connect(tmp_path / "clash.db")
     c.executescript("""CREATE TABLE account(tag TEXT, builders INTEGER, updated_at TEXT);
-        CREATE TABLE upgrade(tag TEXT, facility TEXT, finishes_at TEXT);
+        CREATE TABLE upgrade(tag TEXT, facility TEXT, finishes_at TEXT, extra INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO upgrade VALUES ('#B', 'builder', '2999-01-01T00:00:00Z', 1);
         INSERT INTO account VALUES ('#A', 5, '2026-01-01'), ('#B', 6, '2026-02-01');""")
-    c.executemany("INSERT INTO upgrade VALUES (?,?,?)", [("#B", "builder", f(5)), ("#B", "builder", f(30)),
+    c.executemany("INSERT INTO upgrade (tag, facility, finishes_at) VALUES (?,?,?)", [("#B", "builder", f(5)), ("#B", "builder", f(30)),
                   ("#B", "builder", f(-1)), ("#B", "lab", f(2)), ("#A", "builder", f(1))])
     c.commit()
     c.close()
@@ -141,7 +142,7 @@ def test_clash_stat_counts_busy_builders(monkeypatch, tmp_path):
 
 
 def _idle_db(tmp_path):
-    """A one-node idleslayer.db built from the real migration: Factory open, 100 SP banked."""
+    """A one-node idleslayer.db built from the real migration: Factory open."""
     import sqlite3
     from pathlib import Path
     mig = Path(__file__).resolve().parents[3] / "db" / "migrations" / "idleslayer" / "001_init.sql"
@@ -154,9 +155,6 @@ def _idle_db(tmp_path):
            "reset": "ua", "astral_locked": 0, "gate": None, "grade": "S", "why": "best"}
     row = {k: v for k, v in row.items() if k in cols}
     c.execute(f"INSERT INTO node({','.join(row)}) VALUES({','.join('?' * len(row))})", list(row.values()))
-    c.execute("UPDATE state SET sp_banked=100 WHERE id=1")
-    if not c.execute("SELECT 1 FROM state").fetchone():
-        c.execute("INSERT INTO state(id, sp_banked) VALUES(1, 100)")
     c.commit()
     c.close()
 
@@ -166,8 +164,8 @@ def test_idleslayer_band_headline_is_the_target(monkeypatch, tmp_path):
     monkeypatch.setattr(api, "_DATA", tmp_path)
     g = _by_id(api.summary())["idleslayer"]
     assert g["name"] == "Idle Slayer" and g["launch"][1] == "/idleslayer/"
-    assert g["headline"] == {"label": "Target", "value": "Save for Factory", "sp": "139,900 more"}  # drawn with the SP icon
-    assert g["modules"][0]["stat"] == "100 SP banked"
+    assert g["headline"] == {"label": "Next buy", "value": "Factory"}
+    assert g["modules"][0]["stat"] == "0 of 1 owned"
 
 
 def test_idleslayer_band_blank_when_db_missing(monkeypatch, tmp_path):

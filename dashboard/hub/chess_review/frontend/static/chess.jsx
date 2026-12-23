@@ -109,7 +109,7 @@ function GamesCard({ r, games }) {
 }
 
 function App() {
-  const [D, setD] = useState(null);
+  const [D, setD] = useState(() => hubRead.last("/chess/api/summary")?.data ?? null);
   const [err, setErr] = useState("");
   const [sel, setSel] = useState(null);
   const [slide, setSlide] = useState(false);
@@ -117,16 +117,19 @@ function App() {
     document.querySelector(".body").setAttribute("data-react-mounted", "chess");
     $("navToggle").addEventListener("click", () => drawer(!$("cxRail").classList.contains("is-open")));
     $("cxScrim").addEventListener("click", () => drawer(false));
-    fetch("/chess/api/summary").then(r => r.ok ? r.json() : Promise.reject(new Error(`summary ${r.status}`)))
-      .then(setD).catch(e => setErr(String(e.message || e)));
+    const open = () => hubRead("/chess/api/summary", (got, { kept, error }) => {
+      if (got) setD(old => kept && old ? old : got);
+      else setErr(error);
+    });
+    const stop = open(), back = hubRead.back(open);
+    return () => { stop(); back(); };
   }, []);
   useEffect(() => {
     if (!D || D.empty) { $("statusMsg").textContent = err ? "could not load" : D ? "no games pulled yet" : "loading"; return; }
     $("statusMsg").textContent = `chess · ${D.N} games · ${D.L} losses`;
   }, [D, err]);
 
-  if (err) return ReactDOM.createPortal(<div className="hub-error">{`page failed to load: ${err}`}</div>, $("cxList"));
-  if (!D) return null;
+  if (!D) return err ? ReactDOM.createPortal(<div className="hub-error">{`page failed to load: ${err}`}</div>, $("cxList")) : null;
   if (D.empty) return ReactDOM.createPortal(<p className="hub-empty-state">no games pulled</p>, $("cxList"));
 
   const st = D.status, RUN = st.pending > 0;

@@ -1,7 +1,7 @@
 /* blueprints.css — page chrome for /blueprints ONLY.
 
    This file must never style a shared component. The whole point of the page is
-   that the examples are rendered by the real base.css/chrome.css, so anything
+   that the examples are rendered by the real base.css and theme-switch.js, so anything
    here that touched .hub-modal or .launch-tile would be a lie on the one page
    whose job is telling the truth. test_blueprints.py's override check
    scans this file like any other module stylesheet and will say so. */

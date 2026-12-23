@@ -36,7 +36,8 @@ UNICODE_FRACTIONS = {
     "⅛": Fraction(1, 8), "⅜": Fraction(3, 8), "⅝": Fraction(5, 8), "⅞": Fraction(7, 8),
 }
 
-_NUM = r"(?:\d+\s+\d+/\d+|\d+/\d+|\d*\.\d+|\d+|[" + "".join(UNICODE_FRACTIONS) + r"])"
+_FRAC = "[" + "".join(UNICODE_FRACTIONS) + "]"
+_NUM = rf"(?:\d+\s*{_FRAC}|\d+\s+\d+/\d+|\d+/\d+|\d*\.\d+|\d+|{_FRAC})"
 # A leading quantity, optionally a range, optionally a unit token.
 _LEAD = re.compile(
     rf"^\s*(?P<q1>{_NUM})\s*(?:(?:-|–|—|\bto\b)\s*(?P<q2>{_NUM})\s*)?(?P<rest>.*)$",
@@ -48,26 +49,33 @@ _TRAILING_QTY = re.compile(rf"(?<![\w/]){_NUM}\s*(?:g|kg|ml|l|oz|lb|lbs|grams?|c
                            r"tsp|tbsp|teaspoons?|tablespoons?|pounds?|ounces?)\b", re.IGNORECASE)
 
 UNIT_ALIASES = {
-    "tablespoons": "tbsp", "tablespoon": "tbsp", "tbsps": "tbsp", "tbs": "tbsp", "t": "tbsp",
-    "teaspoons": "tsp", "teaspoon": "tsp", "tsps": "tsp",
+    "tablespoons": "tbsp", "tablespoon": "tbsp", "tbsps": "tbsp", "tbs": "tbsp", "tb": "tbsp",
+    "tbl": "tbsp", "teaspoons": "tsp", "teaspoon": "tsp", "tsps": "tsp",
     "cups": "cup", "c": "cup",
     "pounds": "lb", "pound": "lb", "lbs": "lb",
     "ounces": "oz", "ounce": "oz",
-    "grams": "g", "gram": "g", "kilograms": "kg", "kilogram": "kg",
+    "grams": "g", "gram": "g", "gm": "g", "kilograms": "kg", "kilogram": "kg",
     "milliliters": "ml", "millilitres": "ml", "liters": "l", "litres": "l",
     "cloves": "clove", "cans": "can", "packages": "package", "pkg": "package",
     "bunches": "bunch", "slices": "slice", "sprigs": "sprig", "handfuls": "handful",
+    "quarts": "quart", "qt": "quart", "pints": "pint", "stalks": "stalk", "heads": "head",
+    "sticks": "stick", "stems": "stem", "pinches": "pinch", "dashes": "dash", "drops": "drop",
+    "knobs": "knob", "pieces": "piece", "pc": "piece", "parts": "part", "packs": "pack",
+    "jars": "jar", "containers": "container", "glasses": "glass", "servings": "serving", "inches": "inch",
 }
+_UNITS = frozenset(UNIT_ALIASES.values())
 _UNIT_RE = re.compile(r"^([A-Za-z]+)\.?\b")
 
 
 def parse_number(text: str) -> Fraction | None:
-    """'1 1/2' -> 3/2, '½' -> 1/2, '.5' -> 1/2, '3' -> 3. None if it is not a number."""
+    """'1 1/2' or '1 ½' -> 3/2, '½' -> 1/2, '.5' -> 1/2, '3' -> 3. None if it is not a number."""
     text = text.strip()
     if not text:
         return None
     if text in UNICODE_FRACTIONS:
         return UNICODE_FRACTIONS[text]
+    if text[-1] in UNICODE_FRACTIONS and text[:-1].strip().isdecimal():   # mixed: 1 ½
+        return int(text[:-1]) + UNICODE_FRACTIONS[text[-1]]
     m = re.fullmatch(r"(\d+)\s+(\d+)/(\d+)", text)      # mixed: 1 1/2
     if m:
         whole, num, den = (int(g) for g in m.groups())
@@ -107,8 +115,11 @@ def _unit_of(rest: str) -> str:
     m = _UNIT_RE.match(rest.strip())
     if not m:
         return ""
+    if m.group(1) in ("T", "t"):               # the one unit whose case is its meaning
+        return "tbsp" if m.group(1) == "T" else "tsp"
     word = m.group(1).lower()
-    return UNIT_ALIASES.get(word, word)
+    unit = UNIT_ALIASES.get(word, word)
+    return unit if unit in _UNITS else ""      # '1 onion': a count, and onion is the name
 
 
 def parse_ingredient(line: str) -> dict:
@@ -132,7 +143,7 @@ def parse_ingredient(line: str) -> dict:
     out["unit"] = _unit_of(rest)
     name = rest.strip()
     if out["unit"]:
-        name = _UNIT_RE.sub("", name, count=1).strip()
+        name = re.sub(r"^of\s+", "", _UNIT_RE.sub("", name, count=1).lstrip(". ").strip())
     out["name"] = name or raw
     out["has_unscaled"] = bool(_TRAILING_QTY.search(rest))
     return out
@@ -169,7 +180,14 @@ _NOT_SERVINGS = re.compile(
     r"muffins?|inch|flatbread|pie|dozen|tbsp|tsp|ml|liters?|oz|pounds?|lbs?)\b",
     re.IGNORECASE,
 )
-_SERVINGS_NUM = re.compile(rf"({_NUM})(?:\s*(?:-|–|to)\s*({_NUM}))?")
+_RANGE = rf"({_NUM})(?:\s*(?:-|–|to)\s*{_NUM})?"
+# The number that belongs to the word: '4-6 servings', '8 kid-size servings', then 'serves 4',
+# 'serving 8 to 10'. Only a text without either falls back to its first number.
+_SERVINGS_NUM = tuple(re.compile(p, re.IGNORECASE) for p in (
+    rf"(?<![\w/.]){_RANGE}\s+(?:[a-z][\w-]*\s+){{0,2}}servings?\b",
+    rf"\bserv(?:es|ings?)\b[:\s]*{_RANGE}",
+    _RANGE,
+))
 
 
 def parse_servings(text: str | None) -> int | None:
@@ -187,9 +205,9 @@ def parse_servings(text: str | None) -> int | None:
     s = str(text).strip()
     if not s:
         return None
-    if _NOT_SERVINGS.search(s) and not re.search(r"\bservings?\b", s, re.IGNORECASE):
+    if _NOT_SERVINGS.search(s) and not re.search(r"\bserv(?:es|ings?)\b", s, re.IGNORECASE):
         return None
-    m = _SERVINGS_NUM.search(s)
+    m = next(filter(None, (p.search(s) for p in _SERVINGS_NUM)), None)
     if not m:
         return None
     low = parse_number(m.group(1))
@@ -200,12 +218,30 @@ def parse_servings(text: str | None) -> int | None:
 
 # ── normalization, consolidation, matching ────────────────────────────────────
 
+# Prep and size words. Not ground, dried, fresh or whole: those say which thing to buy (ground
+# beef, dried thyme), except on pepper, where every recipe means the same jar.
 _NOISE = re.compile(
-    r"\b(chopped|minced|sliced|diced|grated|finely|freshly|ground|large|small|medium|"
+    r"\b(chopped|minced|sliced|diced|grated|finely|freshly|coarsely|large|small|medium|"
+    r"ground(?=\s+(?:black\s+|white\s+)?pepper\b)|"
     r"optional|divided|to taste|peeled|washed|rinsed|soaked|drained|plus more|for serving|"
-    r"fresh|dried|whole|halved|quartered|beaten|melted|softened|room temperature)\b",
+    r"halved|quartered|beaten|melted|softened|room temperature)\b",
     re.IGNORECASE,
 )
+# 'boneless, skinless chicken thighs': what comes before the comma does not name anything yet.
+_ONLY_ADJECTIVES = re.compile(r"^\s*(?:(?:boneless|skinless|ground|dried|fresh|whole)\s*)*$")
+_SINGULAR = {"leaves": "leaf", "loaves": "loaf", "halves": "half", "molasses": "molasses"}
+
+
+def _singular(w: str) -> str:
+    if w in _SINGULAR:
+        return _SINGULAR[w]
+    if len(w) <= 3 or not w.endswith("s") or w.endswith(("ss", "us")):
+        return w
+    if w.endswith("ies") and len(w) > 4:
+        return w[:-3] + "y"
+    if w.endswith(("oes", "ches", "shes", "sses", "xes")):
+        return w[:-2]
+    return w[:-1]
 
 
 def normalize_name(name: str) -> str:
@@ -217,12 +253,13 @@ def normalize_name(name: str) -> str:
     """
     s = name.lower()
     s = re.sub(r"\([^)]*\)", " ", s)          # drop parentheticals
-    s = s.split(",")[0]                        # 'garlic, sliced' -> 'garlic'
-    s = _NOISE.sub(" ", s)
+    head, *rest = _NOISE.sub(" ", s).split(",")   # 'garlic, sliced' -> 'garlic'
+    while rest and _ONLY_ADJECTIVES.match(head):
+        head += " " + rest.pop(0)
+    s = head
     s = re.sub(r"[^a-z0-9\s]", " ", s)
     s = re.sub(r"\s+", " ", s).strip()
-    words = [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in s.split()]
-    return " ".join(words)
+    return " ".join(_singular(w) for w in s.split())
 
 
 def consolidate(entries: list[dict]) -> list[dict]:
@@ -233,17 +270,21 @@ def consolidate(entries: list[dict]) -> list[dict]:
       - different or absent unit -> separate lines. No density table; merging '1 lb' with
         '2 cups' of the same thing needs one, and a wrong number in a kitchen is worse
         than two lines.
+      - the line is written with the ingredient's own words; the normalized name is only the
+        key. Two wordings of one key keep the shorter ('large onion' + 'onion').
+      - a range stays a range ('3-4 clove garlic'), both ends summed.
       - a line carrying an unscaled second quantity is never merged; it is flagged.
       - unquantified staples ('black pepper', 'salt to taste') merge BY NAME and do not
         get the recipe name welded into their text — that is what would stop three
         recipes' pepper from ever collapsing into one line.
 
-    Each entry: {raw, qty, unit, name, has_unscaled, recipe}.
+    Each entry: {raw, qty, qty2 (None or absent unless a range), unit, name, has_unscaled, recipe}.
     """
     merged: dict[tuple, dict] = {}
     out: list[dict] = []
     for e in entries:
-        key_name = normalize_name(e.get("name") or e.get("raw", ""))
+        own = (e.get("name") or e.get("raw", "")).strip()
+        key_name = normalize_name(own) or own.lower()
         if e.get("has_unscaled"):
             out.append({"text": e["raw"], "sources": [e.get("recipe", "")],
                         "flagged": True, "name": key_name})
@@ -251,27 +292,32 @@ def consolidate(entries: list[dict]) -> list[dict]:
         if e.get("qty") is None:
             key = (key_name, "__unquantified__")
             if key in merged:
+                merged[key]["text"] = min(merged[key]["text"], own, key=len)
                 _add_source(merged[key], e.get("recipe"))
                 continue
-            merged[key] = {"text": key_name or e["raw"], "qty": None, "unit": "",
+            merged[key] = {"text": own, "qty": None, "unit": "",
                            "sources": [e.get("recipe", "")], "flagged": False,
                            "name": key_name}
             out.append(merged[key])
             continue
         key = (key_name, e.get("unit", ""))
+        high = e["qty"] if e.get("qty2") is None else e["qty2"]
         if key in merged:
             merged[key]["qty"] += e["qty"]
+            merged[key]["high"] += high
+            merged[key]["text"] = min(merged[key]["text"], own, key=len)
             _add_source(merged[key], e.get("recipe"))
         else:
-            merged[key] = {"text": "", "qty": e["qty"], "unit": e.get("unit", ""),
+            merged[key] = {"text": own, "qty": e["qty"], "high": high, "unit": e.get("unit", ""),
                            "sources": [e.get("recipe", "")], "flagged": False,
                            "name": key_name}
             out.append(merged[key])
     for item in out:
         if item.get("qty") is not None:
             unit = f" {item['unit']}" if item["unit"] else ""
-            item["text"] = f"{format_quantity(item['qty'])}{unit} {item['name']}".strip()
-            item.pop("qty", None)
+            low, high = format_quantity(item.pop("qty")), format_quantity(item.pop("high"))
+            qty = low if low == high else f"{low}-{high}"
+            item["text"] = f"{qty}{unit} {item['text']}".strip()
     return out
 
 

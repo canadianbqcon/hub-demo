@@ -5,11 +5,10 @@
    that module stays (its catalog and ban fetches are reached through window.ForgeLib, as
    are itemSetJSON and the rune-alternative helpers), so the fork POST, the DELETE and the
    Copy JSON text come from the same code as before. The read-only plan section is
-   rendered here from loadout.js's tables rather than through planHTML, whose output is a
-   string and cannot sit beside React children.
+   rendered here from loadout.js's tables.
 
-   Seam: ForgeUI.mountBuildOverlay({ dialog, runedex, live, onChanged }) returns { open },
-   the same shape as ForgeLib.mountBuildOverlay. React owns the dialog's children through
+   Seam: ForgeUI.mountBuildOverlay({ dialog, runedex, live }) returns { open },
+   and React owns the dialog's children through
    its own root; the dialog element itself belongs to the caller. Events stay delegated off
    the dialog, as before, and drive a closure view that is painted with flushSync so the
    markup is in place before showModal(). */
@@ -254,20 +253,20 @@ window.ForgeUI = window.ForgeUI || {};
   /* Mount the overlay on a <dialog>. Returns { open }.
 
        dialog   - the <dialog> element to fill and show
-       runedex  - the parsed runes.json: { runes, trees }
-       live     - the live two-part patch, for the "copy forward" offer
-       onChanged- called after a fork or a delete, so the page behind can repaint */
+       runedex  - the parsed runes.json: { runes, trees }; read off opts each time, like live,
+                so a page that opened on a copy can put the newer ones in
+       live     - the live two-part patch, for the "copy forward" offer */
   function mountBuildOverlay(opts) {
-    const dialog = opts.dialog, runedex = opts.runedex, live = opts.live, onChanged = opts.onChanged;
+    const dialog = opts.dialog;
     dialog.classList.add('buildov');
     const root = ReactDOM.createRoot(dialog);
-    const runeMeta = id => runedex?.runes?.[String(id)] || null;
+    const runeMeta = id => opts.runedex?.runes?.[String(id)] || null;
 
     let OPEN = null, view = null, card = null, copied = false;
     const paint = () => {
       if (!view) return;
       // flushSync: the markup has to be in the dialog before showModal() and before any click
-      ReactDOM.flushSync(() => root.render(<Overlay v={view} card={card} copied={copied} runedex={runedex} live={live} />));
+      ReactDOM.flushSync(() => root.render(<Overlay v={view} card={card} copied={copied} runedex={opts.runedex} live={opts.live} />));
     };
 
     /* One card, two subjects. A rune says what the rune does; an item leads with
@@ -350,26 +349,17 @@ window.ForgeUI = window.ForgeUI || {};
       if (act === 'fork') {
         // a copy forward is just a save under the live patch: same name, so the
         // library's own (name, patch) versioning does the forking
-        return fetch('api/sets', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: s.name, patch: live, champion: s.champion, role: s.role,
-            champions: s.champions || [], runes: s.runes || null, blocks: s.blocks || [],
-            plan: s.plan || null,
-          }),
-        }).then(r => r.json().catch(() => ({})).then(out => {
-          if (!r.ok) return alert(out.error || 'That copy did not save.');
-          dialog.close();
-          return onChanged?.();
-        }));
+        return UI.postSet({
+          name: s.name, patch: opts.live, champion: s.champion, role: s.role,
+          champions: s.champions || [], runes: s.runes || null, blocks: s.blocks || [],
+          plan: s.plan || null,
+        }, true, { apply: () => dialog.close() }).then(({ local, out }) => { if (local) alert(out.error); });
       }
 
       if (act === 'delete') {
         if (!confirm(`Delete the patch ${s.patch} version of "${s.name}"? The other patches stay.`)) return;
-        return fetch(`api/sets/${encodeURIComponent(s.id)}`, { method: 'DELETE' }).then(() => {
-          dialog.close();
-          return onChanged?.();
-        });
+        dialog.close();
+        return UI.dropSet(s);
       }
     });
 

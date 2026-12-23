@@ -6,7 +6,7 @@ const wvDate = (s) => s ? new Date(s.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\
 const wvLeft = (s) => { const m = Math.max(0, Math.round((wvDate(s) - Date.now()) / 6e4)); return `${Math.floor(m / 60)}h ${m % 60}m`; };
 const wvDay = (s) => s ? wvDate(s).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
 const WV_STATE = { preparation: "Preparation", inWar: "Battle day", warEnded: "War ended" };
-const WV_RES = { win: "W", lose: "L", tie: "T" };
+const WV_RES = { win: "W", lose: "L", tie: "T" };  // a league week has no result: "–", counted in none of the three
 
 function WvStars({ n }) {
   return <span className="wv-stars" role="img" aria-label={`${n} stars`}>{[0, 1, 2].map((i) => <i key={i} className={i < n ? "on" : ""}>★</i>)}</span>;
@@ -20,13 +20,17 @@ function WvSide({ s }) {
     <p className="n">{s.name}</p>{s.level != null && <p className="l">Clan level {s.level}</p>}</div>;
 }
 
-function WarFace({ v, reload }) {
+// mine: his own villages. The server keeps a plan only for those, so only they get a target picker.
+function WarFace({ v, mine, save }) {
   const pick = (m, tag) => {
     const t = v.targets.find((x) => x.tag === tag);
-    api("PUT", "/clash/api/war-plan", { war_key: v.key, attacker_tag: m.tag, target_tag: tag || null, target_pos: t ? t.pos : null })
-      .then(reload, (e) => alert(`Plan not saved: ${e.message}`));
+    const plan = t ? { target_tag: tag, note: "", gone: false, target_name: t.name, target_pos: t.pos } : null;
+    const set = (w) => (w?.key === v.key ? { ...w, members: w.members.map((x) => (x.tag === m.tag ? { ...x, plan } : x)) } : w);
+    save({ item: `clash-war:${v.key}:${m.tag}`, label: `War Target for ${m.name}`, method: "PUT", url: "/clash/api/war-plan", again: true,
+      body: { war_key: v.key, attacker_tag: m.tag, target_tag: tag || null, target_pos: t ? t.pos : null },
+      change: (d) => ({ ...d, current: set(d.current), cwl: d.cwl.map(set) }) });
   };
-  const per = v.per || 2;
+  const per = v.per;
   const clock = v.state === "preparation" && v.start ? `Battle starts in ${wvLeft(v.start)}`
     : v.state === "inWar" && v.end ? `Ends in ${wvLeft(v.end)}` : v.end ? `Ended ${wvDay(v.end)}` : "";
   const pct = (s) => Math.min(100, s.destructionPercentage || 0);
@@ -44,14 +48,14 @@ function WarFace({ v, reload }) {
         </div>
         <WvSide s={v.them} />
       </div>
-      <div className="gx-hd wv-sub"><p className="k">Your lineup</p><p className="k">{v.size} v {v.size} · {per} attacks each</p></div>
+      <div className="gx-hd wv-sub"><p className="k">Your lineup</p><p className="k">{v.size} v {v.size} · {per} attack{per === 1 ? "" : "s"} each</p></div>
       <div className="wv-cards">
         {v.members.map((m) => (
           <div className="wv-card" key={m.tag}>
             <img className="wv-th" src={wpTh(m.th)} alt={`TH ${m.th}`} />
             <p className="n"><span>#{m.pos}</span> {m.name}</p>
             <p className="s"><WvStars n={m.stars} /><WvDots left={m.attacks_left} per={per} /></p>
-            {v.state !== "warEnded" && <select className="wp-pick" aria-label={`Target for ${m.name}`} value={m.plan && !m.plan.gone ? m.plan.target_tag : ""}
+            {v.state !== "warEnded" && mine.has(m.tag) && <select className="wp-pick" aria-label={`Target for ${m.name}`} value={m.plan && !m.plan.gone ? m.plan.target_tag : ""}
               onChange={(e) => pick(m, e.target.value)}>
               <option value="">No target</option>
               {v.targets.map((t) => <option key={t.tag} value={t.tag}>#{t.pos} {t.name} (TH {t.th})</option>)}
@@ -69,12 +73,13 @@ const WP_NOTE = {
   error: "fetch failed",
 };
 
-function WarBody({ d, reload }) {
+function WarBody({ d, save }) {
   if (!d.account) return <p className="wp-note">No account yet. Paste an export on the village page first.</p>;
+  const mine = new Set(d.accounts.map((a) => a.tag));
   return (
     <>
       <section className="gx-slab g-clash">
-        {d.current ? <WarFace v={d.current} reload={reload} /> : <><div className="gx-hd"><p className="k">Current war</p></div><p className="wp-note">{WP_NOTE[d.status]}</p></>}
+        {d.current ? <WarFace v={d.current} mine={mine} save={save} /> : <><div className="gx-hd"><p className="k">Current war</p></div><p className="wp-note">{WP_NOTE[d.status]}</p></>}
       </section>
       {d.cwl.length > 0 && (
         <section className="gx-slab g-clash">
@@ -82,7 +87,7 @@ function WarBody({ d, reload }) {
           {d.cwl.map((r) => (
             <details key={r.war_tag} className="hub-band wv-rd" open={r.state !== "warEnded"}>
               <summary className="hub-band-row wv-round">Round {r.round}<span className="k">{WV_STATE[r.state] || r.state} · {r.us.stars ?? 0} ★ {r.them.stars ?? 0}</span></summary>
-              <div className="hub-band-body"><WarFace v={r} reload={reload} /></div>
+              <div className="hub-band-body"><WarFace v={r} mine={mine} save={save} /></div>
             </details>
           ))}
         </section>
@@ -92,12 +97,12 @@ function WarBody({ d, reload }) {
         {d.log.length > 0 ? (
           <>
             <div className="wv-a-sum">
-              <div className="wv-form" role="group" aria-label="Results, oldest first">{d.log.slice().reverse().map((w, i) => <span key={i} className={`wv-res lg ${w.result || "tie"}`}>{WV_RES[w.result] || "T"}</span>)}</div>
-              <p className="wv-rec">{["win", "lose", "tie"].map((r) => <React.Fragment key={r}><b>{d.log.filter((w) => (w.result || "tie") === r).length}</b>{{ win: "won", lose: "lost", tie: "tied" }[r]} </React.Fragment>)}</p>
+              <div className="wv-form" role="group" aria-label="Results, oldest first">{d.log.slice().reverse().map((w, i) => <span key={i} className={`wv-res lg ${w.result || "tie"}`}>{WV_RES[w.result] || "–"}</span>)}</div>
+              <p className="wv-rec">{["win", "lose", "tie"].map((r) => <React.Fragment key={r}><b>{d.log.filter((w) => w.result === r).length}</b>{{ win: "won", lose: "lost", tie: "tied" }[r]} </React.Fragment>)}</p>
             </div>
             <ul className="wv-log">
               {d.log.map((w, i) => (
-                <li key={i}><span className={`wv-res ${w.result || "tie"}`}>{WV_RES[w.result] || "T"}</span>
+                <li key={i}><span className={`wv-res ${w.result || "tie"}`}>{WV_RES[w.result] || "–"}</span>
                   {w.badge ? <img className="wv-badge sm" src={w.badge} alt="" /> : <span className="wv-badge sm" />}
                   <span className="o">{w.opponent || "League week"}<small>{w.size} v {w.size} · {wvDay(w.end)}</small></span>
                   <b>{w.us}<span>–</span>{w.them}</b></li>
@@ -113,7 +118,7 @@ function WarBody({ d, reload }) {
 function WarApp() {
   const w = useWp("/clash/api/war");
   return <WpPage crumb="clash war" title="War" sub="war, league, log" w={w}>
-    <WarBody d={w.d} reload={w.load} />
+    <WarBody d={w.d} save={w.save} />
   </WpPage>;
 }
 ReactDOM.createRoot(document.getElementById("root")).render(<WarApp />);

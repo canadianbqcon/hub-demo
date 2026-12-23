@@ -179,9 +179,8 @@
     useEffect(() => {
       if (!active || started) return;
       setStarted(true);
-      fetch("/finances/api/plan").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-        .then(x => { setD(x); setErr(null); })
-        .catch(e => { console.error("[plan] fetch failed", e); setStarted(false); setErr("could not load the plan; reopen the tab to retry."); });
+      U.read("plan", "/finances/api/plan", x => { setD(x); setErr(null); },
+        () => { setStarted(false); setErr("could not load the plan; reopen the tab to retry."); });
     }, [active]);
 
     // Order on the page: APR debt (27% now), then the 0% card with a deadline, then income, then the rest.

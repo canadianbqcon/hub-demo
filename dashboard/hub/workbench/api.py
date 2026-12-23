@@ -1258,7 +1258,11 @@ def _delete_write(ans: dict, c) -> dict:
         raise holds.Refused(409, _decided_text(last))
     now = store.doc_hash(folder)
     if now == ans["before"]:
+        # his own delete postdates ready.txt: a set waiting on him keeps waiting on him
+        ready = _option_item(folder, folder.parent)["ready"]
         _replace(folder / "options.html", drop_cards(_options_text(folder), ans["letters"], ans["titles"]))
+        if ready:
+            (folder / "ready.txt").touch()
     elif now != ans["after"]:
         raise holds.Refused(409, "the set changed")
     return {"sha256": ans["after"]}

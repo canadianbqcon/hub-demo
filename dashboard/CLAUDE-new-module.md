@@ -142,21 +142,21 @@ def api_create_thing():
 
 - `<head>` mirrors an existing module's (trips or jobs): the no-flash inline theme-init
   script first (sets `data-theme`/`data-surface` before first paint, reading
-  `localStorage["hub.theme"]`/`["hub.surface"]`), then `chrome.css`, `base.css`,
+  `localStorage["hub.theme"]`/`["hub.surface"]`), then `base.css`,
   `components.css`, the origin (for a database-backed page, `static/css/origins/tabbed-3-pane.css`),
-  the theme CSS files, then the module's own stylesheet last. A module that renders a Leaflet
+  `themes/liquid.css`, then the module's own stylesheet last. A module that renders a Leaflet
   map also links `static/css/map.css` after the theme files.
 - **Universal chrome is never coded per page.** Ship `<header class="topbar">` holding only the
   page's crumb and extras, each tagged `data-slot` (`crumb`, `lead`, `left`, `right`); load
   `/hub-modules.js`, `theme-switch.js`, react + react-dom and `/jsx/static/js/topbar.jsx` (copy
   the script line from an existing module); register in `hub_modules.py`. The bar, island on
-  scroll, back button, toggles, sign-out and launcher arrive on their own. Never restyle or exempt them in module
+  scroll, toggles, sign-out and launcher arrive on their own. Never restyle or exempt them in module
   CSS. The list and where each is built: `dashboard/hub/DESIGN.md` → "Always the same".
 - **Token-only CSS.** Every color, radius, spacing value is `var(--*)` — never a literal
   hex or px value for anything DESIGN.md governs. See `dashboard/hub/DESIGN.md` for the
   full token table (`--bg`, `--fg`, `--accent`, `--warn`/`--alert`/`--good`, the `--s-*`
   spacing scale, `--r`/`--r-card`/`--r-pill`). This is what makes a module render
-  correctly under vesper/cobalt/glass × dark/light with zero module-side theme code.
+  correctly in dark and light with zero module-side theme code.
 - **Any database-backed page is a derivative of the tabbed 3-pane origin**: a rail of tabs
   down the left (with an optional sub-tab list), a focus header (count tiles, search, sort,
   add) over a focus column of cards, a context rail of cards on the right, a status bar —
@@ -174,6 +174,15 @@ def api_create_thing():
   the floor. `wiki/patterns/dashboard-responsive-layout.md` has the three binding rules
   (viewport-locked panels scroll, not clip; breakpoints fire where content stops
   *fitting*; components inside a column use `@container`, not viewport media queries).
+- **Every save goes through `hubSave`, every main read through `hubRead`.** A press changes the screen
+  in `apply` and is put back in `undo`; the shared mark beside the bell shows the rest. Never await a
+  `fetch` before the screen changes, and never write a page's own saving or failed sign. Options:
+  `CLAUDE-hub-offline.md`, "Saving: `hubSave`". Going to another page is a plain link or `hubGo(url)`,
+  a step inside the page `hubStep`; never `location.reload()`.
+- **The page joins `SHELL_PAGES` (`hub/shell.py`) once it passes the timed check**: add its entry to
+  `hub/tests/smooth_presses.json` (open, up, ready, and its presses) and run
+  `python3 -u tests/page_smooth_check.py --pages /x/ --saves`. The 04:30 `speed-check` job times every
+  listed page from then on.
 - Before adding a new shared-looking component (a card header treatment, a button style,
   a modal), check `/blueprints` first. If nothing fits and the thing genuinely is shared
   across modules, it gets a blueprint entry in the same change — `CLAUDE-blueprints.md`'s

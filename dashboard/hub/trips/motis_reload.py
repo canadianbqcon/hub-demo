@@ -83,7 +83,10 @@ def _router_up(wait_s: int = 180) -> bool:
 
 
 def _import(home: Path, run) -> tuple[bool, str]:
-    r = run(["./motis", "import", "-c", "config.yml"], home, timeout=1800)
+    try:
+        r = run(["./motis", "import", "-c", "config.yml"], home, timeout=1800)
+    except subprocess.TimeoutExpired:
+        return False, "import timed out"
     (home / "import.log").write_text((r.stdout or "") + (r.stderr or ""), encoding="utf-8")
     return r.returncode == 0, (r.stderr or r.stdout or "").strip()[-300:]
 
@@ -116,12 +119,16 @@ def reload(home: Path = MOTIS_HOME, fetch=_download, run=_run, router_up=_router
             changed.append(name)
 
     rec = {"changed": changed, "refused": refused, "feed_ends": ends}
-    if not changed:
+    # Left behind when an import was cut off: the files on disk are newer than what
+    # the router loaded, so this run imports even with nothing new to fetch.
+    pending = data / ".import-pending"
+    if not changed and not pending.exists():
         # every download failing is an outage worth a red row; some failing is not
         status = "failed" if len(refused) == len(FEEDS) else "ok"
         return {"status": status, **rec, "outcome": f"no feed changed, {len(refused)} refused"}
 
     prev.mkdir(exist_ok=True)
+    pending.touch()
     for name in changed:
         cur = data / f"{name}.zip"
         if cur.exists():
@@ -131,17 +138,20 @@ def reload(home: Path = MOTIS_HOME, fetch=_download, run=_run, router_up=_router
     run(["systemctl", "--user", "stop", "motis"], home, timeout=120)
     try:
         ok, err = _import(home, run)
-        if not ok:
+        restored = False
+        if not ok and changed:
             for name in changed:
                 if (prev / f"{name}.zip").exists():
                     shutil.copy2(prev / f"{name}.zip", data / f"{name}.zip")
             restored, _ = _import(home, run)
             rec["rolled_back"] = restored
+        if ok or restored:
+            pending.unlink(missing_ok=True)
     finally:
         run(["systemctl", "--user", "start", "motis"], home, timeout=120)
     up = router_up()
     rec["router_up"] = up
     if not ok:
-        return {"status": "failed", **rec, "outcome": f"import failed, old timetables restored: {err}"}
+        return {"status": "failed", **rec, "outcome": f"import failed, {'old timetables restored' if restored else 'nothing restored'}: {err}"}
     return {"status": "ok" if up else "failed", **rec,
             "outcome": f"reimported {len(changed)} feeds" + ("" if up else ", router not answering")}

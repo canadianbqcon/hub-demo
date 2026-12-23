@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- The Hub's outer page (shell.py): it holds the real pages in frames and never reloads.
+     Naming data-hub-ptr and js/marks.js here keeps those two injected scripts out: each page has its own.
+     The icon link starts with its id so app.py's shared head scripts stay out too. -->
+<html lang="en" data-surface="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>HUB</title>
+<link id="icon" rel="icon" type="image/png" href="/static/assets/favicon.png">
+<link rel="apple-touch-icon" href="/static/assets/apple-touch-icon.png">
+<link rel="manifest" href="/static/assets/manifest.webmanifest">
+<script>
+// If the shell cannot run, the page opens without it. Inline, so it needs no other file.
+window.hubBare = function () {
+  if (window.hubShellUp) return;
+  window.hubShellUp = true;
+  try {
+    var q = JSON.parse(localStorage["hub-timing-queue"] || "[]");
+    q.push({ device: /iPhone|iPod|Android.*Mobile/.test(navigator.userAgent) ? "phone" : "pc",
+      page: location.pathname, kind: "fallback", total: Math.round(performance.now()) });
+    localStorage["hub-timing-queue"] = JSON.stringify(q);
+  } catch (e) {}
+  var u = new URL(location.href);
+  if (u.pathname === "/shell") u.pathname = "/";
+  u.searchParams.delete("shell");
+  u.searchParams.set("bare", "1");
+  location.replace(u);
+};
+if (top !== self || !window.navigation) hubBare();
+else setTimeout(hubBare, 3000);
+window.HUB_SHELL_PAGES = {{ pages | tojson }};
+</script>
+<script src="/static/js/hub-boot.js?v=1"></script>
+<link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
+<link rel="stylesheet" href="/static/css/hub-shell.css?v=1">
+</head>
+<body>
+<div id="line" aria-hidden="true"></div>
+<script src="/static/js/hub-save.js?v=2"></script>
+<script src="/static/js/hub-shell.js?v=1" onerror="hubBare()"></script>{{ warm | safe }}
+</body>
+</html>

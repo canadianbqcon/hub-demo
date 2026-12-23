@@ -50,36 +50,6 @@ input::placeholder { color: var(--fg-faint); font-style: italic; }
    .hub-error-retry base styling lives in base.css; this just places it. */
 .hub-error-home { margin: var(--s-3) var(--s-4) 0; }
 
-/* always-see tab: pinned handle (real grid row) + overlay panel (floats, no
-   layout shift). Lives in home.css, which only home loads — no leak to other
-   dashboards (they have their own .shell). */
-.always-see { position: relative; z-index: 40; }
-.ast-handle {
-  display: flex; align-items: center; justify-content: space-between;
-  width: 100%; gap: var(--s-3);
-  padding: var(--s-2) var(--s-4);
-  background: var(--bg); border-bottom: 1px solid var(--line);
-  cursor: pointer; text-align: left;
-}
-.ast-handle:hover { background: var(--bg-elev); }
-.ast-summary {
-  font-family: var(--font-body); font-feature-settings: var(--feat-meta);
-  font-size: var(--fs-footnote); color: var(--fg-dim); letter-spacing: 0.01em;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.ast-chevron { font-size: var(--fs-caption); color: var(--fg-faint); flex-shrink: 0; }
-.ast-panel {
-  position: absolute; left: 0; right: 0; top: 100%;
-  max-height: calc(100vh - var(--status-h) - 96px);
-  overflow: hidden;
-  background: var(--bg); border-bottom: 1px solid var(--line-strong);
-  box-shadow: var(--modal-shadow);
-  animation: ep-enter 180ms ease-out;
-}
-.ast-panel-inner { overflow-y: auto; max-height: inherit; padding: var(--s-3) var(--s-4) var(--s-4); }
-.ast-panel-inner::-webkit-scrollbar { width: 6px; }
-.ast-panel-inner::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: var(--r-pill); }
-
 /* the single scroll region between the two pinned bars. holds the body
    columns; grows with content and scrolls as one (min-height:0 lets it shrink
    inside the grid instead of pushing the status strip off-screen). */

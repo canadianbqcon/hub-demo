@@ -24,8 +24,6 @@ import time
 import urllib.parse
 from datetime import datetime, timezone
 
-import trafilatura
-
 from news import db
 
 logger = logging.getLogger(__name__)
@@ -195,6 +193,8 @@ def _default_fetch(url: str, ip: str, deadline: float | None = None) -> tuple[in
 
 
 def _extract_paragraphs(html, url: str) -> list[str] | None:
+    import trafilatura  # 0.6 s of the Hub's start; only an opened article needs it
+
     text = trafilatura.extract(html, url=url)
     if not text:
         return None

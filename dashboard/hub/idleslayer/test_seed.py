@@ -130,3 +130,11 @@ def test_seed_divinities_keeps_ownership(db, tmp_path):
         assert c.execute("SELECT count(*) FROM divinity").fetchone()[0] == 28
         assert c.execute("SELECT count(*) FROM div_owned").fetchone()[0] == 1
         assert c.execute("SELECT count(*) FROM div_event").fetchone()[0] == 1
+
+
+def test_refresh_tree_keeps_a_cleared_requirement_open(db, tmp_path):
+    with idb.conn(write=True) as c:
+        c.execute("UPDATE node SET requires_json='[]', requires_raw='' WHERE id='base:galas-bone'")
+    seed.refresh_tree(db, TREE)
+    n = next(r for r in _nodes()[0] if r["id"] == "base:galas-bone")
+    assert (n["requires_json"], n["requires_raw"]) == ("[]", "")

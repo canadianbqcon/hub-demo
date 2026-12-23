@@ -13,14 +13,18 @@ Design of record: `docs/archive/specs/2026-08-25-ledger-hub-module-design.md`
 (methodology, endpoint list, the agy+codex adversarial verdicts). Both are reviewed;
 a material divergence from either needs `/adversarial` re-run before it ships.
 
-## Four surfaces
+## Two surfaces
 
 | URL | Surface | File |
 |---|---|---|
 | `/armory/` | **the book** — portfolio mark, the three numbers, every holding in one table | `book.html` |
 | `/armory/i/<market_hash_name>` | **one item** — price history, sale tape, venue board, float comps | `item.html` |
-| `/armory/sell` | **the sell desk** — liquidation schedule, per-item route, a batch plan | `sell.html` |
-| `/armory/index` | **the index** — constant-basket chart, category baskets, snapshot diffs | `index.html` |
+
+The spec's sell desk (`/armory/sell`) and index page (`/armory/index`) were never built.
+The scheduler job `armory-prices` runs `collect.py` daily at 05:30 (since 2026-12-22). It counts as failed
+only when the Skinport sale feed fails, since the book is priced from that feed; other sources that fail are listed under
+`errors` in `log/scheduler-runs.jsonl`. The book prints the date it was priced, and the Gaming page
+adds that date once it is over three days old.
 
 ## The basis is the whole problem, not the venue
 

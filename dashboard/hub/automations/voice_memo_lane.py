@@ -28,6 +28,7 @@ _DASH = Path(__file__).resolve().parents[2]
 if str(_DASH) not in sys.path:
     sys.path.insert(0, str(_DASH))
 
+import memo_ingest  # noqa: E402
 from automations import decisions  # noqa: E402
 
 LANE = "voice-memo"
@@ -48,7 +49,6 @@ def _now():
 def _drop():
     if DROP is not None:
         return Path(DROP)
-    import memo_ingest
     return memo_ingest.DROP_FOLDER
 
 
@@ -129,6 +129,9 @@ def _local(ts):
     return datetime.strptime(ts, "%Y-%m-%d-%H%M%S").astimezone()
 
 
+MOVE_LEFT = "everything written, only the move to done/ is left"
+
+
 def _inputs(conn, now, dry_run=False):
     """(memos ready to judge, waits written now). Prunes wait rows whose file changed or is gone,
     skips files still syncing, parks malformed files and ones the lane already acted on."""
@@ -138,6 +141,15 @@ def _inputs(conn, now, dry_run=False):
         if (p is None or p.stat().st_mtime != mtime) and not dry_run:
             conn.execute("DELETE FROM voice_memo_wait WHERE name=? AND mtime=?", (name, mtime))
     conn.commit()
+    if not dry_run:
+        for name, mtime in conn.execute("SELECT name, mtime FROM voice_memo_wait WHERE why=?", (MOVE_LEFT,)).fetchall():
+            try:
+                memo_ingest.archive_memo_file(str(files[name]))
+            except OSError:
+                continue  # still busy: the next tick tries again
+            del files[name]
+            conn.execute("DELETE FROM voice_memo_wait WHERE name=? AND mtime=?", (name, mtime))
+            conn.commit()
     waiting = {r[0] for r in conn.execute("SELECT name FROM voice_memo_wait")}
     memos, parked = [], 0
     for name, p in files.items():
@@ -417,7 +429,6 @@ def _do(cal, conn, did, m, a):
         return {"calendar_id": ev["calendar_id"], "id": ev["id"], "title": ev["title"],
                 "start": a["start"], "end": a["end"]}
     if k == "stage_txn":
-        import memo_ingest
         rid = memo_ingest.write_transaction_memo(
             m["transcript"], m["_at"].isoformat(), (m.get("location") or {}).get("lat"),
             (m.get("location") or {}).get("lon"), m.get("_loc", ""), a["vendor"], a.get("amount"),
@@ -513,11 +524,11 @@ def run(client=None, cal=None, now=None, dry_run=False, conn=None):
                 assert plan is not None  # guard() waits on a missing plan
                 out["applied"] += len(plan["actions"])
                 try:
-                    import memo_ingest
                     memo_ingest.archive_memo_file(m["_path"])
                     out["archived"] += 1
-                except OSError as e:  # retried next tick; decision rows stop a second write
+                except OSError as e:  # _inputs retries it each tick; not counted as waiting on him
                     out["archive_error"] = str(e)[:200]
+                    _wait(conn, m["_name"], m["_mtime"], MOVE_LEFT)
         except Exception as e:  # calendar read or API trouble: nothing more written, retry next tick
             out.update(outcome="failed", reason=f"{type(e).__name__}: {e}"[:200])
         if out["waiting"] and not dry_run:
@@ -574,7 +585,6 @@ def undo(conn, d, cal=None):
             cal.patch(after["calendar_id"], after["id"],
                       {"start": {"dateTime": before["start"]}, "end": {"dateTime": before["end"]}})
     elif k == "stage_txn":
-        import memo_ingest
         c = memo_ingest._conn()
         try:
             n = c.execute("DELETE FROM transaction_memos WHERE id=? AND status='pending'", (after["id"],)).rowcount

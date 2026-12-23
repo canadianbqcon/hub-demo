@@ -274,17 +274,6 @@ def init(db_path: Path) -> None:
             ("would_repurchase", "TEXT NOT NULL DEFAULT ''"),
             ("decided_date", "TEXT NOT NULL DEFAULT ''"),
             ("section_state", "TEXT NOT NULL DEFAULT '{}'"),
-            # What you actually bought, once the verdict is a real order. One
-            # decision buys one thing, so these ride the decision rather than a
-            # table of their own.
-            ("order_vendor", "TEXT NOT NULL DEFAULT ''"),
-            ("order_number", "TEXT NOT NULL DEFAULT ''"),
-            ("order_placed", "TEXT NOT NULL DEFAULT ''"),
-            ("order_total", "REAL"),
-            ("ship_status", "TEXT NOT NULL DEFAULT ''"),
-            ("carrier", "TEXT NOT NULL DEFAULT ''"),
-            ("tracking_number", "TEXT NOT NULL DEFAULT ''"),
-            ("eta", "TEXT NOT NULL DEFAULT ''"),
         ]:
             try:
                 conn.execute(f"ALTER TABLE decisions ADD COLUMN {col} {defn}")
@@ -429,14 +418,6 @@ _DECISION_FIELDS = {
     "outcome_regret",
     "would_repurchase",
     "decided_date",
-    "order_vendor",
-    "order_number",
-    "order_placed",
-    "order_total",
-    "ship_status",
-    "carrier",
-    "tracking_number",
-    "eta",
 }
 
 
@@ -496,6 +477,9 @@ def create_decision(data: dict) -> dict:
 def update_decision(decision_id: int, data: dict) -> dict | None:
     _check_stage(data)
     updates = {k: v for k, v in data.items() if k in _DECISION_FIELDS}
+    closing = updates.get("stage") == "decided"
+    if closing and not updates.get("decided_date"):
+        updates["decided_date"] = (get_decision(decision_id) or {}).get("decided_date") or _today()
     if updates:
         updates["updated"] = _today()
         sets = ", ".join(f"{k}=?" for k in updates)
@@ -506,6 +490,8 @@ def update_decision(decision_id: int, data: dict) -> dict | None:
             )
         if updates and _NEED_FIELDS & set(updates):
             _mark_downstream_stale(decision_id, "need")
+    if closing:
+        set_section_status(decision_id, "verdict", "done")
     return get_decision(decision_id)
 
 
@@ -933,14 +919,34 @@ _CONSTRAINT_FIELDS = {"name", "requirement", "status", "origin", "note"}
 def add_dimension(did, data):
     return _add("dimensions", "decision_id", did, data, _DIMENSION_FIELDS)
 
+def _dimension_name(conn, did, rid) -> str | None:
+    r = conn.execute("SELECT name FROM dimensions WHERE id=? AND decision_id=?", (rid, did)).fetchone()
+    return r["name"] if r else None
+
+
 def update_dimension(did, rid, data):
+    with _conn() as conn:
+        was = _dimension_name(conn, did, rid)
     row = _update("dimensions", rid, "decision_id", did, data, _DIMENSION_FIELDS)
     if row:
+        if row["name"] != was:  # evidence points at a spec by its name
+            with _conn() as conn:
+                conn.execute("UPDATE evidence SET subject=? WHERE decision_id=? "
+                             "AND subject_type='dimension' AND subject=?", (row["name"], did, was))
         _mark_downstream_stale(did, "landscape")
     return row
 
 def delete_dimension(did, rid):
-    return _delete("dimensions", rid, "decision_id", did)
+    """The spec, its evidence, and the criteria's pointers to it (that column has no ON DELETE)."""
+    with _conn() as conn:
+        name = _dimension_name(conn, did, rid)
+        if name is None:
+            return False
+        conn.execute("UPDATE criteria SET dimension_id=NULL WHERE dimension_id=?", (rid,))
+        conn.execute("DELETE FROM evidence WHERE decision_id=? AND subject_type='dimension' "
+                     "AND subject=?", (did, name))
+        conn.execute("DELETE FROM dimensions WHERE id=?", (rid,))
+    return True
 
 
 def add_brand(did, data):
@@ -1008,7 +1014,7 @@ PIPELINE_SECTIONS = ["need", "landscape", "priorities", "market",
 _DOWNSTREAM = {s: PIPELINE_SECTIONS[i + 1:] for i, s in enumerate(PIPELINE_SECTIONS)}
 # prices do not depend on priority weights, so a priority edit leaves the market (price) step done (his yes, 2026-11-30)
 _DOWNSTREAM["priorities"] = [s for s in _DOWNSTREAM["priorities"] if s != "market"]
-_NEED_FIELDS = {"use_case", "use_context", "pain_point", "value_prop",
+_NEED_FIELDS = {"use_case", "use_context", "pain_point",
                 "budget_max", "hard_constraints", "soft_preferences"}
 
 
@@ -1046,11 +1052,14 @@ def _mark_downstream_stale(did, from_section: str) -> None:
 
 
 def confirm_priorities(did) -> dict | None:
-    """The one mid-pipeline checkpoint. Guard: priorities must be awaiting-you."""
+    """His yes to the weights. Guard: priorities must be awaiting-you. The run may already be
+    past prices when he answers, so the stage only ever moves forward."""
     if get_section_state(did).get("priorities") != "awaiting-you":
         raise ValueError("priorities not awaiting-you")
     set_section_status(did, "priorities", "done")
-    return update_decision(did, {"stage": "market"})
+    d = get_decision(did)
+    early = d and STAGES.index(d["stage"]) < STAGES.index("market")
+    return update_decision(did, {"stage": "market"}) if early else d
 
 
 # ── Candidate scores (parent: candidates; one per criterion) ──────────────────
@@ -1173,7 +1182,7 @@ def get_order(order_id: int) -> dict | None:
 def order_for_decision(decision_id: int) -> dict | None:
     with _conn() as conn:
         return _decorate_order(_row(conn.execute(
-            "SELECT * FROM orders WHERE decision_id=? ORDER BY id LIMIT 1",
+            "SELECT * FROM orders WHERE decision_id=? ORDER BY ship_status = 'cancelled', id LIMIT 1",
             (decision_id,)).fetchone()))
 
 
@@ -1196,12 +1205,10 @@ def update_order(order_id: int, data: dict) -> dict | None:
     fields = {k: data[k] for k in _ORDER_FIELDS if k in data}
     if not fields:
         return get_order(order_id)
-    _stamp_delivery(fields, fields.get("ship_status"))
-    if "delivery_address" in fields:
-        with _conn() as conn:
-            was = conn.execute(
-                "SELECT delivery_address FROM orders WHERE id=?", (order_id,)).fetchone()
-        _geocode_delivery(fields, was["delivery_address"] if was else "")
+    with _conn() as conn:
+        was = _row(conn.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()) or {}
+    _stamp_delivery(fields, fields.get("ship_status"), was)
+    _geocode_delivery(fields, was.get("delivery_address") or "")
     sets = ", ".join(f"{k}=:{k}" for k in fields)
     fields["id"] = order_id
     with _conn() as conn:
@@ -1236,15 +1243,14 @@ def _geocode_delivery(fields: dict, previous: str | None = None) -> None:
         print(f"geocode failed for {addr!r}: {e}", file=sys.stderr)
 
 
-def _stamp_delivery(fields: dict, status: str | None) -> None:
-    """Marking an order delivered dates it today unless a date came with it —
-    the whole point of the status flip is "it arrived", and typing the date a
-    second time is the step that gets skipped, which is what leaves a return
-    window uncomputable. Same for a return."""
-    if status == "delivered" and not (fields.get("delivered_on") or "").strip():
-        fields["delivered_on"] = date.today().isoformat()
-    if status == "returned" and not (fields.get("returned_on") or "").strip():
-        fields["returned_on"] = date.today().isoformat()
+def _stamp_delivery(fields: dict, status: str | None, row: dict | None = None) -> None:
+    """Marking an order delivered dates it today unless a date came with it or
+    is already on the stored `row`: the whole point of the status flip is "it
+    arrived", and typing the date a second time is the step that gets skipped,
+    which is what leaves a return window uncomputable. Same for a return."""
+    key = {"delivered": "delivered_on", "returned": "returned_on"}.get(status or "")
+    if key and not (fields.get(key, (row or {}).get(key)) or "").strip():
+        fields[key] = date.today().isoformat()
 
 
 def delete_order(order_id: int) -> bool:
@@ -1281,9 +1287,8 @@ def link_order_to_decision(order: dict) -> int | None:
     update_order(order["id"], {"decision_id": did})
     if len(hits) == 1:
         update_decision(did, {"verdict_candidate_id": hits[0]["id"], "stage": "decided",
-                              "decided_date": order.get("ordered_on") or _today(),
+                              "decided_date": order.get("ordered_on"),
                               "verdict_reason": f"Bought: order {order.get('order_number') or order['id']}"})
-        set_section_status(did, "verdict", "done")
     return did
 
 
@@ -1315,12 +1320,20 @@ def _vendor_key(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", (name or "").lower())
 
 
-def match_order(vendor: str, order_number: str, tracking: str = "") -> dict | None:
+def same_vendor(a: str, b: str) -> bool:
+    """"Ski Barn" is "SKI BARN INC"; a name under four letters has to match whole."""
+    a, b = _vendor_key(a), _vendor_key(b)
+    return bool(a and b) and (a == b or (min(len(a), len(b)) >= 4 and (a in b or b in a)))
+
+
+def match_order(vendor: str, order_number: str, tracking: str = "",
+                items: list[str] | None = None) -> dict | None:
     """Find the order a shipping email belongs to. A tracking number or order
-    number is an exact key and is tried first; failing that, the most recent
+    number is an exact key and is tried first; then the row his Pick opened for
+    one of the mail's `items`, whichever store he bought it from; failing that, the most recent
     undelivered order from the same vendor ("Ski Barn" also matches "SKI BARN
-    INC") that has no other parcel's tracking on it. A shipping notice with none
-    of these is left to the caller to open as a new order rather than guessed
+    INC") that has no other parcel's tracking and no other order number on it. A
+    shipping notice with none of these is left to the caller to open as a new order rather than guessed
     onto someone else's parcel."""
     tracking = tracking.strip()
     with _conn() as conn:
@@ -1331,16 +1344,21 @@ def match_order(vendor: str, order_number: str, tracking: str = "") -> dict | No
                     (key,)).fetchone())
                 if hit:
                     return _decorate_order(hit)
-        want = _vendor_key(vendor)
-        if not want:
-            return None
+        named = [w for w in map(_name_tokens, items or []) if len(w) >= 2]
+        picks = [r for r in conn.execute(
+            "SELECT * FROM orders WHERE source='decision' AND ship_status='ordered' "
+            "AND order_number='' AND tracking_number=''").fetchall()
+            if any(w <= _name_tokens(r["item"]) for w in named)]
+        if len(picks) == 1:
+            return _decorate_order(_row(picks[0]))
+        number = _vendor_key(order_number)
         for r in conn.execute(
                 "SELECT * FROM orders WHERE ship_status NOT IN ('delivered','returned','cancelled') "
                 "ORDER BY id DESC").fetchall():
             if tracking and (r["tracking_number"] or "").strip():
                 continue  # already carries a different parcel
-            have = _vendor_key(r["vendor"])
-            if have and (have == want or (min(len(have), len(want)) >= 4
-                                          and (have in want or want in have))):
+            if number and _vendor_key(r["order_number"]) not in ("", number):
+                continue  # another order from the same store
+            if same_vendor(r["vendor"], vendor):
                 return _decorate_order(_row(r))
     return None

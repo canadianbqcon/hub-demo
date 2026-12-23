@@ -14,7 +14,7 @@ This copy of the Hub is public, so `dashboard/hub/demo_mode.py` wraps it when `D
   map, and fails if its scan finds a personal name, email, path or key.
 
 
-Routes: 307 read, 260 write to the demo's own data, 109 switched off.
+Routes: 298 read, 238 write to the demo's own data, 98 switched off.
 
 ## Switched-off routes
 
@@ -31,7 +31,6 @@ Routes: 307 read, 260 write to the demo's own data, 109 switched off.
 | `GET /api/drive/callback` | integration | google drive oauth |
 | `GET /api/gmail/auth` | integration | gmail oauth |
 | `GET /api/gmail/callback` | integration | gmail oauth |
-| `GET /api/gmail/message/<message_id>` | integration | gmail message fetch |
 | `GET /api/sheets/auth` | integration | google sheets oauth |
 | `GET /api/sheets/callback` | integration | google sheets oauth |
 | `GET /api/transit` | integration | transit feed and geocode |
@@ -45,10 +44,7 @@ Routes: 307 read, 260 write to the demo's own data, 109 switched off.
 | `GET /chess/api/chesscom/<user>/<year>/<month>` | integration | chess.com archive fetch |
 | `GET /conductor/api/reauth/status` | integration | reads this machine's Claude sign-in state |
 | `GET /conductor/api/state` | integration | reads live terminal panes through herdr |
-| `GET /console/api/permission/<rid>` | integration | drives live Claude terminals through herdr |
-| `GET /console/api/permission/open` | integration | drives live Claude terminals through herdr |
-| `GET /console/api/tab/<pane>/log` | integration | drives live Claude terminals through herdr |
-| `GET /console/api/tabs` | integration | drives live Claude terminals through herdr |
+| `GET /finances/api/book/transactions/<uid>/events` | integration | live google calendar, no local copy |
 | `GET /forge/api/conditioned` | integration | live coachless fetch |
 | `GET /forge/api/draft/history` | integration | op.gg fetch |
 | `GET /forge/api/me` | integration | op.gg fetch |
@@ -80,13 +76,6 @@ Routes: 307 read, 260 write to the demo's own data, 109 switched off.
 | `POST /conductor/api/enabled` | integration | drives live Claude terminals through herdr |
 | `POST /conductor/api/item/<path:key>/cancel` | integration | drives live Claude terminals through herdr |
 | `POST /conductor/api/tab/<tab_id>/close` | integration | drives live Claude terminals through herdr |
-| `POST /console/api/permission` | integration | drives live Claude terminals through herdr |
-| `POST /console/api/permission/<rid>/answer` | integration | drives live Claude terminals through herdr |
-| `POST /console/api/tab/<pane>/close` | integration | drives live Claude terminals through herdr |
-| `POST /console/api/tab/<pane>/report` | integration | drives live Claude terminals through herdr |
-| `POST /console/api/tab/<pane>/send` | integration | drives live Claude terminals through herdr |
-| `POST /console/api/tab/<pane>/stop` | integration | drives live Claude terminals through herdr |
-| `POST /console/api/tabs/new` | integration | drives live Claude terminals through herdr |
 | `POST /finances/api/book/sync` | integration | simplefin bank sync plus anthropic categorize |
 | `POST /finances/api/owed/payments/scan` | integration | reads gmail for payments |
 | `POST /forge/api/draft/roster` | integration | op.gg and Riot fetch |
@@ -94,7 +83,6 @@ Routes: 307 read, 260 write to the demo's own data, 109 switched off.
 | `POST /inventory/api/scan` | integration | spawns inventory-scan process |
 | `POST /inventory/api/uninstall` | integration | runs an uninstall process |
 | `POST /inventory/api/update` | integration | runs winget |
-| `POST /jobs/api/applications/<int:app_id>/ai-research` | integration | anthropic streaming |
 | `POST /jobs/api/resumes/<int:resume_id>/reveal` | integration | spawns explorer.exe |
 | `POST /mail/api/act` | integration | gmail write |
 | `POST /mail/api/brief/sender` | integration | unsub choice runs the gmail unsubscribe |
@@ -108,6 +96,7 @@ Routes: 307 read, 260 write to the demo's own data, 109 switched off.
 | `POST /marks/api/mark` | integration | headless browser render and git spawn |
 | `POST /merges/api/<mid>/rule` | integration | records a ruling on a real PC/Mac merge |
 | `POST /merges/api/<mid>/run` | integration | runs git and db merges on the real vault |
+| `POST /notify/api/out-of-sync/retry` | integration | writes to google calendar |
 | `POST /purchases/api/orders/scan` | integration | reads gmail order mail |
 | `POST /trips/api/prefs/sync` | integration | google forms fetch |
 | `POST /trips/api/share-url` | integration | spawns tailscale funnel |

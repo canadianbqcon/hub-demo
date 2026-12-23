@@ -2,16 +2,7 @@
 
    The authoring half of loadout.js: summoner spells, the ability-level grid, jungle
    pathing and bans. loadout.js stays the logic module (plan shape, normalisePlan,
-   planPayload, maxOrder, the spell and camp tables, and planHTML for the read-only
-   overlay) and reaches this file through window.ForgeLib; the plain mountPlan() it still
-   exports is the pre-React page, kept until cleanup. Save bodies are not built here:
-   the plan lives on st.S.plan and goes out through planPayload() in forge-blocks.jsx, so
-   the request is the module's own.
-
-   Component: ForgeUI.Plan() renders the whole #step3 section (hidden off the plan step).
-   A mutation is st.emit() (repaint) plus st.persist() (localStorage and autosave), the
-   same pair every other mutation on the page ends in. Bans are kept apart from the set:
-   they save straight away to api/bans/<champion> and never ride the set's autosave. */
+   planPayload, maxOrder, the spell and camp tables), reached through window.ForgeLib. */
 window.ForgeUI = window.ForgeUI || {};
 
 (() => {
@@ -37,9 +28,9 @@ window.ForgeUI = window.ForgeUI || {};
 
   function Plan() {
     st.useStore();
-    const [bans, setBans] = useState([]);
+    const [bans, setBans] = useState(null);    // null until a good read: a guess would be saved over his list
     const [msg, setMsg] = useState('');
-    const bansRef = useRef([]);
+    const bansRef = useRef(null);              // the list a change is made to: live only, never a kept copy
     const sayT = useRef(null);
     const banIn = useRef(null);
     const ready = st.loaded && !!st.S;
@@ -48,14 +39,28 @@ window.ForgeUI = window.ForgeUI || {};
     /* The champion is set on the Items step, so it can change under this page: the bans
        follow it. Nothing is fetched for a set with no champion. */
     useEffect(() => {
-      let live = true;
-      bansRef.current = [];
-      setBans([]);
+      bansRef.current = null;
+      const url = `api/bans/${encodeURIComponent(champ)}`;
+      setBans((champ && hubRead.last(url)?.data.champions) || null);
       if (!champ) return undefined;
-      fetch(`api/bans/${encodeURIComponent(champ)}`)
-        .then(r => r.json()).then(j => j.champions || []).catch(() => [])
-        .then(list => { if (live) { bansRef.current = list; setBans(list); } });
-      return () => { live = false; };
+      let stop = null, again = 0;
+      const read = () => {
+        stop?.();
+        clearTimeout(again);
+        stop = hubRead(url, (j, { kept, failed }) => {
+          if (j && !kept) { bansRef.current = j.champions || []; setBans(bansRef.current); }
+          else if (j) setBans(was => was || j.champions || []);
+          if (!failed || bansRef.current) return;
+          say('Could not read the ban list. Trying again.');
+          again = setTimeout(() => { if (!document.hidden) read(); }, 3000);
+        });
+      };
+      // hidden, the retry above stops; seen again, it goes on
+      const seen = () => { if (!document.hidden && !bansRef.current) read(); };
+      const back = hubRead.back(() => { if (bansRef.current) read(); });
+      document.addEventListener('visibilitychange', seen);
+      read();
+      return () => { stop(); back(); clearTimeout(again); document.removeEventListener('visibilitychange', seen); };
     }, [champ]);
 
     /* The ban box commits on the native `change` event (a pick out of the datalist, or
@@ -67,7 +72,7 @@ window.ForgeUI = window.ForgeUI || {};
       const on = () => {
         const c = st.CHAMPS.find(x => x.n.toLowerCase() === el.value.trim().toLowerCase());
         el.value = '';
-        if (!c || bansRef.current.includes(c.k)) return;
+        if (!c || !bansRef.current || bansRef.current.includes(c.k)) return;
         setList(bansRef.current.concat([c.k]));
       };
       el.addEventListener('change', on);
@@ -91,14 +96,21 @@ window.ForgeUI = window.ForgeUI || {};
        are not on the set, and a build you never saved should still be able to record
        that Kayle is unplayable into this champion. */
     function setList(list) {
-      bansRef.current = list;
-      setBans(list);
-      if (!M.champ) return;
-      fetch(`api/bans/${encodeURIComponent(M.champ)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ champions: list }),
-      }).catch(() => say('Could not reach the ban list.'));
+      const was = bansRef.current, champ = M.champ;
+      const show = l => { bansRef.current = l; setBans(l); };
+      if (!champ) return show(list);
+      hubSave({
+        item: `forge-bans:${champ}`, label: `Bans for ${champ}`, url: `api/bans/${encodeURIComponent(champ)}`,
+        method: 'PUT', body: { champions: list }, again: true,
+        apply: () => show(list),
+        // only this change comes back out, and only while that champion's list is up
+        undo: () => {
+          if (M.champ !== champ || !bansRef.current) return;
+          const l = bansRef.current.filter(k => was.includes(k) || !list.includes(k));
+          was.forEach((k, i) => { if (!list.includes(k) && !l.includes(k)) l.splice(i, 0, k); });
+          show(l);
+        },
+      });
     }
 
     /* Two slots, and the third click has to mean something rather than nothing. It
@@ -209,6 +221,7 @@ window.ForgeUI = window.ForgeUI || {};
       if (drop) { plan.paths.splice(+drop, 1); return changed(); }
       const pn = hit('data-pathnote');
       if (pn) return pathNote(+pn);
+      if (!bansRef.current && t.closest('[data-banoff], [data-bansug]')) return undefined;   // not read yet
       const off = hit('data-banoff');
       if (off) return setList(bansRef.current.filter(k => k !== +off));
       const bs = hit('data-bansug');
@@ -272,9 +285,9 @@ window.ForgeUI = window.ForgeUI || {};
               ? `Kept against ${champ}, not against this build. Every ${champ} set reads the same list.`
               : 'Name the champion on the Items step first. A ban belongs to a champion, not to a set.'}</p>
             <input id="planBanIn" list="planBanList" placeholder="Ban a champion" autoComplete="off"
-                   disabled={!champ} ref={banIn} />
+                   disabled={!champ || !bansRef.current} ref={banIn} />
             <datalist id="planBanList">{st.CHAMPS.map(c => <option value={c.n} key={c.k} />)}</datalist>
-            <div className="chips" id="planBans">{bans.map(k => {
+            <div className="chips" id="planBans">{(bans || []).map(k => {
               const c = byKey.get(k);
               return c ? (
                 <button type="button" className="chip" data-banoff={k} title={`Remove ${c.n}`} key={k}>
@@ -287,7 +300,7 @@ window.ForgeUI = window.ForgeUI || {};
                 <span className="a">lolalytics</span><span className="u1">win</span><span className="u2">n</span>
               </div>
               <div className="pl-pick" id="planBanSug">{sug.map(({ r, c }) => {
-                const on = bans.includes(c.k);
+                const on = !!bans?.includes(c.k);
                 return (
                   <span className={`pl-opt solo${on ? ' on' : ''}`} key={c.k}>
                     <button type="button" data-bansug={c.k} aria-pressed={String(on)}

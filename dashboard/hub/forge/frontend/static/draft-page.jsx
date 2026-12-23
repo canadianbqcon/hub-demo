@@ -5,7 +5,7 @@
    locks in, the build (build_engine). The app-wide ETag hook makes an unchanged poll
    a 304, and the page only re-renders when the body text changes.
    The head preflight in draft.html starts the first feed read, the catalog and the
-   rune table; this component awaits those promises.
+   rune table; this component draws this browser's last copies until they land (forge-read.js).
    Read-only apart from Save as set, which posts through the existing api/sets. */
 window.ForgeUI = window.ForgeUI || {};
 
@@ -17,6 +17,7 @@ window.ForgeUI = window.ForgeUI || {};
 
   /* Short code, plain sentence. The detail is in the Hub log. */
   const ERRORS = {
+    HUB_OFFLINE: 'The Hub is not answering, so this draft may be out of date. It picks up again by itself.',
     POLLER_OFFLINE: 'The Windows poller has not posted in the last few seconds. Showing the last draft it sent.',
     LCU_SHAPE: 'The League client sent a champ select this page cannot read. A client patch may have changed it.',
     BAKE_STALE: 'A data bake is older than the current patch, so some numbers are from the last one.',
@@ -347,7 +348,7 @@ window.ForgeUI = window.ForgeUI || {};
         <div className="card" id="build">
           <div className="note">{build.source === 'aram'
             ? `metasrc had no Mayhem build for ${build.champ}: this is the ARAM build${build.games ? `, ${build.games.toLocaleString()} games at ${build.wr}%` : ''}.`
-            : `metasrc's Mayhem build over ${(build.games || 0).toLocaleString()} games. metasrc gives tiers, not win rates.`}
+            : `metasrc's Mayhem build over ${(build.games || 0).toLocaleString()} games${build.oldPatch ? `, read on patch ${build.oldPatch}` : ''}. metasrc gives tiers, not win rates.`}
             {build.starting?.length ? ` Start: ${build.starting.map(i => items[String(i)]?.n || i).join(', ')}.` : ''}</div>
           {(build.items || []).map(s => row(s.itemId, s.slot))}
           {build.boots ? row(build.boots.itemId, 'Boots') : null}
@@ -450,8 +451,8 @@ window.ForgeUI = window.ForgeUI || {};
         blocks: [{ type: 'Draft build', items: steps.map(s => ({ id: String(s.itemId), count: 1, note: s.why })) }],
         runes,
       };
-      fetch('api/sets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-        .then(res => res.json().then(j => setMsg(res.ok ? `Saved as ${body.name}` : (j.error || 'save failed'))))
+      ForgeUI.postSet(body)
+        .then(({ ok, declined, out }) => setMsg(ok ? `Saved as ${body.name}` : declined ? 'Not saved' : (out.error || 'save failed')))
         .catch(e => setMsg(String(e)))
         .finally(() => setBusy(false));
     };
@@ -567,12 +568,10 @@ window.ForgeUI = window.ForgeUI || {};
   // (tick locked in for the build), allies by role, the enemy five, and the
   // game's bans kept out of the pick lists without being drawn.
   function PastGame({ m, setM }) {
-    const [games, setGames] = useState(null);
-    const [msg, setMsg] = useState('');
-    useEffect(() => {
-      fetch('api/draft/history').then(r => r.json())
-        .then(g => Array.isArray(g) ? setGames(g) : setMsg('op.gg history unavailable')).catch(() => setMsg('op.gg history unavailable'));
-    }, []);
+    const { history } = window.ForgeUI.useReads();
+    const games = Array.isArray(history) ? history : null;
+    const [said, setMsg] = useState('');
+    const msg = said || (history && !games ? 'op.gg history unavailable' : '');
     const pick = id => {
       const g = (games || []).find(x => x.id === id);
       if (!g) return;
@@ -645,45 +644,58 @@ window.ForgeUI = window.ForgeUI || {};
   }
 
   function DraftPage() {
-    const [D, setD] = useState(null);
+    const R = window.ForgeUI.useReads();
+    const { catalog: cat = null, runes = null, roles = null } = R;
     const [mk, setMk] = useState(MOCK0);
-    const [roles, setRoles] = useState(null);
-    const [cat, setCat] = useState(null);
-    const [runes, setRunes] = useState(null);
+    // the mock draft on screen and the address it answers
+    const [mock, setMock] = useState(() => ({ url: '', d: MOCK ? hubRead.last(mockUrl(MOCK0))?.data : null }));
+    // A copy waits the moment the champion list takes: without it every seat is a "?".
+    const D = MOCK ? mock.d : cat || R.how.draft === 'live' ? R.draft : null;
     const [, tick] = useState(0);
     const [openSeat, setOpenSeat] = useState(null);
     const [pickMsg, setPickMsg] = useState('');
     const last = useRef('');
+    const [hubOff, setHubOff] = useState(false);   // three polls in a row failed
 
     useEffect(() => {
       document.getElementById('forge-root').setAttribute('data-react-mounted', 'forge-draft');
-      window.__FORGE.catalog.then(setCat);
-      window.__FORGE.runes.then(setRunes);
       if (MOCK) return undefined;                  // mock mode never reads or polls the live feed
-      window.__FORGE.draft.then(d => { last.current = JSON.stringify(d); setD(d); });
-      let stop = false;
+      const F = window.__FORGE;
+      let stop = false, bad = 0, busy = false, next = 0;
+      const soon = () => { clearTimeout(next); if (!stop) next = setTimeout(poll, 500); };
       const poll = () => {
-        if (stop) return;
+        if (stop || busy || document.hidden) return;   // hidden: `seen` starts it again
+        busy = true;
         fetch('api/draft', { cache: 'no-cache' })
-          .then(r => r.text())
-          .then(t => { if (t !== last.current) { last.current = t; setD(JSON.parse(t)); } })
-          .catch(() => {})
-          .finally(() => { if (!stop) setTimeout(poll, 500); });
+          .then(r => { if (!r.ok || r.headers.get('X-Hub-Kept')) throw new Error(String(r.status)); return r.text(); })
+          .then(t => {
+            if (t !== last.current || F.get().how.draft !== 'live') { F.put('draft', JSON.parse(t)); last.current = t; }
+            bad = 0;
+            setHubOff(false);
+          })
+          .catch(() => { if (++bad >= 3) setHubOff(true); })
+          .finally(() => { busy = false; soon(); });
       };
-      const t0 = setTimeout(poll, 500);
+      const seen = () => { if (!document.hidden) soon(); };
+      document.addEventListener('visibilitychange', seen);
+      soon();
       const clock = setInterval(() => tick(n => n + 1), 1000);   // the "x s ago" text
-      return () => { stop = true; clearTimeout(t0); clearInterval(clock); };
+      return () => { stop = true; clearTimeout(next); clearInterval(clock); document.removeEventListener('visibilitychange', seen); };
     }, []);
 
     useEffect(() => {
       if (!MOCK) return undefined;
-      if (!roles) fetch('api/draft/roles').then(r => r.json()).then(setRoles).catch(() => {});
-      let stale = false;
-      const get = () => fetch(mockUrl(mk), { cache: 'no-cache' }).then(r => r.json()).then(d => { if (!stale) setD(d); }).catch(() => {});
+      const url = mockUrl(mk);
+      let stop = null;
+      const get = () => {
+        stop?.();
+        stop = hubRead(url, (d, { kept }) => { if (d) setMock(m => (kept && m.url === url ? m : { url, d })); });
+      };
       get();
       // op.gg synergy is fetched off the request path, so ask again while it lands.
       const later = [2000, 5000].map(ms => setTimeout(get, ms));
-      return () => { stale = true; later.forEach(clearTimeout); };
+      const back = hubRead.back(get);
+      return () => { stop(); back(); later.forEach(clearTimeout); };
     }, [mk]);
 
     useEffect(() => {
@@ -708,7 +720,7 @@ window.ForgeUI = window.ForgeUI || {};
     const build = D?.build;
     const onPick = (champ, id) => {
       if (MOCK) { setMk(m => ({ ...m, picks: { ...m.picks, [champ]: id } })); return; }
-      fetch('api/draft/pick', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      window.ForgeUI.write('api/draft/pick', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ champion: champ, archetypeId: id }) })
         .then(res => res.json().then(j => setPickMsg(res.ok ? '' : (j.error || j.message || 'pick not saved'))))
         .catch(e => setPickMsg(String(e)));
@@ -720,10 +732,11 @@ window.ForgeUI = window.ForgeUI || {};
       if (openSeat && advice && !advice.archetypes?.[openSeat]) setOpenSeat(null);
     }, [advice, openSeat]);
     // With nothing to replay, the offline sentence is the middle card's job.
-    const err = D?.engineError || (D?.error === 'POLLER_OFFLINE' && !D?.draft ? null : D?.error);
+    const err = hubOff ? 'HUB_OFFLINE' : D?.engineError || (D?.error === 'POLLER_OFFLINE' && !D?.draft ? null : D?.error);
     const meChamp = draft?.me?.championId ? byKey[draft.me.championId] : null;
 
-    const status = !D ? 'loading' : D.status;
+    // a copy is the last draft this browser saw, so it is not called live until the Hub has answered
+    const status = hubOff ? 'offline' : !D || (!MOCK && ['copy', 'old'].includes(R.how.draft)) ? 'loading' : D.status;
     const statusWord = { live: 'live', idle: 'waiting for champ select', offline: 'offline', loading: 'connecting', mock: 'mock draft' }[status] || status;
     const st = advice?.stores || {};
     const parts = [statusWord];
@@ -739,7 +752,7 @@ window.ForgeUI = window.ForgeUI || {};
 
     let middle;
     if (!draft) {
-      middle = <div className="card"><p className="quiet">{status === 'offline'
+      middle = <div className="card"><p className="quiet">{hubOff ? 'The Hub is not answering.' : status === 'offline'
         ? 'The poller is not running. Start it on Windows and open champ select.'
         : 'Waiting for champ select. The page fills in as soon as the client enters it.'}</p></div>;
     } else if (meChamp && build?.mode === 'mayhem') {

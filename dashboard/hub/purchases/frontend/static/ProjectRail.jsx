@@ -37,8 +37,7 @@ function leadPrice(d) {
   if (!lead) return null;
   // The order total is what left his account, shipping and tax included , 
   // so it outranks every list price once it exists.
-  // the orders row, not decisions.order_total (dead since migration 007)
-  const paid = d.order?.total ?? d.order_total;
+  const paid = d.order?.total;
   if (closed && verdict && lead.id === verdict.id && paid != null) {
     return { price: paid, ccy: d.order?.currency || d.currency, name: lead.name, label: "paid" };
   }

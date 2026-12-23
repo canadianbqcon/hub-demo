@@ -60,13 +60,15 @@ function WorkPage({ d }) {
 }
 
 function WorkApp() {
-  const [d, setD] = React.useState(null);
+  const [d, setD] = React.useState(() => hubRead.last("/work/api/summary")?.data ?? null);
   const [err, setErr] = React.useState("");
   React.useEffect(() => {
-    fetch("/work/api/summary")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then(setD)
-      .catch((e) => setErr(String(e.message || e)));
+    const open = () => hubRead("/work/api/summary", (got, { kept, error }) => {
+      if (got) setD((old) => (kept && old ? old : got));
+      else setErr(error);
+    });
+    open();
+    return hubRead.back(open);
   }, []);
   return (
     <div className="hub-shell work-shell" data-screen-label="work">

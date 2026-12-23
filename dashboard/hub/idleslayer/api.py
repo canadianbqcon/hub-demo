@@ -94,7 +94,7 @@ def _int(b: dict, key: str) -> int:
         raise Refuse(f"{key} must be an integer", 400)
     if v < 0:
         raise Refuse(f"{key} must not be negative", 400)
-    if v > 10**12:  # sqlite ints stop at 2**63 and the page shows numbers as JS doubles
+    if v > 2**53:  # the page holds numbers as JS doubles, exact to here; sqlite goes further
         raise Refuse(f"{key} is too large", 400)
     return v
 
@@ -139,7 +139,7 @@ def _history(c) -> dict:
     imported note lines and anything without one go under 'before'."""
     groups: dict = {}
     before = []
-    for r in c.execute("SELECT * FROM event ORDER BY id DESC"):
+    for r in c.execute("SELECT * FROM event WHERE kind != 'sp_set' ORDER BY id DESC"):  # old typed balances: kept, not shown
         e = {"id": r["id"], "at": r["at"], "kind": r["kind"], "detail": json.loads(r["detail_json"] or "{}")}
         no = e["detail"].get("ascension_no")
         if r["kind"] == "note_import" or not isinstance(no, int):
@@ -154,8 +154,7 @@ def _state(c) -> dict:
     if not L["nodes"]:
         return {"empty": True}
     st, s = L["st"], L["s"]
-    ranked = engine.ranked(L["nodes"], st, s["sp_banked"])
-    src = {r["node_id"]: r["source"] for r in L["rows"]}
+    ranked = engine.ranked(L["nodes"], st)
     tree = []
     for n in L["nodes"]:
         tree.append({
@@ -163,21 +162,23 @@ def _state(c) -> dict:
             "gx": n["gx"], "gy": n["gy"], "sprite": n["sprite"], "status": st[n["id"]],
             "cost": engine.cost(n), "wiki_cost": n["wiki_cost"], "cost_override": n["cost_override"],
             "grade": n["grade"], "grade_edited": n["grade_edited"], "why": n["why"], "effect": n["effect"],
-            "requires": n["requires"], "requires_raw": n["requires_raw"], "requires_all": n["requires_all"],
-            "requires_flag": n["requires_flag"], "reset": n["reset"], "astral_locked": n["astral_locked"],
-            "gate": n["gate"], "owned_source": src.get(n["id"]) if st[n["id"]] == "owned" else None,
+            "requires": n["requires"], "requires_all": n["requires_all"], "requires_flag": n["requires_flag"],
+            "reset": n["reset"], "gate": n["gate"],
         })
     counts = list(st.values())
-    state = {**s, "owned_count": counts.count("owned"), "open_count": counts.count("open"), "total": len(counts)}
-    return {"state": state, "headline": engine.headline(ranked), "ranked": ranked, "tree": tree, "history": _history(c),
+    # typed balances he had removed 2026-12-22 (SP and Divinity Points): the columns stay, nothing reads or writes them
+    state = {**{k: v for k, v in s.items() if k not in ("sp_banked", "sp_as_of", "dp_banked")}, "owned_count": counts.count("owned"), "open_count": counts.count("open"), "total": len(counts)}
+    return {"state": state, "headline": {"target": ranked[0]["name"] if ranked else None}, "ranked": ranked, "tree": tree, "history": _history(c),
             "divinities": _divinities(c)}
+
+
+DIV_FIRST = "minion-elixir"  # leads the wiki tiers: x2.5 minion SP, the one Divinity that speeds up the tree
 
 
 def _divinities(c) -> dict:
     """The Divinities tab block. {"empty": true} when the tables are missing (unmigrated db) or hold no rows,
     so the tree page still loads."""
     try:
-        dp = c.execute("SELECT dp_banked FROM state WHERE id=1").fetchone()[0]
         rows = [dict(r) for r in c.execute("SELECT * FROM divinity")]
         own = {r["divinity_id"]: dict(r) for r in c.execute("SELECT * FROM div_owned")}
     except sqlite3.OperationalError as e:
@@ -186,12 +187,11 @@ def _divinities(c) -> dict:
         raise
     if not rows:
         return {"empty": True}
-    todo = sorted((r for r in rows if r["id"] not in own),  # tiered by tier then rank; untiered last, cheapest first
-                  key=lambda r: (r["tier"] is None, r["tier"] or 0, r["tier_rank"] or 0, r["cost"], r["name"]))
-    ranked = [{**r, "affordable": r["cost"] <= dp, "short": max(0, r["cost"] - dp)} for r in todo]
+    todo = sorted((r for r in rows if r["id"] not in own),  # DIV_FIRST, then by tier and rank; untiered last, cheapest first
+                  key=lambda r: (r["id"] != DIV_FIRST, r["tier"] is None, r["tier"] or 0, r["tier_rank"] or 0, r["cost"], r["name"]))
     owned = sorted(({**r, "bought_at": own[r["id"]]["bought_at"], "dp_cost": own[r["id"]]["dp_cost"]}
                     for r in rows if r["id"] in own), key=lambda r: r["bought_at"])
-    return {"dp_banked": dp, "ranked": ranked, "owned": owned, "headline": engine.headline(ranked)}
+    return {"ranked": todo, "owned": owned, "first": DIV_FIRST}
 
 
 @bp.route("/api/state")
@@ -226,17 +226,6 @@ def _node_by_id(L: dict, nid: str) -> dict:
     return n
 
 
-@bp.post("/api/sp")
-def set_sp():
-    sp = _int(_body(), "sp")
-
-    def go(c):
-        old = c.execute("SELECT sp_banked FROM state WHERE id=1").fetchone()[0]
-        c.execute("UPDATE state SET sp_banked=?, sp_as_of=NULL WHERE id=1", (sp,))
-        _log(c, "sp_set", old=old, new=sp)
-    return _mutate(go)
-
-
 @bp.post("/api/buy")
 def buy():
     nid = _str(_body(), "id")
@@ -244,17 +233,14 @@ def buy():
     def go(c):
         L = _load(c)
         n = _node_by_id(L, nid)
-        stat, price, sp = L["st"][nid], engine.cost(n), L["s"]["sp_banked"]
+        stat, price = L["st"][nid], engine.cost(n)
         if stat == "owned":
             raise Refuse(f"{n['name']} is already owned")
         if stat != "open":
             raise Refuse(f"{n['name']} is {stat}, not open")
-        if price > sp:
-            raise Refuse(f"{n['name']} costs {price}, you have {sp} ({price - sp} short)")
         c.execute("INSERT INTO owned (node_id, ua_no, bought_at, ascension_no, sp_cost, source) VALUES (?,?,?,?,?,'page')",
                   (nid, L["s"]["ua_no"], db.now(), L["s"]["ascension_no"], price))
-        c.execute("UPDATE state SET sp_banked=sp_banked-? WHERE id=1", (price,))
-        _log(c, "buy", node_id=nid, name=n["name"], cost=price, sp_after=sp - price)
+        _log(c, "buy", node_id=nid, name=n["name"], cost=price)
     return _mutate(go)
 
 
@@ -270,26 +256,23 @@ def unbuy():
         row = max((r for r in L["rows"] if r["node_id"] == nid and (n["reset"] == "astral" or r["ua_no"] == L["s"]["ua_no"])),
                   key=lambda r: r["ua_no"])
         if row["source"] == "note-import":
-            raise Refuse(f"{n['name']} came from the note import, which has no recorded price to refund")
-        deps = [d["name"] for d in L["nodes"] if d["id"] in L["owned"] and nid in d["requires"]]
+            raise Refuse(f"{n['name']} came from the note import, so it stays")
+        deps = [d["name"] for d in L["nodes"] if d["id"] in L["owned"] and nid in d["requires"]
+                and not engine._met(d, L["owned"] - {nid})]  # an any-of node another owned one still opens is no obstacle
         if deps:
             raise Refuse(f"{', '.join(deps)} owned and requires {n['name']}; undo that first")
-        # an astral node bought before the last Ultra Ascend was paid for from a bank that Ultra zeroed
-        refund = (row["sp_cost"] or 0) if row["ua_no"] == L["s"]["ua_no"] else 0
         c.execute("DELETE FROM owned WHERE id=?", (row["id"],))
-        c.execute("UPDATE state SET sp_banked=sp_banked+? WHERE id=1", (refund,))
-        _log(c, "unbuy", node_id=nid, name=n["name"], refund=refund, sp_after=L["s"]["sp_banked"] + refund)
+        _log(c, "unbuy", node_id=nid, name=n["name"], refund=row["sp_cost"] or 0)
     return _mutate(go)
 
 
 @bp.post("/api/ascend")
 def ascend():
-    gained = _int(_body(), "sp")
+    _body(required=False)
 
     def go(c):
-        s = dict(c.execute("SELECT * FROM state WHERE id=1").fetchone())
-        _log(c, "ascend", sp_gained=gained, sp_before=s["sp_banked"], ascension_to=s["ascension_no"] + 1)
-        c.execute("UPDATE state SET sp_banked=sp_banked+?, ascension_no=ascension_no+1 WHERE id=1", (gained,))
+        _log(c, "ascend", ascension_to=c.execute("SELECT ascension_no FROM state WHERE id=1").fetchone()[0] + 1)
+        c.execute("UPDATE state SET ascension_no=ascension_no+1 WHERE id=1")
     return _mutate(go)
 
 
@@ -301,10 +284,10 @@ def ultra():
         s = dict(c.execute("SELECT * FROM state WHERE id=1").fetchone())
         marks = ",".join("?" * len(_STATE_KINDS))
         last = c.execute(f"SELECT kind FROM event WHERE kind IN ({marks}) ORDER BY id DESC LIMIT 1", _STATE_KINDS).fetchone()  # noqa: S608  # literal column names or ? placeholders, values bound
-        if last is not None and last["kind"] == "ultra":  # a double tap would snapshot SP 0 and lose the real bank
+        if last is not None and last["kind"] == "ultra":  # a double tap would count two Ultras
             raise Refuse("Already Ultra Ascended; undo it or buy something first")
-        _log(c, "ultra", sp=s["sp_banked"], ascension_no=s["ascension_no"], ua_no=s["ua_no"], sp_as_of=s["sp_as_of"])
-        c.execute("UPDATE state SET sp_banked=0, ua_no=ua_no+1 WHERE id=1")
+        _log(c, "ultra", ascension_no=s["ascension_no"], ua_no=s["ua_no"])
+        c.execute("UPDATE state SET ua_no=ua_no+1 WHERE id=1")
     return _mutate(go)
 
 
@@ -319,9 +302,8 @@ def ultra_undo():
         if last is None or last["kind"] != "ultra":
             raise Refuse("Nothing to undo: the last buy, undo, ascend or Ultra Ascend was not an Ultra Ascend")
         snap = json.loads(last["detail_json"])
-        c.execute("UPDATE state SET sp_banked=?, ascension_no=?, ua_no=?, sp_as_of=? WHERE id=1",
-                  (snap["sp"], snap["ascension_no"], snap["ua_no"], snap.get("sp_as_of")))
-        _log(c, "ultra_undo", undone_event=last["id"], sp=snap["sp"], ascension_no=snap["ascension_no"], ua_no=snap["ua_no"])
+        c.execute("UPDATE state SET ascension_no=?, ua_no=? WHERE id=1", (snap["ascension_no"], snap["ua_no"]))
+        _log(c, "ultra_undo", undone_event=last["id"], ascension_no=snap["ascension_no"], ua_no=snap["ua_no"])
     return _mutate(go)
 
 
@@ -398,15 +380,9 @@ def set_gate():
 
 # ---- divinities
 
-DIV_RESET_FEE = 20  # the Tier List's "spend 20 DP to reset"; whether the game takes it before or after the refund is unverified
-
 
 def _div_log(c, kind: str, **detail) -> None:
     c.execute("INSERT INTO div_event (at, kind, detail_json) VALUES (?, ?, ?)", (db.now(), kind, json.dumps(detail)))
-
-
-def _dp(c) -> int:
-    return c.execute("SELECT dp_banked FROM state WHERE id=1").fetchone()[0]
 
 
 def _div(c, did: str) -> dict:
@@ -416,45 +392,16 @@ def _div(c, did: str) -> dict:
     return dict(r)
 
 
-@bp.post("/api/dp")
-def set_dp():
-    dp = _int(_body(), "dp")
-
-    def go(c):
-        old = _dp(c)
-        c.execute("UPDATE state SET dp_banked=? WHERE id=1", (dp,))
-        _div_log(c, "dp_set", old=old, new=dp)
-    return _mutate(go)
-
-
-@bp.post("/api/prestige")
-def prestige():
-    gained = _int(_body(), "dp")
-    if gained < 1:
-        raise Refuse("dp must be at least 1", 400)
-
-    def go(c):
-        old = _dp(c)
-        if old + gained > 10**12:
-            raise Refuse(f"{old} + {gained} DP is past the {10**12} limit")
-        c.execute("UPDATE state SET dp_banked=? WHERE id=1", (old + gained,))
-        _div_log(c, "prestige", gained=gained, dp_before=old, dp_after=old + gained)
-    return _mutate(go)
-
-
 @bp.post("/api/div/buy")
 def div_buy():
     did = _str(_body(), "id")
 
     def go(c):
-        d, dp = _div(c, did), _dp(c)
+        d = _div(c, did)
         if c.execute("SELECT 1 FROM div_owned WHERE divinity_id=?", (did,)).fetchone():
             raise Refuse(f"{d['name']} is already owned")
-        if d["cost"] > dp:
-            raise Refuse(f"{d['name']} costs {d['cost']} DP, you have {dp} ({d['cost'] - dp} short)")
         c.execute("INSERT INTO div_owned (divinity_id, bought_at, dp_cost) VALUES (?,?,?)", (did, db.now(), d["cost"]))
-        c.execute("UPDATE state SET dp_banked=? WHERE id=1", (dp - d["cost"],))
-        _div_log(c, "div_buy", id=did, name=d["name"], cost=d["cost"], dp_before=dp, dp_after=dp - d["cost"])
+        _div_log(c, "div_buy", id=did, name=d["name"], cost=d["cost"])
     return _mutate(go)
 
 
@@ -463,15 +410,12 @@ def div_undo():
     did = _str(_body(), "id")
 
     def go(c):
-        d, dp = _div(c, did), _dp(c)
+        d = _div(c, did)
         row = c.execute("SELECT dp_cost FROM div_owned WHERE divinity_id=?", (did,)).fetchone()
         if row is None:
             raise Refuse(f"{d['name']} is not owned")
-        if dp + row[0] > 10**12:
-            raise Refuse(f"Refunding {row[0]} DP would pass the {10**12} limit")
         c.execute("DELETE FROM div_owned WHERE divinity_id=?", (did,))
-        c.execute("UPDATE state SET dp_banked=? WHERE id=1", (dp + row[0],))
-        _div_log(c, "div_undo", id=did, name=d["name"], refund=row[0], dp_before=dp, dp_after=dp + row[0])
+        _div_log(c, "div_undo", id=did, name=d["name"], refund=row[0])
     return _mutate(go)
 
 
@@ -480,17 +424,9 @@ def div_reset():
     _body(required=False)
 
     def go(c):
-        dp = _dp(c)
         rows = c.execute("SELECT divinity_id, dp_cost FROM div_owned").fetchall()
         if not rows:
             raise Refuse("Nothing owned to reset")
-        refund = sum(r[1] for r in rows)
-        if dp + refund < DIV_RESET_FEE:
-            raise Refuse(f"Reset costs {DIV_RESET_FEE} DP; the bank {dp} plus refunds {refund} is short")
-        after = dp + refund - DIV_RESET_FEE
-        if after > 10**12:
-            raise Refuse(f"Refunding {refund} DP would pass the {10**12} limit")
         c.execute("DELETE FROM div_owned")
-        c.execute("UPDATE state SET dp_banked=? WHERE id=1", (after,))
-        _div_log(c, "div_reset", ids=[r[0] for r in rows], refunded=refund, fee=DIV_RESET_FEE, dp_before=dp, dp_after=after)
+        _div_log(c, "div_reset", ids=[r[0] for r in rows], refunded=sum(r[1] for r in rows))
     return _mutate(go)

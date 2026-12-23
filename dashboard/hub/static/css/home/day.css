@@ -98,23 +98,7 @@
 .wx-k {
   font-size: var(--fs-caption); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-faint);
 }
-/* forecast glyphs: the trips page's stroke art, drawn two-tone like Apple Weather
-   (2026-10-21 pick, set home-weather-glyphs A). Closed shapes get a light fill of
-   their own colour; in a two-part glyph the last child is the second part (the
-   cloud in front of a sun or moon, the drops, flakes or bolt under a cloud), so it
-   takes its own colour. Ray and fog-line paths stay unfilled. */
-.wxg {
-  width: 24px; height: 24px; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round;
-  color: var(--fg-dim);
-}
-.wxg > * { fill: color-mix(in srgb, currentColor 24%, transparent); }
-.wxg > path:not(:first-child):not(:last-child), .wxg.is-sun > path, .wxg.is-fog > :last-child { fill: none; }
-.wxg.is-sun, .wxg.is-part { color: var(--warn); }
-.wxg.is-moon, .wxg.is-pmoon { color: color-mix(in srgb, var(--fg) 80%, var(--warn)); }
-.wxg.is-part > :last-child, .wxg.is-pmoon > :last-child { stroke: var(--fg); fill: color-mix(in srgb, var(--fg) 30%, var(--bg-elev-2)); }
-.wxg.is-rain > :last-child { stroke: var(--accent); }
-.wxg.is-snow > :last-child { stroke: var(--fg); }
-.wxg.is-storm > :last-child { stroke: var(--warn); }
+.wxg { width: 24px; height: 24px; }
 .gt-btns { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-2); }
 .gt-btn {
   font-family: var(--font-display); font-size: var(--fs-caption); letter-spacing: 0.08em; text-transform: uppercase;
@@ -129,6 +113,11 @@
   font-family: var(--font-display); font-size: var(--fs-caption); font-weight: 700; line-height: 1;
 }
 .gt-line.is-hit { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--alert); }
+.gt-lines { display: inline-flex; align-items: baseline; }
+/* the 6, 7 and F express: the MTA's diamond, a turned square behind an upright letter */
+.gt-line.is-diamond { position: relative; isolation: isolate; border-radius: 0; box-shadow: none; }
+.gt-line.is-diamond::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--ln); transform: rotate(45deg); }
+.gt-line.is-diamond.is-hit::before { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--alert); }
 /* A bus route number ("B61", "M60-SBS") does not fit a roundel, so it wears a
    pill instead. Same height, so a row of mixed chips still sits on one line. */
 .gt-line.is-wide { width: auto; border-radius: var(--r-2, 9px); padding: 0 var(--s-1-5); font-size: var(--fs-caption); letter-spacing: 0.02em; }

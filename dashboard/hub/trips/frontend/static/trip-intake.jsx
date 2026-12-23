@@ -23,7 +23,7 @@ const { useState, useRef, useLayoutEffect, useEffect } = React;
       ["nightly_rate", "Per night", "n"], ["total_cost", "Total cost", "n"], ["url", "Link"],
       ["notes", "Notes", "t"], "more",
       ["confirmation_code", "Confirmation code"], ["guests", "Guests", "n"], ["bedrooms", "Bedrooms", "n"],
-      ["beds", "Beds", "n"], ["baths", "Baths", "n"], ["parking", "Parking"], ["amenities", "Amenities"],
+      ["beds", "Beds", "n"], ["baths", "Baths", "n"], ["parking", "Parking"], ["amenities", "Amenities", "t"],
       ["paid_by", "Paid by"], ["split_with", "Split with"]] },
     { id: "flights", title: "Flights", one: "flight", add: "+ add a flight", fields: [
       ["direction", "Direction (to / from)"], ["airline", "Airline"], ["flight_num", "Flight number"],
@@ -130,12 +130,14 @@ const INTAKE = window.INTAKE, PRE = INTAKE.prefill || { trip: {}, sections: {} }
 function Field({ f, val, readOnly }) {
   const kind = f[2], v = blank(val) ? "" : String(val);
   const [id] = useState(() => `f${Math.random().toString(36).slice(2, 9)}`);
+  // what the box drew and what it was given: a box nobody touched sends its stored value back whole
+  const keep = (el) => { if (el && el.drawn === undefined) { el.drawn = el.value; el.given = val; } };
   return (
     <div className="hub-field">
       <label htmlFor={id}>{f[1]}</label>
       {kind === "t"
-        ? <textarea id={id} data-f={f[0]} defaultValue={v}></textarea>
-        : <input id={id} data-f={f[0]} data-n={kind === "n" ? 1 : 0} type={kind === "n" ? "number" : "text"}
+        ? <textarea ref={keep} id={id} data-f={f[0]} defaultValue={v}></textarea>
+        : <input ref={keep} id={id} data-f={f[0]} data-n={kind === "n" ? 1 : 0} type={kind === "n" ? "number" : "text"}
             step={kind === "n" ? "any" : undefined} inputMode={kind === "n" ? "decimal" : undefined} defaultValue={v} readOnly={readOnly || undefined} />}
     </div>
   );
@@ -161,6 +163,7 @@ function Row({ sec, row, onDelete }) {
 }
 
 function val(el) {
+  if (el.value === el.drawn) return blank(el.given) ? null : el.given;
   const v = el.value.trim();
   if (v === "") return null;
   if (el.dataset.n === "1") { const n = Number(v); return Number.isFinite(n) ? n : null; }

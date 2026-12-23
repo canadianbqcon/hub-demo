@@ -5,7 +5,7 @@
    cost stat is TripsUI.TripsCost from trips-cost.jsx. */
 window.TripsUI = window.TripsUI || {};
 (() => {
-const { useState, useEffect } = React;
+const { useState, useEffect, useRef } = React;
 const T = window.TripTime;
 const { TripsCost } = window.TripsUI;
 
@@ -57,7 +57,7 @@ function countdown(trip, today) {
 function nextUp(trip, today) {
   const rows = (trip.scheduled || []).slice().sort(T.byDateTime);
   for (let i = 0; i < rows.length; i++) if (rows[i].scheduled_date >= today) return rows[i];
-  return rows[0] || null;   // wholly in the past: show its opener
+  return null;   // nothing left to come
 }
 
 function nightCount(trip) {
@@ -126,13 +126,16 @@ function Node({ trip, today, isNext }) {
   );
 }
 
+const SUMMARY = "/trips/api/trips/summary";
+// The Hub's own page opens from its last copy. The public site and "view as" do not: a guest's list would open as his.
+const onHub = () => !!window.hubRead && !document.body.classList.contains("guest");
 /* The trip list, fetched at most once per page. Cleared on failure so a retry really retries. */
 function tripSummary() {
   if (!window.__hubTripSummary) {
     window.__hubTripSummary = fetch("/trips/api/trips/summary").then((r) => {
-      if (!r.ok) { window.__hubTripSummary = null; throw new Error(`${r.status}`); }
+      if (!r.ok) throw new Error(`${r.status}`);
       return r.json();
-    });
+    }).catch((e) => { window.__hubTripSummary = null; throw e; });
   }
   return window.__hubTripSummary;
 }
@@ -147,7 +150,7 @@ class Boundary extends React.Component {
 
 function Body() {
   // trips: null while loading, else the summary rows; err: the message when the load failed
-  const [trips, setTrips] = useState(null);
+  const [trips, setTrips] = useState(() => (onHub() && hubRead.last(SUMMARY)?.data) || null);
   const [err, setErr] = useState(null);
   // null until he clicks: then the default applies, past open when 3 or fewer trips are active
   const [pastOpen, setPastOpen] = useState(null);
@@ -158,7 +161,24 @@ function Body() {
       setErr(true);
     });
   };
-  useEffect(() => { document.getElementById("landing").setAttribute("data-react-mounted", "trips-landing"); boot(); }, []);
+  const stop = useRef(null);
+  // on the Hub: the copy this browser kept first, then the live answer
+  const load = () => {
+    if (!onHub()) return boot();
+    stop.current?.();
+    stop.current = hubRead(SUMMARY, (rows, { kept, failed, error }) => {
+      if (rows) { setErr(null); setTrips((old) => (kept && old ? old : rows)); }
+      else if (failed) { status(`couldn't load trips — ${error}`); setErr(true); }
+    });
+  };
+  useEffect(() => {
+    document.getElementById("landing").setAttribute("data-react-mounted", "trips-landing");
+    load();
+    if (!onHub()) return undefined;
+    const back = hubRead.back(load);
+    addEventListener("hub-reread", load);
+    return () => { back(); stop.current?.(); removeEventListener("hub-reread", load); };
+  }, []);
   useEffect(() => {
     if (!trips) return;
     status(trips.length ? "loaded" : "no trips", trips.length ? `${trips.length} trip${trips.length === 1 ? "" : "s"}` : undefined);
@@ -192,7 +212,7 @@ function Body() {
   }
   if (err) return (
     <div className="spine-empty">couldn't load trips
-      <div><button type="button" className="spine-empty-cta" id="retry" onClick={boot}>retry</button></div></div>
+      <div><button type="button" className="spine-empty-cta" id="retry" onClick={load}>retry</button></div></div>
   );
   return <div className="spine-loading">loading trips…</div>;
 }
@@ -287,7 +307,10 @@ function Welcome() {
   );
 }
 
+// a delete made on a board lands him here, so the event it left behind is listed here too
+const tripThings = (i) => i.kind === "trip" || i.kind === "activity" || i.kind === "event";
+
 const host = document.getElementById("landing");
 host.textContent = "";  // the template's static copy is only the load fallback
-ReactDOM.createRoot(host).render(<Boundary><Welcome /><Body /></Boundary>);
+ReactDOM.createRoot(host).render(<Boundary><Welcome />{window.OutOfSync && <OutOfSync show={tripThings} card />}<Body /></Boundary>);
 })();

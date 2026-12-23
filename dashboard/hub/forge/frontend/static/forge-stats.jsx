@@ -42,20 +42,20 @@
     const m = location.pathname.match(/\/c\/([^/]+)\/([^/]+)\/build\/?$/);
     if (!m) return null;
     const want = decodeURIComponent(m[1]).toLowerCase();
-    const champ = Object.keys(st.STATS.champions).find(n => n.toLowerCase() === want);
-    if (!champ) return null;
-    const role = Object.keys(st.STATS.champions[champ].roles || {})
-      .find(r => r.toLowerCase() === decodeURIComponent(m[2]).toLowerCase());
-    return role ? { champ, role } : null;
+    // any champion in the game, with or without coachless figures: the readers draw dashes
+    const champ = st.CHAMPS.find(c => c.n.toLowerCase() === want)?.n;
+    const role = decodeURIComponent(m[2]).toLowerCase();
+    return champ && UI.ROLES.includes(role) ? { champ, role } : null;
   }
 
   st.loadMeta = () => {
     // the URL wins over the last session's pick: a link has to mean what it says
     const seed = fromURL();
     if (seed) { M.champ = seed.champ; M.role = seed.role; return; }
+    if (st.PARAMS.get('new')) return;   // edit?new=1: a set with no champion
     try {
       const v = JSON.parse(localStorage.getItem('itemSetForge.meta') || 'null');
-      if (v && st.STATS.champions[v.champ]?.roles[v.role]) { M.champ = v.champ; M.role = v.role; }
+      if (v && st.CHAMPS.some(c => c.n === v.champ) && UI.ROLES.includes(v.role)) { M.champ = v.champ; M.role = v.role; }
     } catch { /* a hand-edited entry is just not used */ }
   };
 
@@ -73,8 +73,10 @@
     const want = M.champ && M.role
       ? `c/${encodeURIComponent(M.champ)}/${encodeURIComponent(M.role)}/build`
       : 'edit';
-    const url = new URL(want, document.baseURI).pathname;
-    if (url !== location.pathname) history.replaceState(null, '', url);
+    // the open row rides along, so a reload opens it again; anything else (?new=1) goes
+    const row = st.OWNED || st.LOCKED_SRC?.id;
+    const url = new URL(want, document.baseURI).pathname + (row ? `?set=${encodeURIComponent(row)}` : '');
+    if (url !== location.pathname + location.search) history.replaceState(null, '', url);
     st.emit();      // the back link under the bar reads M
   };
 
@@ -153,9 +155,9 @@
   /* The role list a champion's select offers, ordered by games so the role a
      champion is actually played in leads. fillRoleSelect keeps M.role on it. */
   st.rolesFor = champ => {
-    const roles = Object.keys(st.STATS.champions[champ]?.roles || {});
-    roles.sort((a, b) => st.STATS.champions[champ].roles[b].n - st.STATS.champions[champ].roles[a].n);
-    return roles;
+    const by = st.STATS.champions[champ]?.roles || {};
+    const roles = Object.keys(by).sort((a, b) => by[b].n - by[a].n);
+    return roles.length || !champ ? roles : UI.ROLES;   // no figures: any role
   };
   st.fillRoleSelect = () => {
     const roles = st.rolesFor(M.champ);
@@ -173,36 +175,30 @@
      The flat list stays as the fallback rather than the shop going blank: coachless
      only breaks a keystone out once enough games took it, so a rare keystone has no
      rows of its own and the aggregate is the honest reading left. */
-  /* The Core block's first legendaries, and WHERE they sit - the set marks those
-     slots, so the block index travels with the ids rather than being looked up twice
-     against a rule that could drift. A build is centred on a keystone and on what it
-     buys first, so this is the second axis every figure in the shop is read under.
-     Named blocks are renameable, so it matches on the name and falls back to the
-     first block holding items that is not the starting one - a set called "Rush"
-     still has a first item. It is always that block's slots 0 and 1.
+  /* The set's first two purchases, and WHERE they sit: the set marks those slots. The
+     same reading of a set as the build engine (build_engine.set_base): the Root block's
+     finished item with the most lolalytics first-slot games opens, then Core in order. No
+     Root, and it is Core's first two. Components, boots and pets are not a first item, so
+     they are passed over. A set with neither block (one named "Rush", say) is read off its
+     first block that holds a finished item and is not the starting one.
 
-     There is no starting-item axis any more. A jungle pet used to be a condition
-     you picked, crossed into the reading; it is now an ordinary item carrying its
-     own figures (coachless itemType 6), which is what a pet always was on the page. */
+     Two and no further: coachless accepts `thirdLegendaryId` with a 200 and ignores it, so
+     a third would paint a shop measured under two while the page said three. A repeat of
+     the first item is dropped, because that is the same condition asked twice.
+     ponytail: no check that the two can be owned together, as set_base does; such a pair
+     comes back empty and the walk below drops the second. */
   const coreSlot = st.coreSlot = () => {
     const blocks = st.S.blocks;
-    const bi = blocks.findIndex(b => /core/i.test(b.type) && b.items.length);
-    const i = bi >= 0 ? bi : blocks.findIndex(b => b.items.length && !/start/i.test(b.type));
-    if (i < 0) return null;
-    /* Slots 0 and 1, and no further. The depth is the build's to choose - one core
-       item conditions on one, two conditions on both - but the ceiling is coachless'
-       and not a design choice: `thirdLegendaryId` is accepted with a 200 and then
-       ignored, rows byte-identical to the first-only call. A three-slot condition
-       would paint a shop measured under two while the page said three, and nothing
-       in the answer would give it away. So the block can hold six; the axis reads
-       two and the legend says which.
-
-       A repeat of the same item in slot 1 is dropped: `secondLegendaryId` equal to
-       `firstLegendaryId` is not a build path, it is the same condition asked twice. */
-    const ids = blocks[i].items.slice(0, 2).map(it => it.id);
-    if (ids[1] === ids[0]) ids.length = 1;
-    return { bi: i, ids };
+    const named = n => blocks.findIndex(b => b.type.trim().toLowerCase() === n);
+    const legends = bi => (blocks[bi]?.items || []).map((it, ii) => ({ bi, ii, id: it.id }))
+      .filter(s => st.BY_ID.get(String(s.id))?.sh === 'Legendary');
+    const root = named('root'), core = named('core');
+    if (root < 0 && core < 0)
+      return pair(legends(blocks.findIndex((b, bi) => !/start/i.test(b.type) && legends(bi).length)));
+    const opens = s => lola()?.items?.[String(s.id)]?.['1']?.n || 0;
+    return pair([...legends(root).sort((a, b) => opens(b) - opens(a)).slice(0, 1), ...legends(core)]);
   };
+  const pair = slots => slots.filter((s, i) => slots.findIndex(x => x.id === s.id) === i).slice(0, 2);
 
   /* The first-item reading, fetched rather than baked. `itemsByKeystone` is one
      axis and sits in the bake because a champion/role has a fixed handful of
@@ -238,8 +234,7 @@
      Resolves true when COND moved and the page should repaint. A promise chain rather
      than async/await so no Babel helper becomes a top-level global. */
   st.refreshConditioned = () => {
-    const core = current() ? coreSlot() : null;
-    const [first, second] = core?.ids || [];
+    const [first, second] = (current() ? coreSlot() : []).map(s => s.id);
     const ks = st.R.keystone || null;
     const key = [M.champ, M.role, first || '', second || '', ks || ''].join('|');
     if (st.COND.key === key) return Promise.resolve(false);
@@ -271,7 +266,7 @@
       if (n >= rungs.length) return Promise.resolve(true);
       const cond = rungs[n];
       const q = new URLSearchParams(Object.assign({ champ: M.champ, role: M.role }, cond));
-      return fetch(`api/conditioned?${q}`).then(r => r.json()).catch(() => null).then(rows => {
+      return fetch(`api/conditioned?${q}`).then(r => r.ok ? r.json() : null).catch(() => null).then(rows => {
         // A newer condition set was clicked while this was in flight; it owns COND now.
         if (st.COND.key !== key) return false;
         /* One row under the floor is not a reading. Conditioning on a first item nobody
@@ -280,6 +275,8 @@
            cross has to clear the same 1,000-game floor every other figure here does or
            it does not get to be the answer. */
         st.COND.asked = cond;
+        // Refused (its daily limit) is not "too few games", and the next rung would be refused too.
+        if (!rows) { st.COND.refused = true; return true; }
         if (Array.isArray(rows) && rows.some(r => (r.n || 0) >= MIN_GAMES)) {
           st.COND.rows = rows;
           return true;
@@ -443,8 +440,9 @@
 
     /* Read the drop off `asked`, not off the live Core block, so a request still in
        flight stays quiet rather than announcing a drop that has not happened yet. */
-    const dropped = asked?.first
-      ? ` \u2014 too few games rush ${name(asked.first) || 'that first item'}` : '';
+    const dropped = !asked?.first ? ''
+      : st.COND.refused ? ` \u2014 coachless did not answer for ${name(asked.first) || 'that first item'}`
+      : ` \u2014 too few games rush ${name(asked.first) || 'that first item'}`;
 
     if (!R.keystone)
       return dropped ? ` · items read across every build${dropped}` : '';
@@ -468,14 +466,17 @@
      legend runs on. A drop-in repaints synchronously while the fetch is still out,
      and asking the Core block instead would announce a drop that has not happened
      yet. */
-  st.CORE_NOTE = (m0, m1) =>
+  st.CORE_NOTE = (m0, m1, apart) =>
     m0 === 'pending' ? 'reading the shop out of this build…'
+    : m0 === 'thin' && st.COND.refused ? 'coachless did not answer, so the shop is not read out of this first item'
     : m0 === 'thin' ? 'too few games rush this first item, so the shop is not read out of it'
-    : m1 === 'read' ? 'stats based on these as the first two items'
+    : m1 === 'read' ? (apart ? 'stats based on this as first item, then the one marked in Core'
+                             : 'stats based on these as the first two items')
+    : m1 && apart ? 'stats based on this as first item, too few games take the one marked in Core second'
     : m1 ? 'stats based on this as first item \u2014 too few games take that one second'
     : 'stats based on this as first item';
 
-  /* `pos` is the Core slot, 0 or 1. Only `asked` decides: it is null for the length
+  /* `pos` is the purchase, 0 or 1. Only `asked` decides: it is null for the length
      of the round trip, which is the pending state, and past that it names the
      deepest condition that actually went out. A slot the answer does not name was
      asked about and dropped, so it is thin rather than silent - an unmarked slot 1
@@ -604,7 +605,7 @@
     flex:    [5008, 5010, 5001],
     defense: [5011, 5013, 5001],
   };
-  st.TREE_IDS = [];   // filled by boot(), once the rune index has loaded
+  st.TREE_IDS = [];   // filled by init() (forge-shop.jsx), once the rune index has loaded
   st.runesIn = (tree, row) => Object.entries(st.RUNEDEX.runes || {})
     .filter(([, v]) => v.tree === tree && v.row === row)
     .map(([id, v]) => Object.assign({ id: +id }, v));
@@ -659,7 +660,8 @@
     const R = st.R;
     const data = current();
     const ks = data?.runes?.keystones || [];
-    if (!ks.length || R.keystone) return;
+    // a set of his that has no rune page keeps none until he picks one
+    if (!ks.length || R.keystone || st.OWNED || st.LOCKED) return;
 
     const broken = ks.filter(k => data.runes.byKeystone?.[String(k.id)]);
     R.keystone = mostTaken(broken.length ? broken : ks);
@@ -688,11 +690,9 @@
     return any ? structuredClone(R) : null;
   };
 
-  /* Rune edits mutate R, which persist() never sees - so the rune half of the
-     autosave hangs off the render every rune mutation already calls. The picker itself
-     is derived from R, so "render" is the autosave plus an emit. */
+  // The picker is derived from R, so a rune edit is a save plus a repaint.
   st.renderRunes = () => {
-    st.autosave();
+    st.persist();
     st.emit();
   };
 
@@ -701,38 +701,20 @@
      once after st.ready and before the first render; the DOM half (select options, the
      back link, shelves, the rune columns) is derived from what this leaves behind. */
   st.boot = () => {
-    st.TREE_IDS = Object.keys(st.RUNEDEX.trees || {}).map(Number).sort((a, b) => a - b);
-    st.S = st.restore() || st.blank();
+    const kept = st.restore();
+    st.S = kept?.S || st.blank();
     st.loadMeta();
-    st.fillRoleSelect();   // fillChampSelect() ended in this: it also puts M.role on a real role
+    if (kept?.runes && kept.runesFor === M.champ) st.R = Object.assign({}, st.blankRunes(), kept.runes);
     st.bootSet();
     // arriving on /c/<champ>/<role>/build means the set is for that champion, same
     // as picking them from the dropdown does
-    st.attachChamp();
+    if (!st.OWNED && !st.LOCKED) st.attachChamp();
     st.saveMeta();         // also normalises the address bar when the pick came from storage
   };
 
-  /* The plan page's options. It reads its figures out of the two bakes this page
-     already holds, and borrows the formatters rather than copying them: a second
-     fmtWpa in a second file is a second answer to "is +0.5 good" the first week one of
-     them changes. The plan is held on S like everything else, so onChange is the same
-     persist() every other mutation on the page goes through and autosave rides it. */
-  st.planConfig = root => ({
-    root, champs: st.CHAMPS, ver: st.BAKED.ver, askNote: st.askNote,
-    getPlan: () => st.S.plan,
-    getRole: () => M.role,
-    getChampion: () => M.champ,
-    onChange: st.persist,
-    getFigures: () => ({ cl: st.STATS.champions[M.champ]?.roles?.[M.role] || null, lo: lola() }),
-    fig: { MIN_GAMES, fmtWpa, wpaClass, fmtWr, wrClass, games, base: lolaBase },
-  });
-
-  /* Mounted after M exists and before the first renderMeta(), which calls into it.
-     `root` is the rendered #step3 element. Call from an effect once the page body is in
-     the DOM. */
-  st.afterMount = _root => {
-    /* The plan page is React now (loadout.jsx): it repaints off the store, so there is
-       nothing to mount into `root` and st.PLAN stays the no-op default. */
+  /* Called after M exists, from an effect once the page body is in the DOM. */
+  st.afterMount = () => {
+    st.mounted = true;
     st.renderAll();
     st.renderMeta();
     st.showStep('items');   // items lead; the rune page is one click away
@@ -747,7 +729,6 @@
     st.paintItems();
     st.renderBlocks();   // slot tooltips carry this champion's figures, so they repaint too
     st.renderPatch();
-    st.PLAN.render();    // pathing shows on role, and bans are keyed by champion
     st.applyFilters();   // RATED just changed, so the meta filter has to re-run
   };
 
@@ -787,8 +768,9 @@
     if (!ready) return null;
 
     const back = backLink();
-    const names = Object.keys(st.STATS.champions).sort();
-    const roles = st.rolesFor(M.champ);
+    const names = st.CHAMPS.map(c => c.n).sort();
+    const roles = [...new Set([...st.rolesFor(M.champ), M.role])].filter(Boolean);
+    const gamesIn = r => st.STATS.champions[M.champ]?.roles?.[r]?.n;
     return (
       <section className="buildhead">
         <a className="back" id="back" href={back.href} aria-label="Back to the champion list">{back.text}</a>
@@ -815,7 +797,7 @@
                 }}>
           <option value="">Role{'…'}</option>
           {roles.map(r => (
-            <option value={r} key={r}>{`${r} · ${(st.STATS.champions[M.champ].roles[r].n / 1000).toFixed(0)}k`}</option>
+            <option value={r} key={r}>{gamesIn(r) ? `${r} · ${(gamesIn(r) / 1000).toFixed(0)}k` : r}</option>
           ))}
         </select>
         <input id="champIn" list="champList" placeholder="Also applies to..."

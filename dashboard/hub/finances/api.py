@@ -10,7 +10,7 @@ from typing import Any
 
 from flask import Blueprint, current_app, jsonify, render_template, request
 
-from . import autocat, book, budget, db, debt_source, owed, plan, shift_pricing, simplefin, spending
+from . import autocat, book, budget, charge_events, db, debt_source, owed, plan, shift_pricing, simplefin, spending
 
 bp = Blueprint(
     "finances",
@@ -368,9 +368,12 @@ _REVIEW_SQL = (
 @bp.route("/api/book/transactions")
 def api_book_transactions():  # noqa: C901 - flat list of optional filters, one branch each
     """Filters: q (payee, memo, bank text or amount), account, category,
-    review=1 (same rule as book.fetch_unreviewed), since, until, limit."""
+    review=1 (same rule as book.fetch_unreviewed), since, until, uid (one row), limit."""
     a = request.args
     where, args = ["t.deleted = 0"], []
+    if a.get("uid"):
+        where.append("t.uid = ?")
+        args.append(a["uid"])
     q = a.get("q", "").strip()
     if q:
         like = f"%{q}%"
@@ -425,6 +428,7 @@ def api_book_transactions():  # noqa: C901 - flat list of optional filters, one 
                 legs.setdefault(s["txn_id"], []).append(
                     {"amount_cents": s["amount_cents"], "category_id": s["category_id"], "memo": s["memo"]})
         worth = _net_worth_by_day(c, {r["date"] for r in rows})
+        ctx = book.get_contexts(c, [r["uid"] for r in rows])
     out = [{"uid": r["uid"], "date": r["date"], "amount": r["amount_cents"] / 100.0,
             "amount_cents": r["amount_cents"], "account_id": r["account_id"], "account": r["account"],
             "payee": r["payee"], "category_id": r["category_id"], "category": r["category"],
@@ -436,7 +440,7 @@ def api_book_transactions():  # noqa: C901 - flat list of optional filters, one 
             "move": _move_kind(r) is not None, "move_kind": _move_kind(r),
             # the linked other side, so the two sides can read as one move (fin-tx-look fork 3, 2026-11-26)
             "pair_uid": r["pair_uid"],
-            "splits": legs.get(r["rid"], [])} for r in rows]
+            "splits": legs.get(r["rid"], []), **_context_out(ctx.get(r["uid"]))} for r in rows]
     return jsonify({"transactions": out, "count": len(out), "limit": limit, "net_worth": worth})
 
 
@@ -471,6 +475,60 @@ def _move_kind(r):
     return None
 
 
+def _context_out(ctx: dict | None) -> dict:
+    """The event and place a charge row shows, each None when it has none. place_cleared: he took the place off,
+    so a new event does not bring one."""
+    ev, pl = (ctx or {}).get("event"), book.shown_place(ctx)
+    return {"event": ev and {"id": ev["event_id"], **{k: ev[k] for k in ("calendar_id", "title", "start", "color", "gone")}},
+            "place": pl, "place_cleared": bool(ctx and ctx["place_by"] and not ctx["place"])}
+
+
+@bp.route("/api/book/transactions/<uid>/events")
+def api_book_txn_events(uid: str):
+    """The calendar events he can pick from for one charge: 3 days before its bank date up to that date.
+    An event on two of his calendars is listed once."""
+    with book._conn() as c:
+        r = c.execute("SELECT date FROM txn WHERE uid = ? AND deleted = 0", (uid,)).fetchone()
+    if not r:
+        return jsonify({"error": "not found"}), 404
+    day = date.fromisoformat(r["date"])
+    try:
+        rows = charge_events.events_between(day - timedelta(days=3), day)
+    except Exception:  # Google or network trouble
+        current_app.logger.exception("events for a charge failed")
+        return jsonify({"error": "Google Calendar did not answer. Try again in a minute."}), 502
+    return jsonify({"events": [
+        {"id": e["id"], "calendar_id": e["calendar_id"], "title": e.get("summary") or "", "start": e.get("ny_start"),
+         "end": e.get("ny_end"), "all_day": bool(e.get("all_day")), "location": e.get("location") or "",
+         "color": e.get("color")} for e in sorted(rows, key=lambda e: e.get("ny_start") or "")]})
+
+
+@bp.route("/api/book/event-charges")
+def api_book_event_charges():
+    event_id = request.args.get("event_id")
+    if not event_id:
+        return jsonify({"error": "event_id is required"}), 400
+    rows = book.event_charges(event_id)
+    return jsonify({"charges": rows, "total_cents": sum(r["amount_cents"] for r in rows),
+                    "mine_cents": sum(r["mine_cents"] for r in rows)})
+
+
+@bp.route("/api/book/event-seen", methods=["POST"])
+def api_book_event_seen():
+    """The calendar page read this event at Google: keep the saved copy current, or mark it gone."""
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    ids = body.get("calendar_id"), body.get("event_id")
+    if not all(isinstance(i, str) and i for i in ids):
+        return jsonify({"error": "calendar_id and event_id are required"}), 400
+    gone, now = body.get("gone"), {k: body.get(k) for k in ("title", "start", "color")}
+    if gone not in (None, False, True) or any(not isinstance(v, str | None) for v in now.values()):
+        return jsonify({"error": "title, start and color must be text, gone true or false"}), 400
+    if not gone and not now["start"]:
+        return jsonify({"error": "start is required"}), 400
+    return jsonify({"ok": True, "changed": book.event_seen(*ids, None if gone else now)})
+
+
 def _book_write_result(ok: bool, uid: str):
     """book writes return False for an unknown uid or a logged write failure; tell them apart."""
     if ok:
@@ -483,7 +541,9 @@ def _book_write_result(ok: bool, uid: str):
 @bp.route("/api/book/transactions/<uid>", methods=["PATCH"])
 def api_book_txn_update(uid: str):
     """Any of category_id, memo, approved (a JSON bool). A memo of "" clears it;
-    a category_id of null or "" clears the category."""
+    a category_id of null or "" clears the category. event is {calendar_id, event_id, title, start, color,
+    location} and place {name, address}; null or "" clears either. A picked event brings its location, shown
+    as the place unless he typed or cleared the place himself."""
     body = request.get_json(silent=True) or {}
     cat, memo, approved = body.get("category_id"), body.get("memo"), body.get("approved")
     if "category_id" in body and cat in (None, ""):
@@ -494,7 +554,7 @@ def api_book_txn_update(uid: str):
         return jsonify({"error": "memo must be text"}), 400
     if approved is not None and not isinstance(approved, bool):
         return jsonify({"error": "approved must be true or false"}), 400
-    if cat is None and memo is None and approved is None:
+    if cat is None and memo is None and approved is None and not {"event", "place"} & body.keys():
         return jsonify({"error": "nothing to update"}), 400
     from automations.api import finance_apply  # here: automations.api imports finances
 
@@ -505,6 +565,12 @@ def api_book_txn_update(uid: str):
         data["memo"] = memo
     if approved is not None:
         data["approve"] = approved
+    for side in {"event", "place"} & body.keys():
+        v = body[side]
+        data[side] = "" if v is None else {**v, "reason": "You picked it" if side == "event" else ""} if isinstance(v, dict) else v
+    where = data["event"].get("location") if isinstance(data.get("event"), dict) else None
+    if isinstance(where, str) and where.strip():
+        data["event"] |= charge_events.event_place(where.strip())
     body, status = finance_apply(data, made_by="sam")
     return jsonify(body), status
 
@@ -544,18 +610,58 @@ _UNLINKED = re.compile(r"SimpleFIN account '(.*?)' is not linked")
 _SF_ID = re.compile(r"\(id ([^)\s]+)\)")
 
 
+# what a failed pull says -> what he reads; the first match wins, the raw text stays in the row's tooltip
+_PULL_WHY = ((r"HTTP Error 40[13]", "The bank feed refused the Hub's sign-in."),
+             (r"timed out|Timeout", "The bank feed did not answer in time."),
+             (r"URLError|Connection", "The bank feed could not be reached."),
+             (r"HTTP Error 5\d\d|HTTP Error 429", "The bank feed was not working at that moment."))
+_BANK_LOGIN = re.compile(r"Connection to (.+?) may need attention\.?\s*(.*)", re.S)
+_SETTLED = re.compile(r"^relinked '|^Requested date range exceeds")   # said for the record, nothing waits on him
+
+
+def _clock(at: str) -> str:
+    d = datetime.fromisoformat(at)
+    return f"{d:%b} {d.day}, {d.hour % 12 or 12}:{d:%M}{'a' if d.hour < 12 else 'p'}"
+
+
+def _sync_problems(c, row, errors: list[str]) -> list[dict]:
+    """The last run's errors as rows for the page's out-of-sync notice: what, what is missing, why, and which fix."""
+    out = []
+    for i, e in enumerate(errors):
+        p = {"key": f"bank:{i}", "name": "Bank Sync", "sub": f"Tried {_clock(row['at'])}",
+             "state": "The last sync had a problem", "why": e, "detail": e, "fix": "sync"}
+        if _SETTLED.search(e):
+            continue
+        if m := _UNLINKED.search(e):
+            sf = _SF_ID.search(e)
+            if sf and c.execute("SELECT 1 FROM account WHERE simplefin_id = ?", (sf.group(1),)).fetchone():
+                continue   # he linked it since; the next sync brings it in
+            n = re.search(r"; (\d+) transactions? not written", e)
+            n = int(n.group(1)) if n else 0
+            p |= {"name": m.group(1), "state": "Not linked to an account in Finances", "fix": "link",
+                  "why": f"{n} transaction{'' if n == 1 else 's'} left out." if n else "Nothing left out yet.",
+                  "simplefin_id": sf.group(1) if sf else None}
+        elif m := _BANK_LOGIN.search(e):
+            p |= {"name": m.group(1), "state": "The bank stopped sending transactions", "fix": "reconnect",
+                  "why": m.group(2).strip() or "Its sign-in needs renewing."}
+        elif row["status"] == "error":
+            ok = c.execute("SELECT at FROM sync_run WHERE status IN ('ok','partial') ORDER BY id DESC LIMIT 1").fetchone()
+            p |= {"state": f"Nothing new since {_clock(ok['at'])}" if ok else "Nothing pulled yet",
+                  "why": next((w for pat, w in _PULL_WHY if re.search(pat, e)), "The sync stopped partway.")}
+        out.append(p)
+    return out
+
+
 def _sync_payload(c) -> dict:
-    """Last run with its errors and the unlinked accounts named in them."""
+    """Last run with its errors and the rows the notice draws from them."""
     row, nxt = _sync_row(c), _next_sync_at(c)
     if row is None:
         return {"last": None}
     errors = json.loads(row["errors"] or "[]")
-    unlinked = [{"name": m.group(1), "simplefin_id": (sf.group(1) if (sf := _SF_ID.search(e)) else None)}
-                for e in errors if (m := _UNLINKED.search(e))]
     nxt = nxt or datetime.now().replace(microsecond=0)
     return {"last": {"at": row["at"], "status": row["status"], "added": row["added"],
                      "updated": row["updated"], "superseded": row["superseded"],
-                     "errors": errors, "unlinked": unlinked},
+                     "errors": errors, "problems": _sync_problems(c, row, errors)},
             "can_sync": datetime.now() >= nxt,
             "next_sync_at": nxt.isoformat(timespec="seconds")}
 

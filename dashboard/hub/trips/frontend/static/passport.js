@@ -77,7 +77,7 @@
     const words = (t.full || t.first || "").trim().split(/\s+/), first = t.first || words[0] || "", last = words.slice(1).join(" ");
     const trips = (A.trips || []).filter((x) => okDate(x.start_date)).sort((a, b) => a.start_date.localeCompare(b.start_date)).map((x) => ({ ...x, L: locOf(x) }));
     const no = String(trips.length).padStart(3, "0"), days = trips.reduce((n, x) => n + nights(x) + 1, 0);
-    const since = (A.forms || []).filter((x) => x.submitted_at).map((x) => x.submitted_at.slice(0, 10)).sort()[0];
+    const since = (A.forms || []).filter((x) => x.submitted_at).map((x) => window.CrewCard.localDay(x.submitted_at)).sort()[0];
     const until = trips.length ? stampDate(trips[trips.length - 1].end_date || trips[trips.length - 1].start_date) : "";
     const foot = `<div class="pp-act"><div class="pp-say"><b>${esc(t.say.head)}</b><span>${esc(t.say.sub)}</span></div>${t.next ? `<button type="button" class="pp-go" data-go="${esc(t.next.key)}">${esc(t.say.act)}</button>` : ""}</div>`;
     const info = `<div class="pp-pg pp-pg-info"><div class="pp-pghead"><span>Passport · Rivera Trips</span><span>QT ${no}</span></div>

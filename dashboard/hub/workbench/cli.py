@@ -168,7 +168,7 @@ def _print_row(row) -> int:
         print(row["choice"])
         # the letter is a position that re-letters after a delete or fork; the
         # page records the picked card's title as a "title: " comment, and that is
-        # the pick. Other writers (import_rig) leave notes without the prefix.
+        # the pick. The sets imported from the old Option Rig have notes without the prefix.
         # A note he typed with the pick rides on its own "note: " line, printed as is.
         lines = (row["comment"] or "").split("\n")
         if lines[0].startswith("title: "):
@@ -292,7 +292,11 @@ def cmd_wait(slug: str, kind: str, since: int | None = None) -> int:
     while (n := tick(newest)) is None or n <= start:
         time.sleep(20)
         why = kind == "design" and tick(unready)
-        if why:   # edited after hand-over: it just dropped off his list, so wake the tab
+        if why:   # edited after hand-over: it dropped off his list, so wake the tab
+            time.sleep(2)   # his fork rewrites the cards a moment before its row lands, and the row is the answer
+            n = tick(newest)
+            if n is None or n > start:
+                continue
             print(f"{slug} dropped off his Waiting list: {why}. Rerun shot_set.py on it, then wait again.", file=sys.stderr)
             return 4
     # print the row that woke us, not the hash-matched current one: an edit

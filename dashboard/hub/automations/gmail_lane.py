@@ -24,7 +24,6 @@ import fcntl
 import functools
 import importlib.util
 import json
-import os
 import re
 import sqlite3
 import sys
@@ -234,6 +233,14 @@ def _load_contacts():
 def contact_match(address, name) -> bool:
     stems, emails = _load_contacts()
     return (address or "").strip().lower() in emails or (bool(_slug(name or "")) and _slug(name) in stems)
+
+
+def from_contact(msg) -> bool:
+    """contact_match on a fetched message's own From header. gmail_item stores the bare address,
+    and most contacts are known by name only, so a stored row cannot answer this."""
+    frm = next((h["value"] for h in msg.get("payload", {}).get("headers", []) if h["name"].lower() == "from"), "")
+    name, addr = parseaddr(frm)
+    return contact_match(addr, name.strip())
 
 
 _RULE_ERR = []
@@ -602,13 +609,12 @@ def sweep_keeps(gmail, conn, inbox, run_id, today=None, task_status=_task_status
     today = today or date.today()
     now = decisions.token()  # stamps updated_at (and judged_at through INSERT_SQL)
     waiting = {r[0] for r in conn.execute("SELECT msg_id FROM gmail_item WHERE state IN ('proposed', 'unconfirmed')")}
-    labels, changed = None, False
-    for mid, e in list(data.items()):
+    labels, gone = None, {}  # gone: the entries this pass finished with, as it read them
+    for mid, e in data.items():
         if not isinstance(e, dict) or e.get("status") != "keep":
             continue
         if mid not in inbox:  # he cleared it himself
-            del data[mid]
-            changed = True
+            gone[mid] = e
             continue
         status = task_status(e["task_key"]) if e.get("task_key") else None
         if status == "open" or mid in waiting:
@@ -644,8 +650,7 @@ def sweep_keeps(gmail, conn, inbox, run_id, today=None, task_status=_task_status
                                      (mid, did))
                         decisions.finish(conn, did, "applied")
             if not blocked:
-                del data[mid]
-                changed = True
+                gone[mid] = e
                 out["kept_filed"] += 1
                 continue
             due = today  # done but nowhere to file it: ask now
@@ -659,8 +664,11 @@ def sweep_keeps(gmail, conn, inbox, run_id, today=None, task_status=_task_status
                                                label, f"{reason}: {e.get('reason', '')}", "proposed", run_id, now))
             conn.commit()
             out["kept_resurfaced"] += 1
-    if changed:
-        _atomic_write(p, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    if gone:
+        with decisions.locked():  # a keep recorded during this pass's Gmail calls is on disk, not in `data`
+            now_on_disk = json.loads(p.read_text())
+            left = {k: v for k, v in now_on_disk.items() if k not in gone or v != gone[k]}
+            _atomic_write(p, json.dumps(left, indent=2, ensure_ascii=False) + "\n")
     return out
 
 
@@ -681,26 +689,28 @@ def expire_security(conn, gmail, now=None) -> int:
         " WHERE state='proposed'").fetchall()
         if (r["action"] == "SECURITY_ALERT" or security_like(r["kind"], r["subject"])
             or archetype(r["kind"]) in DAY_KINDS)
-        and _ts(r["received_at"]) <= cutoff
-        and not contact_match(parseaddr(r["sender"] or "")[1], parseaddr(r["sender"] or "")[0])]
+        and _ts(r["received_at"]) <= cutoff]
     n = 0
     for r in rows:
         to_brief = (archetype(r["kind"]) in DAY_KINDS and r["action"] != "SECURITY_ALERT"
                     and not security_like(r["kind"], r["subject"]))
         try:
             msg = gmail.users().messages().get(userId="me", id=r["msg_id"],
-                                               format="full" if to_brief else "minimal").execute()
+                                               format="full" if to_brief else "metadata").execute()
         except Exception as e:  # a failed read skips this row; the next run looks again
             print(f"  gmail read failed: {e}", file=sys.stderr)
             continue
         have = msg.get("labelIds", [])
         if "INBOX" not in have or any(lb.startswith("Label_") for lb in have):
             continue  # he filed it himself
+        if from_contact(msg):
+            continue
         if to_brief and brief.sender_choice(conn, r["domain"]) != "unsub":
             x = extract({"id": r["msg_id"], **msg})
             brief.capture(conn, {"msg_id": r["msg_id"], "sender": r["sender"], "name": x["name"],
                                  "domain": r["domain"], "subject": r["subject"], "received_at": r["received_at"],
                                  "body": x["body"], "links": x["links"]}, r["id"])
+            conn.commit()  # before _dispatch waits for the lock: a page click holds it and then writes here
         it = {"msg_id": r["msg_id"], "domain": r["domain"], "kind": r["kind"], "label_ids": have}
         why = "service notice older than a day (standing rule)" if to_brief else "security alert older than a day (standing rule)"
         if _dispatch(conn, gmail, it, r["id"], "trash", None, why):
@@ -761,9 +771,9 @@ def _dispatch(conn, gmail, it, iid, verb, label_id, reason, from_state="proposed
             decisions.claim(conn, iid, VERB_STATE[verb], from_state)
             return False
         decisions.finish(conn, did, "applied")
-    if verb == "keep":  # tracked like a page keep, so sweep_keeps resurfaces it after 7 days
-        from automations import gmail_actions
-        gmail_actions._record_keep({"known-inbox.json": _known_inbox_path()}, it, reason)
+        if verb == "keep":  # tracked like a page keep, so sweep_keeps resurfaces it after 7 days
+            from automations import gmail_actions
+            gmail_actions._record_keep({"known-inbox.json": _known_inbox_path()}, it, reason)
     return True
 
 
@@ -839,7 +849,8 @@ def _ts(s):
 
 
 def _trained_since(conn, domain, kind, judged_at) -> bool:
-    """True when a training row for the domain, its rule block, or any of its rules is newer than judged_at."""
+    """True when a training row for the domain, its rule block, any of its rules, or the kind's
+    any-sender rule is newer than judged_at."""
     if not judged_at:
         return True
     t0, stamps = _ts(judged_at), []
@@ -855,8 +866,8 @@ def _trained_since(conn, domain, kind, judged_at) -> bool:
     if since:
         stamps.append(since[0])
     stamps += _rules_read(lambda: [r[0] for r in conn.execute(
-        "SELECT updated_at FROM rule WHERE lane='gmail' AND (rule_key=? OR rule_key LIKE ? ESCAPE '\\')",
-        (domain, domain.replace("%", "\\%").replace("_", "\\_") + "|%"))], [])
+        "SELECT updated_at FROM rule WHERE lane='gmail' AND (rule_key IN (?, ?) OR rule_key LIKE ? ESCAPE '\\')",
+        (domain, f"*|{kind}", domain.replace("%", "\\%").replace("_", "\\_") + "|%"))], [])
     return any(_ts(s) > t0 for s in stamps)
 
 
@@ -991,7 +1002,6 @@ def reconcile(conn, gmail):
 
 
 def _service(dry_run):
-    sys.path.insert(0, os.path.expanduser("~/.config/vault-api"))
     import services
     return services.gmail_readonly() if dry_run else services.gmail()
 

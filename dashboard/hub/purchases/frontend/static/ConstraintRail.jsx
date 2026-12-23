@@ -5,23 +5,25 @@
    check script counts it), drawn as a plate card around one table. */
 (() => {
 const U = window.PurchasesUI;
-const { papi } = U;
+const { keyOf, patchRow, dropRow, saveDecision } = U;
 
 
-function SpecContract({ decision, refresh, setModal }) {
+function SpecContract({ decision, setModal }) {
   const d = decision;
   const total = d.candidates.length;
   const failCount = (conId) =>
     (d.candidate_constraints || []).filter(cc => cc.constraint_id === conId && cc.status === "fail").length;
-  const toggle = async (con) => {
-    await papi("PATCH", `/api/decisions/${d.id}/constraints/${con.id}`,
-      { status: con.status === "locked" ? "proposed" : "locked" });
-    await refresh();
+  const toggle = (con) => {
+    const body = { status: con.status === "locked" ? "proposed" : "locked" };
+    saveDecision(d, x => ({ ...x, constraints: patchRow(x.constraints, con.id, body) }),
+      { label: `${body.status === "locked" ? "Confirm" : "Unconfirm"} ${con.name}`, method: "PATCH",
+        url: `/api/decisions/${d.id}/constraints/${con.id}`, body, again: true });
   };
   const del = (con) => {
     setModal({
       type: "confirm", title: `Remove constraint "${con.name}"?`,
-      onConfirm: async () => { await papi("DELETE", `/api/decisions/${d.id}/constraints/${con.id}`); await refresh(); },
+      onConfirm: () => saveDecision(d, x => ({ ...x, constraints: dropRow(x.constraints, con.id) }),
+        { label: `Delete ${con.name}`, method: "DELETE", url: `/api/decisions/${d.id}/constraints/${con.id}` }),
     });
   };
   const rows = [...d.constraints].sort((a, b) => (b.status === "locked") - (a.status === "locked"));
@@ -43,7 +45,7 @@ function SpecContract({ decision, refresh, setModal }) {
               <tbody>{rows.map(con => {
                 const n = failCount(con.id);
                 return (
-                  <tr key={con.id} className={con.status === "locked" ? "locked" : ""}>
+                  <tr key={keyOf(con.id)} className={con.status === "locked" ? "locked" : ""}>
                     <td><div className="mh-req">
                       <span className="con-name">{con.name}</span>
                       <span className="con-req">{con.requirement}</span>

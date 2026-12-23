@@ -42,8 +42,9 @@ _STATUS_LINE = [
     ("delivered", re.compile(r"^delivered\b", re.I)),
     ("out for delivery", re.compile(r"^out for delivery\b", re.I)),
     ("shipped", re.compile(r"^(shipped|arriving|now arriving|expected)\b", re.I)),
+    ("ordered", re.compile(r"^(preparing for shipment|not yet shipped)\b", re.I)),
     ("cancelled", re.compile(r"^(cancell?ed|order cancell?ed)\b", re.I)),
-    ("returned", re.compile(r"^(returned|refund(ed)? issued|return complete)", re.I)),
+    ("returned", re.compile(r"^(returned|refunded|refund issued|return complete)\b", re.I)),
 ]
 _ORDER_NUM = re.compile(r"^order\s*#\s*([0-9A-Za-z\-]{6,})", re.I)
 _MONEY = re.compile(r"^\$\s*([\d,]+\.\d{2})$")
@@ -145,9 +146,15 @@ def _scan_block_fields(lines: list[str]) -> dict:
 
 def _collect_titles(lines: list[str], status_at: int | None) -> list[str]:
     """Product titles: everything after the status line that is not chrome. Amazon
-    prints each title twice (image alt, then link), so consecutive repeats fold."""
+    prints each title twice (image alt, then link), so consecutive repeats fold.
+    A status wording this file does not know is found by that same repeat: the
+    first line printed twice after the order number is the first title."""
+    if status_at is None:
+        status_at = next(i for i, ln in enumerate(lines) if _ORDER_NUM.match(ln))
+        status_at = next((i - 1 for i in range(status_at + 1, len(lines) - 1)
+                          if lines[i] == lines[i + 1] and not _is_chrome(lines[i])), status_at)
     titles: list[str] = []
-    for ln in lines[(status_at + 1) if status_at is not None else 0:]:
+    for ln in lines[status_at + 1:]:
         if _is_chrome(ln):
             continue
         if not titles or titles[-1] != ln:
@@ -197,8 +204,8 @@ def match_row(parsed: dict, rows: list[dict]) -> dict | None:
 
     The order number is exact and wins. Failing that — which is the normal case
     for a row created from a purchase decision, where the vendor reads "INIU"
-    and not "Amazon" — the product name is matched on distinctive words. A tie
-    matches nothing: two plausible rows means ask, never pick."""
+    and not "Amazon" — the product name is matched on distinctive words, on rows
+    that carry no other order's number. A tie matches nothing: two plausible rows means ask, never pick."""
     num = (parsed.get("order_number") or "").strip()
     if num:
         for r in rows:
@@ -208,7 +215,8 @@ def match_row(parsed: dict, rows: list[dict]) -> dict | None:
     if not want:
         return None
     scored = [(len(want & _tokens(r.get("item") or "")), r) for r in rows
-              if _STATUS_RANK.get(r.get("ship_status") or "", 0) < _STATUS_RANK["delivered"]]
+              if _STATUS_RANK.get(r.get("ship_status") or "", 0) < _STATUS_RANK["delivered"]
+              and not (num and (r.get("order_number") or "").strip())]
     scored = [(n, r) for n, r in scored if n]
     if not scored:
         return None
@@ -249,7 +257,8 @@ def apply(db, text: str) -> dict:
         if target:
             patch = merge_fields(target, parsed)
             if patch:
-                db.update_order(target["id"], patch)
+                # in place, so the next order in this paste sees the number just filled
+                target.update(db.update_order(target["id"], patch) or {})
                 updated.append({"id": target["id"], "item": target["item"],
                                 "filled": sorted(patch)})
             else:
@@ -263,6 +272,7 @@ def apply(db, text: str) -> dict:
             "delivered_on": parsed["delivered_on"], "return_by": parsed["return_by"],
             "source": "paste", "notes": notes,
         })
+        rows.append(row)
         created.append({"id": row["id"], "item": row["item"]})
     return {"parsed": len(parsed_all), "updated": updated, "created": created,
             "unchanged": unchanged}

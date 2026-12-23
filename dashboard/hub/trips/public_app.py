@@ -234,8 +234,11 @@ _STATIC_ALLOW = frozenset({
     # the shared Event ticket look (keypad page now, forms page next)
     "css/trips-ticket.css",
     # the head script that starts a page's data requests during parse (added
-    # 2026-10-22); listed because public_area.SHARED_STATIC names it
+    # 2026-10-22), the slow-list timer and the last-copy reader; listed because public_area.SHARED_STATIC names them
     "js/early-fetch.js",
+    "js/hub-timing.js",
+    "js/hub-read.js",
+    "js/hub-save.js",
     # the shared component layer, linked right after base.css in every page that
     # carries one. added 2026-09-16 when the first promotions landed: without it a
     # guest's board 404s on every button and dialog part the Hub has promoted.
@@ -249,13 +252,12 @@ _STATIC_ALLOW = frozenset({
     "assets/brand-mark.svg",
     "assets/brand-mark-liquid.svg",
     "css/map.css",
-    # The food tab is the /food area renderer mounted into the trips shell. Both files
-    # are the same ones Hub serves — that shared copy is the point, and it is what
-    # keeps the guest's board and Hub's board from drifting. Neither one reaches the
-    # database: the data still comes from the trip-scoped endpoints in trips/api.py.
+    # The food tab is the /food area renderer mounted into the trips shell; its script,
+    # static/js/food-view.jsx, comes with BOARD_SCRIPTS. The same files Hub serves, so the
+    # guest's board and Hub's cannot drift. Neither reaches the database: the data still
+    # comes from the trip-scoped endpoints in trips/api.py.
     "css/food-view.css",
     "js/basemap.js",
-    "js/food-view.js",
     "js/theme-switch.js",
     "js/hub-boot.js",  # pre-paint theme + surface bootstrap, blocking in every <head>
     # theme-switch.js injects both on every page (liquid scroll bar); missing
@@ -345,16 +347,16 @@ _PREFS_EXEMPT = (
     "/gate", "/static/", "/trips/static/", "/robots.txt", "/trips/api/prefs/me",
     "/trips/api/prefs/form", "/trips/api/prefs/submit", "/trips/api/prefs/account",
     "/trips/api/prefs/card", "/trips/api/prefs/address-search", "/hub-modules.js",
-    "/jsx/static/js/topbar.jsx", "/jsx/trips/frontend/static/trip-intake.jsx",
-    "/jsx/trips/frontend/static/trips-cost.jsx", "/jsx/trips/frontend/static/trips-landing.jsx",
-    "/jsx/trips/frontend/static/addr-combo.jsx", "/jsx/trips/frontend/static/account-core.jsx",
-    "/jsx/trips/frontend/static/account.jsx",
+    "/jsx/static/js/topbar.jsx",
 )
 # The trip board's scripts: the same list trips.html writes its tags from
 # (trips/api.py BOARD_SCRIPTS), minus the cache-bust, so the mirror serves exactly
 # what the page loads. A hand-kept copy here missed trips-briefing.jsx and
 # charts.jsx (2026-12-02); reading trips.html with a regex broke four ways after.
-_BOARD_JSX = frozenset(s.split("?")[0] for s in trips_api.BOARD_SCRIPTS)
+# The other guest pages' own scripts (intake form, landing page, account page) ride along.
+_BOARD_JSX = frozenset(s.split("?")[0] for s in trips_api.BOARD_SCRIPTS) | {
+    f"/jsx/trips/frontend/static/{n}.jsx"
+    for n in ("trip-intake", "trips-landing", "addr-combo", "account-core", "account")}
 _PREFS_EXEMPT += tuple(sorted(_BOARD_JSX))
 
 # Admin only, exact paths, never "any file" (the Hub static dir still holds the vault index).
@@ -518,13 +520,7 @@ def create_app() -> Flask:
 
     app.add_url_rule("/hub-modules.js", "hub_modules_js", hub_modules_js)
     app.add_url_rule("/jsx/static/js/topbar.jsx", "topbar_jsx", topbar_jsx)
-    app.add_url_rule("/jsx/trips/frontend/static/trip-intake.jsx", "trip_intake_jsx", trip_intake_jsx)
-    app.add_url_rule("/jsx/trips/frontend/static/trips-cost.jsx", "trips_cost_jsx", trips_cost_jsx)
-    app.add_url_rule("/jsx/trips/frontend/static/trips-landing.jsx", "trips_landing_jsx", trips_landing_jsx)
-    app.add_url_rule("/jsx/trips/frontend/static/addr-combo.jsx", "addr_combo_jsx", addr_combo_jsx)
-    app.add_url_rule("/jsx/trips/frontend/static/account-core.jsx", "account_core_jsx", account_core_jsx)
-    app.add_url_rule("/jsx/trips/frontend/static/account.jsx", "account_jsx", account_jsx)
-    # Fixed /jsx/ rules above win over this one in werkzeug's matching.
+    # The fixed topbar rule above wins over this one in werkzeug's matching.
     app.add_url_rule("/jsx/<path:rel>", "board_jsx", board_jsx)
     app.add_url_rule("/", "root", root)
     app.add_url_rule("/robots.txt", "robots", robots)
@@ -562,62 +558,8 @@ from .public_lostlands import (  # noqa: E402,F401
     _ll_ok, _ll_slim_trip, lostlands_file, lostlands_open, lostlands_worker,
 )
 
-def trip_intake_jsx():
-    # The guest form's body, transpiled like topbar_jsx. One file, not Hub's /jsx/ route.
-    import jsx_build
-    resp = make_response(jsx_build.transpile(_TRIPS_DIR / "frontend" / "static" / "trip-intake.jsx"))
-    resp.headers["Content-Type"] = "application/javascript; charset=utf-8"
-    resp.headers["Cache-Control"] = "no-cache"
-    return resp
-
-
-def trips_cost_jsx():
-    # The landing page's cost component, transpiled like trip_intake_jsx.
-    import jsx_build
-    resp = make_response(jsx_build.transpile(_TRIPS_DIR / "frontend" / "static" / "trips-cost.jsx"))
-    resp.headers["Content-Type"] = "application/javascript; charset=utf-8"
-    resp.headers["Cache-Control"] = "no-cache"
-    return resp
-
-
-def trips_landing_jsx():
-    # The landing page body, transpiled like trip_intake_jsx.
-    import jsx_build
-    resp = make_response(jsx_build.transpile(_TRIPS_DIR / "frontend" / "static" / "trips-landing.jsx"))
-    resp.headers["Content-Type"] = "application/javascript; charset=utf-8"
-    resp.headers["Cache-Control"] = "no-cache"
-    return resp
-
-
-def addr_combo_jsx():
-    # The address combobox the account page's details form uses, transpiled like trip_intake_jsx.
-    import jsx_build
-    resp = make_response(jsx_build.transpile(_TRIPS_DIR / "frontend" / "static" / "addr-combo.jsx"))
-    resp.headers["Content-Type"] = "application/javascript; charset=utf-8"
-    resp.headers["Cache-Control"] = "no-cache"
-    return resp
-
-
-def account_core_jsx():
-    # The account page's card, nav, details and preference blocks, transpiled like trip_intake_jsx.
-    import jsx_build
-    resp = make_response(jsx_build.transpile(_TRIPS_DIR / "frontend" / "static" / "account-core.jsx"))
-    resp.headers["Content-Type"] = "application/javascript; charset=utf-8"
-    resp.headers["Cache-Control"] = "no-cache"
-    return resp
-
-
-def account_jsx():
-    # The account page body, transpiled like trip_intake_jsx.
-    import jsx_build
-    resp = make_response(jsx_build.transpile(_TRIPS_DIR / "frontend" / "static" / "account.jsx"))
-    resp.headers["Content-Type"] = "application/javascript; charset=utf-8"
-    resp.headers["Cache-Control"] = "no-cache"
-    return resp
-
-
 def board_jsx(rel):
-    # A trip board script, served only if it is on BOARD_SCRIPTS.
+    # A guest page script, served only if it is on _BOARD_JSX.
     if "/jsx/" + rel not in _BOARD_JSX and not (g.get("trips_admin", False) and "/jsx/" + rel in _ADMIN_JSX):
         abort(404)
     import jsx_build

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import datetime, timezone
+from datetime import datetime
 
 GATE = 12
 PRIOR = 15  # games of pull toward the overall loss rate
@@ -69,7 +69,7 @@ def name(kind: str, tag: str) -> str:
 
 
 def _day(epoch: int) -> str:
-    return datetime.fromtimestamp(epoch, timezone.utc).date().isoformat()
+    return datetime.fromtimestamp(epoch).date().isoformat()  # local, the day chess.com shows him
 
 
 def lists(conn) -> dict:

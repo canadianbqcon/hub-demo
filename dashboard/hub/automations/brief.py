@@ -381,19 +381,27 @@ def _links(raw):
             for x in json.loads(raw or "[]")]
 
 
-def list_entries(conn, trash=False):
-    """Newest 1,000 ready entries, live or deleted, plus the live count."""
+def counts(conn) -> dict:
+    """How many ready entries are live and how many sit in the Brief trash."""
+    live, trash = conn.execute("SELECT COUNT(*) - COUNT(deleted_at), COUNT(deleted_at) FROM brief_entry WHERE state='ready'").fetchone()
+    return {"count": live, "trash": trash}
+
+
+def list_entries(conn, trash=False, limit=LIST_MAX, before=None):
+    """Newest ready entries, live or deleted, at most `limit`; `before` is the id of the last one
+    already shown (its row is there even when it was deleted since)."""
     rows = conn.execute(
         "SELECT e.id, e.title, e.sender, e.domain, e.received_at, e.points_json, e.picked_json, e.source,"  # noqa: S608  # only code constants are interpolated, values bound
         " COALESCE(s.choice,'read') AS choice, s.unsub_state FROM brief_entry e"
         " LEFT JOIN brief_sender s ON s.domain=e.domain WHERE e.state='ready' AND e.deleted_at IS "
-        + ("NOT NULL" if trash else "NULL") + " ORDER BY e.received_at DESC, e.id DESC LIMIT ?", (LIST_MAX,)).fetchall()
-    entries = [{"id": r["id"], "title": r["title"], "sender": r["sender"], "domain": r["domain"],
+        + ("NOT NULL" if trash else "NULL")
+        + ("" if before is None else " AND (e.received_at, e.id) < (SELECT received_at, id FROM brief_entry WHERE id=?)")
+        + " ORDER BY e.received_at DESC, e.id DESC LIMIT ?",
+        (*(() if before is None else (before,)), max(1, min(limit, LIST_MAX)))).fetchall()
+    return [{"id": r["id"], "title": r["title"], "sender": r["sender"], "domain": r["domain"],
                 "received_at": r["received_at"], "points": json.loads(r["points_json"] or "[]"),
                 "links": _links(r["picked_json"]), "source": r["source"], "choice": r["choice"],
                 "unsub_state": r["unsub_state"]} for r in rows]
-    count = conn.execute("SELECT COUNT(*) FROM brief_entry WHERE state='ready' AND deleted_at IS NULL").fetchone()[0]
-    return entries, count
 
 
 def delete(conn, eid, now=None) -> bool:

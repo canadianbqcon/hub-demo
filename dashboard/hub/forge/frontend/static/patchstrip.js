@@ -1,12 +1,15 @@
-/* The patch strip, shared by the landing page and the editor.
+/* The patch strip above the builder's shop.
  *
  * What it says: the statistics were measured on one patch and the game is on a
  * newer one, so anything Riot touched in between makes the figures above it a
  * description of the old item. That is a caveat, not a feature, which is why it
- * renders small and says nothing when nothing moved.
+ * renders small, says nothing when nothing moved, and is not there at all once
+ * the statistics are from the live patch.
  *
  * Markup comes from .patchstrip / .change in forge-base.css.
  */
+
+import { shortPatch } from './itemset.js';
 
 const esc = s => String(s).replace(/[&<>"]/g,
   c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -71,12 +74,12 @@ export function changeCardHTML(entry) {
 /* `mine` is the set of item ids the champion on screen actually buys. The border
  * is spoken for by the verdict now, so those read at full strength and the rest
  * sit back — which is the right weighting for a strip that is a caveat on THIS
- * champion's figures. The landing page passes nothing. */
-export function renderStrip({ strip, title, changes, none }, diff, mine = null, champ = null) {
+ * champion's figures. `measured` is the patch those figures are from. */
+export function renderStrip({ strip, title, changes, none }, diff, mine = null, champ = null, measured = '') {
   const items = diff?.items || [];
-  if (!diff?.to) { strip.hidden = true; return; }
+  if (!diff?.to || measured === shortPatch(diff.to)) { strip.hidden = true; return; }
   strip.hidden = false;
-  title.textContent = `Changed on ${diff.to}, since the ${diff.from} statistics`;
+  title.textContent = `Changed on ${diff.to}, since the ${measured || diff.from} statistics`;
   // The champion the page is for leads the strip. Every figure above it is that
   // champion's, so Riot touching them is the loudest caveat on the page — louder
   // than any one item, which is why it sits first and always at full strength.

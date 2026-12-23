@@ -72,7 +72,8 @@ def parse_index(html: str) -> list[dict]:
     for m in _TOKEN.finditer(html):
         if m.group(1):
             try:
-                date = datetime.strptime(m.group(1).strip(), "%d %b %Y").strftime("%Y-%m-%d")
+                # the site writes September as "Sept", which %b refuses: every September post was dropped until 2026-12-21
+                date = datetime.strptime(m.group(1).strip().replace("Sept ", "Sep "), "%d %b %Y").strftime("%Y-%m-%d")
             except ValueError:
                 date = None
         elif m.group(3) != "page" and date:
@@ -152,9 +153,11 @@ def _page_url(n):
 
 
 def _index(get, n):
-    """Posts on index page n, or None past the archive's end (Supercell answers 404 there)."""
+    """Posts on index page n, or None past the archive's end: a 404, or the page before it, which has no dates at all.
+    A page with dates none of which parse is a broken parser, never the end, so it comes back empty."""
     try:
-        return parse_index(get(_page_url(n)))
+        html = get(_page_url(n))
+        return parse_index(html) or ([] if n <= MAX_NEW_PAGES or "publish-date-text" in html else None)
     except urllib.error.HTTPError as e:
         if e.code == 404 and n > 1:
             return None
@@ -191,7 +194,6 @@ def fetch_blog(conn, get, now: str) -> dict:
         elif not met:  # more new posts than the walk reads: posts on page 4 on are new too, re-walk from there
             page = MAX_NEW_PAGES + 1
         if page is not None:
-            batch = []
             for _ in range(MAX_BACKFILL_PAGES):
                 posts = _index(get, page)
                 if posts is None:
@@ -199,10 +201,12 @@ def fetch_blog(conn, get, now: str) -> dict:
                     break
                 if not posts:
                     raise ValueError(f"no posts parsed on page {page}")
-                batch += [p for p in posts if p["slug"] not in seen and not seen.add(p["slug"])]
+                batch = [p for p in posts if p["slug"] not in seen and not seen.add(p["slug"])]
                 page += 1
-            _insert_blog(conn, batch, now)
-            res["backfilled"] = len(batch)
+                _insert_blog(conn, batch, now)  # page by page, so a later page that fails loses nothing read before it
+                conn.execute("UPDATE patch_fetch SET backfill_page=? WHERE source='blog'", (page,))
+                conn.commit()
+                res["backfilled"] += len(batch)
         _record(conn, "blog", now)
         conn.execute("UPDATE patch_fetch SET backfill_page=? WHERE source='blog'", (page,))
         conn.commit()
@@ -238,20 +242,20 @@ def _lane_reddit(get, seen):
 
 
 def _lane_arctic(get, seen, after):
-    """Newest first, a page of 100 at a time, until a stored post or a short page; capped at MAX_ARCTIC_PAGES.
+    """Every post since `after` that is not stored, newest first, a page of 100 at a time until a short page; capped at
+    MAX_ARCTIC_PAGES. It does not stop at a stored post: one captured late sits behind newer ones already stored.
 
     Every query is bounded by after (epoch seconds): an unbounded search times out on Arctic Shift's side and comes
     back 422 "Timeout. Maybe slow down a bit" (seen 2026-11-26), while bounded ones answer 200.
     """
     base = f"{ARCTIC}&after={after}"
-    out, url = [], base
+    out, url, seen = [], base, set(seen)
     for n in range(MAX_ARCTIC_PAGES):
         posts = parse_arctic(get(url))
         if not posts and n == 0:
             raise ValueError("no posts parsed")
-        new = _until_seen(posts, seen)
-        out += new
-        if len(new) < len(posts) or len(posts) < ARCTIC_PAGE:
+        out += [p for p in posts if p["id"] not in seen and not seen.add(p["id"])]
+        if len(posts) < ARCTIC_PAGE:
             break
         # before is exclusive; +1 keeps posts sharing the oldest second, the id merge drops the repeat
         oldest = datetime.strptime(posts[-1]["posted_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)

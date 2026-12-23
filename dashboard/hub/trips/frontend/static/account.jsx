@@ -9,7 +9,7 @@
    (POST /trips/api/prefs/submit {kind, ref, answers}); the details form lives in the core file. */
 (() => {
 const { useState, useEffect, useLayoutEffect, useRef } = React;
-const { CC, QS, ME_SLUG, SECTIONS, PILLARS, DASH, mine, measureTopbar, prefersStill, goTo, spyId,
+const { CC, QS, ME_SLUG, SECTIONS, PILLARS, DASH, measureTopbar, prefersStill, goTo, spyId,
   Card, Nav, You, Details, Prefs } = window.AccountUI;
 
 // "May 14 – 18", the landing's wording; "Dec 30 – Jan 2" when it straddles a month
@@ -289,6 +289,7 @@ function FormEditor({ A, form, vals, note, busy, onVal, onBack, onSave }) {
       </>
     );
   }
+  if (!form && note.text) return <p className={`anote${note.tone ? ` anote-${note.tone}` : ""}`} role="status">{note.text}</p>;
   return (
     <section className="asec aform" id="secForm" hidden={!form}>
       <div className="aform-bar">
@@ -322,8 +323,8 @@ function Ticket({ A }) {
   useLayoutEffect(() => { document.body.classList.toggle("tk-on", !!A); }, [!!A]);
   const ok = !!(A && A.me);
   const nm = ok ? (A.me.name || "").trim() : "";
-  const first = (mine(A) && ME && ME.first_name) || nm.split(" ")[0] || "";
-  const full = (mine(A) && ME && [ME.first_name, ME.last_name].filter(Boolean).join(" ")) || nm;
+  const first = ME?.first_name || nm.split(" ")[0] || "";
+  const full = (ME && [ME.first_name, ME.last_name].filter(Boolean).join(" ")) || nm;
   const staleN = ok ? A.owed_count || 0 : 0;
   const mins = ok ? A.fix_minutes || 2 : 2;
   const rungs = !ok ? [] : [PILLARS[0], PILLARS[2], PILLARS[1]].map((p) => {
@@ -331,7 +332,7 @@ function Ticket({ A }) {
     const stale = f && f.owed ? f.owed.length : 0;
     const missing = !A.unlocked?.[p.slot];
     return { key: p.go, label: TK_LABEL[p.go] || p.go, name: p.pillar.replace(/^your /, ""), stale, missing, owe: missing || !!stale,
-      state: missing ? "todo" : stale ? "fix" : "ok", fix: stale, when: (f && stampDay(f.submitted_at)) || "unlocked" };
+      state: missing ? "todo" : stale ? "fix" : "ok", fix: stale, when: (f && stampDay(CC.localDay(f.submitted_at))) || "unlocked" };
   });
   const owe = rungs.filter((r) => r.owe);
   const missingN = rungs.filter((r) => r.missing).length;
@@ -361,16 +362,36 @@ function landing() {
   return SECTIONS.some((s) => s.id === want) ? want : "";
 }
 
+// The Hub's own page: it opens from its last copy and a save shows at once. The public site and "view as" stay
+// plain, or a guest's answers would open as his. STATE.ref is whose page the server drew.
+const ACCT = `/trips/api/prefs/account${QS}`, PEOPLE = "/trips/api/guest-codes";
+const onHub = !!(window.hubSave && window.hubRead) && MODE === "hub" && STATE.ref === (new URLSearchParams(location.search).get("ref") || ME_SLUG);
+// Before any paint: the card and the read-back both draw bars off these.
+const scaled = (a) => { CC.setScales(a.scales); CC.setLabels(a.labels); return a; };
+
+// A as it reads once these answers are stored. The Hub's own answer follows.
+const CARD_SLOT = { travel: "travel_prefs", food: "food_prefs" };
+function answered(A, form, answers) {
+  const kind = form.schema.kind, slot = CARD_SLOT[kind], prefs = { ...A.me?.[slot] };
+  form.schema.sections.forEach((sec) => { sec.questions.forEach((q) => {
+    if (answers[q.key] === undefined) delete prefs[q.key]; else prefs[q.key] = answers[q.key];
+  }); });
+  const forms = (A.forms || []).map((f) => (f.kind !== kind ? f : { ...f, done: true, owed: stillOwed(f.owed, answers),
+    submitted_at: new Date().toISOString().replace(/\.\d+Z$/, "Z") }));
+  return { ...A, forms, owed_count: forms.reduce((n, f) => n + (f.owed || []).length, 0), me: { ...A.me, [slot]: prefs } };
+}
+const stillOwed = (owed, answers) => (owed || []).filter((o) => (o.row_keys ? o.row_keys.some((k) => !answers[o.key]?.[k]) : !answers[o.key]));
+
 function Body() {
   // A: everything /trips/api/prefs/account answered, null until it lands. gen counts the full
   // repaints the plain page did (first paint, every form close) so the details form resets on each.
-  const [A, setA] = useState(null);
+  const [A, setA] = useState(() => { const a = onHub && hubRead.last(ACCT)?.data; return a ? scaled(a) : null; });
   const [loadErr, setLoadErr] = useState(false);
   const [gen, setGen] = useState(0);
   // ME is the signup row the server rendered (mirror only); it moves to what the server stored on save
   const [me, setMe] = useState(() => ME);
   const [on, setOn] = useState(SECTIONS[0].id);
-  const [people, setPeople] = useState(null);
+  const [people, setPeople] = useState(() => (onHub && hubRead.last(PEOPLE)?.data?.people) || null);
   // the form editor: form is the loaded form or null; vals its controlled answers
   const [form, setForm] = useState(null);
   const [vals, setVals] = useState({});
@@ -381,25 +402,38 @@ function Body() {
   const goAfter = useRef("");
   const tripsRef = useRef(null);
 
-  const loadA = () => fetch(`/trips/api/prefs/account${QS}`).then((r) => {
+  const loadA = () => fetch(ACCT).then((r) => {
     if (!r.ok) throw new Error("account load failed");
     return r.json();
-  }).then((a) => {
-    // Before any paint: the card and the read-back both draw bars off these.
-    CC.setScales(a.scales);
-    CC.setLabels(a.labels);
-    setA(a);
-  });
+  }).then((a) => { setA(scaled(a)); });
 
+  const shown = useRef(!!A), stop = useRef(null);
+  const firstPaint = () => {
+    shown.current = true;
+    setGen((g) => g + 1);
+    const want = landing();
+    // After paint, and after the sticky offset has been measured, or the jump lands the section
+    // under the topbar it was measured to clear.
+    if (want) requestAnimationFrame(() => { goTo(want); });
+  };
+  const reread = () => {
+    stop.current?.();
+    stop.current = hubRead(ACCT, (a, { kept }) => {
+      if (kept && shown.current) return;
+      if (!a) { if (!shown.current) setLoadErr(true); return; }
+      // the same object when nothing changed, so the passport is not drawn again
+      setA((old) => (old && JSON.stringify(old) === JSON.stringify(a) ? old : scaled(a)));
+      if (!shown.current) firstPaint();
+    });
+  };
   useEffect(() => {
     document.querySelector(".acct-wrap").setAttribute("data-react-mounted", "account");
-    loadA().then(() => {
-      setGen((g) => g + 1);
-      const want = landing();
-      // After paint, and after the sticky offset has been measured, or the jump lands the section
-      // under the topbar it was measured to clear.
-      if (want) requestAnimationFrame(() => { goTo(want); });
-    }).catch(() => { setLoadErr(true); });
+    if (!onHub) { loadA().then(firstPaint).catch(() => { setLoadErr(true); }); return undefined; }
+    if (shown.current) firstPaint();
+    reread();
+    const back = hubRead.back(reread);
+    window.addEventListener("hub-reread", reread);
+    return () => { back(); stop.current?.(); window.removeEventListener("hub-reread", reread); };
   }, []);
   useLayoutEffect(() => { INTAKE.forEach((n) => { tripsRef.current.appendChild(n); }); }, []);
   useLayoutEffect(() => { measureTopbar(); }, [gen]);
@@ -419,28 +453,44 @@ function Body() {
 
   // The picker, on every full repaint: Hub only, and only while the session is not pinned.
   useEffect(() => {
-    if (!A || MODE !== "hub" || A.locked) return;
-    fetch("/trips/api/guest-codes").then((r) => (r.ok ? r.json() : null)).then((d) => {
+    if (!A || MODE !== "hub" || A.locked) return undefined;
+    if (onHub) return hubRead(PEOPLE, (d) => { if (d?.people?.length) setPeople(d.people); });
+    fetch(PEOPLE).then((r) => (r.ok ? r.json() : null)).then((d) => {
       const p = d?.people ? d.people : [];
       if (p.length) setPeople(p);
     }).catch(() => {});   // the page matters more than the picker
+    return undefined;
   }, [gen]);
 
   const setFormNote = (text, tone) => { setNote({ text: text || "", tone: tone || "" }); };
 
+  // answers on their way to the Hub, by form: opened again before they land, a form shows these, not the stored ones
+  const sending = useRef({}), touched = useRef({});
+  const showForm = (data, v) => { setFormNote(""); setVals(v); setForm(data); setOpened((n) => n + 1); };
   const openForm = (kind) => {
     openTok.current += 1;
+    const mine = sending.current[kind];
+    if (mine) { showForm(mine.form, mine.vals); return; }
     const tok = openTok.current;
     setFormNote("loading…");
-    fetch(`/trips/api/prefs/form/${encodeURIComponent(kind)}${QS}`).then((r) => {
+    const url = `/trips/api/prefs/form/${encodeURIComponent(kind)}${QS}`;
+    if (onHub) {
+      let drawn = false;
+      touched.current = {};
+      hubRead(url, (data, { failed }) => {
+        if (tok !== openTok.current) return;
+        if (!data) { if (!drawn) setFormNote("could not open that just now", "bad"); return; }
+        if (!drawn) { drawn = true; showForm(data, hydrate(data)); }
+        else if (!failed) { setForm(data); setVals({ ...hydrate(data), ...touched.current }); }  // newer than the copy, but what he picked stays
+      });
+      return;
+    }
+    fetch(url).then((r) => {
       if (!r.ok) throw new Error("load failed");
       return r.json();
     }).then((data) => {
       if (tok !== openTok.current) return;   // a later open already owns the editor
-      setFormNote("");
-      setVals(hydrate(data));
-      setForm(data);
-      setOpened((n) => n + 1);
+      showForm(data, hydrate(data));
     }).catch(() => { if (tok === openTok.current) setFormNote("could not open that just now", "bad"); });
   };
   // walk to the top of the form, then to the first marked question after a frame, so the scroll
@@ -458,10 +508,13 @@ function Body() {
 
   const closeForm = (back) => {
     openTok.current += 1;
+    setFormNote("");
     setForm(null);
     goAfter.current = back || "";
     setGen((g) => g + 1);
   };
+  const formRef = useRef(null);
+  formRef.current = form;
   const closeRef = useRef(closeForm);
   closeRef.current = closeForm;
   useEffect(() => {
@@ -478,9 +531,30 @@ function Body() {
       setFormNote("answer at least one thing first", "bad");
       return;
     }
+    const before = A.complete;
+    if (onHub) {
+      const kind = form.schema.kind, was = A, put = { form: { ...form, answers, owed: stillOwed(form.owed, answers) }, vals };
+      const end = () => { if (sending.current[kind] === put) delete sending.current[kind]; };
+      hubSave({
+        item: `prefs:${form.ref}`, label: form.schema.label || "Preferences", url: "/trips/api/prefs/submit", method: "POST", again: true,
+        body: { kind, ref: form.ref, answers },
+        apply() { sending.current[kind] = put; setA((a) => answered(a, form, answers)); closeForm("prefs"); },
+        undo() {
+          end();
+          setA((a) => ({ ...a, forms: a.forms.map((f) => was.forms.find((x) => x.kind === kind && f.kind === kind) || f), owed_count: was.owed_count,
+            me: { ...a.me, [CARD_SLOT[kind]]: was.me?.[CARD_SLOT[kind]] } }));
+          if (!formRef.current) showForm(form, vals);   // what he answered is not lost
+        },
+        done(state) {
+          end();
+          reread();
+          if (state.complete && !before && !formRef.current) location.href = "/trips/";
+        },
+      });
+      return;
+    }
     setBusy(true);
     setFormNote("saving…");
-    const before = A.complete;
     // No ref from the URL in the body: FORM.ref is what the SERVER said this session may write,
     // which for a guest or a preview is themselves no matter what the URL asked for.
     fetch("/trips/api/prefs/submit", {
@@ -492,7 +566,7 @@ function Body() {
     }).then((state) => {
       // The submit answers with the cheap wall state. Everything else on this page comes off the
       // account route, so re-pull rather than paint half a truth from the half that came back.
-      return loadA().then(() => {
+      return loadA().then(() => true, () => false).then((fresh) => {   // the answers are stored either way
         closeForm("prefs");
         if (state.complete && !before) {
           setFormNote("");
@@ -500,6 +574,7 @@ function Body() {
           return;
         }
         setBusy(false);
+        if (!fresh) setFormNote("saved, reload the page to see it");
       });
     }).catch(() => {
       setFormNote(`could not save just now ${DASH} try again in a moment`, "bad");
@@ -572,7 +647,7 @@ function Body() {
         </section>
 
         <FormEditor A={A} form={form} vals={vals} note={note} busy={busy}
-          onVal={(k, v) => { setVals((cur) => { const n = Object.assign({}, cur); n[k] = v; return n; }); }}
+          onVal={(k, v) => { touched.current[k] = v; setVals((cur) => { const n = Object.assign({}, cur); n[k] = v; return n; }); }}
           onBack={() => { closeForm("prefs"); }} onSave={save} />
       </main>
     </>

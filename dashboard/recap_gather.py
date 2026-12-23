@@ -7,6 +7,7 @@ geocode.py, tasks.py, hub/finances/book.py, and services.py.
 """
 import logging
 import os
+import re
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -18,7 +19,11 @@ def _vault_path() -> str:
 
 
 def log_entries_for_date(date_str: str, log_path: str | None = None) -> list[str]:
-    """Bullet lines under the `## <date_str>` H2 section of log/log.md."""
+    """Titles and bullet lines of every log/log.md entry dated `date_str`.
+
+    A heading is `## <date>`, `## <date> — title` or `## [<date>] area | title`; an
+    undated `## ` heading belongs to the dated entry above it.
+    """
     path = log_path or os.path.join(_vault_path(), "log", "log.md")
     try:
         lines = Path(path).read_text().splitlines()
@@ -27,7 +32,12 @@ def log_entries_for_date(date_str: str, log_path: str | None = None) -> list[str
     out, in_section = [], False
     for line in lines:
         if line.startswith("## "):
-            in_section = line[3:].strip() == date_str
+            head = re.match(r"## \[?(\d{4}-\d{2}-\d{2})\]?[\s—–-]*(.*)", line)
+            if head:
+                in_section = head[1] == date_str
+            title = head[2].strip() if head else line[3:].strip()
+            if in_section and title:
+                out.append(title)
             continue
         if in_section and line.lstrip().startswith("- "):
             out.append(line.lstrip()[2:].strip())
@@ -75,13 +85,7 @@ def build_gmail_query(start_date: str, end_date: str, include_sent: bool = True)
 def gmail_messages_for_window(start_date: str, end_date: str, include_sent: bool = True) -> list[dict]:
     """Pre-filtered Gmail messages in the window. Read-only, best-effort."""
     try:
-        # services.py lives in ~/.config/vault-api/, not on the dashboard path.
-        # Add it so callers do not have to know where the credentials module is.
-        import sys
-        _cfg = os.path.expanduser("~/.config/vault-api")
-        if _cfg not in sys.path:
-            sys.path.insert(0, _cfg)
-        import services  # pyright: ignore[reportMissingImports]
+        import services
         svc = services.gmail_readonly()
         q = build_gmail_query(start_date, end_date, include_sent)
         listed = svc.users().messages().list(userId="me", q=q, maxResults=100).execute()

@@ -47,7 +47,7 @@ from flask import Blueprint, Response, current_app, jsonify, request, send_from_
 
 from . import draft_feed, notes_read, opgg_me
 from .bake_identity import norm
-from .bake_stats import POOL, ROLES, item_rows
+from .bake_stats import POOL, ROLES, _missed, item_rows
 
 if str(Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -150,7 +150,7 @@ def _sets() -> dict:
 
 
 class LibraryUnreadable(Exception):
-    """The set library file exists but is not JSON with a `sets` list."""
+    """A saved file exists but is not the JSON it should be."""
 
 
 # One lock around load, place and write, so a builder autosave and an autobuild
@@ -161,25 +161,37 @@ _SAVE_LOCK = threading.Lock()
 def _load_library() -> dict:
     """Strict read for the write routes: absent file is an empty library, an
     unparseable one raises, so a save never replaces the library with one set."""
-    try:
-        data = json.loads(_SETS.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {"sets": []}
-    except (OSError, ValueError) as exc:
-        raise LibraryUnreadable(str(exc)) from exc
-    if not isinstance(data, dict) or not isinstance(data.get("sets"), list):
+    data = _load_strict(_SETS, {"sets": []})
+    if not isinstance(data.get("sets"), list):
         raise LibraryUnreadable("no sets list")
     return data
 
 
+def _load_strict(path: Path, empty: dict) -> dict:
+    """The object in `path`, `empty` when the file is absent, else LibraryUnreadable."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return empty
+    except (OSError, ValueError) as exc:
+        raise LibraryUnreadable(str(exc)) from exc
+    if not isinstance(data, dict):
+        raise LibraryUnreadable("not an object")
+    return data
+
+
 def _write_library(data: dict) -> None:
+    _write_whole(_SETS, data)
+
+
+def _write_whole(path: Path, data: dict) -> None:
     """Temp file in the same folder, then os.replace: a failed write cannot
-    truncate the library."""
+    truncate the file."""
     text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-    tmp = _SETS.with_name(_SETS.name + ".tmp")
+    tmp = path.with_name(path.name + ".tmp")
     try:
         tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, _SETS)
+        os.replace(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
@@ -323,8 +335,10 @@ def api_pool_roles():
     if champ not in stats.get("champions", {}) or role not in ROLES.values() or not isinstance(on, bool):
         return jsonify(error="champion must be in the pool, role a lane, on true or false"), 400
     with _SAVE_LOCK:
-        picked = _read(_POOL_ROLES, {})
-        picked = picked if isinstance(picked, dict) else {}
+        try:
+            picked = _load_strict(_POOL_ROLES, {})
+        except LibraryUnreadable:
+            return jsonify(error="the pool file is unreadable, nothing was saved"), 500
         assert isinstance(champ, str)  # checked against the pool above
         if champ not in picked:  # first pick starts from what the rail already showed
             sets = _sets().get("sets", [])
@@ -332,9 +346,7 @@ def api_pool_roles():
             picked[champ] = _pool_roles(card, {})
         roles = [r for r in picked[champ] if r != role] + ([role] if on else [])
         picked[champ] = [r for r in ROLES.values() if r in roles]
-        tmp = _POOL_ROLES.with_name(_POOL_ROLES.name + ".tmp")
-        tmp.write_text(json.dumps(picked, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        os.replace(tmp, _POOL_ROLES)
+        _write_whole(_POOL_ROLES, picked)
     return jsonify(champion=champ, poolRoles=picked[champ])
 
 
@@ -529,6 +541,7 @@ def api_conditioned():
     An empty answer is a real absence and is returned as one: nobody rushes
     Immortal Shieldbow on Viego, so conditioning on it correctly has nothing to
     say. The page says so rather than pretending the aggregate was the answer.
+    A call coachless refused is not an absence: that is a 502 and is never cached.
     """
     stats = _read(_STATS, {})
     champ = request.args.get("champ", "")
@@ -550,8 +563,11 @@ def api_conditioned():
 
     key = (stats.get("patch"), entry.get("id"), role_id, first, second, keystone)
     if key not in _conditioned_cache:
-        _conditioned_cache[key] = item_rows(entry["id"], role_id, patch, first=first,
-                                            second=second, keystone=keystone)
+        before = len(_missed)
+        rows = item_rows(entry["id"], role_id, patch, first=first, second=second, keystone=keystone)
+        if len(_missed) != before:
+            return jsonify(error="coachless did not answer"), 502
+        _conditioned_cache[key] = rows
     return jsonify(_conditioned_cache[key])
 
 
@@ -603,7 +619,10 @@ def _lola_body() -> tuple[bytes, dict]:
 
 @bp.route("/api/sets", methods=["GET"])
 def api_sets():
-    data = _sets()
+    try:
+        data = _load_library()
+    except LibraryUnreadable:
+        return jsonify({"error": "the set library is unreadable"}), 500
     # Newest first, so the current patch's work is what you land on.
     data["sets"].sort(key=lambda s: s.get("updated", ""), reverse=True)
     return Response(json.dumps(data), mimetype="application/json")
@@ -729,6 +748,11 @@ def api_save_set():
         sid = _set_id((body.get("name") or "").strip(), (body.get("patch") or "").strip())
         if any(s.get("auto") is True and s.get("id") in (sid, body.get("id")) for s in data["sets"]):
             return jsonify({"error": "auto sets are read-only, copy it to your builds to edit"}), 409
+        # A row the page does not have open is replaced only on his say-so: the page asks and
+        # sends it again with `replace`.
+        if body.get("replace") is not True and body.get("id") != sid \
+                and any(s.get("id") == sid for s in data["sets"]):
+            return jsonify({"error": "that name already has a version on this patch", "exists": True}), 409
         entry, existing, forked_from = _save(data, body, False, now)
         try:
             _write_library(data)
@@ -946,8 +970,11 @@ def api_me_game():
 @bp.route("/api/bans/<champ>", methods=["GET"])
 def api_bans(champ: str):
     """One champion's ban list. Champion keys, as the catalog numbers them."""
-    return jsonify({"champion": champ,
-                    "champions": _bans().get(champ.strip().lower(), [])})
+    try:
+        data = _load_strict(_BANS, {})
+    except LibraryUnreadable:
+        return jsonify({"error": "the ban list is unreadable"}), 500
+    return jsonify({"champion": champ, "champions": data.get(champ.strip().lower(), [])})
 
 
 @bp.route("/api/bans/<champ>", methods=["PUT"])
@@ -970,17 +997,20 @@ def api_save_bans(champ: str):
             seen.add(n)
             keys.append(n)
 
-    data = _bans()
     key = champ.strip().lower()
-    if keys:
-        data[key] = keys
-    else:
-        data.pop(key, None)   # an emptied list is a removed entry, not an empty one
-    try:
-        _BANS.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-                         encoding="utf-8")
-    except OSError as exc:
-        return jsonify({"error": f"could not write the ban list: {exc}"}), 500
+    with _SAVE_LOCK:
+        try:
+            data = _load_strict(_BANS, {})
+        except LibraryUnreadable:
+            return jsonify({"error": "the ban list is unreadable, nothing was saved"}), 500
+        if keys:
+            data[key] = keys
+        else:
+            data.pop(key, None)   # an emptied list is a removed entry, not an empty one
+        try:
+            _write_whole(_BANS, data)
+        except OSError as exc:
+            return jsonify({"error": f"could not write the ban list: {exc}"}), 500
     return jsonify({"champion": champ, "champions": keys})
 
 

@@ -10,6 +10,8 @@ this file's domain as well as the gate's.
 
 from __future__ import annotations
 
+from wheel import changes, offline
+
 from . import db
 
 
@@ -37,8 +39,42 @@ def add_member(trip_id, data):
     return db._add("members", trip_id, data, db._MEMBER_FIELDS)
 
 
+# Everything stored under a member key (member_key above).
+_KEYED = (("guest_codes", "contact_slug"), ("member_prefs", "ref"), ("crew_form_history", "ref"),
+          ("crew_read", "ref"), ("crew_packing_list", "member_key"),
+          ("crew_packing_seeded", "member_key"), ("reader_ticks", "member_key"))
+
+
 def update_member(trip_id, mid, data):
-    return db._update("members", mid, trip_id, data, db._MEMBER_FIELDS)
+    with db._conn() as conn:
+        was = conn.execute("SELECT name, contact_slug FROM members WHERE id=? AND trip_id=?",
+                           (mid, trip_id)).fetchone()
+    row = db._update("members", mid, trip_id, data, db._MEMBER_FIELDS)
+    if was and row:
+        carry_name(dict(was), row)
+    return row
+
+
+def carry_name(before: dict, after: dict) -> None:
+    """Move what hangs on a member's name when the save changed it (see _move_name_key)."""
+    _move_name_key(*(member_key(m.get("name"), m.get("contact_slug")) for m in (before, after)))
+
+
+def _move_name_key(old: str, new: str) -> None:
+    """Carry a person's login, answers and lists along when the name they hang on
+    changes. Only a `name:` key: a contact slug still names that contact. A save that waits moves
+    the packing tables, which are saved offline; the holder moves the rest after the merge."""
+    if old == new or not old.startswith(db.NAME_KEY):
+        return
+    with db._conn() as conn:
+        where, val = _key_where(old)
+        if conn.execute(f"SELECT 1 FROM members WHERE {where} AND COALESCE(contact_slug, '')=''",  # noqa: S608  fixed predicate
+                        (val,)).fetchone():
+            return  # still that person on another trip
+        for table, col in _KEYED:
+            if offline.writing() and table not in changes.IN_SCOPE["trips"]:
+                continue
+            conn.execute(f"UPDATE OR IGNORE {table} SET {col}=? WHERE {col}=?", (new, old))  # noqa: S608  fixed names
 
 
 def delete_member(trip_id, mid):

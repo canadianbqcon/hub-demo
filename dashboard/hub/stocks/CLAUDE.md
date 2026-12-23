@@ -17,7 +17,7 @@ This module **never writes** to `data/stocks.db`. The `/stock` skill (Claude-onl
 
 ## Live price refresh — batched, never per-ticker [BINDING]
 
-`api._fetch_prices()` makes **one** `yfinance.download()` call for the whole watchlist (`group_by="ticker"`, space-joined ticker string), not one request per row — a per-ticker loop is the mistake this guards against as the watchlist grows. On any fetch failure it returns an empty dict and a `fetch_failed` flag; `_watchlist()` then falls back to each row's own `latest_price` and marks `price_stale: true` so the frontend can flag it.
+`api._fetch_prices()` makes **one** `yfinance.download()` call for the whole watchlist (`group_by="ticker"`, space-joined ticker string), not one request per row — a per-ticker loop is the mistake this guards against as the watchlist grows. The page is served from the last good fetch (`_cached_prices()`), refreshed in the background once it is 5 minutes old (`_PRICE_TTL`); a failed fetch keeps the old prices. Prices 10 minutes old or more are still shown, with `price_stale: true` so the frontend can flag them; a ticker with no fetched price falls back to its row's own `latest_price`, flagged the same way.
 
 ## Staleness guard [BINDING]
 

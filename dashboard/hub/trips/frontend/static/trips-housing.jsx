@@ -241,7 +241,7 @@ const { terminalOf, terminalText, geocodeTrip, renderDayMap, dayShort, stampShor
         legs} ${legs === 1 ? "leg" : "legs"} on ${crew.length === 1 ? "one booking" : `${crew.length} bookings`}</span></div>
       ${crew.map((g) => `<div class="tvl"><div class="tvl-head">${
         nms(g).map((n) => `<span class="tvl-n">${esc(n)}</span>`).join("")}
-        <span class="tvl-sum">${legLabelSummary(g)}</span></div>${pairs(g)}</div>`).join("")}`;
+        <span class="tvl-sum">${esc(legLabelSummary(g))}</span></div>${pairs(g)}</div>`).join("")}`;
   }
 
   // A guest reading someone else's trip does not get told whose trip it is -

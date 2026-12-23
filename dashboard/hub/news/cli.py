@@ -112,7 +112,7 @@ def build_digest_input() -> list:
     cutoff = (now - timedelta(hours=24)).isoformat()
     sources = {s["id"]: s for s in db.list_sources()}
 
-    out = []
+    out, rank = [], {}
     with db._cache() as conn:
         clusters = conn.execute(
             "SELECT * FROM clusters WHERE last_seen >= ?", (cutoff,)
@@ -128,6 +128,7 @@ def build_digest_input() -> list:
                 seen.add(m["source_id"])
                 outlets.append({"name": m["name"], "lean": m["lean"]})
             _, _, gap = cluster.bucket_summary(members)
+            rank[row["id"]] = cluster.coverage(members)
             out.append({
                 "id": row["id"], "title": row["title"], "section": row["section"],
                 "outlets": outlets, "gap": gap,
@@ -137,7 +138,7 @@ def build_digest_input() -> list:
     # bullets a section, and the uncapped list (~800 clusters, 170 KB) was too
     # big for the locked-down run to read without a script.
     order = {s: i for i, s in enumerate(DIGEST_SECTIONS)}
-    out.sort(key=lambda o: (order.get(o["section"], len(order)), -len(o["outlets"]), o["id"]))
+    out.sort(key=lambda o: (order.get(o["section"], len(order)), -rank[o["id"]], -len(o["outlets"]), o["id"]))
     per_section: dict[str, int] = {}
     capped = []
     for o in out:

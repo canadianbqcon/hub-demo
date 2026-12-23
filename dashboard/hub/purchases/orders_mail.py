@@ -132,7 +132,8 @@ def apply(db, parsed: dict) -> dict:
     """Fold one email's facts into `orders`: merge into the matching row, open a row for a split
     order's new box, or create one. Returns {"outcome": created | updated | linked, "id", "item",
     "filled", "needs_tracking"}."""
-    target = db.match_order(parsed["vendor"], parsed["order_number"], parsed["tracking_number"])
+    target = db.match_order(parsed["vendor"], parsed["order_number"], parsed["tracking_number"],
+                            parsed["items"] if parsed["ship_status"] != "cancelled" else None)
     sibling = None
     if target and is_new_parcel(target, parsed):
         sibling, target = target, None
@@ -149,6 +150,10 @@ def apply(db, parsed: dict) -> dict:
                  and target.get("source") == "email")
         if parsed.get("items") and (_placeholder(target) or boxed):
             patch["item"] = parsed["item"]
+        # a row his Pick opened names the store he compared, the mail names the one he bought from
+        if (target.get("source") == "decision" and patch.get("order_number") and parsed["vendor"]
+                and not parsed["carrier_mail"] and not db.same_vendor(target["vendor"], parsed["vendor"])):
+            patch["vendor"] = parsed["vendor"]
         if patch:
             db.update_order(target["id"], patch)
         db.link_email(parsed["message_id"], target["id"], parsed["kind"],
@@ -163,6 +168,7 @@ def apply(db, parsed: dict) -> dict:
         "total": parsed["total"], "carrier": parsed["carrier"],
         "tracking_number": parsed["tracking_number"],
         "ship_status": parsed["ship_status"],
+        "delivered_on": parsed["received"] if parsed["ship_status"] == "delivered" else "",
         "return_days": parsed["return_days"],
         "promo_off": parsed["promo_off"],
         "delivery_address": parsed["delivery_address"],
@@ -259,5 +265,10 @@ def scan(db, days: int = 45, cap: int = 30, wait: int = 0, gmail=None, client=No
         finally:
             if own:
                 conn.close()
+    blank = sum(1 for c in created if c["needs_tracking"])
+    outcome = (f"{len(created)} new, {len(updated)} updated" if created or updated
+               else f"Nothing new in {len(todo)} emails")
+    outcome += f", {blank} still need a tracking number" if blank else ""
+    outcome += f", {failed} could not be read" if failed else ""
     return {"scanned": len(todo), "created": created, "updated": updated, "ignored": ignored,
-            "failed": failed, "skipped_seen": len(ids) - len([i for i in ids if i not in done])}
+            "failed": failed, "outcome": outcome, "skipped_seen": len(ids) - len([i for i in ids if i not in done])}

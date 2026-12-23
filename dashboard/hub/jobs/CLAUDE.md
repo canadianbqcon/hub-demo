@@ -12,7 +12,7 @@ Each stage's rules live in a separate file. Load the file for the stage you're e
 |---|---|---|---|
 | Stage 1: Batch intake | `stage1.md` | `/job-intake` | Sam pastes job listings |
 | Stage 2: Research sweep | `stage2.md` | `/job-research` | "research [company / role / all]", auto-chained from `/job` |
-| Stage 3: Application prep | `stage3.md` | *(none)* | "tailor resume for [company]", "prep for [company]" |
+| Stage 3: Application prep | `stage3.md` | `/cv`, `/job-prep` | "tailor resume for [company]", "prep for [company]" |
 
 Invoke `/job` to run Stage 1 then Stage 2 in one turn. Invoke `/job-intake` or `/job-research` directly to run a single stage.
 
@@ -29,3 +29,4 @@ Claude Code is the intake processor — there is **no Anthropic API key** and no
 Lives at `dashboard/hub/jobs/candidate_profile.md`. Read it at the start of every intake batch and every Stage 3 prep session. If it's missing or incomplete, surface that before processing.
 
 - **Cover letter PDFs** live in the `resumes` table with `variant = 'cover-letter'`. `db.list_app_resumes()` excludes them (the submitter uploads its first row as the resume); `db.get_cover_pdf()` returns the newest one, and the focus pane renders it in the cover letter box. The submitter uploads it into any file field whose name or label says "cover" (an optional cover slot with no letter is left empty), and waits for each file name to show on the page before submitting.
+- **Kept tables with no code:** `resume_notes`, `cover_letters`, `skills` and `application_skills` hold 29 old rows (3 applications). Nothing reads or writes them since 2026-12-22 (his pick: move the unique items, then stop). Do not drop them.

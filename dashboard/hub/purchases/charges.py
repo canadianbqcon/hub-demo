@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 BEFORE_DAYS = 3
 AFTER_DAYS = 30
 REFUND_DAYS = 90
+HOLD_DAYS = 14  # how far back the bank sync looks for the hold a posted charge settles
 CHOICE_SPREAD = 0.10
 
 _SQL = """
@@ -124,6 +125,28 @@ def _pins(orders: list[dict]) -> dict[str, int]:
     return {o["charge_uid"]: o["id"] for o in orders if o.get("charge_uid")}
 
 
+def _follow_holds(orders: list[dict], txns: list[dict]) -> list[dict]:
+    """The orders with each pin on a settled hold moved to the charge that replaced it.
+
+    The bank sync deletes a pending hold when its posted charge lands, under a new uid
+    (simplefin._supersede). The one posted outflow of the same amount on the same account takes
+    the pin over; with none or several the order goes back to the rule."""
+    by_uid, taken, out = {t["uid"]: t for t in txns}, set(_pins(orders)), []
+    for o in orders:
+        h = by_uid.get(o.get("charge_uid"))
+        if h and h["deleted"] and h["pending"]:
+            d0 = _day(h["date"])
+            hits = [t for t in txns if _usable(t) and not t["pending"] and t["uid"] not in taken
+                    and t["account_id"] == h["account_id"] and t["amount_cents"] == h["amount_cents"]
+                    and d0 and (d := _day(t["date"]))
+                    and d0 - timedelta(days=BEFORE_DAYS) <= d <= d0 + timedelta(days=HOLD_DAYS)]
+            uid = hits[0]["uid"] if len(hits) == 1 else None
+            taken.add(uid)
+            o = o | {"charge_uid": uid}
+        out.append(o)
+    return out
+
+
 def match_all(orders: list[dict], book_path) -> dict[int, dict]:
     """{order_id: charge} for every order. Fails open: any book problem marks
     every order `unavailable` (never a mix) with one log line."""
@@ -133,17 +156,12 @@ def match_all(orders: list[dict], book_path) -> dict[int, dict]:
         logger.warning("charge match unavailable: %s", e)
         return {o["id"]: _charge("unavailable") for o in orders}
     by_uid = {t["uid"]: t for t in txns}
-    # A pinned pending hold is deleted when its posted charge lands
-    # (simplefin._supersede); that pin falls back to the rule, not "missing".
-    settled = {u for u in _pins(orders)
-               if (t := by_uid.get(u)) and t["deleted"] and t["pending"]}
-    taken = set(_pins(orders)) - settled
+    orders = _follow_holds(orders, txns)
+    taken = set(_pins(orders))
     out: dict[int, dict] = {}
     hits: dict[int, list[dict]] = {}
     for o in orders:
         pin = o.get("charge_uid")
-        if pin in settled:
-            pin = None
         if pin == "":
             out[o["id"]] = _charge("none")
         elif pin:
@@ -181,7 +199,7 @@ def choices(order: dict, orders: list[dict], book_path) -> list[dict]:
     order are left out. Raises on a book problem; the
     route turns that into a message."""
     txns = _load(book_path)
-    pins = {u for u, oid in _pins(orders).items() if oid != order["id"]}
+    pins = {u for u, oid in _pins(_follow_holds(orders, txns)).items() if oid != order["id"]}
     win = _window(order) or _window({"ordered_on": order.get("created")})
     want = _cents(order.get("total"))
     out, rest = [], []

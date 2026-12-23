@@ -5,6 +5,7 @@ the browser in zq-engine.js, ported from https://clashify.app/zapquake. Shape ma
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 
 from . import gamedata as g
 
@@ -16,17 +17,29 @@ EQUIPMENT = {"spiky-ball": ("projectileDamagePerTarget", True), "giant-arrow": (
 SKIP_DEFENSES = ("builders-hut", "crafting-station")
 
 
+# Read once per game-data folder (a new generation is a new folder), never per request; callers only read the result.
+@lru_cache(maxsize=64)
+def _read(root, rel):
+    return json.loads((root / "home" / rel).read_text())
+
+
+@lru_cache(maxsize=16)
+def _read_all(root, folder):
+    return tuple(json.loads(p.read_text()) for p in sorted((root / "home" / folder).glob("*.json")))
+
+
 def _load(rel):
-    return json.loads((g.root() / "home" / rel).read_text())
+    return _read(g.root(), rel)
 
 
 def _each(folder):
-    return [json.loads(p.read_text()) for p in sorted((g.root() / "home" / folder).glob("*.json"))]
+    return _read_all(g.root(), folder)
 
 
 def _target(d, kind, group, lv):
     # ponytail: a level with no hit points yet (a game-file level whose stats the files lack) is left off the top
-    rows = [(bool(L.get("supercharge")), L["hitpoints"], L.get("townHallRequired")) for L in d["levels"] if "hitpoints" in L]
+    rows = [(bool(L.get("supercharge")), L["hitpoints"], L.get("townHallRequired") or (g.unlock_th(d["dataId"], L["level"]) if group == "hero" else None))
+            for L in d["levels"] if "hitpoints" in L]  # hero levels name no hall; the Hero Hall's caps say which
     top = sum(1 for sc, _, _ in rows if not sc)
     return dict(id=d["dataId"], n=d["name"], kind=kind, group=group, top=top, rows=[[hp, th] for _, hp, th in rows],
                 his=lv.get(d["dataId"]), ic=g.icon(d["dataId"], top if kind == "building" else 1))

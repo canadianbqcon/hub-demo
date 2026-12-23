@@ -211,7 +211,22 @@ window.ArmoryUI = window.ArmoryUI || {};
   }
 
   const root = document.getElementById("root");
-  const data = JSON.parse(document.getElementById("armory-data").textContent);
+  let shown = document.getElementById("armory-data").textContent;
   window.ArmoryUI.Item = Item;
-  ReactDOM.createRoot(root).render(<Boundary><Item data={data} /></Boundary>);
+  const app = ReactDOM.createRoot(root);
+  const draw = () => app.render(<Boundary><Item data={JSON.parse(shown)} /></Boundary>);
+  draw();
+
+  // The data rides in the html, which may be the browser's kept copy: read the page again
+  // behind it, now and on each return. A failed or kept answer leaves what is on screen.
+  // ponytail: a promise chain, not await: the /jsx/ compiler turns async into 11 KB of generator code
+  const reread = () => fetch(location.pathname)
+    .then((r) => (r.ok && !r.headers.get("X-Hub-Kept") ? r.text() : ""))
+    .then((html) => {
+      const got = new DOMParser().parseFromString(html, "text/html").getElementById("armory-data")?.textContent;
+      if (got && got !== shown) { shown = got; draw(); }
+    })
+    .catch(() => {});
+  reread();
+  hubRead.back(reread);
 })();

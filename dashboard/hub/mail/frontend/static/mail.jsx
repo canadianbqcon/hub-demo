@@ -43,8 +43,9 @@ window.MailUI = window.MailUI || {};
 
   const readUrl = () => {
     const p = new URLSearchParams(location.search);
-    const label = p.get("label");
-    return {label: !label || label === "waiting" ? "INBOX" : label};
+    // "waiting" has no tab (mark 224420 #1) but Automations links to it; ?sender= comes from the bell
+    const sender = (p.get("sender") || "").trim().toLowerCase();
+    return {label: p.get("label") || "INBOX", from: sender ? {key: sender, name: sender} : null};
   };
   const writeUrl = (label) => {
     const p = new URLSearchParams();
@@ -70,32 +71,57 @@ window.MailUI = window.MailUI || {};
   const plural = (n, w) =>`${n} ${w}${n === 1 ? "" : "s"}`;
   const keyAct = (fn) => (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); fn(); } };
 
-  const threadsUrl = (params, cursor) => {
+  const threadsUrl = (params, cursor, limit) => {
     const p = new URLSearchParams();
     p.set("label", params.label);
     if (params.q) p.set("q", params.q);
     if (params.from !== undefined) p.set("from", params.from);  // "" is a sender key (no parsable From), not "everyone"
     if (params.focus) p.set("focus", "1");
     if (cursor) p.set("cursor", cursor);
+    if (limit) p.set("limit", limit);
     return `/mail/api/threads?${p.toString()}`;
   };
 
 
-  // paged thread list for one set of params; reloads when params or `rev` change
+  // What a press did to list rows that the list has not been read again to show: {id, gone (the view it left),
+  // read, calm (no longer waiting), landed}. A list read that started after the save landed drops the mark.
+  const marks = new Set();
+  const pending = new Map();  // thread id -> its saves still on their way; the thread is read again after the last
+  const ext = (o, patch) => Object.assign({}, o, patch);  // no object spread in this file
+  const marked = (threads, view) => threads.reduce((out, t) => {
+    let row = t;
+    marks.forEach((m) => {
+      if (!row || m.id !== t.thread_id) return;
+      if (m.gone === view) row = null;
+      else if (m.read || m.calm) row = ext(row, m.read ? {unread: false} : {waiting: false});
+    });
+    if (row) out.push(row);
+    return out;
+  }, []);
+
+  // paged thread list for one set of params. New params start at page one; a `rev` change (mail read, moved,
+  // synced) refetches as many threads as are on screen, so what Load more brought in stays
   function useThreads(params, on, rev) {
     const [st, setSt] = useState({threads: [], cursor: null, hidden: 0, loading: false, err: null});
     const seq = useRef(0);
-    const key = `${params.label}|${params.q}|${params.from || ""}|${params.focus ? 1 : 0}|${rev}`;
-    const load = (cursor) => {
-      const n = ++seq.current;
+    const key = JSON.stringify([params.label, params.q, params.from === undefined ? null : params.from, params.focus]);
+    const shownKey = useRef(null);
+    const load = (cursor, limit) => {
+      const n = ++seq.current, asked = Date.now();
       setSt((s) => ({threads: s.threads, cursor: s.cursor, hidden: s.hidden, loading: true, err: null}));
-      J(threadsUrl(params, cursor)).then((d) => {
+      J(threadsUrl(params, cursor, limit)).then((d) => {
+        if (n === seq.current && !cursor) marks.forEach((m) => { if (m.landed && m.landed <= asked) marks.delete(m); });
         if (n === seq.current) setSt((s) => ({threads: cursor ? s.threads.concat(d.threads) : d.threads, cursor: d.cursor, hidden: cursor ? s.hidden : (d.hidden || 0), loading: false, err: null}));
       }).catch((e) => {
         if (n === seq.current) setSt((s) => ({threads: s.threads, cursor: s.cursor, hidden: s.hidden, loading: false, err: e.message}));
       });
     };
-    useEffect(() => { if (on) load(""); }, [key, on]);
+    useEffect(() => {
+      if (!on) return;
+      const same = shownKey.current === key;
+      shownKey.current = key;
+      load("", same ? st.threads.length : 0);
+    }, [key, rev, on]);
     return [st, () => { if (st.cursor && !st.loading) load(st.cursor); }];
   }
 
@@ -427,7 +453,7 @@ window.MailUI = window.MailUI || {};
   const SCOPE_BTN = {once: "This email only", standing: "A rule", both: "Both"};
 
   // the waiting sort decision, with every action /automations offered
-  function Decision({d, extra, names, busy, run}) {
+  function Decision({d, extra, names, run}) {
     const [fold, setFold] = useState(null), [note, setNote] = useState("");
     const a = (d.action || "").toUpperCase();
     const rec = pickOf(d);
@@ -439,11 +465,11 @@ window.MailUI = window.MailUI || {};
       if (action === "note" && !n) { run(d.id, null, "Type a note first"); return; }
       run(d.id, {action, label: action === "move" ? folder || "" : undefined, note: n});
     };
-    const b = (action, text, c) => <button type="button" className={`hub-btn ${c}`} disabled={busy} onClick={() => send(action)}>{text}</button>;
+    const b = (action, text, c) => <button type="button" className={`hub-btn ${c}`} onClick={() => send(action)}>{text}</button>;
     if (d.note) {
       const sc = d.note_scope;
       const said = sc ? SCOPE_SAID[sc] : (d.note_tries || 0) >= 3 ? "couldn't judge, pick one" : "judging what it covers";
-      const pick = (s) => <button key={s} type="button" className={`hub-btn mx-head-btn ${s === sc ? "hub-btn--accent" : ""}`} disabled={busy || !d.note_id}
+      const pick = (s) => <button key={s} type="button" className={`hub-btn mx-head-btn ${s === sc ? "hub-btn--accent" : ""}`} disabled={!d.note_id}
         onClick={() => run(d.id, {scope: s, note_id: d.note_id})}>{SCOPE_BTN[s]}</button>;
       return <div className="hub-detail-card mx-card"><div className="hub-detail-card-head">Sort decision</div>
         <p className="mx-p"><span className="hub-pill mx-chip">Note sent</span> Your note: {d.note}</p>
@@ -466,10 +492,10 @@ window.MailUI = window.MailUI || {};
       {d.reason ? <p className="mx-p mx-why"><b>Why Claude stopped:</b> {d.reason}</p> : null}
       {link}
       {go ? <div className="hub-btn-row mx-wrap">{go}</div> : null}
-      <div className="mx-noterow"><input className="hub-input" maxLength={2000} placeholder="Other..." aria-label="Other answer" value={note} disabled={busy}
-        onChange={(ev) => setNote(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter" && !busy) send("note"); }} />{b("note", "Send note", "")}</div>
+      <div className="mx-noterow"><input className="hub-input" maxLength={2000} placeholder="Other..." aria-label="Other answer" value={note}
+        onChange={(ev) => setNote(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter") send("note"); }} />{b("note", "Send note", "")}</div>
       <div className="mx-fold">
-        <select className="hub-input" aria-label="Folder to move to" value={folder || ""} disabled={busy} onChange={(ev) => setFold(ev.target.value)}>
+        <select className="hub-input" aria-label="Folder to move to" value={folder || ""} onChange={(ev) => setFold(ev.target.value)}>
           {names.map((l) => <option key={l}>{l}</option>)}</select>
         <div className="hub-btn-row mx-wrap">{b("move", "File to folder", cls("move"))}{b("keep", "Keep in inbox", cls("keep"))}{b("delete", "Delete", cls("delete"))}</div>
       </div>
@@ -525,15 +551,26 @@ window.MailUI = window.MailUI || {};
         if (!r.skipped) setDraft((d) => { if (d) return d; setAuto(true); return r; });  // a draft he asked for meanwhile wins
       }, () => {}).then(() => setAutoBusy(false));
     }, [id]);
-    const save = () => run("save", () => post(`${base}/draft/save`, {to: draft.to, subject: draft.subject, body: draft.body, draft_id: draftId || undefined})
-      .then((r) => { setDraftId(r.draft_id); setDirty(false); setSaved(true); }));
+    const now = useRef(null), tried = useRef(null);  // the draft on screen, and the last one sent to Gmail
+    now.current = draft;
+    // Only the first save holds its button: until the Hub names the draft, a second one would make another.
+    const [creating, setCreating] = useState(false);
+    const save = () => {
+      tried.current = draft;
+      if (!draftId) setCreating(true);
+      hubSave({item: `mail-draft:${id}`, label: `Save draft ${draft.subject}`, url: `${base}/draft/save`, method: "POST", leaves: true,
+        body: {to: draft.to, subject: draft.subject, body: draft.body, draft_id: draftId || undefined},
+        apply: () => { setDirty(false); setSaved(true); },  // typing again marks it unsaved again
+        undo: () => { setDirty(true); setSaved(false); setCreating(false); },
+        done: (r) => { setDraftId(r.draft_id); setCreating(false); }});
+    };
     // once it is a Gmail draft, edits save themselves 1.5s after typing stops (mark 094537 #1: "verify this
     // auto saves"; it did not). The first save stays a click, so nothing lands in Gmail he did not ask for.
     useEffect(() => {
-      if (!draftId || saved || !draft || busy) return;
+      if (!draftId || saved || !draft || busy || tried.current === draft) return;  // a refused save waits for the next edit
       const t = setTimeout(save, 1500);
       return () => clearTimeout(t);
-    }, [draft, draftId, saved]);
+    }, [draft, draftId, saved, busy]);
     return <div className="hub-detail-card mx-card">
       <div className="hub-detail-card-head">Draft reply</div>
       <div className="hub-field"><label htmlFor="mxInstr">What should it say?</label>
@@ -548,14 +585,14 @@ window.MailUI = window.MailUI || {};
         <div className="mx-noterow"><input className="hub-input" maxLength={2000} placeholder="Notes for a new version..." aria-label="Notes for a new version of the draft" value={notes} disabled={!!busy}
           onChange={(ev) => setNotes(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Enter" && notes.trim() && !busy) redo(); }} />
           <button type="button" className="hub-btn" disabled={!!busy || !notes.trim()} onClick={redo}>{busy === "draft" ? "Revising..." : "Send back"}</button></div>
-        <div className="hub-btn-row"><button type="button" className="hub-btn hub-btn--accent" disabled={busy} onClick={save}>{busy === "save" ? "Saving..." : draftId ? "Update draft" : "Save to drafts"}</button></div>
-        {saved ? <p className="mx-p">Saved to Gmail drafts.{draftId ? " Edits save on their own." : ""}</p> : null}
+        <div className="hub-btn-row"><button type="button" className="hub-btn hub-btn--accent" disabled={!!busy || creating} onClick={save}>{draftId ? "Update draft" : "Save to drafts"}</button></div>
+        {saved && !creating ? <p className="mx-p">Saved to Gmail drafts.{draftId ? " Edits save on their own." : ""}</p> : null}
       </React.Fragment> : null}
       {err ? <p className="hub-error">{err}</p> : null}
     </div>;
   }
 
-  function ThreadBody({id, hint, labels, onChanged, say, bin}) {
+  function ThreadBody({id, hint, labels, onChanged, onMark, view, say, bin}) {
     const [data, setData] = useState(null), [err, setErr] = useState(null), [busy, setBusy] = useState(""), [errs, setErrs] = useState({});
     const [extras, setExtras] = useState({}), [feedNames, setFeedNames] = useState(null), [movePick, setMovePick] = useState(false), [dirty, setDirty] = useState(false);
     const base = `/mail/api/thread/${encodeURIComponent(id)}`;
@@ -566,7 +603,11 @@ window.MailUI = window.MailUI || {};
     useEffect(() => {
       load().then((d) => {
         const unread = d ? d.messages.filter((m) => m.label_ids.includes("UNREAD")).map((m) => m.id) : [];
-        if (unread.length) post(`${base}/act`, {action: "read", message_ids: unread}).then(() => { onChanged(); load(); }, () => {});
+        if (!unread.length) return;
+        const m = {id, read: true};
+        onMark(m, true);
+        post(`${base}/act`, {action: "read", message_ids: unread}).then(() => { m.landed = Date.now(); onChanged(); if (!pending.get(id)) load(); },
+          () => onMark(m, false));
       });
     }, [id]);
     // the decision card's flags (unsub_safe, wants_read) and its folder names come from the read-only automations feed
@@ -592,28 +633,59 @@ window.MailUI = window.MailUI || {};
     const ids = data ? data.messages.map((m) => m.id) : [];
     const setE = (k, v) => setErrs((e) => { const n = {}; Object.keys(e).forEach((j) => { n[j] = e[j]; }); n[k] = v; return n; });
 
-    // one request at a time; the buttons stay disabled until it settles
-    const guarded = (key, fn, after) => {
+    // one AI draft at a time
+    const guarded = (key, fn) => {
       if (busy) return Promise.resolve();
       setBusy(key); setE(key, null);
-      return fn().then(() => after?.()).catch((e) => { setE(key, e.message); say(e.message); }).then(() => setBusy(""));
+      return fn().catch((e) => { setE(key, e.message); say(e.message); }).then(() => setBusy(""));
     };
-    const act = (action, label, done) => guarded("act", () => post(`${base}/act`, {action, message_ids: ids, label}),
-      () => { say(done); setMovePick(false); onChanged(); return load(); });
+    // a press on this thread: the list row and the open thread change now, both are read again once it has landed
+    const save = (o, row, change, revert) => {
+      const m = row ? ext({id}, row) : null;
+      const settle = () => {
+        const n = Math.max(0, (pending.get(id) || 1) - 1);
+        pending.set(id, n);
+        if (!n) { onChanged(); load(); }
+      };
+      hubSave(ext({item: `mail-thread:${id}`, method: "POST", leaves: true}, ext(o, {
+        apply: () => { pending.set(id, (pending.get(id) || 0) + 1); if (m) { m.landed = 0; onMark(m, true); } setData((d) => d && change(d)); },
+        undo: () => { if (m) onMark(m, false); setData((d) => d && revert(d)); settle(); },
+        done: (r) => { if (m) m.landed = Date.now(); if (o.done) o.done(r); settle(); }})));
+    };
+    // the thread's messages gain and lose labels, so Move and Trash go at the press
+    const relabel = (add, rem) => {
+      const old = new Map();
+      return [(d) => ext(d, {messages: d.messages.map((m) => { old.set(m.id, m.label_ids); return ext(m, {label_ids: m.label_ids.filter((l) => rem.indexOf(l) < 0).concat(add)}); })}),
+        (d) => ext(d, {messages: d.messages.map((m) => old.has(m.id) ? ext(m, {label_ids: old.get(m.id)}) : m)})];
+    };
+    const leftBy = (action) => action === "trash" ? (view === "TRASH" ? null : view) : (view === "INBOX" ? view : null);
+    const act = (action, label) => {
+      const [change, revert] = action === "trash" ? relabel(["TRASH"], ["INBOX"]) : relabel([label], ["INBOX"]);
+      const gone = leftBy(action);
+      setMovePick(false);
+      save({label: `${action === "trash" ? "Trash" : "Move"} ${data.messages[data.messages.length - 1]?.subject || "(no subject)"}`, url: `${base}/act`,
+        body: {action, message_ids: ids, label}}, gone ? {gone} : null, change, revert);
+    };
     const decide = (itemId, body, msg) => {
       if (!body) { say(msg); return; }
+      const was = data.decisions.find((x) => x.id === itemId);
+      const swap = (next) => (d) => ext(d, {decisions: next
+        ? (d.decisions.some((x) => x.id === itemId) ? d.decisions.map((x) => x.id === itemId ? next : x) : d.decisions.concat(next))
+        : d.decisions.filter((x) => x.id !== itemId)});
+      const subject = was.subject || data.messages[data.messages.length - 1]?.subject || "(no subject)";
       if (body.scope) {  // a note's reach, re-picked: changes the proposed rule, never the email
-        guarded("dec", () => post(`/automations/api/note/${body.note_id}/scope`, {scope: body.scope}).then(() => say("Saved")),
-          () => { onChanged(); return load(); });
+        save({label: `Note scope for ${subject}`, url: `/automations/api/note/${body.note_id}/scope`, body: {scope: body.scope}, leaves: false, again: true},
+          null, swap(ext(was, {note_scope: body.scope})), swap(was));
         return;
       }
-      guarded("dec", () => fetch(`/mail/api/decision/${itemId}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})
-        .then((r) => r.json().then((d) => ({ok: r.ok, status: r.status, d}), () => ({ok: false, status: r.status, d: {}})))
-        .then((r) => {
-          if (r.status === 409) { say("Already handled; reloaded"); return; }
-          if (!r.ok) throw new Error(sendMsg(r.d || {}) === "done" ? `HTTP ${r.status}` : sendMsg(r.d));
-          say(sendMsg(r.d));
-        }), () => { onChanged(); return load(); });
+      const a = body.action, trash = a === "delete" || a === "read" || a === "unsubscribe" || a === "unsubscribed";
+      const [change, revert] = trash ? relabel(["TRASH"], ["INBOX"]) : a === "move" ? relabel([], ["INBOX"]) : relabel([], []);
+      const gone = trash ? leftBy("trash") : a === "move" ? leftBy("move") : null;
+      const card = swap(a === "note" ? ext(was, {note: body.note, note_scope: null}) : null), back = swap(was);
+      save({label: `${{note: "Note on", keep: "Keep", delete: "Delete", move: "File", read: "Read and trash"}[a] || "Unsubscribe"} ${subject}`,
+        url: `/mail/api/decision/${itemId}`, body,
+        done: (r) => { if (a !== "note" && r.state !== "done" && r.state !== "moved") say(sendMsg(r)); }},
+        a === "note" ? null : gone ? {gone} : {calm: true}, (d) => card(change(d)), (d) => back(revert(d)));
     };
     const run = (key, fn) => guarded(key, fn);
     // Reply glides down to the draft box and puts the cursor in it (mark 221413 #5)
@@ -632,7 +704,6 @@ window.MailUI = window.MailUI || {};
     const msgs = data.messages.slice().reverse();  // newest first, newest open
     const last = msgs[0];
     const subj = (last?.subject) || hint || "(no subject)";
-    const off = !!busy;
     // in a bin (or once everything here is trashed) Move and Trash go: a moved message would keep its TRASH label
     const binned = bin || data.messages.every((m) => m.label_ids.some((l) => BIN[l]));
     // one decision at a time, never stacked: the newest email's; the next shows once it is settled
@@ -644,22 +715,20 @@ window.MailUI = window.MailUI || {};
         <div className="hub-btn-row">
           <button type="button" className="hub-btn hub-btn--accent" onClick={toReply}>Reply</button>
           {binned ? null : <React.Fragment>
-            <button type="button" className="hub-btn" disabled={off} aria-expanded={movePick} onClick={() => setMovePick(!movePick)}>Move</button>
-            <button type="button" className="hub-btn hub-btn--danger" disabled={off} onClick={() => act("trash", undefined, "Trashed")}>Trash</button>
+            <button type="button" className="hub-btn" aria-expanded={movePick} onClick={() => setMovePick(!movePick)}>Move</button>
+            <button type="button" className="hub-btn hub-btn--danger" onClick={() => act("trash")}>Trash</button>
           </React.Fragment>}
         </div>
-        {movePick && !binned ? <select className="hub-input" aria-label="Move to label" defaultValue="" disabled={off}
-          onChange={(ev) => { if (ev.target.value) act("move", ev.target.value, "Moved"); }}>
+        {movePick && !binned ? <select className="hub-input" aria-label="Move to label" defaultValue=""
+          onChange={(ev) => { if (ev.target.value) act("move", ev.target.value); }}>
           <option value="">Pick a label...</option>
           {labels.filter((l) => l.type === "user").map((l) => <option key={l.id} value={l.id}>{shown(l.name)}</option>)}</select> : null}
-        {errs.act ? <p className="hub-error">{errs.act}</p> : null}
       </div>
       <div className="hub-t3p-read-stack">
         <SummaryCard id={id} server={data.summary} />
         {msgs.map((m, i) => <Msg key={m.id} m={m} first={i === 0} />)}
-        <DraftCard id={id} busy={busy === "draft" ? "draft" : busy === "save" ? "save" : off ? "other" : ""} run={run} err={errs.draft || errs.save} setDirty={setDirty} bin={binned} />
-        {errs.dec ? <p className="hub-error">{errs.dec}</p> : null}
-        {dec ? <div className="hub-t3p-read-float mx-float"><Decision key={dec.id} d={dec} extra={extras[dec.id]} names={names} busy={busy === "dec"} run={decide} /></div> : null}
+        <DraftCard id={id} busy={busy} run={run} err={errs.draft} setDirty={setDirty} bin={binned} />
+        {dec ? <div className="hub-t3p-read-float mx-float"><Decision key={dec.id} d={dec} extra={extras[dec.id]} names={names} run={decide} /></div> : null}
       </div>
     </React.Fragment>;
   }
@@ -673,7 +742,7 @@ window.MailUI = window.MailUI || {};
     </div>;
   }
 
-  function ThreadPanel({id, hint, open, onBack, labels, onChanged, say, bin}) {
+  function ThreadPanel({id, hint, open, onBack, labels, onChanged, onMark, view, say, bin}) {
     return <section className={`hub-detail-rail hub-slide-over${open ? " is-open" : ""}`}>
       <button type="button" className="hub-slide-over-close" aria-label="Back to the list" onClick={onBack}>&larr; Back</button>
       <div className="hub-detail-rail-inner hub-t3p-context hub-t3p-read mx-thread">
@@ -681,7 +750,7 @@ window.MailUI = window.MailUI || {};
         {/* kept while closing so it leaves with the pane instead of vanishing first */}
         {id ? <button type="button" className="hub-btn hub-t3p-reader-close" aria-label="Close this email" title="Close" onClick={onBack}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6 L15 12 L9 18" /></svg></button> : null}
-        {id ? <ThreadBody key={`${id}|${bin ? 1 : 0}`} id={id} hint={hint} labels={labels} onChanged={onChanged} say={say} bin={bin} /> : <Empty t="No thread open" x="Pick one from the list" />}
+        {id ? <ThreadBody key={`${id}|${bin ? 1 : 0}`} id={id} hint={hint} labels={labels} onChanged={onChanged} onMark={onMark} view={view} say={say} bin={bin} /> : <Empty t="No thread open" x="Pick one from the list" />}
       </div>
     </section>;
   }
@@ -709,32 +778,66 @@ window.MailUI = window.MailUI || {};
     return base;
   };
   const clock = (iso) => new Date(iso).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+  const PAGE = 60;  // Brief entries per read: about three screens
   const safeUrl = (u) => /^https?:\/\//i.test(u || "");
 
   function Brief({say, onCount}) {
     const [trash, setTrash] = useState(false);
-    const [st, setSt] = useState({data: null, err: null});
+    const [st, setSt] = useState({data: null, total: 0, err: null});
     const [picks, setPicks] = useState({});  // domain -> the sender answer from this visit
     const seq = useRef(0);  // only the newest request may land: a slow Trash reply must not fill Entries
-    const load = () => {
+    const shown = useRef(0);  // how many are on screen, so a refresh brings back as many
+    shown.current = st.data ? st.data.length : 0;
+    const going = useRef(new Set());  // entries pressed out of this list whose save is still on its way
+    const trashRef = useRef(trash);
+    trashRef.current = trash;
+    const load = (before) => {
       const n = ++seq.current;
-      return J(`/mail/api/brief?trash=${trash ? 1 : 0}`)
-        .then((d) => { if (n === seq.current) { setSt({data: d.entries, err: null}); onCount(d.count); } })
-        .catch((e) => { if (n === seq.current) setSt((s) => ({data: s.data, err: e.message})); });
+      return J(`/mail/api/brief?trash=${trash ? 1 : 0}&limit=${before ? PAGE : Math.max(PAGE, shown.current)}${before ? `&before=${before}` : ""}`)
+        .then((d) => {
+          if (n !== seq.current) return;
+          const got = d.entries.filter((x) => !going.current.has(x.id));
+          setSt((s) => ({data: before ? s.data.concat(got) : got, total: trash ? d.trash : d.count, err: null}));
+          if (!going.current.size) onCount(d.count);
+        })
+        .catch((e) => { if (n === seq.current) { setSt((s) => ({data: s.data, total: s.total, err: e.message})); if (before) say(`Could not load more: ${e.message}`); } });
     };
-    useEffect(() => { setSt({data: null, err: null}); load(); }, [trash]);
+    const latest = useRef(load);
+    latest.current = load;  // a save lands on whichever list is showing by then
+    useEffect(() => { shown.current = 0; setSt({data: null, total: 0, err: null}); load(); return hubRead.back(() => load()); }, [trash]);
 
-    const mark = (e, what) => post(`/mail/api/brief/${e.id}/${what}`, {})
-      .then(() => { say(what === "delete" ? "Moved to Brief trash" : "Restored"); return load(); })
-      .catch((x) => say(x.message));
+    const mark = (e, what) => {
+      const from = trash, by = what === "delete" ? -1 : 1;
+      let at = 0;
+      hubSave({item: `brief:${e.id}`, label: `${what === "delete" ? "Delete" : "Restore"} ${e.title}`, url: `/mail/api/brief/${e.id}/${what}`, method: "POST", body: {},
+        apply: () => {
+          going.current.add(e.id);
+          setSt((s) => { at = (s.data || []).findIndex((x) => x.id === e.id); return at < 0 ? s : {data: s.data.filter((x) => x.id !== e.id), total: s.total - 1, err: s.err}; });
+          onCount((n) => Math.max(0, n + by));
+        },
+        undo: () => {
+          going.current.delete(e.id);
+          setSt((s) => !s.data || trashRef.current !== from || s.data.some((x) => x.id === e.id) ? s
+            : {data: s.data.toSpliced(Math.max(at, 0), 0, e), total: s.total + 1, err: s.err});
+          onCount((n) => Math.max(0, n - by));
+        },
+        done: () => { going.current.delete(e.id); latest.current(); }});
+    };
     const setPick = (domain, r) => setPicks((p) => { const n = Object.assign({}, p); n[domain] = r; return n; });
-    const pick = (e, choice) => post("/mail/api/brief/sender", {domain: e.domain, choice})
-      .then((r) => {
+    const sender = (e, url, body, o) => {
+      const was = picks[e.domain];
+      hubSave(Object.assign({item: `brief-sender:${e.domain}`, url, method: "POST", body, undo: () => setPick(e.domain, was)}, o));
+    };
+    const pick = (e, choice) => sender(e, "/mail/api/brief/sender", {domain: e.domain, choice}, {
+      label: `${choice === "unsub" ? "Unsubscribe from" : "Keep reading"} ${e.domain}`, leaves: choice === "unsub", again: choice === "read",
+      apply: () => setPick(e.domain, {choice, unsub_state: null, sending: true}),
+      done: (r) => {
         setPick(e.domain, r);
         if (r.detail === "unsafe") say("That unsubscribe link looked unsafe; nothing was sent");
-      }).catch((x) => say(x.message));
-    const done = (e) => post("/mail/api/brief/sender/done", {domain: e.domain})
-      .then((r) => setPick(e.domain, {choice: r.choice, unsub_state: r.unsub_state})).catch((x) => say(x.message));
+      }});
+    const done = (e) => sender(e, "/mail/api/brief/sender/done", {domain: e.domain}, {label: `Unsubscribed from ${e.domain}`, again: true,
+      apply: () => setPick(e.domain, {choice: "unsub", unsub_state: "done"}),
+      done: (r) => setPick(e.domain, {choice: r.choice, unsub_state: r.unsub_state})});
 
     const list = st.data || [];
     const rows = [];
@@ -765,7 +868,7 @@ window.MailUI = window.MailUI || {};
               </div>
               {p.choice === "unsub" && p.unsub_state === "done"
                 ? <p className="bx-unsub">Unsubscribed · new mail from {e.domain} is trashed</p> : null}
-              {p.choice === "unsub" && p.unsub_state !== "done"
+              {p.choice === "unsub" && p.unsub_state !== "done" && !p.sending
                 ? <p className="bx-unsub">Not confirmed yet · new mail from {e.domain} is trashed.
                   {p.url && safeUrl(p.url) ? <React.Fragment> <a className="hub-btn bx-link" href={p.url} target="_blank" rel="noopener noreferrer">Open unsubscribe page</a></React.Fragment> : null}
                   {" "}<button type="button" className="hub-btn" onClick={() => done(e)}>Done</button></p> : null}
@@ -781,7 +884,7 @@ window.MailUI = window.MailUI || {};
     return <div className="hub-split hub-t3p-split is-reader mx-split is-empty">
       <div className="hub-pane-col hub-t3p-list-col">
         <div className="hub-pane-head hub-t3p-head mx-list-h">
-          <b>{trash ? "Brief trash" : "Brief"}</b><span className="mx-dim">{st.data && list.length ? list.length : ""}</span>
+          <b>{trash ? "Brief trash" : "Brief"}</b><span className="mx-dim">{st.data && st.total ? st.total : ""}</span>
           <div className="mx-list-ctl">
             <div className="hub-tabs hub-tabs--segmented mx-seg" role="tablist" aria-label="Brief or its trash">
               <button type="button" role="tab" aria-selected={!trash} className={`hub-tab${trash ? "" : " active"}`} onClick={() => setTrash(false)}>Entries</button>
@@ -793,7 +896,8 @@ window.MailUI = window.MailUI || {};
         <div className="mx-list bx-list" data-sb-out="">
           {st.err && !st.data ? <Empty t="Could not load the Brief" x={st.err} />
             : !st.data ? null
-            : list.length ? <div className="bx-col">{rows}</div>
+            : list.length ? <div className="bx-col">{rows}
+              {list.length < st.total ? <div className="mx-pad"><button type="button" className="hub-btn" onClick={() => load(list[list.length - 1].id)}>Load more</button></div> : null}</div>
             : <Empty t={trash ? "Brief trash is empty" : "Nothing in the Brief"} x={trash ? "Clears after 30 days" : "Trashed newsletters land here"} />}
         </div>
       </div>
@@ -806,7 +910,7 @@ window.MailUI = window.MailUI || {};
     const [label, setLabel] = useState(first.current.label);
     const [q, setQ] = useState("");
     const [qLive, setQLive] = useState("");
-    const [from, setFrom] = useState(null);  // {key, name}: the picked sender, kept across tabs
+    const [from, setFrom] = useState(first.current.from);  // {key, name}: the picked sender, kept across tabs
     const [scope, setScope] = useState(null);  // {id, name}: an in: pick; a search without one covers All
     const [mode, setMode] = useState(readMode);
     const [rev, setRev] = useState(0);
@@ -815,6 +919,7 @@ window.MailUI = window.MailUI || {};
     const [status, setStatus] = useState({loaded: false, synced_at: null});
     const [, setTick] = useState(0);
     const [openId, setOpenId] = useState(null);
+    const [openBin, setOpenBin] = useState(false);  // opened from Spam or Trash; kept, so a tab change never remounts the thread
     const [panelOpen, setPanelOpen] = useState(false);
     const [note, setNote] = useState("");
     const [syncing, setSyncing] = useState(false);
@@ -824,12 +929,15 @@ window.MailUI = window.MailUI || {};
     const eff = qLive || scope ? (scope ? scope.id : "ALL") : label;
     const params = {label: eff, q: qLive, from: from ? from.key : undefined, focus: mode === "focus"};
     const inBrief = eff === "BRIEF";
-    const [list, moreList] = useThreads(params, !inBrief, rev);
+    const [read, moreList] = useThreads(params, !inBrief, rev);
+    const [, setMarks] = useState(0);
+    const onMark = (m, on) => { if (on) marks.add(m); else marks.delete(m); setMarks((n) => n + 1); };
+    const list = marks.size ? ext(read, {threads: marked(read.threads, eff)}) : read;
 
     // select a thread by id and show its panel
-    const openThread = (id) => { setOpenId(id); setPanelOpen(true); };
+    const openThread = (id) => { setOpenId(id); setOpenBin(!!BIN[eff]); setPanelOpen(true); };
     const openRow = (t) => {
-      if (t.thread_id !== openId && window.MailUI.draftDirty && !window.confirm("Drop the unsaved draft reply?")) return;
+      if ((t.thread_id !== openId || !!BIN[eff] !== openBin) && window.MailUI.draftDirty && !window.confirm("Drop the unsaved draft reply?")) return;
       known.current.set(t.thread_id, t); openThread(t.thread_id);
     };
     window.MailUI.openThread = openThread;
@@ -859,10 +967,11 @@ window.MailUI = window.MailUI || {};
     useEffect(() => { J("/mail/api/labels").then(setLabels).catch(() => {}); loadStatus(); }, [rev]);
     useEffect(() => {
       const h = setInterval(() => { loadStatus(); setTick((n) => n + 1); }, 30000);
-      return () => clearInterval(h);
+      const offBack = hubRead.back(changed);  // come back to from another page. Mail keeps no last copy, on purpose
+      return () => { offBack(); clearInterval(h); };
     }, []);
 
-    useEffect(() => { J("/mail/api/brief").then((d) => setBriefN(d.count)).catch(() => {}); }, []);
+    useEffect(() => { J("/mail/api/brief?limit=0").then((d) => setBriefN(d.count)).catch(() => {}); }, []);
 
     // a tab leaves the search: the keyword and the In chip go, the From chip stays
     const pickLabel = (id) => {
@@ -899,7 +1008,8 @@ window.MailUI = window.MailUI || {};
         onFrom={setFrom} />, $("mxCol"))}
       {/* with no thread open the list takes the page; picking one slides the thread in (mark 224420 #3) */}
       {inBrief ? <Brief say={say} onCount={setBriefN} /> : null}
-      {inBrief ? null : <div className={`hub-split hub-t3p-split is-reader mx-split${panelOpen && openId ? "" : " is-empty"}`}>
+      {/* hidden, not removed, under the Brief: a draft he is typing lives in the open thread */}
+      <div className={`hub-split hub-t3p-split is-reader mx-split${panelOpen && openId ? "" : " is-empty"}`} style={inBrief ? {display: "none"} : undefined}>
         <div className="hub-pane-col hub-t3p-list-col">
           <div className="hub-pane-head hub-t3p-head mx-list-h">
             <b title={labelName}>{labelName.split("/").pop()}</b>
@@ -919,9 +1029,9 @@ window.MailUI = window.MailUI || {};
         </div>
         <div className="hub-t3p-side">
           <ThreadPanel id={openId} hint={openThreadObj ? openThreadObj.subject : ""} open={panelOpen && !!openId} onBack={() => setPanelOpen(false)}
-            labels={labels} onChanged={changed} say={say} bin={!!BIN[eff]} />
+            labels={labels} onChanged={changed} onMark={onMark} view={eff} say={say} bin={openBin} />
         </div>
-      </div>}
+      </div>
     </React.Fragment>;
   }
 

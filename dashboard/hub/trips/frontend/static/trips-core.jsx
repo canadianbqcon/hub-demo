@@ -19,9 +19,12 @@
    file loads before every part):
 
    Plumbing
-     fwd(...names)                forwarders to functions another part owns (see below), mut {dayMap, dayMapKey, foodMounted, closeConfirmActive}
+     fwd(...names)                forwarders to functions another part owns (see below), mut {dayMap, dayMapKey, foodMounted, foodClose, closeConfirmActive}
      api {get, post, patch, del}  base /trips/api; each returns a promise, rejects with Error(text || status)
      req(method, url, body)       the raw call api wraps
+     onHub(), save(o)             hubSave on the Hub, one plain request at a time on the public site
+     saveRow, addRow, delRow      a row of the trip changed, added, deleted: on the screen first, saved behind
+     last(url), quietDraw()       the browser's copy, and a redraw that waits while he types
      state                        THE mutable page state (trips.js `state`), one object for the page's life
      store, TripsContext, useTrips()   subscribe/notify store for any real React component (see below)
      T, FC, TC, CC                window.TripTime, FlightChain, TripCost, CrewCard
@@ -46,7 +49,7 @@
 
    WHAT THE PARTS MUST EXPORT for this file (called at call time as TripsUI.<name>):
      renderFunnelNav(), renderFocus(), renderContext()   renderAll() runs them in that order, synchronously
-     wireChrome()  loadPrefs()  loadFood()  unmountFood()  hallmarkDef()  tripDays()  selfCheck()
+     wireChrome()  loadPrefs()  unmountFood()  hallmarkDef()  tripDays()  selfCheck()
      FunnelNav     React component: the twelve button.fnav, the #funnelSub div between itinerary and cost
    The full part-by-part contract is in /tmp/hub-sandbox/trips-parts-interface.md.
 
@@ -60,17 +63,59 @@ const U = window.TripsUI;
 
 // ── API ───────────────────────────────────────────────────────────────────
 const BASE = "/trips/api";
+// The Hub's own board: saves go through hubSave and tabs open from their last copy. The public site and "view as"
+// stay plain, one request at a time and nothing kept, or a guest's answer would open as his.
+const onHub = () => !!(window.hubSave && window.hubRead) && !window.__TRIPS_SIGNOUT__ && !window.__TRIPS_ADMIN__ && !isGuest();
 function req(method, url, body) {
   const opt = { method: method, headers: {} };
   if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
-  return fetch(BASE + url, opt).then((r) => {
+  // a write that waits (a fare search, an import) makes the kept copies old once it has ended
+  const ended = () => { if (method !== "GET" && onHub()) { hubRead.saving(true); hubRead.saving(false); } };
+  return fetch(BASE + url, opt).finally(ended).then((r) => {
     if (!r.ok) return r.text().then((t) => { throw new Error(t || r.status); });
     const ct = r.headers.get("content-type") || "";
     return ct.includes("json") ? r.json() : r.text();
   });
 }
+// on(data, { kept, failed, error }), as hubRead calls it.
+function read(url, on) {
+  if (onHub()) return hubRead(BASE + url, on);
+  req("GET", url).then((d) => on(d, {}), (e) => on(null, { failed: true, error: errMsg(e) }));
+}
+const last = (url) => (onHub() ? hubRead.last(BASE + url)?.data : null);
+// Shows the last copy when have() holds nothing yet, then the live answer when it is different.
+// show(null, error) only when there is nothing at all to draw.
+function follow(url, have, show) {
+  const c = have() ? null : last(url);
+  if (c) show(c);
+  read(url, (d, m) => {
+    const old = have();
+    if (old && (m.kept || m.failed || JSON.stringify(old) === JSON.stringify(d))) return;
+    show(d, m.error);
+  });
+}
+/* hubSave with this page's addresses. Off the Hub the same save is sent plainly: shown once it is answered, or at
+   once for one marked now (a tick, a rename), and a refusal is a toast. */
+function save(o) {
+  const url = BASE + o.url;
+  if (onHub()) return hubSave(Object.assign({}, o, { url }));
+  if (o.now) o.apply();
+  return req(o.method || "POST", o.url, o.body).then((data) => {
+    if (!o.now) o.apply();
+    o.done?.(data);
+    return { ok: true, data };
+  }, (e) => {
+    if (o.now) o.undo();
+    let why = errMsg(e); try { why = JSON.parse(why).error || why; } catch { /* plain text */ }
+    toast(`couldn't save: ${why}`);
+    return { ok: false };
+  });
+}
 const API = {
-  get: (u) => req("GET", u),
+  // copy(d) gets the browser's copy when there is one: the live answer waits for every save on its way, or for the Hub
+  get: (u, copy) => (onHub() ? new Promise((ok, no) => {
+    read(u, (d, m) => { if (m.kept && !m.failed) return copy?.(d); if (d == null && m.failed) no(new Error(m.error)); else ok(d); });
+  }) : req("GET", u)),
   post: (u, b) => req("POST", u, b || {}),
   patch: (u, b) => req("PATCH", u, b || {}),
   del: (u) => req("DELETE", u),
@@ -91,7 +136,7 @@ const state = {
   statusFilter: null,     // activities: 'considering'|'deciding'|'scheduled' or null
   pinFilter: "all",       // activities map only: "all" | "scheduled", narrows pins, keeps the list whole
   prefs: null,            // crew preferences payload (lazy)
-  food: null,             // this trip's city's /food research (lazy), null until loadFood answers
+  food: null,             // this trip's city's /food research (lazy), null until listFood's read answers
   foodErr: "",
   lsort: {},              // comparison sort, per kind: { col, dir }
   ground: null,           // transportation sub-tab; null = land on the board that has rows
@@ -156,6 +201,7 @@ function errMsg(e) { return (e?.message) ? e.message : String(e); }
 // boot/load failure: message in the status bar + a retryable .hub-error block where the list would go
 function renderLoadError(msg, retryFn) {
   status(msg);
+  U.unmountFood();   // the food view draws in the same list
   setHTML($("focusList"), `<div class="hub-error">${esc(msg)}<button class="hub-error-retry" id="loadRetry">retry</button></div>`);
   $("loadRetry").onclick = retryFn;
 }
@@ -324,7 +370,7 @@ function priceHtml(p, plain) {
   // points were worth at that row's own rate (`urCash`, carried by the model
   // since migration 016), NOT this pooled figure run through one rate. A
   // hand-built value with no urCash on it falls back to the trip-wide default.
-  if (p.ur) parts.push((plain ? "" : CHASE) + Number(p.ur).toLocaleString()
+  if (p.ur) parts.push((plain ? "" : CHASE) + Math.round(p.ur).toLocaleString()
     + (plain ? " points" : "")
     + " (" + money(p.urCash != null ? p.urCash : p.ur * TC.UR_CENTS) + ")");
   // Each part is its own unbreakable run, so a two-currency value can wrap at
@@ -360,7 +406,6 @@ function costChart(m) {
   // One scale across all four bars, a per-row scale would make $50 of tips
   // look the same size as a $250 stay.
   const top = Math.max.apply(null, cats.map((c) => c.total.cash));
-  const pct = (v) => (top > 0 ? (v / top) * 100 : 0);
   const rows = cats.map((c) => {
     const label = c.label + (c.shared && m.party > 1 ? ` <span class="cchart-split">${m.party} ways</span>` : "");
     // A points-only category has no cash length, so it gets NO bar, drawing one
@@ -425,7 +470,7 @@ function costContext() {
   const key = billCats.map((c) => `<div><span class="bill-dot" style="background:${seg(catIdx(c))}"></span>${esc(c.label)}${
       c.shared && m.party > 1 ? ` <span class="cchart-split">${m.party} ways</span>` : ""}<b>${money(usd(c.committed))}</b></div>`).join("")
     + (anyOpen ? `<div><span class="bill-dot is-assumed"></span>${openCats.map((c) => esc(c.label)).join(" + ")}<b><em>${money(usd(g.open))} assumed</em></b></div>` : "");
-  const split = (p) => [p.cash ? `${money(p.cash)}${p.ur ? " cash" : ""}` : "", p.ur ? `${CHASE}${Number(p.ur).toLocaleString()} points` : ""].filter(Boolean).join(" + ");
+  const split = (p) => [p.cash ? `${money(p.cash)}${p.ur ? " cash" : ""}` : "", p.ur ? `${CHASE}${Math.round(p.ur).toLocaleString()} points` : ""].filter(Boolean).join(" + ");
   const bill = `<div class="hub-detail-card bill-card">
     <div><div class="bill-l">the trip's bill${m.party > 1 ? ` · ${m.party} people` : ""}</div>
       <div class="bill-n">${money(usd(done))}</div>
@@ -515,6 +560,99 @@ function todayISO() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+// ── Rows: changed on the screen first, saved behind ────────────────────────
+/* A row he adds has a stand-in number until the Hub has given it one, because the whole board treats an id as a
+   number. hubSave knows the row by a name ("new-..."), so the name goes in every address. A row keeps that name as
+   its lane afterwards, or an edit made before the number came and one made after could cross. */
+const names = new Map(), real = new Map(), lanes = new Map();     // stand-in -> name, stand-in -> number, "kind:number" -> name
+const newRow = () => { const n = Number.MAX_SAFE_INTEGER - names.size; names.set(n, window.hubSave ? hubSave.newId() : `new-${n}`); return n; };
+const nowId = (id) => real.get(Number(id)) ?? Number(id);
+const isNew = (id) => names.has(nowId(id));
+const idName = (id) => names.get(nowId(id)) || nowId(id);
+const lane = (kind, id) => `trips-${kind}:${lanes.get(`${kind}:${nowId(id)}`) || idName(id)}`;
+function numbered(kind, n, id) {
+  real.set(n, id); lanes.set(`${kind}:${id}`, names.get(n));
+  const swap = (v) => (v === n ? id : typeof v === "string" ? v.split(n).join(id) : v);
+  state.selId = swap(state.selId);
+  Object.keys(state.pick).forEach((k) => { state.pick[k] = swap(state.pick[k]); });
+  $("pane").querySelectorAll("*").forEach((el) => {
+    Object.keys(el.dataset).forEach((k) => { if (el.dataset[k].includes(n)) el.dataset[k] = swap(el.dataset[k]); });
+  });
+}
+
+// These tabs keep their own data and may hold typing: a new trip answer does not redraw them.
+const OWN_DATA = new Set(["packing", "food", "briefing"]);
+function drawTrip() { if (OWN_DATA.has(state.mode)) { U.renderFunnelNav(); store.notify(); } else renderAll(); }
+// A redraw he did not ask for waits while he types, has a box changed but not saved, or has the button down.
+let owed = false, pressed = false;
+function held() {
+  const a = document.activeElement, box = $("context");
+  return pressed || !!(a?.matches("input:not([type=checkbox]), textarea, select") && a.closest("#focusSplit, #focusHead"))
+    || [...(box ? box.querySelectorAll("input, textarea, select") : [])].some((el) => (el.tagName === "SELECT"
+      ? el.selectedOptions[0] !== ([...el.options].find((o) => o.defaultSelected) || el.options[0]) : el.value !== el.defaultValue));
+}
+function quietDraw() {
+  owed = held();
+  if (owed) return;
+  const at = [$("focusList"), $("context")].map((el) => [el, el.scrollTop]);
+  drawTrip();
+  at.forEach(([el, top]) => { el.scrollTop = top; });
+}
+const later = () => setTimeout(() => { if (owed) quietDraw(); }, 400);
+document.addEventListener("focusout", later);
+document.addEventListener("pointerdown", () => { pressed = true; }, true);
+["pointerup", "pointercancel"].forEach((k) => document.addEventListener(k, () => { pressed = false; later(); }, true));
+
+const rowsOf = (kind) => (state.trip ? (state.trip[kind] = state.trip[kind] || []) : []);
+const rowAt = (kind, id) => rowsOf(kind).find((r) => r.id === nowId(id));
+const rowName = (kind, r) => r?.text || U.logiTitle(kind, r || {});
+// Off the Hub these three only send, and the caller reloads as it always did. o.said(answer) is what to tell him, or nothing.
+function saveRow(kind, id, body, o = {}) {
+  const url = `/trips/${state.trip.id}/${kind}/${idName(id)}`;
+  if (!onHub()) return API.patch(url, body).then((r) => o.said?.(r) || r);
+  let was = {};
+  return save({
+    item: lane(kind, id), label: o.label || `Edit ${rowName(kind, rowAt(kind, id))}`, url, method: "PATCH", body, again: true,
+    apply() {
+      const r = rowAt(kind, id);
+      if (!r) return;
+      was = Object.fromEntries(Object.keys(body).map((k) => [k, r[k]]));
+      Object.assign(r, body); drawTrip();
+    },
+    undo() { const r = rowAt(kind, id); if (r) { Object.assign(r, was); quietDraw(); } },
+    done(r) { const m = o.said?.(r); if (m) toast(m); U.reload(); },
+  });
+}
+const ROW_START = { activities: { status: "considering", opinions: {} }, housing: { status: "considering" }, flights: { status: "booked", direction: "outbound" },
+  transportation: { status: "considering", type: "other" }, expenses: { status: "estimated", category: "misc", currency: "USD" } };
+function addRow(kind, body) {
+  const url = `/trips/${state.trip.id}/${kind}`;
+  if (!onHub()) return API.post(url, body);
+  const n = newRow();
+  return save({
+    item: lane(kind, n), label: `Add ${rowName(kind, body)}`, url, body, makes: names.get(n),
+    apply() { rowsOf(kind).push(Object.assign({}, ROW_START[kind], body, { id: n })); drawTrip(); },
+    undo() { state.trip[kind] = rowsOf(kind).filter((r) => r.id !== n); if (String(state.selId).includes(n)) state.selId = null; quietDraw(); },
+    done(r) { const row = rowAt(kind, n); numbered(kind, n, r.id); if (row) row.id = r.id; U.reload(); },
+  });
+}
+function delRow(kind, id, name) {
+  const url = `/trips/${state.trip.id}/${kind}/${idName(id)}`;
+  if (!onHub()) return API.del(url);
+  let row, at;
+  return save({
+    item: lane(kind, id), label: `Delete ${name}`, url, method: "DELETE",
+    apply() {
+      at = rowsOf(kind).findIndex((r) => r.id === nowId(id));
+      if (at >= 0) [row] = rowsOf(kind).splice(at, 1);
+      state.selId = null;               // the detail rail was showing the row that just went
+      drawTrip();
+    },
+    undo() { if (row) { rowsOf(kind).splice(at, 0, row); quietDraw(); } },
+    done: () => U.reload(),
+  });
+}
+
 // ── Boot ─────────────────────────────────────────────────────────────────
 // The trip is the URL now (/trips/<id>, injected as window.TRIP_ID). The old
 // top-bar <select> and its localStorage memory are gone, the landing page at
@@ -522,8 +660,13 @@ function todayISO() {
 function boot() {
   U.wireChrome();
   const id = Number(window.TRIP_ID);
-  if (!id) { status("no trip"); renderAll(); return Promise.resolve(); }
-  return selectTrip(id);
+  if (!id) { status("no trip"); renderAll(); return; }
+  if (onHub()) {
+    const again = () => { rereadTrip(); U.rereadTab(); };
+    hubRead.back(again);
+    addEventListener("hub-reread", again);
+  }
+  selectTrip(id);
 }
 
 // A pinned reader (not Sam) with unanswered account questions hears about it once per tab session.
@@ -537,9 +680,37 @@ function owedToast() {
 
 function selectTrip(id) {
   status("loading…");
-  return API.get(`/trips/${id}`).then((trip) => {
+  follow(`/trips/${id}`, () => state.trip, (trip, err) => {
+    if (!trip) renderLoadError(`couldn't load trip — ${err}`, () => selectTrip(id));
+    else if (state.trip) takeTrip(trip);
+    else openTrip(trip);
+  });
+}
+// A newer answer for the open trip: the tab, the day and the row he has open stay.
+function takeTrip(trip) {
+  state.trip = trip;
+  $("crumbName").textContent = trip.name || "untitled";
+  statusCounts("loaded");
+  quietDraw();
+}
+// One read on its way is enough: hubRead asks again by itself after a save that landed meanwhile.
+let asking = false;
+function rereadTrip() {
+  const id = state.trip?.id;
+  if (!id || asking) return;
+  asking = true;
+  read(`/trips/${id}`, (trip, m) => {
+    if (m.kept && !m.failed) return;
+    asking = false;
+    if (!state.trip) return;
+    if (m.failed) status("couldn't refresh the page", m.error);
+    else if (JSON.stringify(trip) !== JSON.stringify(state.trip)) takeTrip(trip);
+    else statusCounts("loaded");
+  });
+}
+function openTrip(trip) {
     state.trip = trip;
-    state.selId = null; state.prefs = null; state.statusFilter = null; state.search = ""; state.pinFilter = "all";
+    state.selId = null; state.prefs = null; state.prefsErr = ""; state.statusFilter = null; state.search = ""; state.pinFilter = "all";
     state.food = null; state.foodErr = "";   // a different trip is a different city
     U.unmountFood();
     state.ground = null;    // a ground board you opened on one trip means nothing on the next
@@ -557,15 +728,12 @@ function selectTrip(id) {
     if (state.mode === "packing" && window.TRIP_WATCHING) state.mode = "dayof";   // view-only: no packing tab
     const days = U.tripDays();
     state.day = nav && (nav.day === "cal" || days.indexOf(nav.day) >= 0) ? nav.day : defaultDay();
-    if (state.mode === "crew") U.loadPrefs();
-    if (state.mode === "food") U.loadFood();
     $("crumbName").textContent = t.name || "untitled";
     renderCalNotice(t);
     statusCounts("loaded");
     renderAll();
     U.selfCheck();
     owedToast();
-  }, (e) => { renderLoadError(`couldn't load trip — ${errMsg(e)}`, () => selectTrip(id)); });
 }
 // The footer counts are derived from the trip payload, so they have to be
 // recomputed on every reload, not stamped once at boot, otherwise adding crew
@@ -575,29 +743,30 @@ function statusCounts(msg) {
   status(msg, `${(t.activities || []).length} activities · ${(t.members || []).length} crew`);
 }
 
-// Calendar-sync notice: the daily reconcile flags trips whose Google Calendar
-// event was deleted outside the dashboard (cal_status='deleted'). Surface it
-// with a one-click remove rather than silently hard-deleting the row.
+// What Google Calendar does not show yet for this trip, its activities, and an event a delete left behind
+// (that one has no trip to match, so every board shows it). A trip he deleted in Google can go from here too.
+// The host stays in the page when it is empty: display:none would break the shell's row mapping.
+let calNotice = null;
 function renderCalNotice(t) {
   const el = $("calNotice");
-  if (!el) return;
-  // empty content collapses the row via `.cal-notice:empty`, don't use `hidden`
-  // (display:none would drop it as a grid item and break the shell row mapping)
-  if (t?.cal_status !== "deleted") { el.innerHTML = ""; return; }
-  el.innerHTML =
-    `<span class="cal-notice-msg"><strong>calendar event deleted</strong> — this trip's Google Calendar event was removed outside the dashboard. Remove the trip, or dismiss if you want to keep it.</span>` +
-    `<button class="hub-btn hub-btn--danger" id="calRemove">remove trip</button>` +
-    `<button class="hub-btn btn-dismiss" id="calDismiss">dismiss</button>`;
-  $("calRemove").onclick = () => {
-    U.confirmDialog("remove trip", `Remove "${t.name}" and all its trip data? This can't be undone.`, { danger: true, confirmLabel: "remove" })
-      .then((ok) => {
-        if (!ok) return;
-        return API.del(`/trips/${t.id}`).then(
-          () => { toast("trip removed"); location.href = "/trips/"; },
-          (e) => { toast(`remove failed — ${errMsg(e)}`); });
-      });
+  if (!el || !window.OutOfSync) return;
+  const props = {
+    card: true,
+    show: (i) => i.kind === "event" || i.trip_id === t.id,
+    more: (i) => (i.key === `trip:${t.id}` && i.code === "gone"
+      ? <button type="button" className="hub-btn hub-btn--danger" onClick={() => removeTrip(t)}>Remove trip</button> : null),
   };
-  $("calDismiss").onclick = () => { el.innerHTML = ""; };
+  if (calNotice) calNotice.render(<OutOfSync {...props} />);
+  else calNotice = OutOfSync.mount(el, props);
+}
+function removeTrip(t) {
+  U.confirmDialog("remove trip", `Remove "${t.name}" and all its trip data? This can't be undone.`, { danger: true, confirmLabel: "remove" })
+    .then((ok) => ok && save({
+      item: `trip:${t.id}`, label: `Remove ${t.name}`, url: `/trips/${t.id}`, method: "DELETE",
+      apply() { state.trip = null; renderAll(); },
+      undo() { state.trip = t; renderAll(); },
+      done() { location.href = "/trips/"; },      // only now: the trips page cannot know this save is on its way
+    }));
 }
 // The three hosts redraw synchronously and in this order, like the plain page; subscribers hear about it after.
 function renderAll() { U.renderFunnelNav(); U.renderFocus(); U.renderContext(); store.notify(); }
@@ -692,7 +861,7 @@ function Shell() {
   const FunnelNav = U.FunnelNav;
   return (
     <>
-      {/* ===== CALENDAR-SYNC NOTICE (shown when the selected trip's gcal event was deleted) ===== */}
+      {/* ===== OUT-OF-SYNC NOTICE (renderCalNotice draws static/js/out-of-sync.jsx into it) ===== */}
       <div id="calNotice" className="cal-notice"></div>
 
       {/* ===== BODY (section nav on the left | the working pane) ===== */}
@@ -790,7 +959,7 @@ function mount() {
    do, so they live on one shared object instead: dayMap and dayMapKey (day map part, reset by renderFocus), foodMounted
    (context part, read by the nav and board parts), closeConfirmActive (editors part, read by the Escape handler).
    Read and write them as TripsUI.mut.<name>. */
-const mut = { dayMap: null, dayMapKey: null, foodMounted: null, closeConfirmActive: null };
+const mut = { dayMap: null, dayMapKey: null, foodMounted: null, foodClose: null, closeConfirmActive: null };
 
 /* Forwarders for functions another part owns: const { tripDays, renderFocus } = TripsUI.fwd("tripDays", "renderFocus").
    Each call looks the name up on TripsUI at call time, so load order between parts does not matter. */
@@ -801,7 +970,8 @@ function fwd(...names) {
 }
 
 Object.assign(U, {
-  mut, fwd, api: API, req, state, store, TripsContext, useTrips, T, FC, TC, CC,
+  mut, fwd, api: API, req, onHub, read, last, follow, save, newRow, nowId, isNew, idName, lane, numbered, held, quietDraw, rowsOf, rowAt,
+  saveRow, addRow, delRow, rereadTrip, state, store, TripsContext, useTrips, T, FC, TC, CC,
   $, esc, setHTML, toast, status, errMsg, renderLoadError,
   money, num1, points, pointsCell, parseTags, isPlace, haversine, isGuest, viewerKey, memberKey, isViewer,
   statusLabel, pipVar, QUEUE, PIP_STATUSES, firstName, todayISO,

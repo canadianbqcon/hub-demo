@@ -26,7 +26,7 @@ function span(r) {
 }
 
 /* ── one gesture shared by both views: a mouse drag from an event to another day ── */
-function useDayDrag(cal, setGhost, doneRef) {
+function useDayDrag(cal) {
   const start = (e, r, fromDate, root) => {
     if (e.button !== 0 || !fine(e) || !r.can_time) return;
     let moved = false, over = fromDate;
@@ -48,12 +48,11 @@ function useDayDrag(cal, setGhost, doneRef) {
     if (scope !== "this" && recurring) {
       body.master_id = r.recurring_event_id; body.delta_days = dd; body.delta_minutes = 0;
     }
-    setGhost({ k: key(r), dd });
-    const out = await U.save(cal, { method: "PATCH", url: `/calendar/api/events/${encodeURIComponent(r.id)}`, body,
-      rollback: () => setGhost(null) });
-    if (out === "failed") setGhost(null); else doneRef.current = true;   // a settled save keeps the ghost until the refetch lands
+    const hit = U.hits(r, scope);
+    U.save(cal, { row: r, label: "Move", method: "PATCH", url: `/calendar/api/events/${encodeURIComponent(r.id)}`, body,
+      change: (l) => l.map((x) => (hit(x) ? { ...x, ny_start: shiftIso(x.ny_start, dd), ny_end: shiftIso(x.ny_end, dd) } : x)) });
   }
-  const open = (r) => { if (r._retry) U.retry(r._retry); else if (!U.sup.on && U.openCard) U.openCard(r); };
+  const open = (r) => { if (!U.sup.on && U.openCard) U.openCard(r); };
   return { start, open };
 }
 
@@ -63,11 +62,9 @@ function MonthView({ cal, light }) {
   const grid = useMemo(() => U.ny.monthGrid(+anchor.slice(0, 4), +anchor.slice(5, 7)), [anchor]);
   const month = anchor.slice(0, 7);
   const [cap, setCap] = useState(4);
-  const [ghost, setGhost] = useState(null);     // {k, dd}: an event just dropped on another day, until the refetch lands
   const [more, setMore] = useState(null);       // {date, x, y}: the open "N more" list
-  const root = useRef(), doneRef = useRef(false);
-  const dd = useDayDrag(cal, setGhost, doneRef);
-  useEffect(() => { if (doneRef.current) { doneRef.current = false; setGhost(null); } }, [cal.events]);
+  const root = useRef();
+  const dd = useDayDrag(cal);
   useEffect(() => { setMore(null); }, [anchor, cal.view]);
 
   useEffect(() => {
@@ -86,13 +83,11 @@ function MonthView({ cal, light }) {
   }, [more]);
 
   const base = useMemo(() => dedupe(cal.events), [cal.events]);
-  const shown = U.useOptimistic(base);   // pending ops, so an unconfirmed create is drawn and clickable to retry
-  const evs = useMemo(() => shown.map((r) => (ghost && ghost.k === key(r)
-    ? { ...r, ny_start: shiftIso(r.ny_start, ghost.dd), ny_end: shiftIso(r.ny_end, ghost.dd) } : r)), [shown, ghost]);
+  const evs = U.useOptimistic(base, cal.read);
   const info = useMemo(() => evs.map((r) => ({ r, ...span(r) })), [evs]);
   const dowDays = grid[0];
   const style = (r) => ({ "--c": U.eventColor(r, light) });
-  const cls = (r, x) => `cal-mev ${x}${r._pending ? " pending" : ""}`;
+  const cls = (r, x) => `cal-mev ${x}`;
   const down = (e, r, d) => dd.start(e, r, d, root.current);
 
   const week = (days, wi) => {
@@ -201,17 +196,18 @@ function ScheduleView({ cal, light }) {
 
   const names = useMemo(() => Object.fromEntries(((cal.meta?.calendars) || []).map((c) => [c.id, c.name])), [cal.meta]);
   const base = useMemo(() => dedupe(cal.events), [cal.events]);
-  const shown = U.useOptimistic(base);   // pending ops, so an unconfirmed create is drawn and clickable to retry
+  const more = useMemo(() => extra.filter((r) => !cal.hidden.has(r.calendar_id)), [extra, cal.hidden]);
+  const shown = U.useOptimistic(base, cal.read), later = U.useOptimistic(more, extra, "later");
   const lastDay = U.ny.addDays(anchor, 30 * (pages + 1) - 1);
   const days = useMemo(() => {
     const m = new Map(), lo = dayNum(anchor), hi = dayNum(lastDay);
-    dedupe(shown.concat(extra.filter((r) => !cal.hidden.has(r.calendar_id)))).forEach((r) => {
+    dedupe(shown.concat(later)).forEach((r) => {
       const s = span(r), a = Math.max(s.lo, lo), b = Math.min(s.bar ? s.hi : s.lo, hi);
       for (let n = a; n <= b; n++) { const d = U.ny.addDays("1970-01-01", n); (m.get(d) || m.set(d, []).get(d)).push({ r, bar: s.bar }); }
     });
     return [...m.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))
       .map(([d, list]) => [d, list.sort((a, b) => (a.bar === b.bar ? (a.r.ny_start < b.r.ny_start ? -1 : 1) : a.bar ? -1 : 1))]);
-  }, [shown, extra, anchor, pages]);
+  }, [shown, later, anchor, pages]);
 
   // R14: a page too short to scroll loads the next one at once, a few pages deep
   useEffect(() => {
@@ -232,8 +228,8 @@ function ScheduleView({ cal, light }) {
           </h2>
           <div className="cal-srows">
             {list.map((x) => (
-              <div key={key(x.r) + d} className={`cal-srow${x.r._pending ? " pending" : ""}`} style={style(x.r)} role="button" tabIndex={0} data-ev={x.r.id}
-                onClick={() => (x.r._retry ? U.retry(x.r._retry) : U.openCard?.(x.r))} onKeyDown={(e) => { if (e.key === "Enter") { if (x.r._retry) U.retry(x.r._retry); else if (U.openCard) U.openCard(x.r); } }}>
+              <div key={key(x.r) + d} className="cal-srow" style={style(x.r)} role="button" tabIndex={0} data-ev={x.r.id}
+                onClick={() => U.openCard?.(x.r)} onKeyDown={(e) => { if (e.key === "Enter") U.openCard?.(x.r); }}>
                 <span className="cal-dot" aria-hidden="true" />
                 <span className="cal-stime">{x.bar ? "All day" : `${clk(x.r.ny_start)} - ${clk(x.r.ny_end)}`}</span>
                 <span className="cal-st">{title(x.r)}</span>

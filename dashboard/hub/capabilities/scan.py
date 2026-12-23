@@ -1,8 +1,7 @@
 """Disk scan for the capabilities module.
 
-Ports the read-list from vault-code/bin/cross-agent-registry.py so the Hub
-page can show the same data live, without depending on that generator's
-output file (skills/capability-registry.md) being up to date. Every glob
+The Hub page reads it live; vault-code/bin/cross-agent-registry.py imports the
+same readers to write skills/capability-registry.md. Every glob
 path is existence-checked at scan time; an absent path yields an empty
 list rather than an error.
 """
@@ -36,18 +35,26 @@ CATEGORIES = [
     "Dev tooling (MCP / skill-building)",
 ]
 
-_AUDITING_NAMES = {"adversarial", "audit", "code-audit", "context-audit"}
+_AUDITING_NAMES = {"adversarial", "audit", "code-audit", "context-audit", "health"}
 
-_DESIGN_NAMES: set[str] = set()  # ponytail: no personally-authored design skill yet
-
-_INTEGRATIONS_NAMES = {
-    "gmail", "gmail-clean", "icloud", "finance", "job", "job-intake",
-    "job-research", "recap", "reconcile", "ingest", "yt",
+_DESIGN_NAMES = {
+    "marks", "workbench", "higgsfield-game-generation", "higgsfield-generate",
+    "higgsfield-marketplace-cards", "higgsfield-product-photoshoot", "higgsfield-soul-id",
+    "higgsfield-video-explainer", "higgsfield-websites",
 }
 
-_RESEARCH_NAMES = {"research-max", "research-min", "retackle"}
+_INTEGRATIONS_NAMES = {
+    "before-you-go", "cv", "email", "files", "finance", "flights", "food", "ingest", "job",
+    "job-intake", "job-prep", "job-research", "job-sweep", "news-digest", "purchase", "recap",
+    "reconcile", "rip", "stays", "stock", "trip-briefing", "trip-intake", "whatsapp",
+}
 
-_DEV_TOOLING_NAMES = {"session-to-skill", "onboard-domain", "vault-protocol", "dashboard"}
+_RESEARCH_NAMES = {"research-full", "research-max", "research-min", "retackle"}
+
+_DEV_TOOLING_NAMES = {
+    "build", "burn", "catchup", "dashboard", "handoff", "merge", "move", "onboard-domain", "pull",
+    "push", "regroup", "relay", "session-to-skill", "vault-protocol", "verified-authoring",
+}
 
 # Function-based bucket for each plugin/tool, keyed by the group name
 # _plugin_name()/_installed_plugin_skills() produce. Unlisted plugins fall
@@ -146,22 +153,13 @@ def _presence(paths: tuple[str, ...]) -> list[dict]:
     return [{"path": tilde(p), "present": os.path.exists(p)} for p in paths]
 
 
-_MARKETPLACE_ROOT = os.path.join(HOME, ".claude/plugins/marketplaces") + os.sep
 _HOME_SKILLS_ROOT = os.path.join(HOME, ".claude/skills") + os.sep
 
 
 def _plugin_name(path: str) -> str:
-    """Derive a display name for the plugin/tool a plugin-sourced row came from."""
-    if path.startswith(_MARKETPLACE_ROOT):
-        # .../marketplaces/<marketplace>/plugins/<plugin>/skills/<skill>/SKILL.md
-        parts = path[len(_MARKETPLACE_ROOT):].split(os.sep)
-        if len(parts) >= 3 and parts[1] == "plugins":
-            return parts[2]
+    """Group name for a skill installed straight into ~/.claude/skills (graphify, impeccable)."""
     if path.startswith(_HOME_SKILLS_ROOT):
-        # .../.claude/skills/<name>/SKILL.md -- installed directly, not via
-        # the marketplace cache (e.g. graphify, impeccable).
-        name = path[len(_HOME_SKILLS_ROOT):].split(os.sep)[0]
-        return name
+        return path[len(_HOME_SKILLS_ROOT):].split(os.sep)[0]
     return "other"
 
 

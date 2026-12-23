@@ -165,6 +165,7 @@ function aggregateLabels(events) {
     arr.push(val);
   };
   for (const ev of events || []) {
+    if (ev.cont) continue;   // a later day of an all-day event: what to bring was for its first
     const p = parseEventLabels(ev.description);
     p.bring.forEach((v) => { pushDedup(bring, "bring", v); });
     p.prep.forEach((v) => { pushDedup(prep, "prep", v); });
@@ -251,23 +252,6 @@ function selectDueItemsForDay(tasks, cards, selectedStr, todayStr) {
     (c) => c.due_in_days != null && c.due_in_days === offset
   );
   return { tasks: openDue, cards: dueCards };
-}
-
-// One-line collapsed summary. Empty parts are dropped; nothing on -> sentinel.
-function buildSummary({ eventCount, bringCount, earliestLeave, dueCount }) {
-  const parts = [];
-  if (eventCount > 0) parts.push(`${eventCount} event${eventCount === 1 ? "" : "s"}`);
-  if (earliestLeave) parts.push(`leave ${earliestLeave}`);
-  if (bringCount > 0) parts.push(`${bringCount} to bring`);
-  if (dueCount > 0) parts.push(`${dueCount} due`);
-  return parts.length ? parts.join(" · ") : "nothing scheduled today";
-}
-
-// Default-open-once-per-day: a new calendar day (or never-opened) forces open;
-// otherwise the user's persisted toggle stands.
-function shouldDefaultOpen(storedDay, persistedOpen, todayStr) {
-  if (storedDay !== todayStr) return true;
-  return !!persistedOpen;
 }
 
 // Suggested "bring" items derived purely from the forecast — what the day's
@@ -410,8 +394,6 @@ const API = {
   dayOffset,
   selectDueItems,
   selectDueItemsForDay,
-  buildSummary,
-  shouldDefaultOpen,
   weatherBring,
   dayRail,
   hourLabel,

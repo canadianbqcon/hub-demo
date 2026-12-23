@@ -273,6 +273,8 @@ def promote(host: str, slug: str, targets: dict | None = None) -> dict:
     active = data["active"].setdefault(host, [])
     if slug not in active:
         active.append(slug)
+    # an old hit date would send it straight back at the next idle check
+    data.setdefault("last_hit", {}).pop(f"{host}:{slug}", None)
     if own:
         save_targets(data)
     return data
@@ -350,10 +352,7 @@ def _sweep_board(host: str, url_fmt: str, parse, targets: dict, dry_run: bool, t
 def _sweep_gmail(dry_run: bool) -> tuple[int, int]:
     seen = inserted = 0
     try:
-        _svc_dir = str(Path.home() / ".config" / "vault-api")
-        if _svc_dir not in sys.path:
-            sys.path.insert(0, _svc_dir)
-        from services import gmail  # noqa: F401  # pyright: ignore[reportMissingImports]
+        from services import gmail
         svc = gmail()
     except Exception as exc:  # pragma: no cover - depends on the machine's own auth
         print(f"gmail failed: {exc}")

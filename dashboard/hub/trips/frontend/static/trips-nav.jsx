@@ -9,12 +9,12 @@ const { esc, setHTML, state, $, money, points, errMsg, isGuest, viewerKey, membe
 const API = U.api;
 const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayLabel, dayShort, flightLegs,
   listFlights, airportPt, airportLead, clockOf, dur, absOf, baseOf, readerMember, legKey, crewFlights,
-  groupIsViewer, meMember, dayLong, listHousing, daysAway, listCrew, loadFood, unmountFood, listFood,
+  groupIsViewer, meMember, dayLong, listHousing, daysAway, listCrew, unmountFood, listFood,
   listGrocery, listWeather, listPacking, listBriefing, unmountBriefing, wxUnmount, renderContext, tripDays } = U.fwd(
   "listDayOf", "listCost", "listActivities", "listItinerary", "itineraryModel", "dayLabel", "dayShort",
   "flightLegs", "listFlights", "airportPt", "airportLead", "clockOf", "dur", "absOf", "baseOf", "readerMember",
   "legKey", "crewFlights", "groupIsViewer", "meMember", "dayLong", "listHousing", "daysAway", "listCrew",
-  "loadFood", "unmountFood", "listFood", "listGrocery", "listWeather", "listPacking", "listBriefing", "unmountBriefing", "wxUnmount", "renderContext",
+  "unmountFood", "listFood", "listGrocery", "listWeather", "listPacking", "listBriefing", "unmountBriefing", "wxUnmount", "renderContext",
   "tripDays");
 
   // ── Chrome: section nav, surface toggle ─────────────────────────────────────
@@ -23,8 +23,7 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
       b.onclick = () => {
         state.mode = b.dataset.mode; state.selId = null; state.search = ""; state.statusFilter = null;
         if (state.mode === "itinerary" && !state.day) state.day = defaultDay();
-        if (state.mode === "crew" && state.trip && !state.prefs) loadPrefs();
-        if (state.mode === "food" && state.trip && !state.food) loadFood();
+        state.prefsErr = ""; state.foodErr = "";   // a click on the tab is the retry; the tab itself starts the read
         saveNav();
         renderAll();
         enterPane();
@@ -34,7 +33,7 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     // mobile slide-over close/back button (see trips.css @900px + renderContext())
     const mc = $("contextMobileClose");
     if (mc) mc.onclick = () => {
-      if (state.mode === "food" && U.mut.foodMounted) return window.FoodView.close();
+      if (state.mode === "food" && U.mut.foodMounted) return U.mut.foodClose();
       state.selId = null; renderFocus(); renderContext();
     };
     // surface (light/dark) toggle is owned entirely by theme-switch.js now
@@ -66,18 +65,44 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
   // state.prefs stays null until this answers, and the crew cards read that null
   // as "still loading" — so a failure has to be recorded, or every card sits on
   // a loading marker forever with nothing to say why.
+  let prefsSeq = 0;
   function loadPrefs() {
     if (!state.trip) return Promise.resolve();
     state.prefsErr = "";
-    return API.get(`/trips/${state.trip.id}/preferences`).then((p) => {
+    const tid = state.trip.id, seq = (prefsSeq += 1), mine = () => seq === prefsSeq && state.trip?.id === tid;
+    const url = `/trips/${tid}/preferences`;
+    const take = (p) => {
       state.prefs = p;
       // Before any render: the cards and the rail both draw off it, and a card
       // painted without it silently loses every bar rather than failing.
       CC.setScales(state.prefs.scales);
       CC.setLabels(state.prefs.labels);
-    }).catch((e) => { state.prefsErr = errMsg(e); }).then(() => {
-      renderContext(); renderFocus();
+    };
+    const draw = () => {
+      renderContext();
+      if (state.mode === "crew") renderFocus();   // any other tab may hold typing
+    };
+    const copy = (c) => { if (c && mine() && !state.prefs) { take(c); draw(); } };
+    if (!state.prefs) copy(U.last(url));
+    return API.get(url, copy).then((p) => {
+      if (!mine()) return true;
+      if (U.onHub() && state.prefs && JSON.stringify(p) === JSON.stringify(state.prefs)) return true;   // drawn already
+      take(p);
+    }).catch((e) => { if (mine() && !(U.onHub() && state.prefs)) state.prefsErr = errMsg(e); }).then((same) => {
+      if (same || !mine()) return;
+      if (U.held()) U.quietDraw(); else draw();
     });
+  }
+
+  // He is back on this page: the open tab reads its own data again, behind what it shows.
+  function rereadTab() {
+    const t = state.trip;
+    if (!t) return;
+    if (state.mode === "crew" || state.prefs) loadPrefs();
+    if (state.mode === "packing") U.rereadPacking();
+    if (state.mode === "briefing") listBriefing($("focusHead"), $("focusList"));
+    if (state.food) U.loadFood();
+    if (rtLoaded(t)) { RT.old = rtKey(t); rtOpen(t, null, null); }
   }
 
   // ── FUNNEL NAV (vertical section switcher) ───────────────────────────────────
@@ -123,7 +148,8 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     if (!el) return;
     // On the food tab this slot holds the research view's own rail, drawn by
     // FoodView. Clearing it here would wipe the filters mid-session.
-    if (state.mode === "food" && U.mut.foodMounted) return;
+    // On any other tab it comes down first (and calls back here): it must take its own rows out.
+    if (U.mut.foodMounted) return state.mode === "food" ? undefined : unmountFood();
     const days = state.mode === "itinerary" ? tripDays() : [];
     if (!days.length) {
       el.hidden = true; setHTML(el, "");
@@ -183,10 +209,10 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     // rebuilding, so clicking a row doesn't reset the map's pan and zoom.
     const mapped = onDay || state.mode === "housing" || state.mode === "activities"
       || state.mode === "food";
-    if (!mapped) { setHTML($("dayMapHost"), ""); U.mut.dayMapKey = null; }
     // Leaving food takes the renderer down with it: it holds a leaflet map and a rail
-    // in the funnel's sub-nav, and both would outlive the tab that owns them.
+    // in the funnel's sub-nav, and both would outlive the tab that owns them. Before anything writes there.
     if (state.mode !== "food") unmountFood();
+    if (!mapped) { setHTML($("dayMapHost"), ""); U.mut.dayMapKey = null; }
     if (state.mode !== "weather" || !state.trip) wxUnmount();
     // the briefing owns two React roots on head and list; any other tab clears them before it writes there
     // guarded: a briefing script that failed to load must not take every other tab down with it
@@ -303,7 +329,7 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
      from GET /reader-ticks before a hallmark or day-of list draws. Offline (the
      GET failed) the localStorage branches below stay the store. writable false
      is Hub "view as": read the server's ticks, never PUT, carry or write local. */
-  const RT = { key: null, data: null, writable: false, failed: null, inflight: null, carried: {}, pend: {} };
+  const RT = { key: null, data: null, writable: false, failed: null, inflight: null, carried: {}, pend: {}, old: null };   // old: the key whose ticks are a copy, still to be read live
   const rtKey = (t) => t.id + ":" + (viewerKey() || "me");
   const rtLoaded = (t) => !!(t && RT.data && RT.key === rtKey(t));
   // kind ("hm" / "dof"): the cache is shared, so a load done by one tab still owes the other tab its carry
@@ -317,10 +343,17 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     const same = () => state.trip?.id === tid && rtKey(t) === key;
     const get = () => API.get(`/reader-ticks/${tid}`).then((r) => {
       if (!same()) return false;
-      RT.key = key; RT.data = r.ticks || {}; RT.host = r.host || {}; RT.writable = !!r.writable; return true;
+      const was = RT.data;
+      RT.failed = RT.old = null; RT.key = key; RT.data = r.ticks || {}; RT.host = r.host || {}; RT.writable = !!r.writable;
+      // a note typed a moment ago has not been sent yet, so this answer does not have it
+      for (const id of Object.keys(RT.pend)) {
+        const [scope, k] = id.split("\n"), v = was?.[scope]?.[k], sc = (RT.data[scope] = RT.data[scope] || {});
+        if (v === undefined) delete sc[k]; else sc[k] = v;
+      }
+      return true;
     });
     RT.inflight = key;
-    (rtLoaded(t) ? Promise.resolve(true) : get()).then((ok) => {
+    (rtLoaded(t) && RT.old !== key ? Promise.resolve(true) : get()).then((ok) => {
       const ck = key + "|" + kind;
       if (!ok || !RT.writable || RT.carried[ck] || !carry) return;
       RT.carried[ck] = 1;
@@ -328,6 +361,26 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
       return c && c.then(get, () => {});   // a failed carry leaves the keys for next load
     }).catch(() => { if (same() && !rtLoaded(t)) RT.failed = key; })
       .then(() => { if (RT.inflight === key) RT.inflight = null; if (same()) then(); });
+  }
+  // Opens a list from the last copy, or keeps what is drawn when he comes back, and reads behind it.
+  // False when there is nothing to draw yet, and the caller waits for the read as before.
+  function rtOpen(t, kind, carry) {
+    const key = rtKey(t);
+    if (!rtLoaded(t)) {
+      const c = U.last(`/reader-ticks/${t.id}`);
+      if (!c) return false;
+      RT.key = key; RT.data = c.ticks || {}; RT.host = c.host || {}; RT.writable = !!c.writable;
+      RT.old = key;
+    }
+    if (RT.inflight === key) return true;
+    const seen = () => JSON.stringify([RT.data, RT.host, RT.writable]), was = seen();
+    rtLoad(t, kind, carry, () => { if (seen() !== was) U.quietDraw(); });
+    return true;
+  }
+  // a tick made while the read had failed asks again in the background; once it lands the
+  // open list redraws, and its own need() then uploads what was ticked meanwhile
+  function rtRetry(t) {
+    if (RT.failed === rtKey(t)) rtLoad(t, null, null, () => { if (rtLoaded(t)) renderFocus(); });
   }
   const rtScope = (t, scope) => (rtLoaded(t) ? (RT.data[scope] || {}) : null);
   // where a tick lands, as the short label under the list (view as reads, never writes)
@@ -342,6 +395,18 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     p.timer = setTimeout(() => {
       delete RT.pend[id];
       const sent = sc[k];
+      if (U.onHub?.()) {
+        const key = rtKey(t), at = () => (RT.key === key ? (RT.data[scope] = RT.data[scope] || {}) : {});
+        const set = (v) => { const s = at(); if (v === undefined) delete s[k]; else s[k] = v; };
+        const redraw = () => { if ((sent === undefined || sent === "1") && (state.mode === "hallmark" || state.mode === "dayof")) U.quietDraw(); };
+        U.save({
+          item: `trips-tick:${tid}:${id}`, label: `${sent === undefined ? "Clear a Tick" : sent === "1" ? "Tick" : "Note"} on ${t.name}`,
+          url: `/reader-ticks/${tid}`, method: "PUT", body: { scope, key: k, value: sent === undefined ? null : sent }, again: true,
+          apply() { if (at()[k] !== sent) { set(sent); redraw(); } },      // a Retry puts it back
+          undo() { if (at()[k] === sent) { set(p.prev); redraw(); } },     // a newer change owns the key now
+        });
+        return;
+      }
       U.req("PUT", `/reader-ticks/${tid}`, { scope, key: k, value: sent === undefined ? null : sent }).catch((e) => {
         if (sc[k] !== sent) return;   // a newer write owns the key now
         if (p.prev === undefined) delete sc[k]; else sc[k] = p.prev;
@@ -405,7 +470,9 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
   function hmTick(t, k, on) {
     if (rtLoaded(t)) { rtPut(t, "hallmark", k, hmVal(on)); hmSync(t); return; }
     const v = hmLocal(t); if (on) v[k] = on === true ? 1 : on; else delete v[k];  // a string value rides along (free-text notes)
-    try { localStorage.setItem(HM_KEY(t), JSON.stringify(v)); } catch { /* private mode */ }
+    // not carried any more: this tick has yet to go up
+    try { localStorage.setItem(HM_KEY(t), JSON.stringify(v)); localStorage.removeItem(HM_DONE(t)); } catch { /* private mode */ }
+    rtRetry(t);
   }
 
   function hallmarkCtx() {
@@ -451,7 +518,7 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
       return;
     }
     const t = state.trip;
-    if (rtNeed(t, "hm")) {
+    if (rtNeed(t, "hm") && !rtOpen(t, "hm", () => hmCarry(t))) {
       setHTML(head, "");
       setHTML(list, `<div class="hub-empty-state focus-empty">reading your ticks…</div>`);
       return rtLoad(t, "hm", () => hmCarry(t), renderFocus);
@@ -476,7 +543,8 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     });
     hmSyncCounts(list, ctx);
     if (typeof h.wire === "function") {
-      try { h.wire(list, ctx); } catch (e) { console.error("hallmark wire", e); }
+      // the element just written, never #focusList: its listeners and timers then go when it does
+      try { h.wire(list.querySelector(".hm"), ctx); } catch (e) { console.error("hallmark wire", e); }
     }
   }
 
@@ -574,7 +642,7 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
      Read once per two minutes while the day-of tab is open. A failed read (the
      public mirror offline, an upstream down) leaves the booked times and
      national line figures in place. */
-  const LIVE = { tid: null, data: null, at: 0, busy: false, sig: "" };
+  const LIVE = { tid: null, data: null, at: 0, busy: false, sig: "[]" };
   const liveOf = (t, f) => (t && LIVE.tid === t.id && LIVE.data?.flights?.[String(f.id)]) || null;
   const laneMin = (n) => (n == null ? "closed" : n === 0 ? "no wait" : `${n} min`);
   function liveSec(port, term) {
@@ -586,6 +654,7 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     LIVE.busy = true;
     const done = () => { LIVE.busy = false; LIVE.at = Date.now(); LIVE.tid = t.id; };
     API.get(`/trips/${t.id}/live`).then((d) => {
+      if (LIVE.tid !== t.id) LIVE.sig = "[]";   // drawn without live flights so far, so none is no change
       done(); LIVE.data = d;
       const fl = d?.flights || {};
       const sig = JSON.stringify(Object.keys(fl).sort().map((k) => [k, fl[k].dep, fl[k].arr, fl[k].departed, fl[k].landed]));
@@ -751,6 +820,7 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     const v = cpTicks(t, sel);
     if (min == null) delete v[id]; else v[id] = min;
     try { localStorage.setItem(cpLocalKey(t, sel), JSON.stringify(v)); } catch { /* private mode: this morning only */ }
+    rtRetry(t);
   }
   // The wall clock as the same UTC-epoch frame absOf() uses for stamps.
   // ponytail: assumes the browser sits in the departure airport's zone that morning.
@@ -764,7 +834,11 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     if (leave && ai >= 0) {
       // a settled car time moves the airport step (and the alarm before it) to car + ride
       if (leave.car) { const d = leave.at + leave.mins - steps[ai].plan; steps.slice(0, ai + 1).forEach((s) => { s.plan += d; }); }
-      steps.splice(ai, 0, { id: "leave", plan: steps[ai].plan - leave.mins, w: `Leave · call the car (${leave.mins} min ride)` });
+      const go = steps[ai].plan - leave.mins;
+      // a ride over an hour would otherwise put the fixed alarm after the time to leave
+      steps.forEach((s) => { if (s.id === "alarm") s.plan = Math.min(s.plan, go - CP_GAP.leave); });
+      steps.splice(ai, 0, { id: "leave", plan: go,
+        w: `Leave · ${leave.train ? "for the train" : "call the car"} (${leave.mins} min ride)` });
     }
     const gap = (id) => (id === "airport" ? (leave ? leave.mins : 0)
       : id === "security" && r.secGap != null ? r.secGap : CP_GAP[id] || 0);
@@ -1267,13 +1341,9 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     const key = planKey(sel, chained), saved = ridePref().plan;
     const stops = (saved && saved.key === key && Array.isArray(saved.stops) && saved.stops.length)
       ? saved.stops.slice(0, RIDE_MAX_STOPS) : auto.stops;
-    // A plan saved before the terminal carried an Uber place still holds a bare
-    // coordinate for it, and would keep sending the car to the wrong door until
-    // the reader happened to edit the row. The terminal is the one stop nobody
-    // can edit, so it is safe to refresh from the dest just computed.
-    stops.forEach((x) => {
-      if (x && !x.who && x.lat === auto.dest.lat && x.lng === auto.dest.lng) x.uber = auto.dest.uber;
-    });
+    // The terminal is worked out fresh every time: the flight's terminal can change
+    // after the plan was saved. A destination the reader typed carries no `term`.
+    stops.forEach((x, i) => { if (x?.term) stops[i] = Object.assign({}, auto.dest, { off: !!x.off }); });
     /* A pin dropped on "where I am" is true for the morning it was dropped and
        false by the next one. The plan is saved per leg, so yesterday's kerb would
        otherwise still be timing today's ride — and a leave-by built off a stale
@@ -1325,7 +1395,7 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
   }
 
 Object.assign(U, {
-  readerTicks: { need: rtNeed, load: rtLoad, scope: rtScope, put: rtPut, where: rtWhere },
+  rereadTab, readerTicks: { need: rtNeed, open: rtOpen, load: rtLoad, scope: rtScope, put: rtPut, retry: rtRetry, where: rtWhere },
   FunnelNav, wireChrome, loadPrefs, renderFunnelNav, renderFunnelSub, renderFocus, hallmarkDef, HM_KEY, absDate,
   readerLegGroups, dayOfSel, defaultDir, checkpointRead, checkpointLiveHTML, bindCheckpointLive, cpSetLeave, cpModel, cpCar, TERMINALS, terminalOf, RIDE_MODES, rideMode, soloRide,
   ridePref, saveRidePref, RIDE_MAX_MID, blankStop, chainable, ridePlan, savePlan, shortAddr, groupIntoCards,

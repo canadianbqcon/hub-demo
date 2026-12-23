@@ -189,11 +189,6 @@ def load(conn) -> list[dict]:
     return games
 
 
-def save(conn, res: dict) -> None:
-    with conn:
-        insert(conn, res)
-
-
 def insert(conn, res: dict) -> None:
     """The win_model row for a select() result, inside the caller's transaction."""
     conn.execute("INSERT INTO win_model (fitted_at, active, k, params, brier, note) VALUES (?, ?, ?, ?, ?, ?)",

@@ -1,4 +1,4 @@
-/* food-view.css — styles for the one /food area renderer (static/js/food-view.js).
+/* food-view.css — styles for the one /food area renderer (static/js/food-view.jsx).
  *
  * Mounted by two surfaces: the /food module's own area page, and the trips board's
  * food tab. Everything here dresses what that renderer draws — the rail's view
@@ -307,7 +307,7 @@ summary.filters-head { cursor: pointer; padding: var(--s-0-5) 0; }
    pushed its own price and neighbourhood chips onto a second line, so that row
    was a different height from every other row in the list. inline-block, not
    inline-flex: text-overflow needs a block formatting context, and every chip in
-   this file is a bare text span (see food-view.js) so nothing needs the flex.
+   this file is a bare text span (see food-view.jsx) so nothing needs the flex.
    45%, not 100%: capping at the full row still lets one chip own the whole line.
    The untruncated value is on the chip's title. */
 .chip {

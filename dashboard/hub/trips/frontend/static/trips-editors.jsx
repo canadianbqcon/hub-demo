@@ -34,7 +34,9 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
   // `opts.note` is one line under the title saying WHAT is being edited — a
   // modal titled "split between" never said between-what, so you had to
   // remember which row you clicked.
+  let formSeq = 0;   // one shared #modal: a late save may only close the form it came from
   function modalForm(title, fields, onSave, opts = {}) {
+    const mine = (formSeq += 1);
     const m = $("modal");
     const secs = [];
     fields.forEach((f) => {
@@ -82,14 +84,18 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
     if (opts.onReform) fields.filter((f) => f.reform).forEach((f) => {
       const el = $(`mf_${f.k}`); if (el) el.onchange = () => opts.onReform(collect());
     });
-    $("mSave").onclick = () => {
+    const save = $("mSave");
+    save.onclick = () => {
+      // On the Hub onSave shows the change itself and the queue confirms it. opts.wait is a form whose answer he waits for.
+      if (U.onHub() && !opts.wait) { const d = collect(); closeModal(); onSave(d); return; }
+      save.disabled = true;
       // A handler that returns a STRING is telling the reader something the
       // generic "saved" cannot — what the seed actually took off the list, say.
       // Anything else returned is a row or a response and keeps the old word.
       // promise chain: a throw anywhere in collect/onSave/reload lands in the same catch the try had
-      Promise.resolve().then(() => onSave(collect())).then((r) => { closeModal(); return Promise.resolve(reload()).then(() => {
+      Promise.resolve().then(() => onSave(collect())).then((r) => { if (mine === formSeq) closeModal(); return Promise.resolve(reload()).then(() => {
             toast(typeof r === "string" ? r : "saved"); }); })
-      .catch((e) => { toast(`save failed — ${errMsg(e)}`); });  // modal stays open on failure — input is preserved, not lost
+      .catch((e) => { save.disabled = false; toast(`save failed — ${errMsg(e)}`); });  // modal stays open on failure — input is preserved, not lost
     };
   }
   // Which crew ids a cost item splits between. Empty means "the trip's own
@@ -101,17 +107,20 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
     // not "points — total for the stay". The long label stays for the detail rail.
     const lab = esc(f.short || f.l);
     if (f.type === "textarea") return `<div class="hub-field field field--wide"><label>${lab}</label><textarea id="mf_${f.k}">${esc(v)}</textarea></div>`;
-    if (f.type === "select") return `<div class="hub-field field"><label>${lab}</label><select id="mf_${f.k}">${f.opts.map((o) => `<option value="${esc(o)}"${o === v ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
+    // A stored value outside the list keeps its own option: without one the browser shows the
+    // first option and the save writes that back over it.
+    if (f.type === "select") return `<div class="hub-field field"><label>${lab}</label><select id="mf_${f.k}">${(v === "" || f.opts.includes(v) ? f.opts : [v, ...f.opts]).map((o) => `<option value="${esc(o)}"${o === v ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
     if (f.type === "member") {
-      const crew = (state.trip.members || []);
+      const crew = (state.trip.members || []).filter((m) => m.id < 9e15);   // not one just added: it has no number yet
       return `<div class="hub-field field"><label>${lab}</label>
         <select id="mf_${f.k}"><option value=""${String(v) ? "" : " selected"}>nobody yet</option>${
+        String(v) && !crew.some((m) => String(m.id) === String(v)) ? `<option value="${esc(v)}" selected>${esc(v)}</option>` : ""}${
         crew.map((m) => `<option value="${esc(String(m.id))}"${String(m.id) === String(v) ? " selected" : ""}>${esc(m.name)}</option>`).join("")}</select>
         ${f.hint ? `<div class="hub-field-hint field-hint">${esc(f.hint)}</div>` : ""}</div>`;
     }
     if (f.type === "members") {
       const picked = String(v).split(",").map((s) => s.trim()).filter(Boolean);
-      const crew = (state.trip.members || []);
+      const crew = (state.trip.members || []).filter((m) => m.id < 9e15);
       const rows = crew.map((m) => `<label class="hub-picker-item"><input type="checkbox" value="${esc(String(m.id))}"${picked.indexOf(String(m.id)) >= 0 ? " checked" : ""}><span>${esc(m.name)}</span></label>`).join("");
       // The bulk pair only earns its place against a real crew — with two people
       // on the trip, "everyone" is two clicks either way.
@@ -129,7 +138,7 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
     return `<div class="hub-field field"><label>${lab}</label><input id="mf_${f.k}" type="${f.type || "text"}" value="${esc(v)}">${
       f.hint ? `<div class="hub-field-hint field-hint">${esc(f.hint)}</div>` : ""}</div>`;
   }
-  function closeModal() { hideScrim($("modalScrim")); }
+  function closeModal() { formSeq += 1; hideScrim($("modalScrim")); }
   // open and close mirror: a close plays the scrim-in / card-in entry backwards, then hides
   // (hubCloseMirror, hub-boot.js); an open during that close turns it back around.
   function showScrim(s) { hubCloseMirror.abort(s); s.hidden = false; }
@@ -144,13 +153,16 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
     { k: "score_p", l: "group score P (1–10)", type: "number", value: a.score_p }, { k: "score_c", l: "community score C (1–10)", type: "number", value: a.score_c },
     { k: "description", l: "description", type: "textarea", value: a.description }, { k: "notes", l: "notes", type: "textarea", value: a.notes },
   ];
-  function withBlend(data) {
-    if (data.score_p != null && data.score_c != null) data.score = Math.round((0.4 * data.score_p + 0.6 * data.score_c) * 10) / 10;
+  // 0.25 P + 0.75 C is the rule in CLAUDE-trips.md; an edit that leaves both alone leaves the score alone.
+  function withBlend(data, was = {}) {
+    if (data.score_p != null && data.score_c != null && (data.score_p !== was.score_p || data.score_c !== was.score_c)) {
+      data.score = Math.round((0.25 * data.score_p + 0.75 * data.score_c) * 100) / 100;
+    }
     if (typeof data.tags === "string") data.tags = JSON.stringify(data.tags.split(",").map((s) => s.trim()).filter(Boolean));
     return data;
   }
-  function addActivity() { modalForm("add activity", ACT_FIELDS(), (d) => API.post(`/trips/${state.trip.id}/activities`, withBlend(d))); }
-  function editActivity(a) { modalForm("edit activity", ACT_FIELDS(a), (d) => API.patch(`/trips/${state.trip.id}/activities/${a.id}`, withBlend(d))); }
+  function addActivity() { modalForm("add activity", ACT_FIELDS(), (d) => U.addRow("activities", withBlend(d))); }
+  function editActivity(a) { modalForm("edit activity", ACT_FIELDS(a), (d) => U.saveRow("activities", a.id, withBlend(d, a))); }
 
   // Every logistics kind carries the same status vocabulary, because the whole
   // point of the comparison tables is picking one option and marking the rest
@@ -214,7 +226,7 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
     }
     fields.push(payerField(row.paid_by), splitField(row.split_with, table));
     modalForm("cost", fields,
-      (d) => API.patch(`/trips/${state.trip.id}/${table}/${row.id}`, d),
+      (d) => U.saveRow(table, row.id, d),
       { note: costRowName({ table, row }) });
   }
   // "18,19" on its own means nothing to a human — resolve to the names the
@@ -242,7 +254,7 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
     hotel: [
       STAY_TYPE,
       { k: "name", l: "name" }, { k: "address", l: "address" },
-      { k: "url", l: "url", link: true }, LOGI_STATUS, { k: "confirmation_code", l: "confirmation" },
+      { k: "url", l: "url", link: true }, LOGI_STATUS,
       SEC("dates"),
       { k: "check_in", l: "check in" }, { k: "check_out", l: "check out" }, { k: "guests", l: "sleeps (max guests)", short: "sleeps", num: true },
       SEC("cost"),
@@ -396,27 +408,17 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
     if (!fields.length) return;
     const named = gapAsk(table, keys[0]);
     modalForm(`add ${named ? named.l : (fields[0].short || fields[0].l)}`, fields,
-      (d) => API.patch(`/trips/${state.trip.id}/${table}/${row.id}`, unbool(form, d)),
+      (d) => U.saveRow(table, row.id, d),
       { note: logiTitle(table, row) });
   }
 
   function logiTitle(kind, r) { return kind === "flights" ? routeText(r.from_airport, r.to_airport) : (r.name || r.description || r.address || kind); }
-  // Amenity flags are stored 1/0/null but a number box for that needed a label
-  // explaining the encoding, which ate more room in the detail rail than the
-  // answer did. A yes/no dropdown carries the same three states and says it.
   function specFromLogi(kind, r = {}) {
-    return LOGI_FIELDS[kind].map((f) => (f.sec ? f : f.bool ? {
-      k: f.k, l: f.l, short: f.short, type: "select", opts: ["", "yes", "no"],
-      value: r[f.k] == null || r[f.k] === "" ? "" : (Number(r[f.k]) ? "yes" : "no"),
-    } : {
+    return LOGI_FIELDS[kind].map((f) => (f.sec ? f : {
       k: f.k, l: f.l, short: f.short, opts: f.opts, reform: f.reform,
       type: f.type || (f.money || f.num ? "number" : "text"),
       value: r[f.k],
     }));
-  }
-  function unbool(kind, d) {
-    LOGI_FIELDS[kind].filter((f) => f.bool).forEach((f) => { d[f.k] = d[f.k] === "" ? null : (d[f.k] === "yes" ? 1 : 0); });
-    return d;
   }
   // Deciding a flight or a stay clears the options that were ruled out (db.py →
   // "Ruled-out cleanup"). It's a hard delete, so say how many went rather than
@@ -426,8 +428,8 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
   function logiModal(title, kind, row, onSave) {
     const open = (r) => {
       const form = logiForm(kind, r);
-      modalForm(title, specFromLogi(form, r), (d) => onSave(form, d),
-        { onReform: (d) => open(Object.assign({}, r, unbool(form, Object.assign({}, d)))) });
+      modalForm(title, specFromLogi(form, r), onSave,
+        { onReform: (d) => open(Object.assign({}, r, d)) });
     };
     open(row);
   }
@@ -438,6 +440,7 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
   function showQR(h) {
     const ssid = String(h.wifi_ssid || "").trim(), pass = String(h.wifi_pass || "").trim();
     const m = $("modal");
+    formSeq += 1;
     m.classList.remove("hub-modal--wide");
     let code;
     try {
@@ -454,18 +457,16 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
         ${pass ? `<div><span class="hub-fact-k stay-fk">password</span> <span class="hub-fact-v">${esc(pass)}</span></div>` : ""}
       </div>
       <div class="hub-modal-actions"><button class="hub-btn" id="mCancel">done</button></div>`);
+    $("modalScrim").dataset.read = "";   // guests may see this one (trips.css, guest mode)
     showScrim($("modalScrim"));
     $("mCancel").onclick = closeModal;
     $("modalScrim").onclick = (e) => { if (e.target === $("modalScrim")) closeModal(); };
   }
 
   function editLogistics(kind, r) {
-    logiModal(`edit ${kind}`, kind, r, (form, d) => {
-      return API.patch(`/trips/${state.trip.id}/${kind}/${r.id}`, unbool(form, d)).then((res) => {
-        if (res?.purged) status(`${kind} decided`, `${res.purged} ruled-out option${res.purged === 1 ? "" : "s"} deleted`);
-        return res;
-      });
-    });
+    logiModal(`edit ${kind}`, kind, r, (d) => U.saveRow(kind, r.id, d, {
+      said: (res) => (res?.purged ? `${kind} decided, ${res.purged} ruled-out option${res.purged === 1 ? "" : "s"} deleted` : ""),
+    }));
   }
 
   // Live fare search → candidate rows in the flights table. Runs the same
@@ -489,23 +490,23 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
       toast("searching fares…");
       return API.post(`/trips/${t.id}/flights/search`, d).then((r) => {
         if (r.error && !r.added) throw new Error(r.error);
-        toast(`added ${r.added} fare${r.added === 1 ? "" : "s"} as candidates`);
-        if ((r.errors || []).length) status("some routes returned nothing", r.errors.join(" · "));
+        const none = (r.errors || []).length ? ` · nothing back for ${r.errors.join(" · ")}` : "";
+        return `added ${r.added} fare${r.added === 1 ? "" : "s"} as candidates${none}`;
       });
-    });
+    }, { wait: true });
   }
 
   const MEMBER_FIELDS = (m = {}) => [{ k: "name", l: "name", value: m.name }, { k: "email", l: "email", value: m.email }, { k: "contact_slug", l: "linked contact (wiki/contacts/…)", value: m.contact_slug }, { k: "notes", l: "notes", type: "textarea", value: m.notes }];
-  function addMember() { modalForm("add crew member", MEMBER_FIELDS(), (d) => API.post(`/trips/${state.trip.id}/members`, d)); }
-  function editMember(m) { modalForm("edit member", MEMBER_FIELDS(m), (d) => API.patch(`/trips/${state.trip.id}/members/${m.id}`, d)); }
+  function addMember() { modalForm("add crew member", MEMBER_FIELDS(), (d) => U.addRow("members", d)); }
+  function editMember(m) { modalForm("edit member", MEMBER_FIELDS(m), (d) => U.saveRow("members", m.id, d)); }
 
-  const EXP_FIELDS = (e = {}) => [{ k: "description", l: "description", value: e.description }, { k: "category", l: "category", value: e.category }, { k: "amount", l: "amount", type: "number", value: e.amount }, { k: "currency", l: "currency", value: e.currency || "USD" }, { k: "paid_by", l: "paid by", value: e.paid_by }, { k: "status", l: "status", type: "select", opts: ["estimated", "booked", "paid"], value: e.status }];
-  function addExpense() { modalForm("add expense", EXP_FIELDS(), (d) => API.post(`/trips/${state.trip.id}/expenses`, d)); }
-  function editExpense(e) { modalForm("edit expense", EXP_FIELDS(e), (d) => API.patch(`/trips/${state.trip.id}/expenses/${e.id}`, d)); }
+  const EXP_FIELDS = (e = {}) => [{ k: "description", l: "description", value: e.description }, { k: "category", l: "category", value: e.category }, { k: "amount", l: "amount", type: "number", value: e.amount }, { k: "currency", l: "currency", value: e.currency || "USD" }, payerField(e.paid_by), { k: "status", l: "status", type: "select", opts: ["estimated", "booked", "paid"], value: e.status }];
+  function addExpense() { modalForm("add expense", EXP_FIELDS(), (d) => U.addRow("expenses", d)); }
+  function editExpense(e) { modalForm("edit expense", EXP_FIELDS(e), (d) => U.saveRow("expenses", e.id, d)); }
 
 Object.assign(U, {
   confirmDialog, modalForm, closeModal, addActivity, editActivity, editCostRow, memberNames, LOGI_FIELDS,
-  logiForm, gapCell, gapList, addFields, logiTitle, specFromLogi, unbool, logiModal, showQR, editLogistics,
+  logiForm, gapCell, gapList, addFields, logiTitle, specFromLogi, logiModal, showQR, editLogistics,
   searchFares, addMember, editMember, addExpense, editExpense,
 });
 })();

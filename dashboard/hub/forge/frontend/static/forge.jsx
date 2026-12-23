@@ -4,7 +4,7 @@
    forge-runes) the way the interface note in forge-shop.jsx lays out: the bar, the
    .buildhead strip, the step nav, the three step sections, the note dialog. It waits for
    st.ready (the seven bakes and ForgeLib), runs st.boot() so the state exists before the
-   first render, and calls st.afterMount(#step3) from an effect once the body is in the
+   first render, and calls st.afterMount() from an effect once the body is in the
    DOM. The head preflight in forge.html still starts the fetches; this awaits them.
 
    #forge-root is display:contents in the template so its children stay direct grid items
@@ -17,13 +17,13 @@ window.ForgeUI = window.ForgeUI || {};
   const st = UI.state;
 
   /* The items step. The plan step is UI.Plan (loadout.jsx). */
-  function Items() {
+  function Items({ rest }) {
     st.useStore();
     return (
       <div id="step2" hidden={st.step !== 'items'}>
         <UI.PatchStrip />
         <main>
-          <UI.Shop hover={UI.hoverShelves} />
+          <UI.Shop hover={UI.hoverShelves} rest={rest} />
           <UI.Blocks hoverSlots={UI.hoverSlots} hoverNodes={UI.hoverNodes} />
         </main>
       </div>
@@ -41,14 +41,22 @@ window.ForgeUI = window.ForgeUI || {};
   }
 
   function Page() {
+    st.useStore();
     const [ready, setReady] = useState(false);
+    /* What the first screen does not show follows the first frame: the two hidden steps and the last
+       shelf's tiles. Drawn with it, a full open sat at 300 to 500 ms (2026-12-23). A press on a hidden
+       step does not wait for the timer. */
+    const [late, setLate] = useState(false);
+    const rest = late || st.step !== 'items';
     const [err, setErr] = useState(null);
     useEffect(() => {
       st.ready.then(() => { st.boot(); setReady(true); }).catch(e => { console.error('[forge] boot failed', e); setErr(e); });
     }, []);
-    // after the first full render, so #step3 exists for the plan to mount into
     useEffect(() => {
-      if (ready) st.afterMount(document.getElementById('step3'));
+      if (!ready) return undefined;
+      st.afterMount();
+      const id = setTimeout(() => React.startTransition(() => setLate(true)), 60);
+      return () => clearTimeout(id);
     }, [ready]);
     if (err) throw err;
     if (!ready) return null;
@@ -57,9 +65,9 @@ window.ForgeUI = window.ForgeUI || {};
         <Bar />
         <UI.Roles />
         <UI.StepNav />
-        <UI.Runes />
-        <Items />
-        <UI.Plan />
+        {rest ? <UI.Runes /> : null}
+        <Items rest={rest} />
+        {rest ? <UI.Plan /> : null}
         <UI.NoteDialog />
       </React.Fragment>
     );

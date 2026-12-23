@@ -9,7 +9,7 @@
    page renders in the browser's default serif on white and nothing else in this
    file can save it.
 
-   Topbar / brand / crumb / surface-toggle / launcher selectors are injected once by
+   Topbar / brand / crumb / launcher selectors are injected once by
    theme-switch.js (injectUniversalCss). Never redefine them here. */
 
 body {
@@ -313,7 +313,6 @@ button, input, select { font: inherit; color: inherit; background: none; border:
    the trips board's food tab draw them with the same renderer. Only the page shell
    is here. */
 
-
 /* ============================ responsive ============================ */
 
 /* The rail narrows before it goes; the right rail is what gives first, since a
@@ -378,6 +377,5 @@ button, input, select { font: inherit; color: inherit; background: none; border:
 @keyframes sheet-in { from { transform: translateY(2%); opacity: 0; } to { transform: none; opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .detail.as-sheet { animation: none; }
   body, .area-row, .area-caret, .area-caret::before, .globe-pin { transition: none; }
 }

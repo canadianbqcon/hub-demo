@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from functools import lru_cache
 from urllib.parse import quote
 
 from flask import jsonify, request
@@ -11,7 +12,10 @@ from . import coc_api, db, gamedata
 from .api import _err, _shell, _tag, bp
 
 _GROUPS = (("heroes", "heroes"), ("troops", "troops"), ("spells", "spells"), ("equipment", "heroEquipment"))
-_NAMES: dict[str, int] = {}
+# The API spells these squads differently from the game data.
+_API_NAMES = {"Barch Squad": "Barcher Squad", "Golem Witch Squad": "Golemwitch Squad"}
+# Super troops are boosts of a normal troop, never upgraded on their own; most are named "Super ...", these are not.
+_SUPERS = {"Sneaky Goblin", "Rocket Balloon", "Inferno Dragon", "Ice Hound"}
 
 
 @bp.route("/profile")
@@ -41,11 +45,16 @@ def _banner(c, tag):
     return None
 
 
-def _name_id():
-    if not _NAMES:
-        for d in gamedata._index().values():
-            _NAMES.setdefault(d["name"], d["dataId"])
-    return _NAMES
+@lru_cache(maxsize=4)
+def _name_id_at(key: str) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for d in gamedata._index().values():
+        out.setdefault(d["name"], d["dataId"])
+    return out
+
+
+def _name_id(name: str) -> int | None:
+    return _name_id_at(gamedata.cache_key()).get(_API_NAMES.get(name, name))
 
 
 def _items(player):
@@ -56,9 +65,9 @@ def _items(player):
         for it in player.get(src) or []:
             if it.get("village", "home") != "home":
                 continue
-            did = _name_id().get(it["name"])
-            if did is None and key == "troops":  # super troops: not in the game data, never upgraded on their own
+            if key == "troops" and (it["name"].startswith("Super ") or it["name"] in _SUPERS):
                 continue
+            did = _name_id(it["name"])
             cap = gamedata.max_level(did, th) if did is not None else 0
             rows.append({"name": it["name"], "level": it["level"], "max": cap or it.get("maxLevel", it["level"]),
                          "icon": gamedata.icon(did) if did is not None else None})
@@ -97,7 +106,8 @@ def _sides(body, clan_tag):
     return (them, us) if clan_tag and them.get("tag") == clan_tag and us.get("tag") != clan_tag else (us, them)
 
 
-def _view(body, clan_tag, key, plans):
+def _view(body, clan_tag, key, plans, per=2):
+    per = body.get("attacksPerMember", per)  # the API leaves it out for league wars, where it is 1
     us, them = _sides(body, clan_tag)
     roster = {m["tag"]: m for m in them.get("members", [])}
     members = []
@@ -112,12 +122,12 @@ def _view(body, clan_tag, key, plans):
                 plan.update(target_name=t["name"], target_pos=t.get("mapPosition"))
         members.append({"tag": m["tag"], "name": m["name"], "pos": m.get("mapPosition"), "th": m.get("townhallLevel"),
                         "stars": sum(a.get("stars", 0) for a in atk), "attacks_used": len(atk),
-                        "attacks_left": max(0, body.get("attacksPerMember", 2) - len(atk)), "plan": plan})
+                        "attacks_left": max(0, per - len(atk)), "plan": plan})
     def side(s):
         return ({**{k: s.get(k) for k in ("tag", "name", "stars", "destructionPercentage")},
                  "level": s.get("clanLevel"), "badge": (s.get("badgeUrls") or {}).get("medium")})
     return {"key": key, "state": body.get("state"), "us": side(us), "them": side(them),
-            "per": body.get("attacksPerMember", 2), "size": body.get("teamSize") or len(members),
+            "per": per, "size": body.get("teamSize") or len(members),
             "prep": body.get("preparationStartTime"), "start": body.get("startTime"), "end": body.get("endTime"),
             "members": members,
             "targets": [{"tag": t["tag"], "name": t["name"], "pos": t.get("mapPosition"), "th": t.get("townhallLevel")}
@@ -163,7 +173,7 @@ def api_war():
             for wt in rnd.get("warTags", []):
                 wb, _, _ = coc_api.cached(c, f"/clanwarleagues/wars/{quote(wt, safe='')}")
                 if wb and clan in ((wb.get("clan") or {}).get("tag"), (wb.get("opponent") or {}).get("tag")):
-                    out["cwl"].append({"round": i, "war_tag": wt, **_view(wb, clan, wt, _plans(c, wt))})
+                    out["cwl"].append({"round": i, "war_tag": wt, **_view(wb, clan, wt, _plans(c, wt), per=1)})
         log, _, log_err = coc_api.cached(c, f"/clans/{ce}/warlog")
         if log:
             out["log_status"] = "ok"

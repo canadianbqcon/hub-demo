@@ -16,28 +16,26 @@
      byte of anything worth rendering, which on a phone off the tailnet is most
      of the load. modulepreload starts the imports beside the stylesheets, and
      the preflight below starts the data beside both, so one hop covers all of
-     it. The module at the bottom awaits promises that have already settled. -->
+     it. The page draws the last copy this browser kept until it lands (forge-read.js). -->
 <link rel="modulepreload" href="static/patchstrip.js">
 <link rel="modulepreload" href="static/itemset.js">
 <link rel="modulepreload" href="static/loadout.js">
+<script src="/forge/static/forge-read.js?v=1"></script>
 <script>
   (function () {
-    var j = function (u, fb) {
-      return fetch(u).then(function (r) { return r.json(); }).catch(function () { return fb; });
-    };
     /* lolalytics for the URL's champion only (~5-30 KB, not the ~750 KB whole file);
        on /edit it carries just the patch, and renderMeta (forge-stats.jsx) fetches
        each champion the page turns to. */
     var champ = (location.pathname.match(/\/c\/([^/]+)\/[^/]+\/build\/?$/) || [])[1] || '';
-    window.__FORGE = {
-      catalog: j('static/catalog.json', { items: [], champs: [] }),
-      stats: j('api/stats', { champions: {}, patch: null }),
-      runes: j('static/runes.json', { runes: {}, trees: {} }),
-      diff: j('api/diff', {}),
-      lola: j('api/lolalytics?champ=' + champ, { champions: {}, patch: null }),
-      sets: j('api/sets', { sets: [] }),
-      passives: j('api/passives', { items: {} }),
-    };
+    window.__FORGE = forgeReads({
+      catalog: ['static/catalog.json', { items: [], champs: [] }],
+      stats: ['api/stats', { champions: {}, patch: null }],
+      runes: ['static/runes.json', { runes: {}, trees: {} }],
+      diff: ['api/diff', {}],
+      lola: ['api/lolalytics?champ=' + champ, { champions: {}, patch: null }],
+      sets: ['api/sets', { sets: [] }],
+      passives: ['api/passives', { items: {} }],
+    });
   }());
 </script>
 <script>
@@ -50,7 +48,6 @@ document.documentElement.setAttribute("data-surface", "dark");
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
-<link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
 <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <link rel="stylesheet" href="static/forge-base.css">
 <link rel="stylesheet" href="static/loadout.css">
@@ -764,7 +761,8 @@ document.documentElement.setAttribute("data-surface", "dark");
     display: grid;
     grid-template-columns: 36px minmax(0, 1fr) 42px 34px 44px 36px;
     gap: 1px var(--s-1-5);
-    padding: 0 var(--s-2) var(--s-1);   /* 8px padding + the 1px border a .rpick has and this does not */
+    padding: 0 var(--s-2) var(--s-1);
+    border: solid transparent; border-width: 0 1px;   /* the 1px border a .rpick has, so labels sit on their figures */
     font-size: var(--fs-caption);
     letter-spacing: .06em;
     text-transform: uppercase;
@@ -1121,13 +1119,13 @@ document.documentElement.setAttribute("data-surface", "dark");
 <!-- the logic modules (itemset, patchstrip, loadout, build-overlay) reach the JSX through window.ForgeLib -->
 <script type="module" src="static/forge-lib-bridge.js"></script>
 <!-- defer keeps document order: the part files assign into window.ForgeUI, forge.jsx mounts last -->
-<script defer src="/jsx/forge/frontend/static/forge-bar.jsx?v=5"></script>
-<script defer src="/jsx/forge/frontend/static/forge-shop.jsx?v=2"></script>
-<script defer src="/jsx/forge/frontend/static/forge-blocks.jsx?v=3"></script>
-<script defer src="/jsx/forge/frontend/static/forge-stats.jsx?v=2"></script>
-<script defer src="/jsx/forge/frontend/static/forge-runes.jsx?v=1"></script>
-<script defer src="/jsx/forge/frontend/static/loadout.jsx?v=1"></script>
-<script defer src="/jsx/forge/frontend/static/forge.jsx?v=1"></script>
+<script defer src="/jsx/forge/frontend/static/forge-bar.jsx?v=8"></script>
+<script defer src="/jsx/forge/frontend/static/forge-shop.jsx?v=6"></script>
+<script defer src="/jsx/forge/frontend/static/forge-blocks.jsx?v=6"></script>
+<script defer src="/jsx/forge/frontend/static/forge-stats.jsx?v=5"></script>
+<script defer src="/jsx/forge/frontend/static/forge-runes.jsx?v=2"></script>
+<script defer src="/jsx/forge/frontend/static/loadout.jsx?v=3"></script>
+<script defer src="/jsx/forge/frontend/static/forge.jsx?v=3"></script>
 <script>
 // load fallback: if the React body never mounted, say so instead of leaving a blank page
 window.addEventListener("load", function () {

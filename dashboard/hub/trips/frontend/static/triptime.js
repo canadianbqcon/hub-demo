@@ -64,7 +64,7 @@
     if (pm) { plus = Number(pm[1]); str = str.slice(0, pm.index).trim(); }
 
     // ISO first — "2026-09-10", "2026-09-10T14:30", "2026-09-10 14:30"
-    var m = str.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}:\d{2}))?/);
+    var m = str.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?))?/i);
     if (m) {
       return { date: iso(Number(m[1]), Number(m[2]), Number(m[3])), minutes: m[4] ? parseClock(m[4]) : null, plusDays: plus };
     }

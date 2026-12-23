@@ -1,6 +1,6 @@
 """Seed the reasoned raw-stage tier classification into work.db `ingredient_tier`.
 
-One row per distinct raw ingredient name (lowercased — the lookup key db.py uses),
+One row per distinct raw ingredient name (lowercased — the lookup key the page uses),
 with its prep-order tier judged per-ingredient rather than guessed from substrings:
 
     0 Fresh        juices, fresh produce, herbs
@@ -268,6 +268,42 @@ TIERS: dict[str, tuple[int, str | None]] = {
     "l1: water/sugar/agar/pandan extract": (1, "unlinked layer component (BOM gap)"),
     "l2: water/sugar/agar/mungbean": (1, "unlinked layer component (BOM gap)"),
     "l3: water/sugar/agar/split red bean": (1, "unlinked layer component (BOM gap)"),
+    # ── added 2026-12-22: raw ingredients that had no row and read as Pantry ──
+    "frozen raspberries": (0, "produce, bought frozen"),
+    "fruitful banana liqueur": (2, None),
+    "hendrick's gin": (2, None),
+    "pathfinder": (2, "N/A amaro, kept with the spirits"),
+    "yuzu liqueur": (2, None),
+    "leftover yogurt from the passion express batch": (3, "dairy"),
+    '"angry spicy" squid snack': (1, None),
+    '"hot & spicy" squid snack': (1, None),
+    "agar agar": (1, None),
+    "black sesame seeds": (1, None),
+    "café bustelo coffee": (1, None),
+    "café du monde coffee": (1, None),
+    "cocoa powder (for coating)": (1, None),
+    "gunpowder green tea leaves": (1, None),
+    "lemongrass syrup": (1, None),
+    "moisture absorbing packet": (1, None),
+    "mung beans": (1, "dry"),
+    "red beans": (1, "dry"),
+    "thai tea mix": (1, None),
+    "fairy elixir batch (nutmeg toki / apple oleo & brine / honey syrup / lime leaf tincture)": (
+        1,
+        "unlinked sub-batch (BOM gap)",
+    ),
+    "harvest chord batch (goat cheese ten to one dark / cranberry syrup)": (
+        1,
+        "unlinked sub-batch (BOM gap)",
+    ),
+    "mount crumpit batch (pepperoncini haku / dry vermouth / sherry / benedictine / vietnamese corriander)": (
+        1,
+        "unlinked sub-batch (BOM gap)",
+    ),
+    "saigon sizzle batch (scallion volans / corn & fish sauce caramel / rockeys liqueur)": (
+        1,
+        "unlinked sub-batch (BOM gap)",
+    ),
 }
 
 

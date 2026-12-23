@@ -28,7 +28,7 @@ BOOST_KEYS = {"builder_boost": ("builder", "builder_potion", 10), "builder_consu
               "pet_boost": ("pet_house", "pet_potion", 24)}
 META = {"tag", "timestamp"}
 # every record field the paste reads (classify, _build, _recur, _helpers); any other is named in the result's unread
-FIELDS = {"data", "lvl", "cnt", "timer", "gear_up", "supercharge", "types", "helper_recurrent", "helper_cooldown"}
+FIELDS = {"data", "lvl", "cnt", "timer", "gear_up", "supercharge", "types", "helper_recurrent", "helper_cooldown", "extra"}
 
 
 class Reject(Exception):
@@ -153,9 +153,7 @@ def _build(d: dict, ts: int):
 
 def _recur(c, tag, d, recur, present) -> list:
     """Point each helper in the paste at the timer the export marks helper_recurrent, or at nothing when its
-    facility's lists are in the paste and none is marked (a mark on an item with no timer has nothing to repeat on).
-    -> [helper data_id whose repeat was stopped]"""
-    stopped = []
+    facility's lists are in the paste and none is marked (a mark on an item with no timer has nothing to repeat on)."""
     lists = {"builder": ("buildings", "heroes", "guardians", "traps"), "lab": ("units", "spells", "siege_machines")}
     pasted = {r.get("data") for r in d.get("helpers") or [] if isinstance(r, dict)}
     for hid, fac in HELPER_FAC.items():
@@ -163,11 +161,7 @@ def _recur(c, tag, d, recur, present) -> list:
             continue
         u = recur.get(fac) and c.execute("SELECT id FROM upgrade WHERE tag=? AND data_id=? AND from_level=? AND finishes_at=?",
                                          (tag, *recur[fac])).fetchone()
-        old = c.execute("SELECT recur_upgrade_id FROM helper WHERE tag=? AND data_id=?", (tag, hid)).fetchone()
-        if old and old[0] and not u:
-            stopped.append(hid)
         c.execute("UPDATE helper SET recur_upgrade_id=? WHERE tag=? AND data_id=?", (u["id"] if u else None, tag, hid))
-    return stopped
 
 
 def _helper_hours(c, tag, d, ts, ups, recur, kept, was=None) -> list:
@@ -385,7 +379,7 @@ def apply(c, text: str, now) -> dict:
         for did, lvl, ready in _helpers(d, ts):
             c.execute("INSERT INTO helper (tag, data_id, level, ready_at) VALUES (?,?,?,?) ON CONFLICT(tag, data_id) "
                       "DO UPDATE SET level=excluded.level, ready_at=excluded.ready_at", (tag, did, lvl, ready))
-        stopped = _recur(c, tag, d, ext["recur"], present)
+        _recur(c, tag, d, ext["recur"], present)
         hours = _helper_hours(c, tag, d, ts, ups, ext["recur"], kept, was)
         boosted = _boost(c, tag, d, ts, ups)
         for uid, rate, start, secs in hours:
@@ -411,7 +405,5 @@ def apply(c, text: str, now) -> dict:
         notify_glue.scheduled(r)
     for qid in unq:
         notify_glue.unqueued(qid)
-    for hid in stopped:
-        notify_glue.helper_unrecur(tag, hid)
     res.update(status="applied", kept_unknown=len(skipped), skipped=skipped, unread=unread(d))
     return res

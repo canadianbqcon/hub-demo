@@ -16,7 +16,7 @@
 .mc .wbx-kv { display: grid; }
 .mc .wbx-kv > div { display: flex; justify-content: space-between; gap: var(--s-3); padding: var(--s-2-5) 0; border-top: 1px solid var(--line-soft); font-size: var(--fs-subhead); color: var(--fg-dim); }
 .mc .wbx-kv b { color: var(--fg); font-weight: 600; text-align: right; }
-.mc .wbx-foot { padding: var(--s-4) var(--s-5); display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; background: var(--lq-hair); }
+.mc .wbx-foot { padding: var(--s-4) var(--s-5); display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; background: linear-gradient(var(--line), var(--line)) var(--s-5) 0 / calc(100% - 2 * var(--s-5)) 1px no-repeat; }  /* --lq-hair at this card's padding, so the line ends where the rows do */
 .mc .wbx-foot .wbx-sub { flex: 1 1 220px; }
 .mc .wbx-foot:has(.wbx-sub + .wbx-sub) .wbx-sub { flex-basis: 100%; }  /* two lines stack, buttons below */
 /* The waiting card on top (mac-offline-waiting option A): one full-width card above the pair. */
@@ -46,7 +46,27 @@
   .mc .wbx-pair { grid-template-columns: 1fr; gap: var(--s-3); }
   .mc .wbx-wait { margin-bottom: var(--s-3); }
   .mc .wbx-whd { display: grid; grid-template-columns: 1fr auto; row-gap: var(--s-1); }
-  .mc .wbx-wcap { grid-column: 1; grid-row: 2; }
+  .mc .wbx-wcap { grid-column: 1 / -1; grid-row: 2; }
   .mc .wbx-wcount { grid-column: 2; grid-row: 1; }
   .mc .wbx-foot .wbx-act { flex: 1 1 100%; }  /* the footer action spans the card, as wide as the rows above */
 }
+
+/* Slow tab (hub-slow-log-place option B): one row per slow moment, its split under it when pressed. */
+.mc .sl-list { --sl-net: color-mix(in oklab, var(--accent) 45%, white); display: flex; flex-direction: column; padding: 0 var(--s-5) var(--s-2); }
+.mc .sl-item { border-top: 1px solid var(--line-soft); }
+.mc .sl-row { box-sizing: border-box; width: 100%; min-height: 44px; display: flex; align-items: baseline; gap: var(--s-3); padding: var(--s-2-5) 0; border: 0; box-shadow: none; background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.mc .sl-row:hover { background: none; }
+.mc .sl-row:hover .sl-n { color: var(--accent); }
+.mc .sl-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-2, 8px); }
+.mc .sl-tx { flex: 1; min-width: 0; display: grid; gap: var(--s-0-5); }
+.mc .sl-n { font-size: var(--fs-subhead); font-weight: 600; overflow-wrap: anywhere; }
+.mc .sl-w { font-size: var(--fs-footnote); color: var(--fg-mute); overflow-wrap: anywhere; }
+.mc .sl-s { flex: none; font-size: var(--fs-subhead); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--warn-ink); }
+.mc .sl-more { display: grid; gap: var(--s-2-5); padding: var(--s-1) 0 var(--s-4); }
+.mc .sl-more .hub-parts { overflow: hidden; }
+.mc .sl-more .hub-parts-seg:last-child { border-start-end-radius: var(--r-pill); border-end-end-radius: var(--r-pill); }
+.mc .sl-parts { display: grid; grid-template-columns: 1fr auto; gap: var(--s-1) var(--s-3); margin: 0; font-size: var(--fs-footnote); }
+.mc .sl-parts dt { display: flex; align-items: center; gap: var(--s-2); color: var(--fg-mute); }
+.mc .sl-parts dt::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.mc .sl-parts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.mc .sl-none { margin: 0; padding: var(--s-2) var(--s-5) var(--s-5); font-size: var(--fs-subhead); color: var(--fg-mute); }

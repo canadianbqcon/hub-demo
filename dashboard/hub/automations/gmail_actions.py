@@ -89,7 +89,6 @@ def _set_state(conn, item_id: int, st: str) -> None:
 
 
 def _live_gmail():
-    sys.path.insert(0, os.path.expanduser("~/.config/vault-api"))
     from services import gmail
 
     return gmail()

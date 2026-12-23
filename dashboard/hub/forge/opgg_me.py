@@ -29,6 +29,7 @@ Two things about that server shape this file:
 from __future__ import annotations
 
 import ast
+import http.client
 import json
 import os
 import sys
@@ -124,7 +125,11 @@ def decode(text: str) -> dict:
             return -v if isinstance(v, (int, float)) else v
         return None
 
-    out = walk(ast.parse(expr.strip(), mode="eval").body)
+    try:
+        tree = ast.parse(expr.strip(), mode="eval")
+    except SyntaxError as exc:  # a plain sentence instead of an answer
+        raise ValueError(f"decode: not an answer: {expr[:80]!r}") from exc
+    out = walk(tree.body)
     if not isinstance(out, dict):
         raise ValueError(f"decode: top-level expression is not a class call: {expr[:80]!r}")
     return out
@@ -431,9 +436,14 @@ def _archive(fresh: dict, cached: dict | None, reads: list[dict] | None = None) 
     old = cached or {}
     games = {g["id"]: g for g in old.get("matches") or [] if g.get("id")}
     _stamp_rank(fresh, old, games)
-    games.update({g["id"]: {**g, **({"rank": games[g["id"]]["rank"]} if games.get(g["id"], {}).get("rank") else {})}
+    games.update({g["id"]: {**g, **{k: v for k, v in games.get(g["id"], {}).items() if k in ("rank", "season") and v}}
                   for g in fresh.get("matches") or [] if g.get("id")})
     _client_stamp(list(games.values()), reads or [])
+    # OP.GG's rows name no season; the first stamp keeps the one it was read in, for the Season graph
+    season = (fresh.get("season") or {}).get("id")
+    for g in games.values():
+        if season and g.get("rank"):
+            g.setdefault("season", season)
     lp = {h["at"]: h for h in old.get("lp") or [] if h.get("at")}
     lp.update({h["at"]: h for h in fresh.get("lp") or [] if h.get("at")})
     return dict(fresh,
@@ -656,11 +666,17 @@ def read(cache: Path, force: bool = False) -> dict:
     A stale answer beats an empty page — the numbers move a few times a day, so
     yesterday's are still broadly true, and `stale` says so on the page rather
     than pretending. Only a cold cache plus a dead server is an error.
+
+    A cache that is there but cannot be read holds his older games, which OP.GG
+    will not send again: the fresh answer is served and the file is left alone.
     """
+    broken = None
     try:
         cached = json.loads(cache.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         cached = None
+    except (OSError, ValueError) as e:
+        cached, broken = None, f"{type(e).__name__}: {e}"
 
     age = time.time() - cached["fetchedAt"] if cached and cached.get("fetchedAt") else None
     if cached and not force and age is not None and age < TTL:
@@ -668,7 +684,7 @@ def read(cache: Path, force: bool = False) -> dict:
 
     try:
         fresh = fetch()
-    except (urllib.error.URLError, OSError, ValueError, KeyError, RuntimeError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError, KeyError, RuntimeError) as e:
         if cached:
             return dict(cached, stale=True, age=round(age) if age else None,
                         error=f"{type(e).__name__}: {e}")
@@ -676,6 +692,9 @@ def read(cache: Path, force: bool = False) -> dict:
 
     fresh = _archive(fresh, cached, readings(cache.with_name(RANK_LOG)))
     fresh["fetchedAt"] = time.time()
+    if broken:
+        print(f"  ! {cache} is unreadable ({broken}): not overwritten", file=sys.stderr)
+        return dict(fresh, stale=False, age=0, error=f"saved match history is unreadable: {broken}")
     try:
         cache.parent.mkdir(parents=True, exist_ok=True)
         # Atomic: the Hub and the forge-rank job both write it, and a torn file read

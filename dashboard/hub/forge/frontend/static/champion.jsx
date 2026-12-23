@@ -8,12 +8,13 @@
    static/catalog.json (item names and icons) or static/runes.json; anything absent
    reads "not read". Text only: nothing from the store is rendered as HTML.
 
-   The head preflight in champion.html starts every fetch (window.__FORGE). The saved
+   The head preflight in champion.html starts every read (window.__FORGE), and the page draws
+   from ForgeUI.useReads(): this browser's copy first, then live. The saved
    sets list and the build overlay are unchanged from the build-list page. */
 window.ForgeUI = window.ForgeUI || {};
 
 (() => {
-  const { useState, useEffect, useRef } = React;
+  const { useState, useEffect, useRef, useMemo } = React;
 
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const games = n => n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n);
@@ -545,8 +546,24 @@ window.ForgeUI = window.ForgeUI || {};
   /* ── page ───────────────────────────────────────────────────────────── */
 
   function ChampionPage() {
-    const [data, setData] = useState(null);
-    const [sets, setSets] = useState([]);
+    const R = window.ForgeUI.useReads();
+    const { landing: D, runes: RUNEDEX, champ: C0, catalog: CAT } = R;
+    const data = useMemo(() => {
+      if (!D || !RUNEDEX || !C0 || !CAT || !R.sets) return null;
+      const items = new Map((CAT.items || []).map(i => [String(i.id), i]));
+      return {
+        D, C: C0, CHAMP: C0.name || asked,
+        live: window.ForgeLib ? window.ForgeLib.shortPatch(D.catalogPatch) : D.catalogPatch,
+        runeMeta: id => RUNEDEX.runes?.[String(id)] || null,
+        x: {
+          item: id => { const i = items.get(String(id)); return i ? { n: i.n, u: i.u } : null; },
+          rune: id => { const r = RUNEDEX.runes?.[String(id)]; return r ? { n: r.name, u: r.icon } : null; },
+        },
+      };
+    }, [D, RUNEDEX, C0, CAT, !R.sets]);
+    const sets = useMemo(() => (data ? (R.sets.sets || []).filter(s => (s.champion || '').toLowerCase() === data.CHAMP.toLowerCase()) : []),
+      [data, R.sets]);
+    const unread = R.how.sets === 'lost';   // the last read of the saved sets failed
     const [role, setRoleState] = useState(seg?.[2] ? dec(seg[2]) : '');
     const [idx, setIdxState] = useState(-1);  // -1: the URL's archetype, else the first
     // ?tab=build links straight to the build; a draft seat link (?arch=) lands there too
@@ -560,44 +577,38 @@ window.ForgeUI = window.ForgeUI || {};
     const [building, setBuilding] = useState(false);
     const [buildNote, setBuildNote] = useState(null);
     const setsRef = useRef([]);
+    setsRef.current = sets;
     const dlgRef = useRef(null);
     const openRef = useRef(null);
+    const wantedRef = useRef(WANTED);
+    const ovOpts = useRef({}).current;
+    if (data) Object.assign(ovOpts, { runedex: RUNEDEX, live: data.live });
+    const readSets = () => window.__FORGE.again('sets');   // one that fails keeps the list on screen
 
     useEffect(() => {
       document.getElementById('forge-root').setAttribute('data-react-mounted', 'forge-champion');
-      const F = window.__FORGE;
-      Promise.all([F.landing, F.sets, F.runes, F.champ, F.catalog]).then(([D, LIB, RUNEDEX, C, CAT]) => {
-        const CHAMP = C?.name || asked;
-        const mine = lib => (lib.sets || []).filter(s => (s.champion || '').toLowerCase() === CHAMP.toLowerCase());
-        setsRef.current = mine(LIB);
-        setSets(setsRef.current);
-        const items = new Map((CAT.items || []).map(i => [String(i.id), i]));
-        setData({
-          D, RUNEDEX, mine, C, CHAMP,
-          live: window.ForgeLib ? window.ForgeLib.shortPatch(D.catalogPatch) : D.catalogPatch,
-          runeMeta: id => RUNEDEX.runes?.[String(id)] || null,
-          x: {
-            item: id => { const i = items.get(String(id)); return i ? { n: i.n, u: i.u } : null; },
-            rune: id => { const r = RUNEDEX.runes?.[String(id)]; return r ? { n: r.name, u: r.icon } : null; },
-          },
-        });
-      });
     }, []);
 
+    // the build the address names, once: it may be in the live answer and not in the copy
+    const openWanted = () => {
+      const id = wantedRef.current;
+      if (!id || !openRef.current || !setsRef.current.some(x => x.id === id)) return;
+      wantedRef.current = '';
+      openRef.current(id);
+    };
     useEffect(() => {
-      if (!data) return undefined;
-      const { RUNEDEX, mine } = data;
+      openWanted();
+      if (openRef.current && R.how.sets !== 'copy') wantedRef.current = '';   // not there: never opened later by itself
+    }, [sets, R.how.sets]);
+
+    const mounted = !!data;
+    useEffect(() => {
+      if (!mounted) return undefined;
       const start = () => {
-        const OV = window.ForgeUI.mountBuildOverlay({
-          dialog: dlgRef.current, runedex: RUNEDEX, live: data.live,
-          onChanged: () => fetch('api/sets').then(x => x.json()).catch(() => ({ sets: [] })).then(lib => {
-            setsRef.current = mine(lib);
-            setSets(setsRef.current);
-          }),
-        });
+        const OV = window.ForgeUI.mountBuildOverlay(Object.assign(ovOpts, { dialog: dlgRef.current }));
         openRef.current = id => OV.open(setsRef.current.find(x => x.id === id));
         window.ForgeLib.prefetchCatalog();
-        if (WANTED && setsRef.current.some(x => x.id === WANTED)) openRef.current(WANTED);
+        openWanted();
       };
       if (window.ForgeLib) start();
       else window.addEventListener('forgelib:ready', start, { once: true });
@@ -605,7 +616,7 @@ window.ForgeUI = window.ForgeUI || {};
       const onClose = () => { if (location.hash) history.replaceState(null, '', location.pathname + location.search); };
       dlg.addEventListener('close', onClose);
       return () => dlg.removeEventListener('close', onClose);
-    }, [data]);
+    }, [mounted]);
 
     const C = data?.C?.name ? data.C : null;  // a 404 body is {error}, not a champion
     const CHAMP = data?.CHAMP || asked;
@@ -641,13 +652,13 @@ window.ForgeUI = window.ForgeUI || {};
     const autoLive = sets.some(s => s.auto && s.role === ROLE && s.patch === data?.live);
     const autobuild = () => {
       setBuilding(true); setBuildNote(null);
-      fetch('api/autobuild', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ champion: CHAMP, role: ROLE }) })
+      window.ForgeUI.write('api/autobuild', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ champion: CHAMP, role: ROLE }) })
         .then(r => r.json().catch(() => ({})).then(j => { if (!r.ok) throw new Error(j.error || `request failed (${r.status})`); return j; }))
         .then(j => {
           const miss = (j.outcomes || []).filter(o => o.state !== 'built').map(o => `${o.source === o.key ? o.source : `${o.source} ${o.key}`}: ${o.state}${o.why ? `, ${o.why}` : ''}`);
           if ((j.dropped || []).length) miss.push(`items dropped: ${j.dropped.join(', ')}`);
           setBuildNote(miss.length ? { b: 'Some pieces were not built.', t: miss.join('; ') } : null);
-          return fetch('api/sets').then(x => x.json()).catch(() => ({ sets: [] })).then(lib => { setsRef.current = data.mine(lib); setSets(setsRef.current); });
+          return readSets();
         })
         .catch(e => setBuildNote({ b: 'Autobuild failed.', t: String(e.message || e) }))
         .then(() => setBuilding(false));
@@ -656,7 +667,7 @@ window.ForgeUI = window.ForgeUI || {};
     let who = null, newHref = 'edit', livePatch = '';
     if (data) {
       newHref = ROLE && cur.mode === 'ranked'
-        ? `c/${encodeURIComponent(CHAMP)}/${encodeURIComponent(ROLE)}/build?new=1` : 'edit';
+        ? `c/${encodeURIComponent(CHAMP)}/${encodeURIComponent(ROLE)}/build?new=1` : 'edit?new=1';
       if (data.D.catalogPatch) livePatch = `live ${data.D.catalogPatch}`;
       document.title = C ? `${CHAMP} · Item Set Forge` : 'Item Set Forge';
       who = (
@@ -684,7 +695,10 @@ window.ForgeUI = window.ForgeUI || {};
       <div id="groups" onClick={e => {
         const b = e.target.closest('[data-set]');
         if (b && openRef.current) openRef.current(b.dataset.set);
-      }}><Groups sets={sets} live={data.live} champ={CHAMP} runeMeta={data.runeMeta} /></div>) : null;
+      }}>
+        {unread ? <p className="none"><b>Could not read your saved sets.</b>{' Reload to try again.'}</p> : null}
+        {unread && !sets.length ? null : <Groups sets={sets} live={data.live} champ={CHAMP} runeMeta={data.runeMeta} />}
+      </div>) : null;
 
     return (
       <React.Fragment>

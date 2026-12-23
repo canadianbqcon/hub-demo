@@ -134,8 +134,12 @@ window.AddrCombo = (() => {
       input.setAttribute("aria-activedescendant", opts[at].id);
     }
 
+    // Drops the search waiting or in flight, so its answer cannot reopen the list after a pick or a leave.
+    function hush() { clearTimeout(timer); seq += 1; }
+
     function pick(i) {
       if (i < 0 || i >= items.length) return;
+      hush();
       input.value = items[i];
       // Setting .value raises no event, so anything the page hangs off `input`
       // (a save bar, a dirty flag) would miss the one change that did not come
@@ -170,7 +174,7 @@ window.AddrCombo = (() => {
       // A pick sets .value and re-fires input (see above); searching that back
       // would spend a request to be told the box already holds the answer.
       if (items.indexOf(q) !== -1) return;
-      if (q.length < 3) { close(); return; }
+      if (q.length < 3) { hush(); close(); return; }
       timer = setTimeout(() => { search(q); }, WAIT);
     });
 
@@ -207,7 +211,7 @@ window.AddrCombo = (() => {
       var li = ev.target.closest(".acombo-opt");
       if (li) highlight(Number(li.dataset.i));
     });
-    input.addEventListener("blur", () => { setTimeout(close, 120); });
+    input.addEventListener("blur", () => { hush(); setTimeout(close, 120); });
 
     // The list is fixed and lives on <body>, so anything that moves the input
     // has to move it too. Capture, because the access panel scrolls its own

@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 from automations.gmail_lane import MODEL, TRIP_LABELS, extract
 from automations.injection import injection_line
 from finances.autocat import cost
+from notify import out_of_sync
 
 KINDS = ("reservation", "bill or statement", "schedule notice", "account notice", "government notice")
 PER_RUN = 8
@@ -99,8 +100,9 @@ def _images(gmail, msg) -> list[dict]:
     return out
 
 
-def ask(client, it: dict, images: list, today: date) -> tuple[list[dict], float]:
-    """The model's events for one email, plus what the call cost. Raises on an API error."""
+def ask(client, it: dict, images: list, today: date) -> tuple[list[dict] | None, float]:
+    """The model's events for one email, plus what the call cost. None for an answer that is cut
+    off, refused or unreadable: it is paid for all the same. Raises on an API error."""
     resp = client.messages.create(
         model=MODEL, max_tokens=2048,
         system=SYSTEM.format(today=today.isoformat(), home=HOME_TZ),
@@ -108,12 +110,12 @@ def ask(client, it: dict, images: list, today: date) -> tuple[list[dict], float]
             f"From: {it['name']} <{it['sender']}>\nSubject: {it['subject']}\n"
             f"Received: {it['received_at']}\n\n{it['body']}"}] + images}],
         output_config={"effort": "low", "format": FORMAT})
-    spent = cost(MODEL, resp.usage)
+    text = next((b.text for b in resp.content if b.type == "text"), "")
     try:
-        events = json.loads(next(b.text for b in resp.content if b.type == "text"))["events"]
-    except (StopIteration, ValueError, KeyError, TypeError):
-        return [], spent
-    return events[:3], spent
+        events = json.loads(text)["events"][:3]
+    except (ValueError, KeyError, TypeError):
+        events = None
+    return events, cost(MODEL, resp.usage)
 
 
 def body(ev: dict, it: dict, today: date) -> dict | None:
@@ -150,8 +152,10 @@ def _norm(s) -> str:
     return " " + re.sub(r"[^a-z0-9]+", " ", (s or "").lower()) + " "
 
 
-def existing(cal, ev_body: dict, identity: list) -> str:
-    """The id of an event on the same day that is plainly the same thing, else ""."""
+def existing(cal, ev_body: dict, identity: list, last4: str | None = None) -> str:
+    """The id of an event on the same day that is plainly the same thing, else "". A card bill
+    (`last4`) is never the same thing as an event titled with another card's four digits: two
+    cards of one bank can be due the same day."""
     day = (ev_body["start"].get("date") or ev_body["start"]["dateTime"][:10])
     zone = ZoneInfo(ev_body["start"].get("timeZone") or HOME_TZ)
     lo = datetime.combine(date.fromisoformat(day), time(0), zone)
@@ -161,6 +165,8 @@ def existing(cal, ev_body: dict, identity: list) -> str:
     words = [w for w in (_norm(x).strip() for x in identity) if len(w) >= 3] + [_norm(ev_body["summary"]).strip()]
     for e in items:
         hay = _norm(e.get("summary")) + _norm(e.get("description"))
+        if last4 and f" {last4} " not in hay and re.search(r"\b\d{4}\b", e.get("summary") or ""):
+            continue
         if any(f" {w} " in hay for w in words if w):
             return e["id"]
     return ""
@@ -188,20 +194,21 @@ def due(conn, today: date) -> list:
         (*KINDS, since, *[v for t in TRIP_LABELS for v in (t, t + "/%")], PER_RUN)).fetchall()
 
 
-def run(conn, gmail, client, cal=None, today: date | None = None) -> dict:
-    """One pass over filed mail not read yet. An API or Gmail error leaves no row (retried next
-    pass); everything else records its outcome so the email is never read twice."""
+def run(conn, gmail, client, cal=None, today: date | None = None, only: str | None = None) -> dict:
+    """One pass over filed mail not read yet (`only`: that one email). An API or Gmail error leaves no
+    row (retried next pass); everything else records its outcome, so no pass pays for an email twice.
+    An unreadable answer or a Calendar error records "failed" and is listed (notify/out_of_sync.py):
+    only its Try again asks once more, and /email treats the email as unread."""
     today = today or datetime.now(ZoneInfo(HOME_TZ)).date()
     out = {"created": 0, "read": 0, "cost_usd": 0.0, "events": []}
-    rows = due(conn, today)
-    if not rows:
+    rows = [(only,)] if only else due(conn, today)
+    with out_of_sync.tried("mail:*"):  # before the model is paid to read mail that could go nowhere
+        cal = cal or (out_of_sync.service() if rows else None)
+    if not rows or cal is None:
         return out
-    if cal is None:
-        import gcal
-        cal = gcal._get_service()
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for (mid,) in rows:
-        spent, outcome, made = 0.0, "none", []
+        spent, outcome, made, placed = 0.0, "none", [], False
         try:
             msg = gmail.users().messages().get(userId="me", id=mid, format="full").execute()
             it = extract(msg)
@@ -210,21 +217,27 @@ def run(conn, gmail, client, cal=None, today: date | None = None) -> dict:
                 outcome = "skipped: possible prompt injection"
             else:
                 events, spent = ask(client, it, _images(gmail, msg), today)
-                for ev in events:
-                    b = body(ev, it, today)
-                    if b is None:
-                        continue
-                    dup = existing(cal, b, ev.get("identity") or [])
-                    if dup:
-                        made.append(("duplicate", b, dup, ev))
-                        continue
-                    eid = cal.events().insert(calendarId="primary", body=b).execute()["id"]
-                    made.append(("created", b, eid, ev))
+                with out_of_sync.tried(f"mail:{mid}", it["subject"]):
+                    if events is None:
+                        raise out_of_sync.Failed("unreadable")
+                    for ev in events:
+                        b = body(ev, it, today)
+                        if b is None:
+                            continue
+                        dup = existing(cal, b, ev.get("identity") or [], _owed(ev)[0])
+                        if dup:
+                            made.append(("duplicate", b, dup, ev))
+                            continue
+                        eid = cal.events().insert(calendarId="primary", body=b).execute()["id"]
+                        made.append(("created", b, eid, ev))
+                    placed = True
+                if not placed:   # what did land is found again as a duplicate by Try again
+                    outcome, made = "failed", []
         except Exception as e:  # noqa: BLE001 - one email's failure never stops the pass
             print(f"mail-calendar failed {mid}: {e}", file=sys.stderr)
             out["cost_usd"] += spent
             continue
-        out["read"] += 1
+        out["read"] += outcome != "failed"
         out["cost_usd"] += spent
         for state, b, eid, ev in made or [(outcome, None, None, {})]:
             day = b and (b["start"].get("date") or b["start"]["dateTime"][:10])
@@ -271,43 +284,69 @@ def _paid_title(title: str) -> str:
     return re.sub(r"\bPayment\b", "Paid", title) if re.search(r"\bPayment\b", title) else f"{title} Paid"
 
 
-def mark_paid(conn, book, cal=None, today: date | None = None, cards: dict | None = None) -> dict:
+def mark_paid(conn, book, cal=None, today: date | None = None, cards: dict | None = None,
+              only: int | None = None) -> dict:
     """Mark each card-bill deadline event whose card's payments since the statement email cover
     the amount due: title "Chase 2059 Paid", a "Paid:" line on top of the description, reminder
     off. A partial payment only updates a "Paid so far:" line. Marked, never deleted, so a wrong
-    match stays visible. Events more than a week past their date are no longer checked."""
+    match stays visible. Events more than a week past their date are no longer checked, except the
+    one bill named by `only` (its Try again). A mark Google refused is listed (notify/out_of_sync.py) and the other bills still get theirs."""
     today = today or datetime.now(ZoneInfo(HOME_TZ)).date()
-    out = {"marked": 0, "partial": 0, "events": []}
+    out = {"marked": 0, "partial": 0, "failed": 0, "events": []}
     rows = conn.execute(
         "SELECT id, title, event_id, last4, amount_cents, received, paid_cents FROM mail_calendar "
         "WHERE outcome IN ('created', 'duplicate') AND last4 IS NOT NULL AND amount_cents > 0 "
-        "AND event_id IS NOT NULL AND paid_at IS NULL AND received IS NOT NULL AND date >= ?",
-        ((today - timedelta(days=7)).isoformat(),)).fetchall()
+        "AND event_id IS NOT NULL AND paid_at IS NULL AND received IS NOT NULL "
+        f"AND {'date >= ?' if only is None else 'id = ?'}",  # noqa: S608  # one of two fixed clauses
+        ((today - timedelta(days=7)).isoformat() if only is None else only,)).fetchall()
     if not rows:
         return out
     cards = _cards() if cards is None else cards
-    if cal is None:
-        import gcal
-        cal = gcal._get_service()
     for rid, title, eid, last4, owed, since, seen in rows:
         if last4 not in cards:
             continue
         paid, last = _payments(book, cards[last4], since)
-        if paid <= 0 or paid == seen:
-            continue
-        ev = cal.events().get(calendarId="primary", eventId=eid).execute()
-        desc = _PAID_LINE.sub("", ev.get("description") or "")
-        if paid >= owed:
-            patch = {"summary": _paid_title(ev.get("summary") or title),
-                     "description": f"Paid: ${paid / 100:,.2f} (last payment {last}, bank sync)\n{desc}",
-                     "reminders": {"useDefault": False, "overrides": []}}
-        else:
-            patch = {"description": f"Paid so far: ${paid / 100:,.2f} of ${owed / 100:,.2f}\n{desc}"}
-        cal.events().patch(calendarId="primary", eventId=eid, body=patch).execute()
-        full = paid >= owed
-        conn.execute("UPDATE mail_calendar SET paid_cents = ?, paid_at = ? WHERE id = ?",
-                     (paid, datetime.now(timezone.utc).isoformat(timespec="seconds") if full else None, rid))
-        conn.commit()
-        out["marked" if full else "partial"] += 1
-        out["events"].append(f"{title}: ${paid / 100:,.2f}{' paid' if full else ' so far'}")
+        state = "failed"
+        with out_of_sync.tried(f"bill:{rid}", title):
+            if paid <= 0 or paid == seen:
+                state = ""  # nothing to write, so nothing is out of sync either
+            else:
+                cal = cal or out_of_sync.service()
+                state = _mark_bill(conn, cal, rid, title, eid, owed, paid, last)
+        if state:
+            out[state] += 1
+            if state != "failed":
+                out["events"].append(f"{title}: ${paid / 100:,.2f}{' paid' if state == 'marked' else ' so far'}")
     return out
+
+
+def _mark_bill(conn, cal, rid: int, title: str, eid: str, owed: int, paid: int, last: str) -> str:
+    """Write one bill's payment on its event: "marked", "partial", or "" when nothing was left to mark."""
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    try:
+        ev = cal.events().get(calendarId="primary", eventId=eid).execute()
+    except Exception as e:
+        if getattr(getattr(e, "resp", None), "status", None) not in (404, 410):
+            raise
+        ev = {"status": "cancelled"}
+    if ev.get("status") == "cancelled":  # he deleted the event: there is nothing to mark, now or later
+        conn.execute("UPDATE mail_calendar SET event_id = NULL WHERE id = ?", (rid,))
+        conn.commit()
+        return ""
+    if (ev.get("summary") or "").endswith(" Paid"):  # another email about the same bill marked it
+        conn.execute("UPDATE mail_calendar SET paid_at = ? WHERE id = ?", (now, rid))
+        conn.commit()
+        return ""
+    desc = _PAID_LINE.sub("", ev.get("description") or "")
+    full = paid >= owed
+    if full:
+        patch = {"summary": _paid_title(ev.get("summary") or title),
+                 "description": f"Paid: ${paid / 100:,.2f} (last payment {last}, bank sync)\n{desc}",
+                 "reminders": {"useDefault": False, "overrides": []}}
+    else:
+        patch = {"description": f"Paid so far: ${paid / 100:,.2f} of ${owed / 100:,.2f}\n{desc}"}
+    cal.events().patch(calendarId="primary", eventId=eid, body=patch).execute()
+    conn.execute("UPDATE mail_calendar SET paid_cents = ?, paid_at = ? WHERE id = ?",
+                 (paid, now if full else None, rid))
+    conn.commit()
+    return "marked" if full else "partial"

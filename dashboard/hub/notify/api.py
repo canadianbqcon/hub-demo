@@ -1,5 +1,5 @@
 """Routes for the Hub bell: GET /notify/api/list, POST /notify/api/read and /notify/api/delete,
-GET /notify/go/<id>.
+GET /notify/go/<id>, and the out-of-sync notice: GET /notify/api/out-of-sync, POST .../retry.
 
 Behind the Hub's sign-in gate like every route; nothing here is on a public list.
 The app-wide _conditional_json hook adds the ETag to the list.
@@ -11,7 +11,9 @@ import sqlite3
 
 from flask import Blueprint, abort, jsonify, redirect, request
 
-from . import db
+import wheel
+
+from . import db, out_of_sync
 
 bp = Blueprint("notify", __name__, url_prefix="/notify")
 
@@ -63,6 +65,42 @@ def api_read():
 @bp.route("/api/delete", methods=["POST"])
 def api_delete():
     return _change(db.delete)
+
+
+@bp.route("/api/out-of-sync")
+def api_out_of_sync():
+    try:
+        return jsonify({"items": out_of_sync.listed()})
+    except sqlite3.Error:
+        return _unavailable()
+
+
+@bp.route("/api/out-of-sync/retry", methods=["POST"])
+def api_out_of_sync_retry():
+    """{"key": ...}: try that one thing again. 200 once it is in sync, 502 when it failed again."""
+    return _fix(out_of_sync.retry)
+
+
+@bp.route("/api/out-of-sync/leave-off", methods=["POST"])
+def api_out_of_sync_leave_off():
+    """{"key": ...}: its event was deleted in Google, keep it that way. Retry puts it back."""
+    return _fix(lambda key: out_of_sync.leave_off(key) or True)
+
+
+def _fix(fn):
+    body = request.get_json(silent=True)
+    key = body.get("key") if isinstance(body, dict) else None
+    if not isinstance(key, str):
+        return jsonify({"error": "bad request"}), 400
+    if not wheel.holds():
+        return jsonify({"error": "The other machine keeps the calendar up to date. Try again there."}), 409
+    try:
+        ok = fn(key)
+        return jsonify({"ok": ok, "items": out_of_sync.listed()}), 200 if ok else 502
+    except KeyError:
+        return jsonify({"error": "not listed"}), 404
+    except sqlite3.Error:
+        return _unavailable()
 
 
 @bp.route("/go/<int:nid>")

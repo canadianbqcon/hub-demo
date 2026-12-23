@@ -10,6 +10,7 @@ dashboard/hub/tests/test_trips_facades.py.
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from flask import abort, jsonify, make_response, request
@@ -19,6 +20,8 @@ from checklists import db as checklists_db
 from . import api as _api
 from . import db, packing_import
 from .db_items import _ITEM_CAPS, _clip, _name
+
+checklists_db.after_delete.append(db.prune_packing_ticks)
 
 # Sam's own lists, read straight out of checklists.db: everything /checklists
 # files under "packing", plus the activity-specific lists (Rave, Beach, Snowboarding,
@@ -161,7 +164,7 @@ def api_crew_packing(trip_id):
     if kind == "host":
         _need_checklists()
         return jsonify({"writable": True, "host": True, "lists": _host_payload(trip_id)})
-    if writable:
+    if writable and os.access(str(db._db_path), os.W_OK):  # a read-only copy still answers
         db.crew_seed_once(key, packing_import.STARTER)
     return jsonify({"writable": writable, "host": False,
                     "lists": [_list_out(l) for l in db.crew_lists(key, trip_id)]})

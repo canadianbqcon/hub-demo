@@ -410,7 +410,9 @@ window.ForgeUI = window.ForgeUI || {};
         + 'rate. Every figure is read under the keystone you picked, because a minor rune only means '
         + `anything alongside one. Anything under ${st.MIN_GAMES.toLocaleString()} games is greyed rather `
         + 'than coloured, and a dash means coachless has no reading for it at all.'
-        + (st.STATS.patch ? ` Figures are patch ${st.STATS.patch}, because coachless paywalls the live patch.` : '')
+        + (st.STATS.patch && st.STATS.patch !== st.LIVE_PATCH
+            ? ` Figures are patch ${st.STATS.patch}, because coachless paywalls the live patch.` : '')
+      : M.champ && M.role ? `coachless has no figures for ${M.champ} ${M.role}. The page is yours to build.`
       : 'Pick a champion and a role above to read what these runes did. Without one the page is '
         + 'still yours to build, just with no figures on it.';
 
@@ -522,7 +524,7 @@ window.ForgeUI = window.ForgeUI || {};
       lib().renderStrip({
         strip: strip.current, title: title.current,
         changes: changes.current, none: none.current,
-      }, st.DIFF, mine, c && { name: c.n, icon: c.u });
+      }, st.DIFF, mine, c && { name: c.n, icon: c.u }, st.STATS.patch);
     }, [st.patchRev]);
     return (
       <section className="patchstrip" id="patchstrip" style={{ margin: '14px 20px 0' }} hidden ref={strip}>

@@ -172,7 +172,7 @@ def keep_until_superseded(conn, gmail, item, *, dry=False, ref=None):
     """Trash older kept mail of the same (domain, kind); the newest stays done KEEP."""
     from automations import gmail_lane
     older = [r for r in conn.execute(
-        "SELECT id, msg_id, sender, reason, subject, kind FROM gmail_item WHERE domain=? AND kind IS ? AND"
+        "SELECT id, msg_id, reason, subject, kind FROM gmail_item WHERE domain=? AND kind IS ? AND"
         " action='KEEP' AND state='done' AND received_at < ? AND msg_id != ?",
         (item["domain"], item["kind"], item["received_at"], item["msg_id"])).fetchall()
         if not gmail_lane.security_like(r["kind"], r["subject"])]
@@ -180,13 +180,13 @@ def keep_until_superseded(conn, gmail, item, *, dry=False, ref=None):
         return "keep", f"would trash {len(older)} older kept"
     for r in older:
         try:
-            live = gmail.users().messages().get(userId="me", id=r["msg_id"], format="minimal").execute()
+            live = gmail.users().messages().get(userId="me", id=r["msg_id"], format="metadata").execute()
         except Exception as e:  # a failed Gmail read skips this row; the next run looks again
             print(f"  gmail read failed: {e}", file=sys.stderr)
             continue
         have = live.get("labelIds", [])
         # left alone: a contact's mail, and anything he filed himself (out of the inbox or under a user label)
-        if (gmail_lane.contact_match(gmail_lane.parseaddr(r["sender"] or "")[1], "") or "INBOX" not in have
+        if (gmail_lane.from_contact(live) or "INBOX" not in have
                 or any(lb.startswith("Label_") for lb in have)):
             continue
         old = {**item, "msg_id": r["msg_id"], "label_ids": have}

@@ -74,7 +74,7 @@ body {
 /* ---- phone. Last in the file on purpose: these override the rules above, and
    a media query carries no extra specificity, so source order is the win. ---- */
 @media (max-width: 640px) {
-  /* the status strip reflows to several rows (chrome.css), so the fixed
+  /* the status strip reflows to several rows (base.css), so the fixed
      --status-h track would clip it. */
   .work-shell { grid-template-rows: auto 1fr auto; }
   .work-body { padding: var(--s-4) var(--s-4) var(--s-5); }

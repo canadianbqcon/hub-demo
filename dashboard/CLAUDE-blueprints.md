@@ -19,20 +19,21 @@ Three ways to read it, all generated from the CSS on disk at call time:
 | `GET /blueprints/api/blueprints.json?resolved=1` | the same thing as JSON |
 
 `blueprints.json` alone deliberately carries **no CSS** — copied CSS text goes stale
-in silence, so the styling is always read fresh off `base.css`, `chrome.css` and the
-two stylesheets `static/js/theme-switch.js` injects at runtime. Read the resolved
+in silence, so the styling is always read fresh off the shared sources below. Read the resolved
 form, not the raw file, when you need to know what a component looks like.
 
-**The shared layer is eight sources, not two.** `base.css`, `chrome.css`,
-`components.css`, the four origin files in `static/css/origins/` (`tabbed-3-pane.css`,
-`entry-3-pane.css`, `tabbed-reader.css`, `tabbed-hero-3-pane.css`) and the stylesheet
+**The shared layer is more than two files.** `base.css`, `components.css`, the four
+origin files in `static/css/origins/` (`tabbed-3-pane.css`, `entry-3-pane.css`,
+`tabbed-reader.css`, `tabbed-hero-3-pane.css`), `wb-drawer.css`, the bell and pin
+sheets inside `topbar.jsx` (`NB_CSS`, `PIN_CSS`), the out-of-sync notice's
+sheet inside `out-of-sync.jsx` (`OOS_CSS`) and the stylesheet
 `theme-switch.js` builds as a string and injects into `<head>` — the real chrome,
-`.hub-back`, `.module-launcher`, the whole `.theme-picker`, the `is-*` state
+`.module-launcher`, the whole `.theme-picker`, the `is-*` state
 classes and the `--ctl-h` control-height system, lives only there. Scanning the
 `.css` files alone left 14 shared classes invisible and every chrome blueprint
 structurally incomplete. `extract.py` reads the injected CSS out of the JS
 source; treat `theme-switch.js` as a CSS source, not as a script that happens
-to ship. `SHARED` in `extract.py` is the one place all eight are named — a
+to ship. `SHARED` in `extract.py` is the one place all of them are named — a
 source added there is excluded from the page-CSS line readout and picked up by
 every check with no further wiring.
 
@@ -105,6 +106,12 @@ It lives in `machines/frontend/static/machines.jsx` (`WaitingCard`) and `machine
 (`wbx-wait`, `wbx-w*`), not the shared layer, and `/blueprints` has no entry for it.
 Reuse it for any other "saved here, sent later" list before building another.
 
+**Slow list (2026-12-22).** The Slow tab on the Machines page, option B from the Workbench set
+`hub-slow-log-place`: one row per open entry of `/speed/api/entries` (page, one plain line on the
+cause, seconds); pressing a row opens the split under it, a `ShareStrip` and a figure per part.
+It lives in `machines/frontend/static/machines.jsx` (`SlowTab`) and `machines.css` (`sl-*`), not
+the shared layer, and `/blueprints` has no entry for it. Its check is `hub/tests/slow_tab_check.py`.
+
 ## Why this exists
 
 `tests/test_cobalt_button_standard.py` is the receipt. One button treatment got
@@ -131,7 +138,7 @@ server, so they run everywhere the suite does.
 | markup | markup names a class no blueprint owns, references an asset not on disk, or (with no `live` selector) omits a class the entry claims | copy it from `markup_from`, or give the entry a `live` selector |
 | shared-part markup | a `<button>` or `<table>`, or an element whose class names a card or pill (`rail-card`, `qa-type-pill`), carries no class any blueprint owns; also fails when a `baselines.markup` line no longer matches anything | put the shared class on it (`hub-btn`, `hub-table`, `hub-card`, `hub-pill`) and scope page tweaks under it; drop fixed lines from the baseline and lower `markup_max` |
 | new-file cap | a stylesheet outside `page_css_files` exceeds `starter_css_max` (40 lines) | build the page from shared components, or add the file to the roster and say why it needs CSS of its own |
-| origin composes | a rule in an origin file bare-restyles a `base.css`/`chrome.css`/`components.css` blueprinted class instead of composing it | drop the restyle; the origin adds layout, it never repaints a part |
+| origin composes | a rule in an origin file bare-restyles a `base.css`/`components.css` blueprinted class instead of composing it | drop the restyle; the origin adds layout, it never repaints a part |
 | origin scoping | a module rule bare-restyles an origin class, or one of its states (`active`, `is-open`, `is-full`, `is-reader`, `is-empty`, `is-zero`, `is-primary`) | qualify with a module class or `body.<page>` |
 | origin copy | a module rule reproduces an origin rule's declaration set verbatim, or one of its signatures | link the origin, don't re-author it |
 | derivative wiring | a derivative's template doesn't link its origin right after `components.css`, is missing one of the origin's `template_classes`, or its skeleton names an `id`/`data-`/Jinja token instead of being a plain read-off | fix the link position or the markup; the skeleton is captured, never authored |
@@ -157,7 +164,7 @@ check applies: a rule is an override only when the **leftmost compound of one of
 comma-separated parts is made only of shared classes**. Qualify it with a module
 class (`.frow-pip.hub-dot`), descend from one (`.work-grid .launch-tile`), scope it
 to the page (`body.home .topbar`) or narrow it by attribute
-(`[data-theme="cobalt"] .topbar`) and it is reuse. Re-declaring `.launch-tile` bare
+(`[data-theme="liquid"] .topbar`) and it is reuse. Re-declaring `.launch-tile` bare
 is the thing that breaks. The eight modules carry page classes on `<body>` for
 exactly this: `home`, `jobs`, `finances`, `trips`, `forge`, `jc`, `food`,
 `purchases`.
@@ -184,12 +191,12 @@ or the roster is a deliberate, reviewable line in a diff — never a way to sile
 check.
 
 **Before deleting any rule the override check flags, read what the page's template
-actually links.** Only `food`, `purchases`, `armory`, `recipes` and `blueprints` link
-`chrome.css`; `jobs`, `finances`, `trips` and `jc` link `base.css` and nothing else;
-the six `forge` templates link `base.css` and `components.css` but not `chrome.css`
-(checked 2026-11-26), and load `theme-switch.js`. So a module
-rule and its "identical twin" in the shared layer routinely **never load on the same
-page**, and deleting the module copy leaves the component unstyled. The test is:
+actually links.** Every page template links `base.css`, then `components.css`, except
+`marks/frontend/frame.html` and `trips/frontend/lostlands-open.html`, which skip
+`components.css` (checked 2026-12-22); the origin files are linked only by the pages
+that use them. A module rule and its "identical twin" in the shared layer can still
+**never load on the same page**, and deleting the module copy then leaves the
+component unstyled. The test is:
 does the shared twin genuinely load here *and* win? Only then is the rule dead.
 Otherwise it is live and it gets scoped. Note the injected half — `theme-switch.js`
 appends `#hub-universal-css` last in `<head>`, so on a page that loads it the
@@ -199,22 +206,20 @@ image of the same question.
 ## components.css, and the link-order hazard [BINDING]
 
 `static/css/components.css` is the parts library: the treatment promoted out of a module under a
-`hub-` name. `chrome.css` stays the page shell, `base.css` stays its three primitives. It is in
+`hub-` name. `base.css` stays its three primitives; the page shell is the injected sheet in `theme-switch.js`. It is in
 `SHARED`, so `module_stylesheets()` excludes it and a promotion drops the page-CSS line readout by
 exactly the lines it moves.
 
 **The head order is not uniform across the Hub, and assuming it is will invert a cascade silently.**
-The design spec states chrome, base, components, themes, module. Seven pages do not do that: trips,
+The design spec states base, components, themes, module. Seven pages do not do that: trips,
 purchases, jobs, finances, checklists, work and jc all link their own stylesheet *before*
 `base.css`. On those pages a promoted `.hub-x` beats a module rule at equal specificity, which is
 the reverse of what the author of the module rule expected, and nothing errors.
 
-Verified 2026-09-16: in all 21 templates that link `base.css`, the next line was `themes/vesper.css` (removed with Vesper 2026-11-03; it is now `components.css`, then `themes/cobalt.css`).
-So `components.css` goes immediately after the `base.css` line, in every one of them, which gives
-chrome, base, components, themes everywhere regardless of where the module sheet sits. On the seven
-pages above, a module rule that must beat a promoted rule needs **higher specificity, not source
-order**. The six `forge` templates link `base.css` then `components.css` like the rest
-(checked 2026-11-26).
+`components.css` goes immediately after the `base.css` line (43 of 45 templates, checked 2026-12-22),
+which gives base, components, themes everywhere regardless of where the module sheet sits. On the
+seven pages above, a module rule that must beat a promoted rule needs **higher specificity, not
+source order**.
 
 ## Signatures, and what they cannot do
 
@@ -235,8 +240,8 @@ writes. That is what `live` is for — a captured node needs no check.
 
 `THEMING-SPEC.md` Rule 1 freezes every theme file verbatim once created, so the theme
 files are **excluded** from the module scan — they are allowed to speak about any
-class. The cobalt button standard stays governed by its own test over
-`themes/cobalt.css`; `/blueprints` links to it rather than re-implementing it.
+class. `themes/cobalt.css` stays only for `trips/frontend/lostlands-open.html`, and its
+button standard keeps its own test.
 
 Rule 2 (structural change lives once, in the shared layer) is exactly what this index
 makes visible. A new component archetype still needs the per-theme audit that spec
@@ -244,7 +249,7 @@ describes.
 
 **Per-theme view (2026-10-10).** `/blueprints` shows the shared rules plus only the
 active theme's version of each piece (`extract.THEMES`, `extract.rules_for()` on each theme file,
-`theme_css: {vesper, cobalt, liquid}` in `?resolved=1`), and re-renders on
+`theme_css: {liquid}` in `?resolved=1`; liquid is the only theme since 2026-12-22), and re-renders on
 `hub:themechange`. Under liquid each card also carries its layer badge and an "own
 version" or "inherits shared" badge. Every entry has a `liquid_layer` (`glass` /
 `opaque` / `solid`); a piece with no liquid rules needs a reason in the top-level
@@ -391,6 +396,14 @@ His standing rule since 2026-12-10 (mark on the trips save-card sheet: rows edge
 - **A segmented control or tab strip in a narrow column runs the column's width** (a phone sheet, a card under about 480px). The `components.css` "sized to its own labels, never stretched" rule on `.hub-tabs--segmented` is about a board-width card, where the control keeps its label width and shares the row with something else instead, so no row ends in one short control and a gutter.
 - **One control family per row.** Adjacent controls are one kind of thing: the same shape (pill, circle, square), height and text size, whatever each does. The shared families are the ones `/blueprints` basics lists (solid split chips and slab buttons, approved 2026-09-29; `hub-pill`, `hub-tag`, `hub-btn`, `hub-tabs--segmented`); a row draws every control from one of them. A static label in a controls row is not a chip: it goes to the caption line. First case: the Workbench option-card head drew a 30px circle, a 26px bordered zoom chip and 37px pill tracks in one row; the chip moved into the stage caption and the badge took the track height (`workbench.css` `--wb-ctl`).
 - **Check before showing him:** measure the row's controls (`getBoundingClientRect` height, width, `border-radius`) and the footer control against the rows above, and read the screenshot. The viewport audit (`bin/hub-viewport-audit.py <out> 1280 900`, then `390 844`) runs `bin/control-parity.js` on every page and tab and prints a `parity:` line for each of the three (row height or shape mismatch, short footer control, part-width strip in a narrow column); run it with `python3 -u` in the foreground, since a redirected run buffers its output. It cannot open views behind a click (a Workbench option card's Side by side), so those are probed by hand with the same script. A deliberate exception carries `data-parity-ok` with the reason beside it. Clean at both widths on 2026-12-14.
+
+## Money that is not live yet [BINDING]
+
+An old balance is never drawn (his pick, 2026-12-21). Every balance, budget and owed amount, and any chart built from them, carries `hub-money` (the "Held money" card on `/blueprints`): `data-held="wait"` is the shimmer until the live figure is in, `data-held="none"` with a title "no live figure" is the dash when the live read failed. Prices paid and trip costs are records and stay as they are. Which fields are held: `hub/money_fields.json`, rule in `CLAUDE-hub-offline.md`.
+
+## How a save shows [BINDING]
+
+The screen changes in the press itself and one place says whether it landed: the round mark beside the bell (the "Save mark" card on `/blueprints`, his pick, 2026-12-21). No page draws its own "saving", "saved" or "failed" sign, and a plain save gets no toast. A refused save is undone on screen and opens a card under the mark with Retry; something that leaves the Hub and got no answer opens one with Check, and is never sent twice. Every save goes through `hubSave`: `CLAUDE-hub-offline.md`, "Saving: `hubSave`".
 
 ## No chip floods, ever [BINDING]
 

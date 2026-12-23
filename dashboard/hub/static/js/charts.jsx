@@ -22,7 +22,7 @@
      start: the bar begins at this value instead of 0, so it spans start to value (a range, as a day's low to high).
      open: a hatched piece after the bar, sized against max, for the still-open part of an amount. */
   function BarTrack({ value, max, tone, end, className, decorative, start, open, color, barClass }) {
-    const at = v => max > 0 ? clamp((v / max) * 100) : 0;
+    const at = v => max > 0 && Number.isFinite(v) ? clamp((v / max) * 100 || 0) : 0;   // a held figure is Infinity: no bar, not a full one
     const from = start > 0 ? at(start) : 0;
     const hasOpen = open > 0;
     return (
@@ -62,7 +62,7 @@
      (the overall rate the rows are read against). All against max (default 1).
      title: the hover text, which carries the numbers. className: the page's own class on the track. */
   function IntervalTrack({ value, lo, hi, mark, max = 1, title, className }) {
-    const at = v => max > 0 ? clamp((v / max) * 100) : 0;
+    const at = v => max > 0 && Number.isFinite(v) ? clamp((v / max) * 100 || 0) : 0;   // a held figure is Infinity: no bar, not a full one
     return (
       <span className={`hub-iv${className ? ` ${className}` : ""}`} title={title}>
         {mark != null ? <i className="hub-iv-mark" style={{ left: `${at(mark)}%` }} /> : null}

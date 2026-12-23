@@ -9,6 +9,7 @@ on first use (parsing the whole wiki is heavy; we don't want it at import).
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -45,7 +46,6 @@ def _contact_dict(node) -> dict:
         "summary": node.summary,
         "travel_prefs": node.travel_prefs,
         "card_read": node.card_read,
-        "body": node.body,
     }
 
 
@@ -74,7 +74,8 @@ _NOISE_RESPONSES = {
     "", "none", "na", "nothing", "no", "joke", "nope", "nada", "nil", "lol",
 }
 _SOFT_NO_PREFIXES = ("none", "nothing", "no", "na", "nope")
-_JOKE_MARKERS = ("joke", "lol", "lmao", "(jk)", "/s")
+# Whole words only: "peanuts/shellfish" is an allergy, not a "/s".
+_JOKE = re.compile(r"(?:^|\s)/s\b|\b(?:jokes?|lol|lmao)\b|\(jk\)")
 _SOFT_NO_PHRASES = (
     "effectively none", "actually none", "essentially none", "basically none",
 )
@@ -92,7 +93,7 @@ def is_noise(text) -> bool:
     normalized = "".join(ch for ch in lower if ch.isalnum())
     if normalized in _NOISE_RESPONSES:
         return True
-    if any(marker in lower for marker in _JOKE_MARKERS):
+    if _JOKE.search(lower):
         return True
     if any(phrase in lower for phrase in _SOFT_NO_PHRASES):
         return True

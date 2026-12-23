@@ -24,7 +24,6 @@ The system covers the **Hub app at `dashboard/hub/`** (Flask, port 5002). Surfac
 | **work** | `work/frontend/*.html` | `work/frontend/static/work.css` |
 | **checklists** | `checklists/frontend/*.html` | `checklists/frontend/static/{base,style}.css` |
 | **finances** | `finances/frontend/*.html` | `finances/frontend/static/finances.css` |
-| **barback** | `barback/frontend/*.html` | `barback/frontend/static/barback.css` |
 | **vault-map** | `vault_map/frontend/vault_map.html` | inline `<style>` in the HTML |
 
 **Off-limits / dead:** the legacy **port-5001** app (`dashboard/frontend/` — hub, trips, purchases, the soft-lavender look) is complete dead legacy. It is **not** touched, restyled, or referenced by this system.

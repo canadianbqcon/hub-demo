@@ -48,9 +48,8 @@ bp = Blueprint(
 _HUB_DIR = Path(__file__).resolve().parent.parent
 
 _MAIN_SECTIONS = ("economy", "politics", "world", "nyc", "tech")
-_ALL_SECTIONS = _MAIN_SECTIONS + ("topics",)
 _LANE_TABS = {"opinion", "audience", "community"}
-_VALID_TABS = {"today"} | set(_ALL_SECTIONS) | _LANE_TABS
+_VALID_TABS = {"today"} | set(_MAIN_SECTIONS) | _LANE_TABS  # the page's Topics tab lists feeds, not stories
 
 _STALE_HOURS = 3
 
@@ -58,7 +57,6 @@ _STALE_HOURS = 3
 # of it: section tabs shipped up to 15k cards (4 MB) and lane tabs took 7-10s,
 # and "today" ranked month-old stories by outlet count. Each tab now reads a
 # recent window by last_seen (indexed) and ships at most its newest N.
-# ponytail: no pagination; add a "load older" call if a window ever feels short.
 _TODAY_HOURS = 24
 _TAB_HOURS = 48
 _TODAY_LIMIT = 30
@@ -164,7 +162,7 @@ def _start_refresher() -> None:
     first read (or warm()), not at import, so tests and scripts never spawn it.
 
     Rebuilds every tab, "today" first, so a tab click never pays a cold build
-    (lane tabs read ~3.7k clusters' members, ~1s cold on /mnt/c). All eleven
+    (lane tabs read ~3.7k clusters' members, ~1s cold on /mnt/c). All nine
     together are ~3s of work per poll write, checked every 30s.
     """
     global _refresher
@@ -453,6 +451,8 @@ def api_topics():
         try:
             return jsonify(db.add_topic(data)), 201
         except _BAD_INPUT_ERRORS as exc:
+            if "UNIQUE" in str(exc):
+                return jsonify({"error": f"{data.get('query')} is already on the list"}), 400
             return jsonify({"error": str(exc)}), 400
     return jsonify(db.list_topics())
 

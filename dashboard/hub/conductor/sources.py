@@ -2,7 +2,7 @@
 re-scan yields the same keys; store.ingest() ignores keys it already holds.
 
 Keys: wb:<decision id>, wb-answers:<slug>:<seq> (the newest topic-or-interview row per build, settled TOPIC_SETTLE_S), mark:<folder>:<hash of its actionable marks>, handoff:<file>, task:<task_key>,
-chain:<name>:<seq>, burn:<run>:<job id> (Task 11), merge:<merge id>:<n> (the Merges tab Run).
+chain:<name>:<run>:<seq>, burn:<run>:<job id> (Task 11), merge:<merge id>:<n> (the Merges tab Run).
 `vault` is a parameter: workbench.db, tasks.db, data/marks and .handoff all hang
 off it. `conn` (conductor.db) is accepted for the later chain and burn sources;
 the four sources here do not need it.
@@ -113,6 +113,9 @@ def _workbench(vault, host, now=None):
     out = []
     for r in rows:
         if r["origin_host"] != host or r["t"] is None or now - r["t"] > WINDOW_S:
+            continue
+        # the plan's Approve writes this spec row too (workbench/api.py api_decide): one click, one item, the plan's
+        if (r["kind"], r["verdict"], r["comment"]) == ("spec", "approved", "approved with the plan"):
             continue
         if grading(r["build_slug"]):
             prompt = forge(r["build_slug"])
@@ -294,8 +297,8 @@ def _tasks(vault):
 def _chains(vault, conn):
     """Next leg of every registered, still running conductor chain whose previous leg wrote its
     relay-pending handoff. The relay tracker stays the authority: a leg that already has an
-    identity (claimed) is not an item. Key chain:<name>:<seq>; a reused chain name meets the old
-    run's done key, so re-using a name needs the old row cleared (ponytail: names are single-use)."""
+    identity (claimed) is not an item. Key chain:<name>:<run>:<seq>: without the run, a second
+    chain of the same name met the first one's done rows and its next leg never opened (2026-12-21)."""
     if conn is None:
         return []
     out = []
@@ -320,7 +323,7 @@ def _chains(vault, conn):
             prompt = (f"Resume from `{rel}`. Relay leg {seq} of chain `{name}`: follow the /relay skill's "
                       f"leg loop (cap {t['cap_tokens']} tokens). First run "
                       f"`python3 .claude/skills/relay/relay.py claim {name} {seq} {rel} --owner-pid` to claim the handoff.")
-            out.append(Item("chain", f"chain:{name}:{seq}", "chain", prompt, name, str(f)))
+            out.append(Item("chain", f"chain:{name}:{t['run']}:{seq}", "chain", prompt, name, str(f)))
     return out
 
 

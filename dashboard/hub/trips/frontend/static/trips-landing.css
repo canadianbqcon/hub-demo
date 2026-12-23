@@ -38,6 +38,9 @@ a { color: var(--accent); text-decoration: none; }
    mounted (open) or unmounted (close). 2026-11-11 mark "glitches when hovered and clicked". */
 .spine { max-width: 880px; margin: 0 auto; position: relative; display: flow-root; }
 
+/* the out-of-sync notice (static/js/out-of-sync.jsx) runs the spine's own width */
+.landing .hub-oos { max-width: 880px; margin: 0 auto var(--s-6); }
+
 /* ── one node = [ when | rail | card ] ──────────────────────────────────── */
 .node {
   display: grid; grid-template-columns: 104px 24px minmax(0, 1fr);

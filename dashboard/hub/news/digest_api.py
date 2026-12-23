@@ -77,6 +77,7 @@ def run(client=None, dry_run=False, today=None) -> dict:
         out["outcome"] = "saved"
     except Exception as e:
         print(f"digest_api failed: {e}", file=sys.stderr)
+        out["error"] = f"{type(e).__name__}: {e}"[:200]
     return out
 
 

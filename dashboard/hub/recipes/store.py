@@ -94,11 +94,9 @@ def _clean(text: str) -> str:
 
 
 def _parse(path: Path) -> dict | None:
-    """Parse one note. Returns None for non-recipe files; never raises on a malformed one."""
-    try:
-        raw = path.read_text(encoding="utf-8")
-    except OSError:
-        return None
+    """Parse one note. None for a non-recipe file; never raises on a malformed one. A file that
+    cannot be read raises OSError: that says nothing about whether it is a recipe."""
+    raw = path.read_text(encoding="utf-8", errors="replace")
     fm_match = _FM.match(raw)
     fm = _parse_frontmatter(fm_match.group(1)) if fm_match else {}
     if fm.get("type") != "recipe":
@@ -166,14 +164,18 @@ def _sweep_locked() -> None:
     with ThreadPoolExecutor(16) as ex:         # stat in parallel: /mnt/c stats are slow
         stats = list(ex.map(_stat, paths))
     for path, st in zip(paths, stats, strict=True):
+        slug = path.stem
+        seen.add(slug)                         # listed, so not deleted, readable or not
         if st is None:
             continue
-        slug = path.stem
-        seen.add(slug)
         stamp = (st.st_mtime_ns, st.st_size)   # size too: mtime alone can miss a replacement
         if _stamps.get(slug) == stamp:
             continue
-        rec = _parse(path)
+        try:
+            rec = _parse(path)
+        except OSError as e:                   # held by sync or an editor: keep the last copy, retry next sweep
+            print(f"recipes: could not read {path.name}: {e}", file=sys.stderr)
+            continue
         if rec is None:
             _stamps[slug] = stamp
             _cache.pop(slug, None)

@@ -24,6 +24,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from . import api as _api
 from . import db, intake
+from .follow_up import follow_all, rows_of
 
 _HOURLY_LIMIT = 20
 
@@ -130,6 +131,9 @@ def api_approve_intake(intake_id):
     if bad := _cross_site():
         return bad
     try:
+        with db._conn() as conn:
+            trip_id = intake._load(conn, intake_id)["trip_id"]
+        was = rows_of(trip_id)
         log = intake.apply(db._db_path, intake_id)
     except intake.IntakeError as e:
         return jsonify({"error": e.msg}), e.status
@@ -137,6 +141,7 @@ def api_approve_intake(intake_id):
         return jsonify({"error": log["error"], "apply_log": log}), 409
     with db._conn() as conn:
         row = intake._load(conn, intake_id)
+    follow_all(trip_id, was)
     if row["research_status"] == "queued":
         start_research(intake_id)
     return jsonify({"ok": True, "apply_log": log})

@@ -59,8 +59,8 @@
   }
 
   /* Redraw the open stage from what is in memory, no fetch: a provisional ledger row just went
-     in or came out. The cards remount only when the stage's state changed, so a server row that
-     confirms the provisional one leaves the page (and its live previews) alone. */
+     in or came out. The cards keep their gen, so they take the new lock and verdict in place: rebuilding them
+     emptied his note boxes, jumped to option A and reloaded the previews (2026-12-22). */
   function redraw() {
     renderRail();
     const c = S.cards;
@@ -71,8 +71,7 @@
       if (S.cards !== c) return;
       const sig = stageSig(cur, lock, c.step);
       if (sig === c.sig) { rerender(); return; }
-      // the interview keeps its gen: a remount would drop the unsent words in the other cards' boxes
-      S.cards = Object.assign({}, c, { gen: c.step.kind === "interview" ? c.gen : ++S.gen, build: b, cur: cur, lock: lock, sig: sig });
+      S.cards = Object.assign({}, c, { build: b, cur: cur, lock: lock, sig: sig });
       rerender();
     });
   }
@@ -83,34 +82,61 @@
   function stepsSig(b) { return b ? b.steps.map((s) => s.path).join("|") : ""; }
   /* Also the list's live refresh (mark 053022 #2): every 15 s while the tab is visible, on window
      focus and on a hub:notify event, the same cadence as the bell. */
+  const openStep = () => (UI.buildOf(S.cur?.slug)?.steps || []).find((x) => x.key === S.cur.key);
   const ivOf = (slug) => { const b = UI.buildOf(slug); return b?.steps.find((s) => s.kind === "interview"); };
-  /* Refetch the open interview and patch its cards in place (same gen, so each card keeps its own
+  // the live answer only (null when there is none), asked again if one of his presses lands meanwhile
+  const readNow = (url) => new Promise((ok) => { hubRead(url, (d, { kept, failed }) => { if (failed) ok(null); else if (!kept) ok(d); }); });
+  /* Reread the open interview and patch its cards in place (same gen, so each card keeps its own
      unsent words). A failed or malformed read patches d to null; the card then names the error. */
   function reloadInterview(at) {
-    return fetch(`${API}/interview?build=${encodeURIComponent(at.slug)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((d) => {
+    const url = UI.interviewUrl(at.slug);
+    return readNow(url).then((d) => {
+      if (d) S.docs[url] = d;
       const c = S.cards;
       if (c && c.kind === "stage" && c.step.kind === "interview" && isAt(at) && !S.hist) { S.cards = Object.assign({}, c, { d: d }); rerender(); }
     });
   }
+  /* His answer to one topic, drawn now: change(topic) in the open interview, or in the one he has since left
+     (an answer refused after he left is still taken back there), and the list's counts with it. */
+  function patchTopic(build, key, change) {
+    const c = S.cards, url = UI.interviewUrl(build);
+    const shown = c?.kind === "stage" && c.step.kind === "interview" && c.d?.build === build;
+    const was = shown ? c.d : S.docs[url];
+    if (!was) return;
+    const topics = was.topics.map((t) => (t.key === key ? change(t) : t));
+    const open = topics.filter((t) => t.state === "open").length;
+    const points = topics.reduce((n, t) => n + (t.points || []).filter((p) => p.state === "open").length, 0);
+    S.docs[url] = Object.assign({}, was, { topics: topics, open: open, points_open: points });
+    if (shown) S.cards = Object.assign({}, c, { d: S.docs[url] });
+    S.interviews = S.interviews.map((iv) => (iv.slug === build ? Object.assign({}, iv, { open: open, points_open: points }) : iv));
+    UI.groupBuilds();
+    if (S.track?.slug === build) paintTrack(UI.buildOf(build), S.track.key);
+    rerender();
+  }
   function onVisible() {
-    if (document.hidden) return;
+    if (document.hidden || !S.loaded) return;
     if (S.busy) { S.missed = true; return; }   // the last own write's end runs it (workbench-docs.jsx idle)
-    const before = S.cur && stepsSig(UI.buildOf(S.cur.slug));
-    const iv0 = S.cur && ivOf(S.cur.slug), iv = iv0 && { path: iv0.path, sha256: iv0.sha256, open: iv0.open, points_open: iv0.points_open };
-    loadAll(true).then(() => {
-      refreshWalk();
-      if (!S.cur || S.hist) return;
-      if (stepsSig(UI.buildOf(S.cur.slug)) !== before) selectBuild(S.cur.slug, null, false);
-      else {
-        // the track's subs ("N left") come from the list just reloaded, not from the open cards
-        if (S.track && S.track.slug === S.cur.slug) paintTrack(UI.buildOf(S.cur.slug), S.track.key);
-        // redraw, not just the rail: the open stage's order lock is read once when it opens, so a set left
-        // open while an earlier set waited stayed grey after that pick landed (2026-12-09, home-modules after
-        // the hero pick: "why can't I press any of the buttons"). redraw remounts only when the lock or verdict moved.
-        redraw();
-        if (S.cur.key === "interview" && UI.interviewChanged(iv, ivOf(S.cur.slug))) reloadInterview(S.cur);
-      }
-    });
+    const was = openNow();
+    loadAll(true).then(() => { catchUp(was); });
+  }
+  /* What is open, before the lists are read again, and the open build brought in line with them after. */
+  function openNow() {
+    const iv = S.cur && ivOf(S.cur.slug);
+    return { steps: S.cur && stepsSig(UI.buildOf(S.cur.slug)), iv: iv && { path: iv.path, sha256: iv.sha256, open: iv.open, points_open: iv.points_open } };
+  }
+  function catchUp(was) {
+    refreshWalk();
+    if (!S.cur || S.hist) return;
+    if (stepsSig(UI.buildOf(S.cur.slug)) !== was.steps) selectBuild(S.cur.slug, null, false);
+    else {
+      // the track's subs ("N left") come from the list just reloaded, not from the open cards
+      if (S.track && S.track.slug === S.cur.slug) paintTrack(UI.buildOf(S.cur.slug), S.track.key);
+      // redraw, not just the rail: the open stage's order lock is read once when it opens, so a set left
+      // open while an earlier set waited stayed grey after that pick landed (2026-12-09, home-modules after
+      // the hero pick: "why can't I press any of the buttons").
+      redraw();
+      if (S.cur.key === "interview" && UI.interviewChanged(was.iv, ivOf(S.cur.slug))) reloadInterview(S.cur);
+    }
   }
 
   // ── history toggle and context rail ──────────────────────────────────────
@@ -129,7 +155,7 @@
       if (isPhone()) shellEl().classList.add("is-detail");
       renderHistory();
     } else if (!quiet) {
-      if (S.cur) selectBuild(S.cur.slug, S.cur.key, null); else S.cards = null;
+      if (S.cur) selectBuild(S.cur.slug, S.cur.key, null); else fromUrl();
     }
     rerender();
   }
@@ -153,11 +179,13 @@
     return stages;
   }
 
-  /* Open one stage of a build. S.gen is the stale guard: a slower fetch for a stage the
-     user has since left finds a newer gen and draws nothing. */
+  /* Open one stage of a build: from this browser's last copy, then again if the live answer differs.
+     A slower read for a stage the user has since left draws nothing: S.gen moved before it drew, or
+     the cards on screen are no longer this opening's (their at is this very object). */
   function renderStage(b, key) {
     const gen = ++S.gen, at = { slug: b.slug, key: key };
-    const live = () => gen === S.gen;
+    const live = () => (S.cards ? S.cards.at === at && !S.hist : gen === S.gen);
+    let drawn = null;
     // the ledger loadAll keeps fresh (every 15 s and after each decision) stands in for a 730 KB refetch per open
     S.memo = S.ledgerOk ? { "#ledger": Promise.resolve() } : {};
     S.cards = null;
@@ -165,12 +193,16 @@
     rerender();
     if (!st) return;
     // only the open step: fetching every step made a spec wait on its build's option set (up to 1.2 s, 2026-11-23)
-    UI.fetchStep(st.step).catch(() => null).then((d) => {
-      if (!live()) return;
+    UI.readStep(st.step, (d) => {
+      const text = JSON.stringify(d);
+      if (!live() || text === drawn) return;
+      drawn = text;
       const cur = paintTrack(b, key).filter((x) => x.key === key)[0];
-      return UI.lockFor(b, st.step).then((lock) => {
-        if (!live()) return;
-        S.cards = { kind: "stage", gen: gen, build: b, step: st.step, cur: cur, at: at, d: d, lock: lock, sig: stageSig(cur, lock, st.step) };
+      UI.lockFor(b, st.step).then((lock) => {
+        if (!live() || text !== drawn) return;
+        // an interview keeps its gen on the second drawing: a remount would drop unsent words
+        const g = !S.cards ? gen : st.step.kind === "interview" ? S.cards.gen : ++S.gen;
+        S.cards = { kind: "stage", gen: g, build: b, step: st.step, cur: cur, at: at, d: d, lock: lock, sig: stageSig(cur, lock, st.step) };
         rerender();
       });
     });
@@ -178,36 +210,51 @@
 
   // ── data load ────────────────────────────────────────────────────────────
 
-  /* Four fetches in parallel. A failed one keeps what loaded before (empty on the
-     first load) and is named in the status bar, so a half-loaded page says so. */
-  /* quiet: the background refresh, which leaves the status bar alone unless a fetch failed */
+  /* The lists, side by side. The first load draws this browser's last copies as soon as it has them all, then
+     brings the open build in line once every live answer is in; later loads take live answers only. A failed
+     one keeps what loaded before (empty on the first load) and is named in the status bar, so a half-loaded
+     page says so. */
+  /* quiet: the background refresh, which leaves the status bar alone unless a read failed */
   function loadAll(quiet) {
     if (!quiet) setStatus("loading builds…");
     const src = [["specs", `${API}/docs?kind=spec`], ["plans", `${API}/docs?kind=plan`],
       ["interviews", `${API}/interviews`], ["options", `${API}/options`], ["history", `${API}/history`], ["marks", "/marks/api/walk/sessions"], ["checklists", `${API}/checklists`]];
-    return Promise.all(src.map((s) => fetch(s[1]).then((r) => {
-      if (!r.ok) throw new Error(s[0]);
-      return r.json();
-    }).catch(() => null))).then((res) => {
-      const missing = [];
-      src.forEach((s, i) => {
-        if (res[i]) S[s[0]] = res[i]; else missing.push(s[0]);
+    const first = !S.loaded, got = {}, ended = {};
+    let shown = false;
+    return new Promise((ready) => {
+      src.forEach(([name, url]) => {
+        hubRead(url, (d, { kept, failed }) => {
+          if (d && (first || !kept)) got[name] = d;
+          if (failed || !kept) ended[name] = failed ? "failed" : "live";
+          if (Object.keys(ended).length === src.length) {
+            const was = shown && openNow();
+            take(got, src.map((s) => s[0]).filter((n) => ended[n] === "failed"), quiet);
+            if (shown) catchUp(was); else ready();
+          } else if (first && !shown && src.every((s) => got[s[0]] || ended[s[0]])) {
+            shown = true;
+            take(got, [], quiet);
+            ready();
+          }
+        });
       });
-      // a failed history fetch leaves S.history stale: the next stage open fetches it itself (run 6, finding 56)
-      S.ledgerOk = !!res[4];
-      if (res[4]) S.history = S.history.concat(S.pend);
-      S.failed = missing;
-      S.loaded = true; // the floater's count pill shows no number before this
-      UI.groupBuilds();
-      rerender();
-      loadNames();
-      if (missing.length) {
-        // a quiet refresh keeps what the bar already says (a refusal shown by reopen) beside its own failure (leg 51)
-        const was = quiet ? document.getElementById("statusMsg").textContent.split(" · failed to load")[0] : "";
-        const f = `failed to load ${missing.join(", ")}`;
-        setStatus(was && !was.startsWith("failed to load") ? `${was} · ${f}` : f);
-      } else if (!quiet) setStatus("");
     });
+  }
+  function take(got, missing, quiet) {
+    Object.assign(S, got);
+    // a failed history read leaves S.history stale: the next stage open fetches it itself (run 6, finding 56)
+    S.ledgerOk = !missing.includes("history");
+    if (got.history) S.history = got.history.concat(S.pend);
+    S.failed = missing;
+    S.loaded = true; // the floater's count pill shows no number before this
+    UI.groupBuilds();
+    rerender();
+    loadNames();
+    if (missing.length) {
+      // a quiet refresh keeps what the bar already says (a refusal shown by reopen) beside its own failure (leg 51)
+      const was = quiet ? document.getElementById("statusMsg").textContent.split(" · failed to load")[0] : "";
+      const f = `failed to load ${missing.join(", ")}`;
+      setStatus(was && !was.startsWith("failed to load") ? `${was} · ${f}` : f);
+    } else if (!quiet) setStatus("");
   }
 
   // asks only for titles it has not been answered on
@@ -247,6 +294,7 @@
     else if (push === false && url !== location.search) history.replaceState(history.state, "", url);
     S.cur = { slug: slug, key: key };
     S.idle = false;
+    S.walk = null;
     S.head = { sub: "", title: UI.nameOf(b), tip: b.title };
     renderRail();
     renderStage(b, key);
@@ -305,6 +353,18 @@
     else selectBuild(key.replace(/^build:/, ""), null, push);
   }
 
+  /* A press on a row: the row lights in this frame, its page is drawn in the next. Opening a page takes
+     the browser 50 to 1,000 ms, and until then nothing showed that the press was taken (2026-12-22). */
+  function pressRow(key, push = true) {
+    S.pressed = key;
+    UI.redrawList();
+    requestAnimationFrame(() => setTimeout(() => {
+      if (S.pressed !== key) return;   // he pressed another row since
+      S.pressed = null;
+      selectRow(key, push);
+    }));
+  }
+
   function stepBy(d) {
     const i = S.visible.indexOf(S.active);
     if (i >= 0 && S.visible[i + d] != null) selectRow(S.visible[i + d], false);
@@ -340,11 +400,11 @@
     else if (e.key === "ArrowUp") n = Math.max(cur - 1, 0);
     else if (e.key === "Home") n = 0;
     else if (e.key === "End") n = ids.length - 1;
-    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectRow(ids[cur], true); return; }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pressRow(ids[cur]); return; }
     else return;
     e.preventDefault();
     if (n === cur) return;
-    selectRow(ids[n], false);
+    pressRow(ids[n], false);
     const next = $("entries").querySelector(`[data-key="${CSS.escape(ids[n])}"]`);
     next.focus({ preventScroll: true });
     next.scrollIntoView({ block: "nearest" });
@@ -355,11 +415,11 @@
   /* The live refresh for an open walk: the sidebar moved a mark to Waiting while its card still said
      "not fixed yet", drawn before Claude set it (mark 024104 #1). Re-reads the marks in place, keeping
      their order; only a card whose state changed remounts (its key carries walkSig), so a typed answer elsewhere stays. */
-  function refreshWalk() {
+  function refreshWalk(got) {
     const c = S.cards;
     if (c?.kind !== "walk") return;
-    fetch(`/marks/api/walk?session=${encodeURIComponent(c.session)}`).then((r) => r.json()).then((d) => {
-      if (S.cards !== c || d.error) return;
+    (got ? Promise.resolve(got) : readNow(`/marks/api/walk?session=${encodeURIComponent(c.session)}`)).then((d) => {
+      if (S.cards !== c || !d || d.error) return;
       const by = {};
       d.marks.forEach((m) => { by[m.n] = m; });
       const ms = c.marks.filter((m) => by[m.n]).map((m) => by[m.n]).concat(d.marks.filter((m) => !c.marks.some((o) => o.n === m.n)));
@@ -367,7 +427,7 @@
       S.walk = d; S.cards = { ...c, marks: ms };
       rerender();
       walkStatus(c.session, d.marks);
-    }).catch(() => {});
+    });
   }
   function walkStatus(session, marks) {
     const n = marks.filter((m) => m.waits && !S.markHeld[`${session}:${m.n}`]).length;   // server rule: store.waiting_on_him
@@ -384,8 +444,15 @@
       if (!shellEl().classList.contains("is-detail")) S.listScroll = window.scrollY;
       shellEl().classList.add("is-detail");
     }
-    fetch(`/marks/api/walk?session=${encodeURIComponent(session)}`).then((r) => r.json()).then((d) => {
+    const url = `/marks/api/walk?session=${encodeURIComponent(session)}`;
+    hubRead(url, (d, { kept, failed }) => {
       if (gen !== S.gen) return;
+      if (S.cards?.kind === "walk") { if (!failed) refreshWalk(d); return; }   // drawn from the last copy
+      if (!d) {   // refused or no answer: the Hub's own words when it gave some
+        fetch(url).then((r) => r.json()).catch(() => ({})).then((e) => { if (gen === S.gen) showEmpty(e.error || "couldn't load the walk-through"); });
+        return;
+      }
+      if (kept && !failed && (d.error || !d.marks.length)) return;
       if (d.error) { showEmpty(d.error); return; }
       if (!d.marks.length) { showEmpty("nothing left to look at", "every mark in this round is closed"); return; }
       S.walk = d; S.walkF = "all";
@@ -396,7 +463,7 @@
       S.head = { sub: "Marks walk-through", title: UI.walkPages(d.marks).join(", "), tip: session };
       rerender();
       walkStatus(session, d.marks);
-    }).catch(() => { showEmpty("couldn't load the walk-through"); });
+    });
   }
 
   function fromUrl() {
@@ -427,7 +494,7 @@
     return true;
   }
 
-  Object.assign(UI, { isAt, reopen, refresh, redraw, reloadInterview, selectBuild, selectRow });
+  Object.assign(UI, { isAt, reopen, refresh, redraw, reloadInterview, patchTopic, selectBuild, selectRow, pressRow });
 
   // ── the page ─────────────────────────────────────────────────────────────
 
@@ -444,10 +511,21 @@
     return <UI.StageCards key={c.gen} stage={c} />;
   }
 
+  // the phone bar; drawn after UI.BuildList, which sets the S.visible it reads
+  function PhoneBar() {
+    const i = S.visible.indexOf(S.active);
+    return (
+      <div className="hub-e3p-bar">
+        <button type="button" className="hub-e3p-back" id="barBack" onClick={barBack}><span aria-hidden="true">‹</span> all builds</button>
+        <span className="hub-e3p-pos" id="barPos">{i < 0 ? "–" : `${i + 1} / ${S.visible.length}`}</span>
+        <button type="button" className="hub-e3p-nav" id="barPrev" aria-label="previous build" disabled={i <= 0} onClick={() => { stepBy(-1); }}>‹</button>
+        <button type="button" className="hub-e3p-nav" id="barNext" aria-label="next build" disabled={i < 0 || i >= S.visible.length - 1} onClick={() => { stepBy(1); }}>›</button>
+      </div>
+    );
+  }
+
   function App() {
     UI.useStore();
-    const list = UI.BuildList(); // also sets S.visible, which the phone bar reads
-    const i = S.visible.indexOf(S.active);
     const stages = S.track ? S.track.stages : [];
     const done = stages.filter((x) => x.done).length;
 
@@ -479,7 +557,7 @@
       document.addEventListener("visibilitychange", onThemeVis);
       const iv = setInterval(onVisible, 15000);
       window.addEventListener("popstate", fromUrl);
-      loadAll().then(() => {
+      Promise.all([loadAll(), UI.drafts.ready]).then(() => {
         const q = new URLSearchParams(location.search);
         if (q.get("build") || q.get("walk")) fromUrl();
         else if (!oldLink(q)) {
@@ -515,16 +593,11 @@
             <button type="button" className="hub-btn" id="historyToggle" aria-pressed={String(S.hist)} onClick={() => { setHist(!S.hist); }}><span>history</span></button>
           </div>
           {/* data-sb-out: the liquid scroll bar sits in the gap past the list, not over its counts (mark 224744 #1) */}
-          <div className="hub-e3p-entries" id="entries" role="listbox" aria-label="builds" data-sb-out="" onKeyDown={onListKey}>{list}</div>
+          <div className="hub-e3p-entries" id="entries" role="listbox" aria-label="builds" data-sb-out="" onKeyDown={onListKey}><UI.BuildList /></div>
         </section>
 
         <section className="col hub-e3p-pane">
-          <div className="hub-e3p-bar">
-            <button type="button" className="hub-e3p-back" id="barBack" onClick={barBack}><span aria-hidden="true">‹</span> all builds</button>
-            <span className="hub-e3p-pos" id="barPos">{i < 0 ? "–" : `${i + 1} / ${S.visible.length}`}</span>
-            <button type="button" className="hub-e3p-nav" id="barPrev" aria-label="previous build" disabled={i <= 0} onClick={() => { stepBy(-1); }}>‹</button>
-            <button type="button" className="hub-e3p-nav" id="barNext" aria-label="next build" disabled={i < 0 || i >= S.visible.length - 1} onClick={() => { stepBy(1); }}>›</button>
-          </div>
+          <PhoneBar />
 
           <div className="hub-split hub-e3p-split">
             <div className="hub-e3p-main">
@@ -538,11 +611,7 @@
                 </div>
                 {S.walk && !S.hist ? <UI.WalkHead walk={S.walk} /> : null}
                 {S.track && !S.walk && !S.hist ? <UI.BuildHead track={S.track} name={S.head.title} /> : null}
-                <div className="hub-tabs hub-e3p-stages" id="stages" hidden={S.hist || !S.track}>
-                  {S.track ? <UI.StageTrack track={S.track} /> : null}
-                </div>
-                <UI.Carousel track={S.track} hist={S.hist} />
-                {S.rail && S.rail.kind === "log" && !S.hist ? <UI.HeadLog rows={S.rail.rows} key={S.cur?.slug} /> : null}
+                {S.rail && S.rail.kind === "log" && !S.hist ? <UI.HeadLog rows={S.rail.rows} step={openStep()} key={S.cur?.slug} /> : null}
               </div>
 
               <div className="hub-e3p-cards" id="cards">
@@ -554,7 +623,7 @@
             </div>
 
             <section className="col hub-detail-rail hub-e3p-rail" id="rail">
-              {S.rail ? (S.rail.kind === "idle" ? <UI.IdleRail /> : <UI.DecisionLog rows={S.rail.rows} />) : null}
+              {S.rail ? (S.rail.kind === "idle" ? <UI.IdleRail /> : <UI.DecisionLog rows={S.rail.rows} step={S.hist ? undefined : openStep()} />) : null}
             </section>
           </div>
         </section>

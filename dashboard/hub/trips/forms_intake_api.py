@@ -61,7 +61,7 @@ def verify_ref(signed: str) -> str:
     if _fi._SEP not in signed:
         return ""
     key, _, sig = signed.rpartition(_fi._SEP)
-    if not key or not hmac.compare_digest(sig, sign_ref(key).rpartition(_fi._SEP)[2]):
+    if not key or not hmac.compare_digest(sig.encode(), sign_ref(key).rpartition(_fi._SEP)[2].encode()):
         return ""
     return key
 
@@ -95,21 +95,10 @@ def _service():
     Imported lazily: googleapiclient is heavy, the credentials file is machine
     state, and the trips module has to keep importing on a box with neither.
     """
-    import sys
-
-    from google.auth.transport.requests import Request
-    from google.oauth2.credentials import Credentials
+    import gdrive
     from googleapiclient.discovery import build
 
-    cfg = "/home/demo/.config/vault-api"
-    if cfg not in sys.path:
-        sys.path.append(cfg)
-    import services  # type: ignore[import-not-found]
-
-    creds = Credentials.from_authorized_user_file(str(services.DRIVE_TOKEN))
-    if creds.expired and creds.refresh_token:
-        creds.refresh(Request())
-    return build("forms", "v1", credentials=creds, cache_discovery=False)
+    return build("forms", "v1", credentials=gdrive._load_creds(), cache_discovery=False)
 
 
 def ref_question_id(kind: str, svc=None) -> str:

@@ -8,18 +8,15 @@
 <base href="/forge/">
 <!-- Preflight, per the Forge rule: the feed, the champion and item catalog and the
      rune table go out beside the stylesheets, not behind them. -->
+<script src="/forge/static/forge-read.js?v=1"></script>
 <script>
-  (function () {
-    function get(u) {
-      return fetch(u).then(function (r) { return r.json(); })
-        .catch(function (e) { return { error: String(e) }; });
-    }
-    window.__FORGE = {
-      draft: get('api/draft'),
-      catalog: get('static/catalog.json'),
-      runes: get('static/runes.json'),
-    };
-  }());
+  // the mock draft never reads the live feed; its own draft is read by the page, seat by seat
+  window.__FORGE = forgeReads(Object.assign({
+    catalog: ['static/catalog.json', {}],
+    runes: ['static/runes.json', {}],
+  }, new URLSearchParams(location.search).has('mock')
+    ? { roles: ['api/draft/roles'], history: ['api/draft/history', {}] }
+    : { draft: ['api/draft', {}] }));
 </script>
 <script>
 /* Forge is one theme: the Hub's Liquid Glass bar and wallpaper, retinted Rift by the
@@ -31,7 +28,6 @@ document.documentElement.setAttribute("data-surface", "dark");
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
-<link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
 <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <link rel="stylesheet" href="static/forge-base.css">
 
@@ -239,8 +235,8 @@ document.documentElement.setAttribute("data-surface", "dark");
 <script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 <!-- defer keeps document order: forge-bar.jsx (ForgeUI.Bar) before the page body -->
 <script defer src="/jsx/static/js/charts.jsx"></script>
-<script defer src="/jsx/forge/frontend/static/forge-bar.jsx?v=5"></script>
-<script defer src="/jsx/forge/frontend/static/draft-page.jsx?v=17"></script>
+<script defer src="/jsx/forge/frontend/static/forge-bar.jsx?v=8"></script>
+<script defer src="/jsx/forge/frontend/static/draft-page.jsx?v=20"></script>
 <script>
 // load fallback: if the React body never mounted, say so instead of leaving a blank page
 window.addEventListener("load", function () {

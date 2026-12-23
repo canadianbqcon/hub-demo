@@ -71,15 +71,15 @@ def test_ua_reset_unowns_ua_nodes_astral_stays():
 
 # ranking
 
-def rank(ns, owned=(), sp=1000, gates=()):
-    return eng.ranked(ns, st(ns, owned, gates), sp)
+def rank(ns, owned=(), gates=()):
+    return eng.ranked(ns, st(ns, owned, gates))
 
 
 def test_path_value_lifts_node_that_opens_s_now():
     ns = [N("pre", "C"), N("factory", "S", requires=["pre"])]
     r = rank(ns)
     assert [x["id"] for x in r] == ["pre", "factory"]  # factory sits where buying pre opens it
-    assert r[1]["locked"] and r[1]["after"] == "Pre" and not r[1]["affordable"]
+    assert r[1]["locked"] and r[1]["after"] == "Pre"
     assert r[0]["eff_grade"] == "S" and r[0]["grade"] == "C"
     assert r[0]["why"] == "opens Factory (S)"
 
@@ -130,31 +130,8 @@ def test_buying_row_one_never_reorders_the_rest():
     assert [x["id"] for x in rank(ns, owned={"a"})] == before[1:]
 
 
-def test_cost_override_and_affordability():
-    ns = [N("p", "B", 12, cost_override=20)]
-    r = rank(ns, sp=15)[0]
-    assert (r["cost"], r["affordable"], r["short"]) == (20, False, 5)
-    assert rank(ns, sp=20)[0]["affordable"] is True
-
-
-# headline
-
-def test_headline_affordable_target():
-    ns = [N("x", "S", 10), N("y", "A", 5)]
-    assert eng.headline(rank(ns, sp=10)) == {"target": "Buy X", "buy_now": None}
-
-
-def test_headline_unaffordable_target_with_buy_now():
-    ns = [N("x", "S", 100), N("y", "A", 30), N("z", "B", 20)]
-    h = eng.headline(rank(ns, sp=40))
-    assert h["target"] == "Save for X (60 more)"
-    assert h["buy_now"] == "Buy Y, delays X by 30"
-
-
-def test_headline_nothing_affordable_or_empty():
-    ns = [N("x", "S", 100)]
-    assert eng.headline(rank(ns, sp=1)) == {"target": "Save for X (99 more)", "buy_now": None}
-    assert eng.headline([]) == {"target": None, "buy_now": None}
+def test_cost_override_wins():
+    assert rank([N("p", "B", 12, cost_override=20)])[0]["cost"] == 20
 
 
 # store
@@ -277,7 +254,6 @@ def _tree(k):
 def cl(c):
     with idb.conn(write=True) as k:
         _tree(k)
-        k.execute("UPDATE state SET sp_banked=1000, sp_as_of='2026-01-01'")
     app = Flask(__name__)
     app.register_blueprint(api.bp)
     return app.test_client()
@@ -306,7 +282,7 @@ def test_state_shape_and_tree_items(cl):
     s = state(cl)
     assert set(s) == {"state", "headline", "ranked", "tree", "history", "divinities"}
     assert s["divinities"] == {"empty": True}  # the tree-only fixture has no divinity rows
-    assert s["state"]["sp_banked"] == 1000 and s["state"]["gates"] == []
+    assert "sp_banked" not in s["state"] and s["state"]["gates"] == []
     a = tree(cl)["a"]
     for key in ("gx", "gy", "sprite", "status", "cost", "grade", "why", "requires", "effect", "name", "requires_all"):
         assert key in a
@@ -314,7 +290,7 @@ def test_state_shape_and_tree_items(cl):
     t = tree(cl)
     assert (t["b"]["status"], t["c"]["status"], t["d"]["status"], t["e"]["status"]) == ("locked", "locked", "gated", "open")
     assert [r["id"] for r in s["ranked"]][0] == "a"  # a opens b (A), lifted over e (D)
-    assert s["headline"]["target"] == "Buy Alpha"
+    assert s["headline"]["target"] == "Alpha"
 
 
 def test_empty_state(tmp_path):
@@ -334,15 +310,15 @@ def test_missing_db_is_empty_and_never_created(tmp_path):
     app.register_blueprint(api.bp)
     cl = app.test_client()
     assert cl.get("/idleslayer/api/state").get_json() == {"empty": True}
-    assert cl.post("/idleslayer/api/sp", json={"sp": 5}).status_code == 409
+    assert cl.post("/idleslayer/api/ascend").status_code == 409
     assert not p.exists()
 
 
-def test_buy_subtracts_shown_cost_and_stores_sp_cost(cl):
+def test_buy_needs_no_balance_and_stores_sp_cost(cl):
     with idb.conn(write=True) as k:
         k.execute("UPDATE node SET cost_override=15 WHERE id='a'")
     code, s = post(cl, "buy", {"id": "a"})
-    assert code == 200 and s["state"]["sp_banked"] == 985
+    assert code == 200
     assert tree(cl)["a"]["status"] == "owned" and tree(cl)["b"]["status"] == "open"
     with idb.conn() as k:
         row = k.execute("SELECT * FROM owned WHERE node_id='a'").fetchone()
@@ -350,27 +326,22 @@ def test_buy_subtracts_shown_cost_and_stores_sp_cost(cl):
     assert [e[0] for e in events()] == ["buy"] and events("buy")[0][1]["node_id"] == "a"
 
 
-def test_buy_refused_owned_locked_gated_short_unknown(cl):
+def test_buy_refused_owned_locked_gated_unknown(cl):
     assert post(cl, "buy", {"id": "a"})[0] == 200
     assert post(cl, "buy", {"id": "a"})[0] == 409  # double buy
     assert post(cl, "buy", {"id": "c"})[0] == 409  # locked
     assert post(cl, "buy", {"id": "d"})[0] == 409  # gated
-    post(cl, "sp", {"sp": 5})
-    code, body = post(cl, "buy", {"id": "b"})
-    assert code == 409 and "error" in body  # short
     assert post(cl, "buy", {"id": "nope"})[0] == 400
-    assert state(cl)["state"]["sp_banked"] == 5
     assert len(events("buy")) == 1  # refusals log nothing
 
 
-def test_unbuy_refunds_and_refusals(cl):
+def test_unbuy_and_refusals(cl):
     post(cl, "buy", {"id": "a"})
     post(cl, "buy", {"id": "b"})
-    assert state(cl)["state"]["sp_banked"] == 970
     code, body = post(cl, "unbuy", {"id": "a"})
     assert code == 409 and "Beta" in body["error"]  # dependent owned
     code, s = post(cl, "unbuy", {"id": "b"})
-    assert code == 200 and s["state"]["sp_banked"] == 990 and tree(cl)["b"]["status"] == "open"
+    assert code == 200 and tree(cl)["b"]["status"] == "open"
     assert post(cl, "unbuy", {"id": "b"})[0] == 409  # not owned
     with idb.conn(write=True) as k:
         k.execute("INSERT INTO owned (node_id, ua_no, bought_at, source) VALUES ('e', 0, 't', 'note-import')")
@@ -379,10 +350,10 @@ def test_unbuy_refunds_and_refusals(cl):
     assert [e[1]["refund"] for e in events("unbuy")] == [20]
 
 
-def test_ascend_adds_sp_and_bumps_counter(cl):
-    code, s = post(cl, "ascend", {"sp": 250})
-    assert code == 200 and s["state"]["sp_banked"] == 1250 and s["state"]["ascension_no"] == 1
-    assert events("ascend")[0][1]["sp_gained"] == 250
+def test_ascend_bumps_counter(cl):
+    code, s = post(cl, "ascend")
+    assert code == 200 and s["state"]["ascension_no"] == 1
+    assert events("ascend")[0][1]["ascension_to"] == 1
     post(cl, "buy", {"id": "a"})
     with idb.conn() as k:
         assert k.execute("SELECT ascension_no FROM owned").fetchone()[0] == 1
@@ -392,18 +363,18 @@ def test_ultra_snapshots_resets_and_undo_restores(cl):
     post(cl, "gate", {"gate": "orchard", "on": True})
     post(cl, "buy", {"id": "a"})
     post(cl, "buy", {"id": "d"})
-    post(cl, "ascend", {"sp": 7})
+    post(cl, "ascend")
     before = state(cl)["state"]
     code, s = post(cl, "ultra")
-    assert code == 200 and s["state"]["ua_no"] == 1 and s["state"]["sp_banked"] == 0
+    assert code == 200 and s["state"]["ua_no"] == 1
     t = tree(cl)
     assert t["a"]["status"] == "open" and t["d"]["status"] == "owned"  # ua unowned, astral stays
     snap = events("ultra")[0][1]
-    assert (snap["sp"], snap["ascension_no"], snap["ua_no"]) == (before["sp_banked"], before["ascension_no"], 0)
+    assert (snap["ascension_no"], snap["ua_no"]) == (before["ascension_no"], 0)
     code, s = post(cl, "ultra/undo")
     assert code == 200
-    assert {k: s["state"][k] for k in ("sp_banked", "ascension_no", "ua_no")} == \
-        {k: before[k] for k in ("sp_banked", "ascension_no", "ua_no")}
+    assert {k: s["state"][k] for k in ("ascension_no", "ua_no")} == \
+        {k: before[k] for k in ("ascension_no", "ua_no")}
     assert tree(cl)["a"]["status"] == "owned"
     assert post(cl, "ultra/undo")[0] == 409  # already undone
 
@@ -411,7 +382,6 @@ def test_ultra_snapshots_resets_and_undo_restores(cl):
 def test_ultra_undo_refused_after_buy_or_without_ultra(cl):
     assert post(cl, "ultra/undo")[0] == 409
     post(cl, "ultra")
-    post(cl, "sp", {"sp": 50})
     assert post(cl, "buy", {"id": "a"})[0] == 200
     code, body = post(cl, "ultra/undo")
     assert code == 409 and "error" in body
@@ -463,16 +433,16 @@ def test_ultra_ascend_opens_ultra_gate_and_undo_closes_it(cl):
     assert tree(cl)["u"]["status"] == "gated"
 
 
-def test_set_sp_logs_and_clears_as_of(cl):
-    code, s = post(cl, "sp", {"sp": 42})
-    assert code == 200 and s["state"]["sp_banked"] == 42 and s["state"]["sp_as_of"] is None
-    assert events("sp_set")[0][1]["old"] == 1000
+def test_bank_route_is_gone_and_old_balances_stay_out_of_history(cl):
+    assert cl.post("/idleslayer/api/sp", json={"sp": 5}).status_code == 404
+    with idb.conn(write=True) as k:
+        k.execute("INSERT INTO event (at, kind, detail_json) VALUES ('t', 'sp_set', '{\"old\": 1, \"new\": 2, \"ascension_no\": 0}')")
+    assert state(cl)["history"] == {"groups": [], "before": []}
 
 
 @pytest.mark.parametrize("path,body", [
-    ("sp", [1]), ("sp", "x"), ("sp", {}), ("sp", {"sp": -1}), ("sp", {"sp": "5"}), ("sp", {"sp": 1.5}), ("sp", {"sp": True}),
     ("buy", [1]), ("buy", {}), ("buy", {"id": 5}), ("unbuy", {"id": None}), ("unbuy", "a"),
-    ("ascend", {"sp": -5}), ("ascend", {"sp": "9"}), ("ascend", [1]), ("ascend", {}),
+    ("ascend", [1]), ("ascend", "x"),
     ("gate", {"gate": 3, "on": True}), ("gate", {"gate": "x", "on": "y"}), ("gate", {"gate": "", "on": True}), ("gate", [1]),
     ("node", [1]), ("node", {"id": 1}),
     ("ultra", [1]), ("ultra/undo", "x"),
@@ -489,7 +459,7 @@ def test_history_grouped_by_ascension_with_imports_before(cl):
     with idb.conn(write=True) as k:
         k.execute("INSERT INTO event (at, kind, detail_json) VALUES ('2026-10-26T00:00:00Z', 'note_import', '{\"line\": \"old\"}')")
     post(cl, "buy", {"id": "a"})
-    post(cl, "ascend", {"sp": 10})
+    post(cl, "ascend")
     post(cl, "buy", {"id": "b"})
     h = state(cl)["history"]
     assert [e["detail"]["line"] for e in h["before"]] == ["old"]
@@ -500,7 +470,7 @@ def test_history_grouped_by_ascension_with_imports_before(cl):
 
 
 def test_mutation_is_one_transaction(cl, monkeypatch):
-    """A failure after the owned insert rolls everything back: no owned row, SP untouched, no event."""
+    """A failure after the owned insert rolls everything back: no owned row, no event."""
     def boom(*a, **k):
         raise sqlite3.OperationalError("disk")
     monkeypatch.setattr(api, "_log", boom)
@@ -508,7 +478,6 @@ def test_mutation_is_one_transaction(cl, monkeypatch):
     monkeypatch.undo()
     with idb.conn() as k:
         assert k.execute("SELECT COUNT(*) FROM owned").fetchone()[0] == 0
-    assert state(cl)["state"]["sp_banked"] == 1000
 
 
 # page
@@ -546,7 +515,8 @@ def test_review_regressions(tmp_path, monkeypatch):
 # Divinities
 
 _DIVS = [("wind-waker", "Wind Waker", 200, 1, 1), ("ultra-instinct", "Ultra Instinct", 150, 1, 2),
-         ("big-troubles", "Big Troubles", 30, 2, 1), ("loose", "Loose One", 10, None, None)]
+         ("big-troubles", "Big Troubles", 30, 2, 1), ("loose", "Loose One", 10, None, None),
+         ("minion-elixir", "Minion Elixir", 190, 3, 5)]
 
 
 @pytest.fixture
@@ -554,7 +524,6 @@ def dcl(cl):
     with idb.conn(write=True) as k:
         for i, n, cost, tier, rk in _DIVS:
             k.execute("INSERT INTO divinity (id, name, cost, tier, tier_rank) VALUES (?,?,?,?,?)", (i, n, cost, tier, rk))
-        k.execute("UPDATE state SET dp_banked=219")
     return cl
 
 
@@ -568,30 +537,27 @@ def devents(kind=None):
         return [(r["kind"], json.loads(r["detail_json"])) for r in k.execute(q, [kind] if kind else [])]
 
 
-def test_div_state_block_orders_by_tier_then_untiered_last(dcl):
+def test_div_order_is_minion_elixir_then_tier_then_untiered(dcl):
     d = div(dcl)
-    assert d["dp_banked"] == 219 and d["owned"] == []
-    assert [r["id"] for r in d["ranked"]] == ["wind-waker", "ultra-instinct", "big-troubles", "loose"]
-    assert d["ranked"][0]["affordable"] and d["headline"]["target"] == "Buy Wind Waker"
+    assert set(d) == {"ranked", "owned", "first"} and d["owned"] == []  # no Divinity Points balance anywhere
+    assert "dp_banked" not in state(dcl)["state"]
+    assert [r["id"] for r in d["ranked"]] == ["minion-elixir", "wind-waker", "ultra-instinct", "big-troubles", "loose"]
 
 
-def test_div_buy_wind_waker_leaves_19(dcl):
-    code, s = post(dcl, "div/buy", {"id": "wind-waker"})
-    assert code == 200 and s["divinities"]["dp_banked"] == 19
-    assert [o["id"] for o in s["divinities"]["owned"]] == ["wind-waker"]
-    assert "wind-waker" not in [r["id"] for r in s["divinities"]["ranked"]]
-    assert devents("div_buy")[0][1]["dp_after"] == 19
-    assert s["state"]["sp_banked"] == 1000  # the tree bank is untouched
+def test_div_buy_needs_no_balance(dcl):
+    for i in ("wind-waker", "minion-elixir", "ultra-instinct"):  # 540 DP of buys with nothing typed
+        assert post(dcl, "div/buy", {"id": i})[0] == 200
+    assert {o["id"] for o in div(dcl)["owned"]} == {"wind-waker", "minion-elixir", "ultra-instinct"}
+    assert [r["id"] for r in div(dcl)["ranked"]] == ["big-troubles", "loose"]
+    assert devents("div_buy")[0][1] == {"id": "wind-waker", "name": "Wind Waker", "cost": 200}
 
 
 def test_div_buy_refusals(dcl):
     post(dcl, "div/buy", {"id": "wind-waker"})
-    code, r = post(dcl, "div/buy", {"id": "ultra-instinct"})
-    assert code == 409 and "131 short" in r["error"]
     assert post(dcl, "div/buy", {"id": "wind-waker"})[0] == 409
     assert post(dcl, "div/buy", {"id": "nope"})[0] == 400
     assert post(dcl, "div/buy", {})[0] == 400
-    assert div(dcl)["dp_banked"] == 19 and len(devents("div_buy")) == 1
+    assert len(devents("div_buy")) == 1
 
 
 def test_div_undo_refunds_stored_cost(dcl):
@@ -599,52 +565,30 @@ def test_div_undo_refunds_stored_cost(dcl):
     with idb.conn(write=True) as k:
         k.execute("UPDATE divinity SET cost=999 WHERE id='wind-waker'")  # a later wiki fix must not change the refund
     code, s = post(dcl, "div/undo", {"id": "wind-waker"})
-    assert code == 200 and s["divinities"]["dp_banked"] == 219 and s["divinities"]["owned"] == []
+    assert code == 200 and s["divinities"]["owned"] == [] and devents("div_undo")[0][1]["refund"] == 200
     assert post(dcl, "div/undo", {"id": "wind-waker"})[0] == 409
     assert post(dcl, "div/undo", {"id": "nope"})[0] == 400
 
 
-def test_div_dp_set_logs_old_and_new(dcl):
-    code, s = post(dcl, "dp", {"dp": 50})
-    assert code == 200 and s["divinities"]["dp_banked"] == 50
-    assert devents("dp_set")[0][1] == {"old": 219, "new": 50}
-    assert post(dcl, "dp", {"dp": -1})[0] == 400
+def test_typed_dp_routes_are_gone(dcl):
+    for path in ("dp", "prestige"):
+        assert dcl.post(f"/idleslayer/api/{path}", json={"dp": 5}).status_code == 404
 
 
-def test_div_prestige_adds_and_refuses(dcl):
-    code, s = post(dcl, "prestige", {"dp": 30})
-    assert code == 200 and s["divinities"]["dp_banked"] == 249
-    assert post(dcl, "prestige", {"dp": 0})[0] == 400
-    post(dcl, "dp", {"dp": 10**12})
-    assert post(dcl, "prestige", {"dp": 1})[0] == 409
-    assert div(dcl)["dp_banked"] == 10**12
-
-
-def test_div_reset_refunds_then_charges_20(dcl):
+def test_div_reset_clears_the_record(dcl):
     assert post(dcl, "div/reset")[0] == 409  # nothing owned
     post(dcl, "div/buy", {"id": "wind-waker"})
     post(dcl, "div/buy", {"id": "loose"})
     code, s = post(dcl, "div/reset")
-    assert code == 200 and s["divinities"]["dp_banked"] == 219 - 20 and s["divinities"]["owned"] == []
-    assert devents("div_reset")[0][1]["refunded"] == 210
-
-
-def test_div_reset_refuses_when_short_of_fee(dcl):
-    post(dcl, "dp", {"dp": 10})
-    post(dcl, "div/buy", {"id": "loose"})  # 10 DP, spent to 0
-    with idb.conn(write=True) as k:
-        k.execute("UPDATE div_owned SET dp_cost=5")  # refund 5 + bank 0 < 20
-    code, r = post(dcl, "div/reset")
-    assert code == 409 and "20" in r["error"]
-    assert [o["id"] for o in div(dcl)["owned"]] == ["loose"]
+    assert code == 200 and s["divinities"]["owned"] == []
+    assert devents("div_reset")[0][1] == {"ids": ["wind-waker", "loose"], "refunded": 210}
 
 
 def test_div_div_buy_leaves_tree_state_alone(dcl):
     before = state(dcl)
     after = post(dcl, "div/buy", {"id": "wind-waker"})[1]
-    for k in ("ranked", "tree", "history"):
+    for k in ("ranked", "tree", "history", "state"):
         assert after[k] == before[k]
-    assert {**after["state"], "dp_banked": 0} == {**before["state"], "dp_banked": 0}
 
 
 def test_div_block_is_empty_when_table_missing(c):
@@ -658,3 +602,15 @@ def test_div_block_is_empty_when_table_missing(c):
     app.register_blueprint(api.bp)
     s = app.test_client().get("/idleslayer/api/state").get_json()
     assert s["divinities"] == {"empty": True} and "tree" in s
+
+
+def test_unbuy_allows_an_any_of_node_another_owned_one_still_opens(cl):
+    with idb.conn(write=True) as k:
+        for i in ("p", "q"):
+            _node(k, i)
+        _node(k, "either", requires_json='["p","q"]', requires_raw="p or q", requires_all=0)
+    for i in ("p", "q", "either"):
+        assert post(cl, "buy", {"id": i})[0] == 200
+    assert post(cl, "unbuy", {"id": "p"})[0] == 200
+    code, r = post(cl, "unbuy", {"id": "q"})  # the last one that opens it
+    assert code != 200 and "either" in str(r)

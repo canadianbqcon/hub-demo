@@ -79,7 +79,8 @@ RUNE_RULES = (
      "Two or more long-range casters: Second Wind heals back poke."),
     ("tanky", 8017, lambda e, rows: e["frontline"]["sum"] >= 8,
      "Tanky enemy team: Cut Down."),
-    ("squishy", 8014, lambda e, rows: e["frontline"]["sum"] <= 4,
+    # a low sum means squishy only once all five are known: an empty team sums to 0
+    ("squishy", 8014, lambda e, rows: len(rows) >= 5 and e["frontline"]["sum"] <= 4,
      "Squishy enemy team: Coup de Grace."),
 )
 
@@ -174,8 +175,8 @@ def stats_items(champ: str, role: str, enemy_t: dict, stores: dict) -> tuple[lis
                 continue
             if legal([x["itemId"] for x in items] + [iid], cat) is None:
                 w = wpa.get(iid)
-                why = (f"Best slot {slot} win rate on him ({wr:.1f}% over {s['n']} games)." if floor else
-                       f"Most bought slot {slot} item on him ({s['n']} games, {wr:.1f}% win rate); "
+                why = (f"Best win rate as his full item {slot} ({wr:.1f}% over {s['n']} games)." if floor else
+                       f"Most bought as his full item {slot} ({s['n']} games, {wr:.1f}% win rate); "
                        f"no item here clears {MIN_GAMES:,} games, so this is a thin read.")
                 items.append({"slot": slot, "itemId": iid, "source": "lolalytics",
                               "lolalytics": {"wr": wr, "n": s["n"]},
@@ -214,7 +215,7 @@ def stats_items(champ: str, role: str, enemy_t: dict, stores: dict) -> tuple[lis
                  if b["n"] >= MIN_GAMES and i != "1001"), reverse=True)
     if bt:
         wr, iid, b = bt[0]
-        boots = {"itemId": iid, "slot": b.get("at"), "source": "lolalytics",
+        boots = {"itemId": iid, "source": "lolalytics",
                  "why": f"Best boots win rate on him ({wr:.1f}% over {b['n']} games)."}
     return items, boots, skipped
 
@@ -290,10 +291,13 @@ CORE_BLOCKS = {"Root", "Core"}
 def own_set(champ: str, role: str, sets: list[dict], patch: str | None = None,
             keystone: int | None = None) -> dict | None:
     """His saved set for this champion and role; autobuilt sets are not his. With `patch`,
-    only sets on that patch. Among several, one under `keystone` wins, then the newest by
-    `updated` (else `created`)."""
+    only sets on that patch. Among several, one with items set_base can build from wins (the
+    Draft page's own Save as set writes one `Draft build` block, which it cannot), then one
+    under `keystone`, then the newest by `updated` (else `created`)."""
     mine = [s for s in sets if s.get("champion") == champ and s.get("role") == role and s.get("auto") is not True
             and (patch is None or s.get("patch") == patch)]
+    mine = [s for s in mine if any(b.get("items") and b.get("type") in ("Root", *BASE_BLOCKS)
+                                   for b in s.get("blocks") or [])] or mine
     if keystone is not None and any((s.get("runes") or {}).get("keystone") == keystone for s in mine):
         mine = [s for s in mine if (s.get("runes") or {}).get("keystone") == keystone]
     return max(mine, key=lambda s: s.get("updated") or s.get("created") or "", default=None)
@@ -324,8 +328,23 @@ def set_base(sset: dict, lola: dict, cat: dict) -> tuple[list, dict | None]:
     bt = [i for i in blocks.get("Boots", []) if i != 1001 and "Boots" in (cat.get(str(i), {}).get("t") or [])]
     brow = lambda i: (lola.get("boots") or {}).get(str(i)) or {}  # noqa: E731
     pick = max(bt, key=lambda i: brow(i).get("n", 0), default=None)
-    boots = {"itemId": pick, "slot": brow(pick).get("at"), "source": "set", "why": f"From {label}."} if pick else None
+    boots = {"itemId": pick, "source": "set", "why": f"From {label}."} if pick else None
     return items, boots
+
+
+def number_steps(items: list, boots: dict | None, lola: dict) -> None:
+    """Give the boots their place in the buy order and move the items after them up one.
+    lolalytics times both in average minutes (`at`): the boots go behind the last item
+    finished by then, or second when either minute is missing."""
+    if not boots:
+        return
+    done = ((lola.get("boots") or {}).get(str(boots["itemId"])) or {}).get("at")
+    mins = [(x["slot"], (((lola.get("items") or {}).get(str(x["itemId"])) or {}).get(str(x["slot"])) or {}).get("at"))
+            for x in items]
+    timed = [(slot, at) for slot, at in mins if at is not None]
+    boots["slot"] = 2 if done is None or not timed else max((slot for slot, at in timed if at <= done), default=0) + 1
+    for x in items:
+        x["slot"] += x["slot"] >= boots["slot"]
 
 
 def _row(traits: dict, c: str) -> dict:
@@ -603,9 +622,9 @@ def build_runes(champ: str, role: str, enemy_t: dict, enemy_rows: list[dict], st
     lola = ((stores["lolalytics"].get("champions") or {}).get(champ) or {}).get(role) or {}
     coach = _coach_page(st, keystone)
     pages = {"set": _set_page(sset, coach, runes), "coachless": coach, "lolalytics": _lola_page(lola, runes, keystone)}
-    base = next((p for p in pages.values() if p and p["keystone"] == keystone),
-                pages["set"] or pages["coachless"] or pages["lolalytics"])
-    if not base or page_ok(base, runes):
+    legal_pages = [p for p in pages.values() if p and not page_ok(p, runes)]
+    base = next((p for p in legal_pages if p["keystone"] == keystone), next(iter(legal_pages), None))
+    if not base:
         return {"pages": pages, "page": None, "applied": [], "skipped": [
             {"rule": "base", "why": "No legal rune page in either source for him in this role."}]}
     page, locked, applied, skipped = base, set(), [], []
@@ -689,6 +708,8 @@ def run(champ: str, role: str, draft: dict, stores: dict, keystone: int | None =
         skipped.append({"rule": "set", "why": f"No set of yours for {champ} {role} on {live}, so the build is not based on one and has no counter swaps."})
     else:
         skipped.append({"rule": "set", "why": f"No saved set of yours for {champ} {role}, so no counter swaps."})
+    if source != "mino":        # Mino's tree already places the boots
+        number_steps(items, boots, lola)
     heal = None
     ids = {x["itemId"] for x in items}
     buys = {int(i) for i, sl in (lola.get("items") or {}).items()
@@ -721,6 +742,8 @@ def mayhem(champ: str, stores: dict) -> dict:
     b = row.get("build")
     cat = stores["catalog"]
     is_boots = lambda i: "Boots" in (cat.get(str(i), {}).get("t") or [])  # noqa: E731
+    live = stores.get("live")
+    old = ".".join(str(row.get("patch") or (stores.get("mayhem") or {}).get("patch") or "").split(".")[:2]) or live
     if b:
         source, ids, games, wr, starting = "metasrc", b["items"], b.get("games"), None, b.get("starting") or []
     else:
@@ -739,7 +762,7 @@ def mayhem(champ: str, stores: dict) -> dict:
     picks = (b or {}).get("augments") or {}
     return {"mode": "mayhem", "champ": champ, "source": source, "items": items,
             "boots": boots and {"itemId": boots, "source": source}, "starting": starting,
-            "games": games, "wr": wr, "augments": picks,
+            "games": games, "wr": wr, "augments": picks, "oldPatch": old if b and old != live else None,
             "runes": None, "skipped": [] if b else [{"rule": "mayhem", "why":
                 f"metasrc had no Mayhem build for {champ}; showing the ARAM build."}]}
 

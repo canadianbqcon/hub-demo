@@ -189,7 +189,7 @@ button.hx-ne-n { cursor: pointer; }
 .hx-tr-leave { padding: var(--s-2) 0; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
 .hx-leave-k { flex: none; font-size: var(--fs-footnote); font-weight: 600; color: var(--hm-accent-ink, var(--accent)); }
 .hx-leave-v { flex: none; font-family: var(--font-display); font-size: var(--fs-title); line-height: 1.2; color: var(--fg); }
-.hx-leave-legs { display: inline-flex; align-items: baseline; gap: var(--s-1); }
+.hx-leave-legs { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1); min-width: 0; }
 .hx-leave-legs .gt-leg-walk { align-items: baseline; }
 .hx-leave-legs .gt-leg-walk svg { align-self: center; }
 .hx-leave-d { flex: none; margin-left: auto; font-size: var(--fs-footnote); color: var(--fg-dim); white-space: nowrap; }
@@ -199,7 +199,8 @@ button.hx-ne-n { cursor: pointer; }
 .hx-tr-alert .gt-line, .hx-tr-ok .gt-line { flex: none; }
 .hx-tr-alert .gt-line { margin-top: calc((var(--row-line) - 18px) / 2); }
 .hx-tr-ok { font-size: var(--fs-footnote); color: var(--fg-dim); gap: var(--s-2); }
-.hx-tr-bullets { display: inline-flex; align-items: baseline; gap: var(--s-1); }
+.hx .gt-line.is-wide { white-space: nowrap; }
+.hx-tr-bullets { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1); }
 .hx-tr-acts { align-items: center; gap: var(--s-2); }
 .hx-tr-acts > * { flex: none; }
 /* same box as the ride links beside them (gt-btn), filled instead of outlined */
@@ -218,7 +219,6 @@ button.hx-ne-n { cursor: pointer; }
 /* ---- weather parts ---- */
 .hx-wnow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); min-width: 0; }
 .hx-wnow-hl > span { white-space: nowrap; }
-.hx-e-col { display: contents; }
 .hx-wnow-ic { width: 72px; height: 72px; flex: none; margin: 0 calc(var(--s-1) * -1); }
 .hx-wnow-t { font-family: var(--font-display); font-feature-settings: var(--feat-display), var(--feat-tnum); font-size: calc(var(--fs-large-title) * 1.4); line-height: 1; color: var(--fg); }
 .hx-wnow-side { display: flex; flex-direction: column; gap: var(--s-0-5); min-width: 0; }
@@ -234,11 +234,11 @@ button.hx-ne-n { cursor: pointer; }
 .hx-wcond dd { margin: 0; color: var(--fg); }
 .hx-wcond .is-trip dd { color: var(--hm-accent-ink, var(--accent)); font-weight: 600; }
 .hx-whrs { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
-/* the strip sizes off its own column (the side, the weather column when split, the phone's
+/* the strip sizes off its own column (the side, the phone's
    weather section). 12 cells of a 36px icon plus 11 gaps of 4px need 476px; under that it
    runs as two rows of six. The desktop hero must fit the screen, so there the icons shrink
    to their cell instead, down to 20px (284px of column), before the strip takes a second row */
-.hx-e-side, .hx-ph-wx, .hx[data-hx-split] .hx-e-col { container-type: inline-size; }
+.hx-e-side, .hx-ph-wx { container-type: inline-size; }
 .hx-whrs .wxm { width: 36px; max-width: 100%; height: auto; aspect-ratio: 1; }
 @container (width < 476px) { .hx-whrs { grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: var(--s-3); } }
 @media (width >= 900px) { @container (284px <= width < 476px) { .hx-whrs { grid-template-columns: repeat(12, minmax(0, 1fr)); row-gap: 0; } } }
@@ -271,9 +271,9 @@ button.hx-ne-n { cursor: pointer; }
   .hx-e { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(380px, 1fr); }
   .hx-e-day { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; min-height: 0; padding: var(--s-6) var(--s-7) var(--hx-pb); }
   .hx-e-side { position: relative; isolation: isolate; display: flex; flex-direction: column; gap: var(--s-5); min-width: 0; min-height: 0; padding: var(--s-6) var(--s-7) var(--hx-pb); }
-  .hx-e-side > .hx-e-col > :is(.hx-wcond, .hx-whrs, .hx-wweek, .hx-part):not(:first-child) { padding-top: var(--s-4); border-top: 1px solid var(--line-soft); }
+  .hx-e-side > :is(.hx-wcond, .hx-whrs, .hx-wweek, .hx-part):not(:first-child) { padding-top: var(--s-4); border-top: 1px solid var(--line-soft); }
   .hx-e-day > .hx-head { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "t s"; }
-  .hx-e-side > .hx-e-col > :is(.hx-next-ev, .hx-nextup) { padding-top: var(--s-4); border-top: 1px solid var(--line-soft); }
+  .hx-e-side > :is(.hx-next-ev, .hx-nextup) { padding-top: var(--s-4); border-top: 1px solid var(--line-soft); }
 }
 
 /* half window: the side column narrows */
@@ -307,7 +307,7 @@ button.hx-ne-n { cursor: pointer; }
   .hx[data-hx-d~="1"] { gap: var(--s-4); }
   .hx[data-hx-d~="1"] .hx-e-side { gap: var(--s-3); }
 
-  .hx[data-hx-d~="1"] .hx-e-side > .hx-e-col > :is(.hx-wcond, .hx-whrs, .hx-wweek, .hx-part):not(:first-child) { padding-top: var(--s-3); }
+  .hx[data-hx-d~="1"] .hx-e-side > :is(.hx-wcond, .hx-whrs, .hx-wweek, .hx-part):not(:first-child) { padding-top: var(--s-3); }
   .hx[data-hx-d~="1"] .hx-rows.is-list { columns: 2 210px; }
   /* prep rows are short labels, so they split into two columns sooner than the to-dos with their pills */
   .hx[data-hx-d~="1"] .hx-prep .hx-rows.is-list { columns: 2 150px; }
@@ -344,28 +344,11 @@ button.hx-ne-n { cursor: pointer; }
 
   .hx[data-hx-d~="5"] .hx-e-side { gap: var(--s-2); }
 
-  .hx[data-hx-d~="5"] .hx-e-side > .hx-e-col > :is(.hx-wcond, .hx-whrs, .hx-wweek, .hx-part):not(:first-child) { padding-top: var(--s-2); }
+  .hx[data-hx-d~="5"] .hx-e-side > :is(.hx-wcond, .hx-whrs, .hx-wweek, .hx-part):not(:first-child) { padding-top: var(--s-2); }
   .hx[data-hx-d~="5"] .tb-li { padding-block: 0; }
 
   .hx[data-hx-d~="5"] .hx-next-ev { gap: var(--s-1); }
   /* the day grid gives up its per-hour floor last: after midnight it spans 26+ hours, and
      26 x 16px alone ran 4 to 20px past the screen; the labels already step to every 2 hours */
   .hx[data-hx-d~="5"] .hx-tl-box { min-height: 0; }
-}
-
-/* ================= split (desktop): when the last step still passes the bottom (a short or
-   narrow window), fitHero sets data-hx-split and climbs the steps again from 0. The right
-   column runs as two, weather | the next event, prep and to do (the .hx-e-col wrappers, flat
-   otherwise), and the day grid gives up width. A form change, never a cut. ================= */
-@media (width >= 900px) {
-  .hx[data-hx-split] .hx-e { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
-  .hx[data-hx-split] .hx-e-side { flex-direction: row; column-gap: var(--s-6); }
-  .hx[data-hx-split] .hx-e-col { display: flex; flex-direction: column; row-gap: inherit; flex: 1 1 0; min-width: 0; }
-  .hx[data-hx-split] .hx-e-col + .hx-e-col { flex-grow: 1.4; padding-left: var(--s-6); border-left: 1px solid var(--line-soft); }
-  .hx[data-hx-split] .hx-e-col > :is(.hx-next-ev, .hx-nextup):first-child { padding-top: 0; border-top: 0; }
-  /* the narrower day column: the strip goes under the title instead of shrinking beside it */
-  .hx[data-hx-split] .hx-e-day > .hx-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "t" "s"; }
-  /* the weather column can be 230px wide: the week rows take narrower fixed tracks */
-  .hx[data-hx-split] .hx-wweek-b { grid-template-columns: 40px 28px 32px 28px minmax(24px, 1fr) 28px; gap: var(--s-1-5); }
-  .hx[data-hx-split] .hx-wweek .wxm { width: 28px; height: 28px; }
 }

@@ -470,7 +470,8 @@ def _grade(e: dict, t: dict, ver: str, regrade: bool) -> bool:
                 fixed.append(f)
                 grade = "fixed"
     if regrade and grade == "waived":
-        e["proposed"] = e["regrade"] = None      # a waived regrade keeps the text he graded before
+        # keeps the text he graded before, and records what he skipped: stale() flags on these two
+        e.update(riot=src["riot"], patch=ver, proposed=None, regrade=None)
         e.pop("replies", None)
         return True
     if not regrade:

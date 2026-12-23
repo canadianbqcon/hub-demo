@@ -7,7 +7,7 @@
 .tft button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
 .tft button:focus-visible { outline: 2px solid var(--ga); outline-offset: 2px; border-radius: var(--r-2, 8px); }
 .tft .tv-u { --s: 40px; position: relative; display: inline-grid; place-items: center; width: var(--s); height: var(--s); border-radius: var(--r-3, 10px); overflow: hidden; flex: none; box-shadow: inset 0 0 0 2px var(--cc, #8a8f99); background: rgb(var(--gfill)); }
-.tft .tv-u img { width: 100%; height: 100%; object-fit: cover; border-radius: var(--r-2, 9px); padding: var(--s-0-5); }
+.tft .tv-u img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; padding: var(--s-0-5); }
 .tft .tv-u em { font: 600 var(--fs-caption)/1.1 var(--font); font-style: normal; text-align: center; padding: var(--s-0-5); color: var(--fg-dim); }
 .tft .tv-u .st { position: absolute; top: 1px; left: 0; right: 0; text-align: center; font-size: var(--fs-caption); color: #ffd75e; text-shadow: 0 1px 2px #000; letter-spacing: -1px; }
 .tft .tv-u.c1 { --cc: #8a8f99; }
@@ -16,10 +16,9 @@
 .tft .tv-u.c4 { --cc: #b45ce0; }
 .tft .tv-u.c5 { --cc: #f0b429; }
 .tft .tv-u.xs { --s: 24px; border-radius: var(--r-2, 7px); }
-.tft .tv-u.xs img { border-radius: var(--r-2, 6px); padding: var(--s-0-5); }
 .tft .tv-u.sm { --s: 32px; border-radius: var(--r-2, 8px); }
 .tft .tv-u.lg { --s: 56px; border-radius: var(--r-3, 14px); }
-.tft .tv-u.lg img { padding: var(--s-1); border-radius: var(--r-3, 12px); }
+.tft .tv-u.lg img { padding: var(--s-1); }
 .tft .tv-i { width: 22px; height: 22px; border-radius: var(--r-1, 5px); flex: none; }
 .tft .tv-i.sm { width: 32px; height: 32px; border-radius: var(--r-2, 7px); }
 .tft .tv-i.aug { width: 34px; height: 34px; border-radius: var(--r-2, 8px); }
@@ -83,7 +82,6 @@
 .tft .tv-mine { width: 100%; border-collapse: collapse; font-size: var(--fs-footnote); }
 .tft .tv-mine th { text-align: left; font-weight: 500; color: var(--fg-dim); padding: var(--s-1) var(--s-1-5); }
 .tft .tv-mine td { padding: var(--s-1-5); border-top: 1px solid rgb(var(--gh1) / .22); }
-.tft .tv-mine tr[data-act] { cursor: pointer; }
 .tft .tv-mine td.good { color: #4fd18b; font-weight: 700; }
 .tft .tv-mine td.bad { color: #ff8a80; font-weight: 700; }
 .tft .tv-mine tr.oth td { color: var(--fg-dim); }
@@ -116,7 +114,7 @@
 .tft .tv-stamps span.err::before { background: #ff6b6b; }
 .tft .tv-ifb { display: inline-grid; place-items: center; font: 700 var(--fs-caption)/1 var(--font); background: rgb(var(--gh1) / .28); color: var(--fg-dim); }
 .tft .tv-i.sm.tv-ifb { font-size: var(--fs-caption); }
-.tft .tv-mine tr[onclick], .tft .tv-mine tbody tr { cursor: pointer; }
+.tft .tv-mine tbody tr { cursor: pointer; }
 /* phones: tray picks are tap targets, so at least 40px */
 @media (pointer: coarse) {
   .tft .tv-pool .tv-u.sm { --s: 40px; }

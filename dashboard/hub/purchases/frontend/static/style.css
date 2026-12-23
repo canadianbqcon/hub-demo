@@ -30,7 +30,7 @@
      150-250ms. */
   --t: 160ms var(--e-out-quart);
   /* Above the hub modal scrim (base.css, 100), below the module launcher
-     (chrome.css, 1200). */
+     (theme-switch.js, 1200). */
   --z-toast: 200;
 }
 
@@ -88,20 +88,13 @@ a:hover { text-decoration: underline; }
 .pe-rail.collapsed { width: 0; min-width: 0; border-right: 0; }
 
 .pe-rail-summary {
-  display: flex; flex-direction: column; gap: var(--s-3);
-  padding: var(--s-3) var(--s-4);
-  border-bottom: 1px solid var(--line);
+  display: flex; flex-direction: column;
   flex-shrink: 0;
 }
 
-/* The list carries the state, so no row repeats a word its neighbours said.
-   Sticky, because the heading is the only thing telling you which bucket you
-   are in once the group is taller than the pane. */
+/* The list carries the state, so no row repeats a word its neighbours said. */
 .pe-group-head {
-  position: sticky; top: 0; z-index: 1;
   display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2);
-  padding: var(--s-1) var(--s-4);
-  background: var(--bg-elev); border-bottom: 1px solid var(--line);
   font-size: var(--fs-caption); color: var(--fg-mute);
 }
 .pe-group-n {
@@ -120,10 +113,8 @@ a:hover { text-decoration: underline; }
    same accent fill for "this is what I'm looking at". */
 .pe-proj-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline; gap: var(--s-0-5) var(--s-2);
+  gap: var(--s-0-5) var(--s-2);
   width: 100%; text-align: left;
-  padding: var(--s-2) var(--s-4);
-  border-bottom: 1px solid var(--line-soft);
   transition: background var(--t);
 }
 .pe-proj-row:hover { background: var(--bg-elev); }
@@ -131,20 +122,20 @@ a:hover { text-decoration: underline; }
 .pe-proj-row.is-cancelled .pe-proj-name { color: var(--fg-dim); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 .pe-proj-name {
   grid-column: 1;
-  font-size: var(--fs-subhead); font-weight: 500; color: var(--fg); line-height: 1.3;
+  font-weight: 500; color: var(--fg);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pe-proj-row.active .pe-proj-name { font-weight: 600; }
 .pe-proj-sub {
   grid-column: 1;
   display: flex; align-items: baseline; gap: var(--s-2);
-  font-size: var(--fs-caption); color: var(--fg-mute);
+  color: var(--fg-mute);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
 .pe-proj-budget {
   grid-row: 1; grid-column: 2; align-self: baseline;
-  font-family: var(--font-display); font-size: var(--fs-subhead); color: var(--fg-dim);
+  font-family: var(--font-display); color: var(--fg-dim);
   font-variant-numeric: tabular-nums lining-nums;
 }
 
@@ -163,15 +154,13 @@ a:hover { text-decoration: underline; }
 @media (min-width: 701px) { #pPane { padding-inline: 0 var(--s-4); } }
 
 .pe-focus-head {
-  padding: var(--s-4) var(--pane-gutter) 0;
-  border-bottom: 1px solid var(--line);
   background: var(--bg);
   flex-shrink: 0;
 }
-.pe-focus-top { display: flex; align-items: baseline; gap: var(--s-4); }
+.pe-focus-top { display: flex; gap: var(--s-4); }
 .pe-focus-title {
   font-family: var(--font-display); font-feature-settings: var(--feat-display);
-  font-size: var(--fs-title); font-weight: 500; letter-spacing: 0.01em;
+  font-weight: 500; letter-spacing: 0.01em;
   color: var(--fg);
   flex: 1; min-width: 0; line-height: 1.15;
 }
@@ -185,13 +174,11 @@ a:hover { text-decoration: underline; }
    its own rule: a tabular number and a tracked micro-label, read as a
    sentence rather than as tiles. */
 .pe-facts {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2) var(--s-5);
-  margin-top: var(--s-3); padding-top: var(--s-3);
-  border-top: 1px solid var(--line-soft);
+  display: flex; flex-wrap: wrap; align-items: baseline;
 }
 .pfact { display: flex; align-items: baseline; gap: var(--s-2); }
 .pfact-n {
-  font-size: var(--fs-body); font-weight: 600; color: var(--fg);
+  font-weight: 600; color: var(--fg);
   font-variant-numeric: tabular-nums lining-nums;
 }
 .pfact.is-zero .pfact-n { color: var(--fg-faint); }
@@ -205,18 +192,14 @@ a:hover { text-decoration: underline; }
    content. The gloss belongs to the tab you are on, so only that one shows
    it; the rest are one word each. */
 .hub-tabs.surface-tabs {
-  align-items: flex-end; gap: var(--s-0-5);
-  margin: var(--s-3) calc(-1 * var(--pane-gutter)) -1px;
-  padding: 0 var(--pane-gutter);
+  align-items: flex-end;
   overflow-x: auto; scrollbar-width: none;
 }
 .surface-tabs::-webkit-scrollbar { display: none; }
 .hub-tab.surface-tab {
   flex: 0 0 auto; align-items: baseline; gap: var(--s-1);
-  padding: var(--s-2) var(--s-3);
-  font-size: var(--fs-footnote);
 }
-.hub-tab.surface-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.hub-tab.surface-tab.active { color: var(--accent); font-weight: 600; }
 
 /* ── THE SPLIT, tab content | side pane, sized per tab ───────────────────
    Every tab here wants a different share of the row. compare is an
@@ -231,12 +214,6 @@ a:hover { text-decoration: underline; }
 .pe-split[data-split="compare"] { grid-template-columns: minmax(0, 1fr); }
 
 .pe-focus-body { overflow-y: auto; overflow-x: hidden; min-height: 0; min-width: 0; }
-/* One inset for the whole tab. Row lists are the exception, a row's own
-   hairline IS the divider, so it has to run edge to edge, and they pull
-   back out with .pe-bleed rather than each block inventing its own padding.
-   That was the drift: five insets across the page, none of them wrong on
-   their own, none of them agreeing. */
-.pe-tab { padding: var(--s-4) var(--pane-gutter) 64px; }
 
 /* Brief: the need fields are the working column, so they get the wider share; the must-haves table keeps a 380px floor
    (at 1:2 it was a 230px column wrapping every row to six lines; at 1:1.2 the short table left half the pane empty, mark 173634:6) */
@@ -244,8 +221,6 @@ a:hover { text-decoration: underline; }
 
 .pe-section-head {
   display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3);
-  padding-bottom: var(--s-2); margin-bottom: var(--s-3);
-  border-bottom: 1px solid var(--line-strong);
 }
 /* a second (or later) section on the same tab, spaced off the one above it , 
    this was an inline marginTop in four JSX files, at two different values */
@@ -262,10 +237,8 @@ a:hover { text-decoration: underline; }
 .pe-context {
   display: flex; flex-direction: column;
   overflow-y: auto; min-height: 0; min-width: 0;
-  border-left: 1px solid var(--line);
-  background: var(--bg);
 }
-.pe-context .panel { display: flex; flex-direction: column; border-bottom: 1px solid var(--line); }
+.pe-context .panel { display: flex; flex-direction: column; }
 .pe-context .panel:last-child { border-bottom: 0; }
 .panel-head {
   display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3);
@@ -285,15 +258,12 @@ a:hover { text-decoration: underline; }
 /* ═══ NEED, the decision's scope ═════════════════════════════════════════ */
 
 .pe-meta-strip {
-  display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5);
-  padding-bottom: var(--s-4); margin-bottom: var(--s-4);
-  border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap;
 }
-.pe-meta-cell { display: inline-flex; align-items: baseline; gap: var(--s-2); font-size: var(--fs-footnote); color: var(--fg-dim); }
-.pe-fieldset { display: flex; flex-direction: column; gap: var(--s-4); }
-.pe-field { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: var(--s-4); align-items: start; }
-.pe-field-label { padding-top: var(--s-1); }
-.pe-field-value { min-width: 0; font-size: var(--fs-subhead); }
+.pe-meta-cell { display: inline-flex; align-items: baseline; gap: var(--s-2); color: var(--fg-dim); }
+.pe-fieldset { display: flex; flex-direction: column; }
+.pe-field { display: grid; align-items: start; }
+.pe-field-value { min-width: 0; }
 
 /* constraint fail flags, full border chip, never a side-stripe */
 .fail-flag {
@@ -412,23 +382,18 @@ a.icon-btn { text-decoration: none; }
 .research-null-how { font-size: var(--fs-footnote); color: var(--fg-mute); margin-top: var(--s-1); }
 .research-null-how code { color: var(--fg); }
 
-.dim-row {
-  border-bottom: 1px solid var(--line-soft); padding: var(--s-3) var(--pane-gutter);
-  margin-left: calc(-1 * var(--pane-gutter)); margin-right: calc(-1 * var(--pane-gutter));
-}
 .dim-head { display: flex; align-items: baseline; gap: var(--s-3); cursor: pointer; }
-.dim-name { font-weight: 600; font-size: var(--fs-subhead); color: var(--fg); }
+.dim-name { font-weight: 600; color: var(--fg); }
 .dim-range { flex: 1; font-size: var(--fs-footnote); color: var(--fg-mute); }
 .dim-caret { font-size: var(--fs-caption); color: var(--fg-mute); }
-.dim-explainer { font-size: var(--fs-footnote); color: var(--fg-mute); margin-top: var(--s-1); max-width: 72ch; }
-.dim-why { font-size: var(--fs-footnote); color: var(--fg); margin-top: var(--s-2); max-width: 72ch; }
-.dim-block { margin-top: var(--s-2); }
+.dim-explainer { color: var(--fg-mute); margin-top: var(--s-1); max-width: 72ch; }
+.dim-why { color: var(--fg); margin-top: var(--s-2); max-width: 72ch; }
 .dim-block .dim-explainer, .dim-block .dim-why { margin-top: var(--s-1); }
 .dim-opts { display: flex; flex-direction: column; gap: var(--s-1); margin-top: var(--s-1); }
-.dim-opt { display: flex; gap: var(--s-3); font-size: var(--fs-footnote); align-items: baseline; }
+.dim-opt { display: flex; gap: var(--s-3); align-items: baseline; }
 .dim-opt-label { flex: 0 0 160px; font-weight: 600; color: var(--fg); }
 .dim-opt-note { flex: 1; color: var(--fg-mute); max-width: 60ch; }
-.dim-foryou { font-size: var(--fs-footnote); margin-top: var(--s-1); }
+.dim-foryou { margin-top: var(--s-1); }
 .dim-foryou-v { font-weight: 600; color: var(--accent); }
 .dim-caret-btn { color: var(--fg-mute); padding: 0 var(--s-1); }
 .dim-caret-btn:hover { color: var(--fg); }
@@ -932,6 +897,7 @@ textarea.form-input { resize: vertical; min-height: 52px; }
 .hub-tab.surface-tab { padding: var(--s-1-5) var(--s-3); font-size: var(--fs-footnote); border-radius: 999px; border-bottom: 0; }
 .hub-tab.surface-tab.active { border-bottom: 0; background: var(--lq-fill, var(--bg-elev-2)); }
 
+/* one inset for the whole tab; row lists run edge to edge and pull back out with .pe-bleed */
 .pe-tab { padding: var(--s-4) var(--s-4) 64px; }
 /* decided view stacks the owned item and "Candidates considered" as two tabs: the 64px dock clearance belongs to the last one only */
 .pe-tab:has(+ .pe-tab) { padding-bottom: var(--s-6); }
@@ -1195,7 +1161,6 @@ textarea.form-input { resize: vertical; min-height: 52px; }
 .mh-empty { padding: var(--s-3); }
 .pr-sec { padding-bottom: var(--s-4); }
 .pr-sec .section-title { text-transform: none; }
-.pr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: var(--s-3); align-items: start; }
 .pr-null { padding: var(--s-2) 0; }
 /* price steps: one full-width plate per dimension; in the 400px card grid the price column wrapped one digit per line */
 .pr-stack { display: flex; flex-direction: column; gap: var(--s-3); }

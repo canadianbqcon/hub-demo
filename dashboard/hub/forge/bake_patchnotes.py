@@ -241,12 +241,15 @@ def main() -> int:
     stamp = (when.get("datetime") or when.get("dateTime") or "") if when else ""
 
     sections = parse(html)
+    # build_diff and the rebake check trust this stamp, so an older patch baked by
+    # hand gets none. Riot's 26.24 is Data Dragon's 16.24: only the minor matches.
+    live = live_ddragon()
     out = {
         "patch": patch,
         "title": text(title) if title else f"Patch {patch} Notes",
         "url": url,
         "date": stamp[:10] or None,
-        "ddragon": live_ddragon(),
+        "ddragon": live if patch.split(".")[1] == live.split(".")[1] else None,
         "sections": sections,
     }
 

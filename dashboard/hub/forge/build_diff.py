@@ -38,6 +38,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vault_path import vault_root  # noqa: E402
 
+import notes_read  # noqa: E402
+
 DDRAGON = "https://ddragon.leagueoflegends.com"
 
 # Champion fields worth reporting. Riot's blob carries render junk too.
@@ -70,36 +72,17 @@ def num(v):
     return v if isinstance(v, (int, float)) else None
 
 
-# Every Data Dragon item stat is "more is better". Gold is the one that inverts:
-# a cost going UP is a nerf. Riot's own notes name the same things in words, so
-# the check is on the label: a recipe, a price and a cooldown all read backwards.
-LOWER_IS_BETTER = ("cost", "recipe", "gold", "price", "cooldown")
+def row_verdict(row: dict) -> str | None:
+    """buff / nerf / mixed for one row, None when its numbers do not say.
 
-
-def inverted(field: str) -> bool:
-    return any(w in field.lower() for w in LOWER_IS_BETTER)
-
-
-# "45% of Base Attack Damage" -> the number, and everything after it
-VALUE = re.compile(r"^([\d.]+)(.*)$")
-
-
-def measured(row: dict):
-    """The (before, after) pair when a row is exactly one number moving.
-
-    Riot writes its notes as prose values, so a row only counts when the two
-    sides differ by their leading number and nothing else: `45% of Base Attack
-    Damage` -> `50% of Base Attack Damage` is one number, and `20 for 2s` ->
-    `[20 Melee || 10 Ranged] for 2s` is a restructure that no single number
-    describes. Returns None for the second kind."""
-    before, after = row.get("from"), row.get("to")
+    Data Dragon rows are numbers and compare as numbers. Riot's notes are prose
+    values and go through the patch page's own reader, so the strip and the page
+    cannot disagree about one change."""
+    field, before, after = row.get("field", ""), row.get("from"), row.get("to")
     if isinstance(before, (int, float)) and isinstance(after, (int, float)):
-        return before, after
-    if not isinstance(before, str) or not isinstance(after, str):
-        return None
-    was, now = VALUE.match(before.strip()), VALUE.match(after.strip())
-    if was and now and was.group(2) == now.group(2):
-        return float(was.group(1)), float(now.group(1))
+        return "nerf" if (after > before) == notes_read.inverted(field) else "buff"
+    if isinstance(before, str) and isinstance(after, str):
+        return notes_read.change_verdict(field, before, after)
     return None
 
 
@@ -126,15 +109,13 @@ def verdict(entry: dict) -> str:
     for c in entry.get("changes") or []:
         if c.get("text"):
             continue          # a rewritten tooltip line carries no direction
-        pair = measured(c)
-        if pair is None:
+        if c.get("from") is not None and c.get("from") == c.get("to"):
+            continue
+        v = row_verdict(c)
+        if v in ("buff", "nerf"):
+            seen.add(v)
+        else:
             unquantified = True
-            continue
-        before, after = pair
-        if before == after:
-            continue
-        up = after > before
-        seen.add("nerf" if up == inverted(c.get("field", "")) else "buff")
     if unquantified or len(seen) != 1:
         return "rework"
     return seen.pop()
@@ -385,20 +366,28 @@ def diff_champ(old: dict, new: dict) -> list[dict]:
     return changes
 
 
-def main() -> int:
-    vers = versions()
-    if len(sys.argv) == 3:
-        old_v, new_v = sys.argv[1], sys.argv[2]
-    else:
-        new_v, old_v = vers[0], vers[1]
-    print(f"diffing {old_v} -> {new_v}")
+def span(vers: list[str], measured: str | None) -> tuple[str, str]:
+    """(from, to): the newest version against the one before it, or against the patch the
+    statistics were measured on when that is older still.
+    ponytail: Riot's notes are read for the newest patch only, so an item in them shows that
+    patch's change and not one from the patch between."""
+    then = next((i for i, v in enumerate(vers) if v.rsplit(".", 1)[0] == measured), 1)
+    return vers[max(1, then)], vers[0]
 
+
+def main() -> int:
     stats_path = vault_root() / "data" / "forge-stats.json"
     try:
         stats = json.loads(stats_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise SystemExit(
             "run bake_stats.py first — the champion pool comes from it") from exc
+
+    if len(sys.argv) == 3:
+        old_v, new_v = sys.argv[1], sys.argv[2]
+    else:
+        old_v, new_v = span(versions(), stats.get("patch"))
+    print(f"diffing {old_v} -> {new_v}")
 
     pool = stats.get("champions", {})
     # Every item the shop will show, not only the ones somebody has bought.
@@ -478,13 +467,17 @@ def demo() -> None:
 
     # ── Riot's notes: prose values, and the rows that cannot be read ──────────
     # one number moving with the tail held still is measured, either side of a unit
-    assert measured({"from": "45% of Base Attack Damage",
-                     "to": "50% of Base Attack Damage"}) == (45, 50)
-    assert measured({"from": "18 + 8%", "to": "20 + 8%"}) == (18, 20)
+    def rv(field, a, b):
+        return row_verdict({"field": field, "from": a, "to": b})
+    assert rv("Damage", "45% of Base Attack Damage", "50% of Base Attack Damage") == "buff"
+    assert rv("Damage", "18 + 8%", "20 + 8%") == "buff"
+    # every rank is read, and a trade between ranks says so
+    assert rv("Damage", "60 / 80 / 100", "70 / 90 / 110") == "buff"
+    assert rv("Damage", "5 / 15 / 25%", "6 / 13 / 20%") == "mixed"
+    # the patch page's words decide which way is worse
+    assert rv("Recharge Time", "20s", "18s") == "buff" and rv("Gold Per 10", "2", "3") == "buff"
     # a restructure is not one number moving, whatever numbers are in it
-    assert measured({"from": "20 for 2s", "to": "[20 Melee || 10 Ranged] for 2s"}) is None
-    assert measured({"from": "20 (+1% bonus Health)",
-                     "to": "20 (+1.5% bonus Health)"}) is None
+    assert rv("Damage", "20 for 2s", "[20 Melee || 10 Ranged] for 2s") is None
     # THE rule this file exists for: an unreadable row outvotes a clean buff, or
     # Sundered Sky publishes as a buff on its health line while its healing is cut
     assert verdict({"changes": [

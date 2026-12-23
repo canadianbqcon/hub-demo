@@ -273,13 +273,15 @@ def _ago(now: str, seconds: int) -> str:
     return _ts(datetime.fromtimestamp(_secs(now) - seconds, timezone.utc))
 
 
-def sweep(conn, now=None, send=None, topic_path=None) -> dict:
+def sweep(conn, now=None, send=None, topic_path=None, synced=()) -> dict:
     """Push every due `pending` row at most once, then prune old read rows.
 
     Claim (pending -> sending, committed) comes before the network call, so a
     crash mid-send never resends; a boost between select and claim fails the
     claim. Pushes nothing without a non-empty topic file, because news.alerts
     would mint a fresh topic the phone does not follow; the prune runs anyway.
+    `synced` names the sources sync() keeps: it removes their rows once they stop
+    waiting, and pruning one that still waits would bring it back as new.
     Failures log row ids only: the request URL holds the topic."""
     counts = {"sent": 0, "failed": 0, "skipped": 0, "pruned": 0}
     now = _ts(now) if now is not None else _now()
@@ -295,7 +297,9 @@ def sweep(conn, now=None, send=None, topic_path=None) -> dict:
     if has_topic:
         _push(conn, now, send or _post, counts, HUB_BASE)
     cur = conn.execute(
-        "DELETE FROM notification WHERE read_at IS NOT NULL AND read_at < ?", (_ago(now, KEEP_READ),)
+        "DELETE FROM notification WHERE read_at IS NOT NULL AND read_at < ? AND NOT EXISTS "
+        "(SELECT 1 FROM json_each(?) WHERE substr(notification.key, 1, length(value) + 1) = value || ':')",
+        (_ago(now, KEEP_READ), json.dumps(list(synced))),
     )
     conn.commit()
     counts["pruned"] = cur.rowcount

@@ -39,7 +39,7 @@
 .ml-a .a-role i { width: 10px; align-self: end; background: var(--accent); border-radius: var(--r-1, 3px); min-height: 2px; }
 .ml-a .a-role span { font-size: var(--fs-caption); color: var(--dim); }
 .ml-a .a-list { display: grid; gap: var(--s-1-5); }
-.ml-a .a-row { display: grid; grid-template-columns: 84px minmax(190px, 1fr) 120px 118px auto 52px; gap: var(--s-4); align-items: center; padding: var(--s-2-5) var(--s-4); border-radius: var(--r-md); }
+.ml-a .a-row { display: grid; grid-template-columns: 84px minmax(190px, 1fr) 120px 118px auto 52px 52px; gap: var(--s-4); align-items: center; padding: var(--s-2-5) var(--s-4); border-radius: var(--r-md); cursor: pointer; }
 .ml-a .a-row.w { background: color-mix(in oklab, var(--buff) 14%, var(--surface)); }
 .ml-a .a-row.l { background: color-mix(in oklab, var(--nerf) 14%, var(--surface)); }
 .ml-a .a-meta { display: grid; gap: var(--s-0-5); font-size: var(--t-xs); color: var(--dim); }
@@ -58,7 +58,7 @@
   .ml-a .a-strip { grid-template-columns: 1fr 1fr; gap: var(--s-4); padding: var(--s-4); }
   .ml-a .a-chs, .ml-a .a-roles { grid-column: 1 / -1; }
   .ml-a .a-row { grid-template-columns: 1fr auto; gap: var(--s-2) var(--s-2-5); padding: var(--s-2-5) var(--s-3); }
-  .ml-a .a-meta { grid-column: 1 / -1; display: flex; gap: var(--s-2); flex-wrap: wrap; } .ml-a .a-meta i { display: none; }
+  .ml-a .a-meta { grid-column: 1; grid-row: 1; display: flex; gap: var(--s-2); flex-wrap: wrap; } .ml-a .a-meta i { display: none; }
   .ml-a .a-who { grid-column: 1; } .ml-a .a-op { grid-column: 2; grid-row: 2; }
   .ml-a .a-k { grid-column: 1 / -1; grid-template-columns: auto auto auto; align-items: center; gap: var(--s-2-5); }
   .ml-a .a-st { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; }
@@ -83,7 +83,6 @@
 .lpg-read b { color: var(--ink); font-family: var(--mono); }
 
 /* game detail (Workbench forge-game-detail option A + his notes): click a row to open */
-.ml-a .a-row { grid-template-columns: 84px minmax(190px, 1fr) 120px 118px auto 52px 52px; cursor: pointer; }
 .ml-a .a-open { font: 600 var(--t-xs)/1 var(--font); color: var(--accent); background: none; border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s-2) 0; cursor: pointer; }
 .ml-a .a-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ml-a .a-game.on { border: 1px solid var(--accent-lo); border-radius: var(--r-md); background: var(--surface); }
@@ -117,8 +116,6 @@
 .hub-track.gd-track { height: 6px; border-radius: var(--r-1, 3px); background: var(--raised); }
 .gd-tb .gd-bans td { font-size: var(--t-xs); border-top: 0; padding-bottom: var(--s-1-5); }
 @media (max-width: 700px) {
-  .ml-a .a-row { grid-template-columns: 1fr auto; }
-  .ml-a .a-meta { grid-column: 1; grid-row: 1; }
   .ml-a .a-open { grid-column: 2; grid-row: 1; padding: var(--s-1-5) var(--s-3); }
   .gd-body { padding: var(--s-2-5) var(--s-2); }
   .gd-tb { min-width: 720px; }

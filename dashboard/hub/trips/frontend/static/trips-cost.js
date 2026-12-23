@@ -371,7 +371,8 @@
         // A shared row with nobody named is still shared. The landing summary can
         // carry a head count with no roster behind it (`n_crew`), and read as
         // "nobody named" that handed the whole house to whoever was reading.
-        var mine = (!ids.length && SHARED[table]) ? 1 / split : myFactor(ids, me, iAmOwner);
+        // Untagged and shared divides by the party, so the "one more comes" stepper moves the share too.
+        var mine = (SHARED[table] && !splitIds(r) && (!ids.length || ids.indexOf(me) >= 0)) ? 1 / split : myFactor(ids, me, iAmOwner);
         out.push({ row: r, table: table, state: state, cash: cash, ur: ur,
                    urCash: ur * rateFor(r),
                    split: split,

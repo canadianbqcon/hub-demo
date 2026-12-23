@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import time
 
-from flask import current_app, jsonify, make_response, redirect, render_template, request
+from flask import jsonify, make_response, redirect, render_template, request
 
 from . import api as _api
 from . import crew_read
@@ -81,6 +81,15 @@ def _live_prefs(node_prefs: dict, got: dict, kind: str) -> dict:
     return {**base, **sub}
 
 
+def _card_fields(contact: dict) -> dict:
+    """What the crew card draws, by name: a guest reads this payload, so the rest
+    of the wiki note never rides along. The email is for the Hub's own panel."""
+    keep = ["slug", "name", "aliases", "summary", "card_read"]
+    if not _api._guest_mode():
+        keep.append("email")
+    return {k: contact.get(k) for k in keep}
+
+
 @_api.bp.route("/api/trips/<int:trip_id>/preferences", methods=["GET"])
 def api_trip_preferences(trip_id):
     """Crew preferences, plus each member's own portal into the two forms.
@@ -112,7 +121,7 @@ def api_trip_preferences(trip_id):
     # guest reaching another's form; in a Hub preview it is what makes "view as
     # Leo" show Leo's crew tab rather than everyone's.
     bound = _api._bound_key()
-    only_ref = bound if (bound or callable(current_app.config.get("VIEWER"))) else None
+    only_ref = bound if (bound or _api.is_guest()) else None
 
     def _portal(ref, name):
         if only_ref is not None and ref != only_ref:
@@ -131,7 +140,7 @@ def api_trip_preferences(trip_id):
             # person writes about someone, not answers to a form.
             contact = {
                 "path": "", "slug": ref, "name": m.get("name", ""), "email": "",
-                "aliases": [], "summary": "", "card_read": {}, "travel_prefs": {}, "body": "",
+                "aliases": [], "summary": "", "card_read": {}, "travel_prefs": {},
             }
         if contact is None:
             members_without_contact.append({
@@ -143,7 +152,7 @@ def api_trip_preferences(trip_id):
             continue
         merged = _live_prefs(contact.get("travel_prefs") or {}, got.get("travel", {}), "travel")
         member_contacts.append({
-            **crew_read.overlay(contact, ref),
+            **_card_fields(crew_read.overlay(contact, ref)),
             "member_id": m["id"],
             "travel_prefs": _denoise(merged, "travel"),
             "food_prefs": _denoise(got.get("food", {}).get("prefs") or {}, "food"),
@@ -273,6 +282,13 @@ def preferences_page():
     ))
 
 
+def _current_answers(kind: str, ref: str, have: dict) -> dict:
+    """A member's answers as the crew card shows them: the wiki node, corrected by `have`."""
+    node = prefs.contact_for_member(_api._VAULT_ROOT, {"contact_slug": ref}) or {}
+    base = (node.get("travel_prefs") or {}) if kind == forms_intake.TRAVEL else {}
+    return _live_prefs(base, have, kind)
+
+
 @_api.bp.route("/api/prefs/form/<kind>", methods=["GET"])
 def api_pref_form(kind):
     """The form to render, plus whatever this member already answered.
@@ -292,9 +308,7 @@ def api_pref_form(kind):
     # A field that lives only on the wiki node used to be invisible here, so it
     # could never be corrected or cleared — and saving the form then looked like
     # it had not saved, because the card kept printing it.
-    node = prefs.contact_for_member(_api._VAULT_ROOT, {"contact_slug": ref}) or {}
-    base = (node.get("travel_prefs") or {}) if kind == forms_intake.TRAVEL else {}
-    answers = _live_prefs(base, have, kind)
+    answers = _current_answers(kind, ref, have)
     return jsonify({
         "ref": ref,
         "locked": locked,

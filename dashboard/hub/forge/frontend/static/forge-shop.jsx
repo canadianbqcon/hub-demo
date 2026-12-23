@@ -27,10 +27,9 @@
      forge-shop    persist autosave markSaved blank restore emit useStore subscribe
                    clearFilters esc plural games statsDL withRatios figsHTML
                    showStep (default, Task 22 may refine) renderPatch (default no-op)
-                   PLAN (default {render(){}}, Task 22 replaces it after mounting #step3)
      forge-blocks  inspect addToBlock moveItem renderBlocks sync renderAll buildSet
-                   saveSet fetchSaves loadSet bootSet
-     forge-stats   boot afterMount planConfig renderMeta renderRunes seedRunes blankRunes
+                   saveSet loadSet bootSet
+     forge-stats   boot afterMount renderMeta renderRunes seedRunes blankRunes
                    runePayload askNote loadMeta saveMeta attachChamp current coachItem
                    coachItems lola lolaItem lolaRune lolaBoot lolaBase lolaRuneBase
                    keystoneSpread coachSlots itemCardHTML seedRowsForKeystone readingLabel paintItems
@@ -50,7 +49,7 @@
    </span>, <span id="patch">{st.patchLabel()}</span>), <ForgeUI.Roles/>, the step nav and
    #step1/#step2/#step3 sections, <main><ForgeUI.Shop/><ForgeUI.Blocks/></main> inside
    #step2, <ForgeUI.NoteDialog/>; wait for st.ready, call st.boot() before the first render,
-   then st.afterMount(document.getElementById('step3')) from an effect. */
+   then st.afterMount() from an effect. */
 window.ForgeUI = window.ForgeUI || {};
 
 (() => {
@@ -88,8 +87,47 @@ window.ForgeUI = window.ForgeUI || {};
     : new Promise(res => window.addEventListener('forgelib:ready', () => res(), { once: true }));
   const PRE = window.__FORGE;
   st.loaded = false;
-  st.ready = Promise.all([PRE.catalog, PRE.stats, PRE.runes, PRE.diff, PRE.lola, PRE.sets,
-    PRE.passives, libReady()]).then(r => { init(r); return st; });
+  const NAMES = ['catalog', 'stats', 'runes', 'diff', 'lola', 'sets', 'passives'];
+  let drawn = null;     // the answers on screen
+  st.ready = Promise.all([...NAMES.map(n => PRE[n]), libReady(), openSetIn()]).then(r => {
+    drawn = PRE.get?.();
+    init(drawn ? NAMES.map(n => drawn[n]) : r);
+    PRE.on?.(refresh);
+    return st;
+  });
+
+  /* A set newer than this browser's copy of the library is only in the live answer: wait for that. */
+  function openSetIn() {
+    const id = st.PARAMS.get('set');
+    if (!id || !PRE.on) return undefined;
+    return new Promise(res => {
+      const look = () => {
+        const { sets, how } = PRE.get();
+        if (how.sets && (how.sets !== 'copy' || sets.sets.some(s => s.id === id))) { stop(); res(); }
+      };
+      const stop = PRE.on(look);
+      look();
+    });
+  }
+
+  /* The live answers land after the page is drawn from its copies, and again each time he comes
+     back. The figures and the lists are swapped; the set that is open is his, so it is only
+     drawn again when its row changed somewhere else and he has not touched it here. */
+  function refresh() {
+    const now = PRE.get(), moved = NAMES.filter(n => now[n] !== drawn[n]);
+    drawn = now;
+    const id = st.OWNED || st.LOCKED_SRC?.id, open = () => st.SAVES.find(s => s.id === id);
+    // what is in the set, not the Hub's stamps on it; a save of his own is in SAVES already
+    const face = s => s && JSON.stringify([s.name, s.champion, s.role, s.champions, s.runes, s.blocks, s.plan]);
+    const was = face(open());
+    let paint = moved.some(n => n !== 'sets');
+    if (paint) init(NAMES.map(n => now[n]));
+    st.SAVES = now.sets.sets || [];
+    st.savesUnread = now.how.sets === 'lost';
+    if (!st.mounted) return;
+    if (id && open() && face(open()) !== was && !st.unsaved()) { st.loadSet(open()); paint = true; }
+    if (paint) st.renderMeta(); else st.emit();
+  }
 
   /* ── shelving ────────────────────────────────────────────────────────────
      Riot's `depth` is not the shop's tier and its tags are not the shop's aisle, which is
@@ -120,7 +158,9 @@ window.ForgeUI = window.ForgeUI || {};
   };
 
   function init(r) {
-    st.BAKED = r[0]; st.STATS = r[1]; st.RUNEDEX = r[2]; st.DIFF = r[3]; st.LOLA = r[4];
+    st.BAKED = r[0]; st.STATS = r[1]; st.RUNEDEX = r[2]; st.DIFF = r[3];
+    st.LOLA = { ...r[4], champions: { ...st.LOLA?.champions, ...r[4].champions } };   // with the champions read since
+    st.TREE_IDS = Object.keys(st.RUNEDEX.trees || {}).map(Number).sort((a, b) => a - b);
     st.SETS0 = r[5]; st.PASSIVES = r[6];
     /* Before ITEMS is read by anything: the catalog's own passive text has the numbers
        templated out by Data Dragon, and this puts Riot's back in. Done once here rather
@@ -180,7 +220,8 @@ window.ForgeUI = window.ForgeUI || {};
       if (!st.GRID.has(key)) st.GRID.set(key, []);
       st.GRID.get(key).push(i.id);
     }
-    st.SAVES = st.SETS0.sets || [];   // already fetched up top; fetchSaves() is for refreshes
+    st.savesUnread = !!st.SETS0.failed;
+    st.SAVES = st.SETS0.sets || [];   // already fetched up top
     st.loaded = true;
   }
 
@@ -348,6 +389,7 @@ window.ForgeUI = window.ForgeUI || {};
   st.INSPECTED = false; // aria-current appears on the tiles after the first inspect(), as before
   st.COND = { key: '', rows: null, asked: null };
   st.savedFlash = false;
+  st.saveFailed = false;
   st.copied = false;
   /* The shop's paint snapshot, written by paintItems() (forge-stats.jsx): the reading each
      item carries, the legend sentence, and each grid's reading order. The shop renders off
@@ -356,13 +398,11 @@ window.ForgeUI = window.ForgeUI || {};
   st.P = { data: null, by: new Map(), where: '', grids: null };
 
   /* Defaults for hooks Task 22 owns; the real ones overwrite these. */
-  st.PLAN = { render() {} };
   st.renderPatch = () => { st.emit(); };
   st.step = 'items';
   st.showStep = which => {
     st.step = which;
     st.emit();
-    if (which === 'plan') st.PLAN.render();   // the champion can have changed under it
     window.scrollTo(0, 0);
   };
   st.applyFilters = () => { st.emit(); };     // filters are derived at render now
@@ -376,14 +416,15 @@ window.ForgeUI = window.ForgeUI || {};
       // Storage predates the plan page and a hand-edited entry can be half a shape,
       // so it is normalised on the way in rather than trusted.
       raw.plan = lib().normalisePlan(raw.plan);
-      return raw;
+      const { runes, runesFor, ...S } = raw;
+      return { S, runes, runesFor };
     } catch { return null; }
   };
   st.persist = () => {
     // A locked Auto set never reaches storage or the server: any edit snaps back.
     if (st.LOCKED) return st.snapBack();
-    try { localStorage.setItem('itemSetForge', JSON.stringify(st.S)); } catch { /* storage full or off */ }
-    autosave();
+    try { localStorage.setItem('itemSetForge', JSON.stringify({ ...st.S, runes: st.R, runesFor: st.M.champ })); } catch { /* storage full or off */ }
+    st.autosave();
   };
 
   /* ponytail: autosave rides persist(), which every mutation already calls, rather
@@ -391,17 +432,13 @@ window.ForgeUI = window.ForgeUI || {};
      AND already has a row of its own - before that a save would have to prompt for
      a title, and a prompt on a timer is worse than no autosave. Hit Save once and
      it keeps itself current from then on. Silent: the manual Save still reports. */
-  let autosaveT = null, autosaveMute = false;
-  function autosave() {
-    if (st.LOCKED) return st.snapBack();
-    if (autosaveMute || !st.OWNED || !st.S.title.trim()) return;
+  let autosaveT = null;
+  st.autosave = () => {
     clearTimeout(autosaveT);
-    autosaveT = setTimeout(() => {
-      autosaveMute = true;
-      st.saveSet(true).finally(() => { autosaveMute = false; });
-    }, 1200);
-  }
-  st.autosave = autosave;
+    // nothing to write when the page holds what was last loaded or saved; a save that is
+    // out looks again when it ends (saveSet)
+    if (st.unsaved()) autosaveT = setTimeout(() => { if (st.unsaved()) st.saveSet(true); }, 1200);
+  };
 
   /* The one bit of autosave the user sees: the Save button reports it happened,
      so a silent write is still an observable one. */
@@ -605,7 +642,7 @@ window.ForgeUI = window.ForgeUI || {};
     );
   });
 
-  function Shop({ hover }) {
+  function Shop({ hover, rest = true }) {
     st.useStore();
     if (!st.loaded) return null;
     const hv = hover || {};
@@ -714,7 +751,7 @@ window.ForgeUI = window.ForgeUI || {};
                       <div className="sub" data-sub={key} key={k} hidden={sn === 0}>
                         {flat ? null : <div className="sub-head"><h4>{k}</h4><span className="n" data-subn="">{sn}</span></div>}
                         <div className="grid" data-grid={key}>
-                          {ids.map(id => {
+                          {(rest || s !== 'Legendary') && ids.map(id => {
                             const item = BY_ID.get(id);
                             return <Tile key={id} item={item} ok={v.ok.get(id)} s={st.P.by.get(id) || null}
                                          cur={st.INSPECTED ? String(id === st.INSPECT) : undefined} />;

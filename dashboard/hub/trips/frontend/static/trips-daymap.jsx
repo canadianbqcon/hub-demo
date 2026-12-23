@@ -64,7 +64,7 @@ const { ghostStops, trailPath, addRecenter, renderContext, routeText, groceryRun
     const markers = [];
     ghosts.forEach((g) => {
       markers.push({ item: g, marker: L.marker([g.lat, g.lng], { icon: pinIcon("", "ghost"), zIndexOffset: -500 })
-        .addTo(map).bindTooltip(`${g.title} · ${statusLabel(g.status)}`) });
+        .addTo(map).bindTooltip(esc(`${g.title} · ${statusLabel(g.status)}`)) });
     });
     // Only the trail carries a number; a sequence you can follow. An untimed
     // stop is on the day but not at a point in it, and a crew member's flight is
@@ -75,7 +75,7 @@ const { ghostStops, trailPath, addRecenter, renderContext, routeText, groceryRun
       const label = onTrail(p) ? String(++n) : "";
       p._num = label;   // the wide frame collapses a run of these into one "1–5" mark
       markers.push({ item: p, marker: L.marker([p.lat, p.lng], { icon: stopIcon(p, label) })
-        .addTo(map).bindTooltip(`${p.time} · ${p.title}`)
+        .addTo(map).bindTooltip(esc(`${p.time} · ${p.title}`))
         .on("click", () => { state.selId = /^\d+$/.test(p.sel) ? Number(p.sel) : p.sel; renderContext(); }) });
     });
 
@@ -162,7 +162,7 @@ const { ghostStops, trailPath, addRecenter, renderContext, routeText, groceryRun
         icon: merged ? stopIcon(merged.stop, merged.num) : pinIcon(String(g.members.length), "many"),
         zIndexOffset: 500,
       }).addTo(map).bindTooltip(merged
-        ? g.members.map((m) => `${m.item.time} · ${m.item.title}`).join("<br>")
+        ? g.members.map((m) => esc(`${m.item.time} · ${m.item.title}`)).join("<br>")
         : `${g.members.length} places here — zoom in`);
       g.members[0].badge = badge;
       avoid.push(map.latLngToContainerPoint(anchor));
@@ -476,7 +476,7 @@ const { ghostStops, trailPath, addRecenter, renderContext, routeText, groceryRun
         return rt ? { line: rt.geometry.coordinates.map((c) => [c[1], c[0]]), dist: rt.distance, dur: rt.duration } : null;
       })
       .catch(() => null)
-      .then((geo) => { routeCache[key] = geo; return geo; });
+      .then((geo) => { if (geo) routeCache[key] = geo; return geo; });   // a failure is asked again next time
   }
 
   function drawGround(map, pts) {
@@ -560,12 +560,19 @@ const { ghostStops, trailPath, addRecenter, renderContext, routeText, groceryRun
       });
     });
     (t.transportation || []).filter(firm).forEach((x) => {
+      if (U.isCar(x)) {   // a car has two ends with their own clocks, like a stay
+        [[U.carPickup(x), "pick up"], [U.carDropoff(x), "drop off"]].forEach(([raw, sub]) => {
+          const p = T.parseStamp(raw, t.start_date);
+          addLogi(put, days, idx, p, stayHour(p), { sel: `transportation:${x.id}`, kind: "move", title: x.description || "rental car", sub, raw });
+        });
+        return;
+      }
       const p = x.scheduled_date
         ? { date: x.scheduled_date, minutes: T.parseClock(x.scheduled_time) }
         : T.parseStamp(x.departure, t.start_date);
       addLogi(put, days, idx, p, T.parseStamp(x.arrival, t.start_date), {
         sel: `transportation:${x.id}`, kind: "move",
-        title: x.description || x.type || "transport", sub: String(x.type || "").replace(/_/g, " ").replace(/^car rental$/, "rental car"),
+        title: x.description || x.type || "transport", sub: String(x.type || "").replace(/_/g, " "),
         raw: x.scheduled_date || x.departure,
       });
     });
@@ -577,7 +584,7 @@ const { ghostStops, trailPath, addRecenter, renderContext, routeText, groceryRun
     // Placed last so it lanes against everything already on the day.
     const run = groceryRun(t);
     if (run.side && run.dateISO && run.start != null) {
-      const rows = t.grocery || [];
+      const rows = (t.grocery || []).filter((g) => !Number(g.covered));
       const left = rows.filter((g) => !Number(g.checked)).length;
       put(run.dateISO, {
         sel: "grocery", kind: "shop", title: "grocery run",

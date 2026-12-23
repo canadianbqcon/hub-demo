@@ -1,7 +1,6 @@
 from __future__ import annotations
 import copy
 import json
-import re
 import logging
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -38,7 +37,7 @@ _GAMES = [
     ("tft", "Teamfight Tactics", "Comp list, mid-game lookup and your games", ["Open TFT", "/tft/"], [
         ("TFT Hub", "Comps by tier and top-4 rate, a holding-tray lookup and your last 50 games", "/tft/"),
     ]),
-    ("cs2", "Counter-Strike 2", "Inventory book and sell desk", ["Open Armory", "/armory/"], [
+    ("cs2", "Counter-Strike 2", "Inventory book", ["Open Armory", "/armory/"], [
         ("Armory", "Marked value of the inventory, sell routes and per-item price history", "/armory/"),
     ]),
     # the Village row names every tab in wp-common.jsx CX_TABS (tests/test_gaming_clash_tabs.py keeps them in step)
@@ -117,11 +116,17 @@ def _tft_stats() -> dict:
 
 
 def _cs2_stats() -> dict:
+    from datetime import datetime
     from armory import db, value
     from armory.api import _usd
     with db._conn() as conn:
         b = value.book(conn)
-    return {"mark": _usd(b["mark_cents"]), "items": len(b["rows"])}
+    mark, taken = _usd(b["mark_cents"]), b["taken_at"]
+    if taken:  # a price older than a few days carries its date
+        at = datetime.fromisoformat(taken.replace("Z", "+00:00"))
+        if (datetime.now(at.tzinfo) - at).days > 3:
+            mark += f" on {at:%b} {at.day}"
+    return {"mark": mark, "items": len(b["rows"])}
 
 
 def _clash_stats() -> dict:
@@ -139,14 +144,14 @@ def _clash_stats() -> dict:
             return {}
         tag, total = acct
         busy, nxt = c.execute("SELECT COUNT(*), MIN(finishes_at) FROM upgrade WHERE tag=? AND facility='builder' "
-                              "AND finishes_at > ?", (tag, now)).fetchone()
+                              "AND extra = 0 AND finishes_at > ?", (tag, now)).fetchone()
     finally:
         c.close()
     return {"busy": busy, "total": total, "next": nxt}
 
 
 def _idleslayer_stats() -> dict:
-    """SP banked and the page's own headline target, read-only."""
+    """Upgrades owned and the page's own next buy, read-only."""
     import sqlite3
     from idleslayer.api import _state
     path = _DATA / "idleslayer.db"
@@ -158,7 +163,7 @@ def _idleslayer_stats() -> dict:
         s = _state(c)
     finally:
         c.close()
-    return {} if s.get("empty") else {"sp": s["state"]["sp_banked"], "target": s["headline"]["target"]}
+    return {} if s.get("empty") else {"owned": s["state"]["owned_count"], "total": s["state"]["total"], "target": s["headline"]["target"]}
 
 
 _chess_memo = None  # (key, stats dict)
@@ -216,7 +221,7 @@ def _stat(url: str, league: dict, cs2: dict, clash: dict | None = None, idle: di
     if url == "/tft/" and tft and tft.get("avg20"):
         return f"Last 20: {tft['avg20']} avg"
     if url == "/idleslayer/" and idle:
-        return f"{idle['sp']:,} SP banked"
+        return f"{idle['owned']} of {idle['total']} owned"
     if url == "/forge/" and "sets" in league:
         return f"{league['sets']} saved sets"
     if url == "/forge/patch" and league.get("patch"):
@@ -238,11 +243,7 @@ def _headline(gid: str, league: dict, cs2: dict, clash: dict | None = None, idle
     if gid == "tft" and tft and tft.get("rank"):
         return {"label": "Rank", "value": tft["rank"]}
     if gid == "idleslayer" and idle and idle.get("target"):
-        m = re.fullmatch(r"(.+) \((.+) more\)", idle["target"])  # engine's "Save for X (N more)"
-        if not m:
-            return {"label": "Target", "value": idle["target"]}
-        n = m[2]
-        return {"label": "Target", "value": m[1], "sp": (f"{int(n):,}" if n.isdigit() else n) + " more"}
+        return {"label": "Next buy", "value": idle["target"]}
     if gid == "league" and league.get("rank"):
         return {"label": "Solo / Duo", "value": league["rank"], **({"img": league["emblem"]} if league.get("emblem") else {})}
     if gid == "league" and league.get("patch"):

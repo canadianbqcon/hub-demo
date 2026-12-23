@@ -42,9 +42,24 @@ function lineInk(bg) {
   if (L == null) return "#fff";
   return 1.05 / (L + 0.05) >= 4.5 ? "#fff" : "#000";
 }
-function LineBullet({ line, hit }) {
+// Google names a train in full when it could be either of two ("Lexington Avenue Express" is the 4 or the 5);
+// the names are the MTA's own (gtfs_subway routes.txt), so the badge and the alert lookup get the lines
+const LINE_NAMES = {
+  "Lexington Avenue Express": ["4", "5"], "7 Avenue Express": ["2", "3"], "6 Avenue Express": ["B", "D"], "8 Avenue Local": ["C", "E"],
+  "Lexington Avenue Local": ["6"], "Broadway - 7 Avenue Local": ["1"], "8 Avenue Express": ["A"], "Broadway Express": ["Q"], "Flushing Local": ["7"],
+  "Pelham Bay Park Express": ["6X"], "Flushing Express": ["7X"], "Brooklyn F Express": ["FX"],
+};
+const linesOf = (line) => LINE_NAMES[line] || [line];
+// the MTA signs only these expresses with a diamond; every other express (4, 5, A, 2, 3...) wears a circle
+const DIAMOND = /^[67F]X$/;
+function LineBullet({ line, hit, title }) {
+  if (DIAMOND.test(line)) {
+    const c = LINE_COLORS[line[0]];
+    return <span className={`gt-line is-diamond${hit ? " is-hit" : ""}`} style={{ "--ln": c, color: lineInk(c) }} title={title} aria-label={`${line[0]} express`}>{line[0]}</span>;
+  }
   const bg = LINE_COLORS[line] || "#808183";
-  return <span className={`gt-line${hit ? " is-hit" : ""}`} style={{ background: bg, color: lineInk(bg) }}>{line}</span>;
+  const wide = (line || "").length > 2; // Google names some trains in full ("Lexington Avenue Express"): a pill, never an 18px circle
+  return <span className={`gt-line${wide ? " is-wide" : ""}${hit ? " is-hit" : ""}`} style={{ background: bg, color: lineInk(bg) }} title={title}>{line}</span>;
 }
 const mins = (s) => Math.round((s || 0) / 60);
 // a leg worth a row: any ride, or a walk of a minute or more
@@ -57,6 +72,11 @@ function LegChip({ leg, icon }) {
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={WALK_D} fill="currentColor" /></svg>{icon ? null : `${m}m`}
     </span>
   );
+  const names = linesOf(leg.line);
+  if (leg.mode === "SUBWAY" && names.every((n) => LINE_COLORS[n] || DIAMOND.test(n))) {
+    const tip = `${names.map((n) => n[0]).join(" or ")} ${leg.headsign ? `→ ${leg.headsign}` : ""} · ${leg.from} → ${leg.to} · ${m} min`;
+    return <span className="gt-lines">{names.map((n) => <LineBullet key={n} line={n} title={tip} />)}</span>;
+  }
   const wide = (leg.line || "").length > 2;
   return (
     <span className={`gt-line${wide ? " is-wide" : ""}`} style={{ background: leg.color || "#808183", color: lineInk(leg.color || "#808183") }}
@@ -102,7 +122,7 @@ function useOuting(view, now) {
   const [routes, setRoutes] = useState(null);
   const [feedsEnded, setFeedsEnded] = useState(null);
   const riding = routes && isToday ? Array.from(new Set(routes.flatMap((it) =>
-    it.legs.filter((l) => l.transit && l.mode === "SUBWAY" && l.line).map((l) => (l.from && l.to ? `${l.line}|${l.from}|${l.to}` : l.line))))) : [];
+    it.legs.filter((l) => l.transit && l.mode === "SUBWAY" && l.line).flatMap((l) => linesOf(l.line).map((n) => (l.from && l.to ? `${n}|${l.from}|${l.to}` : n)))))) : [];
   const ridingKey = riding.join(",");
   const past = !isToday && !(view.selIso > view.tIso);
   useEffect(() => {
@@ -154,9 +174,8 @@ function useOuting(view, now) {
   };
   // alerts judged against his ride, as GettingThere does
   const watched = tr ? tr.watched : ["F", "G", "4", "5"];
-  const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
   const rideFrom = nextT ? Math.max(isToday ? nowMin : 0, routes?.length ? Math.min(...routes.map((it) => it.start_min)) : nextT.start - 60) : null;
-  const toTs = (m) => midnight.getTime() / 1000 + m * 60;
+  const toTs = (m) => new Date(now).setHours(0, m, 0, 0) / 1000; // by the clock: a clock-change day is not 24 hours
   const onRide = (a) => !a.periods?.length || a.periods.some(([s, e]) => s <= toTs(nextT.start) && (e == null || e >= toTs(rideFrom)));
   const all = (tr && isToday && next ? tr.alerts : []).slice().sort((a, b) => (a.starts || 0) - (b.starts || 0));
   const ride = nextT ? all.filter(onRide) : [];
@@ -164,8 +183,8 @@ function useOuting(view, now) {
   return {
     next, nextT, org, routes, feedsEnded, links, watched, ride, alerts: ride.concat(later),
     rideLabel: nextT ? `${dayFmtMin(rideFrom)}–${dayFmtMin(nextT.start)}` : "",
-    startLabel: (ts) => dayFmtMin(Math.round((ts * 1000 - midnight.getTime()) / 60000)),
-    loaded: !!tr,
+    startLabel: (ts) => { const d = new Date(ts * 1000); return dayFmtMin(d.getHours() * 60 + d.getMinutes()); },
+    loaded: !!tr, alertsDown: tr?.alerts_ok === false,
   };
 }
 
@@ -203,9 +222,14 @@ const HX_NARROW = "(width < 900px)";
    top to 16px above the status strip, never more or less. The day grid stretches to take any
    slack (flex), so the hero is never short. When content would pass the bottom, the density
    attribute data-hx-d steps 1..5 (CSS changes forms: tighter gaps, lists in columns, compact
-   weather rows, smaller hours) until nothing does. DOM only, no React state, so no render
-   loop. Under 900px the height is cleared and the hero scrolls with the page. */
+   weather rows, smaller hours) until nothing does. A window too short even for step 5 gets the
+   normal spacing back and the hero runs past the first screen; it never adds a column (his mark
+   2026-12-22). DOM only, no React state, so no render loop. Under 900px the height is cleared and the hero scrolls with the page. */
 const HX_D_MAX = 5;
+// The climb measures the hero up to twelve times. While the page opens, the steps it ended on last time in this
+// window size are used as they are; the forced fit 0.4 s later runs the whole climb and stores its answer.
+const HX_LAST = "hub-hero-fit";
+let hxOpening = true;
 function fitHero(force) {
   const el = document.querySelector("#root .lp-hero");
   const hx = el?.querySelector(".hx");
@@ -221,19 +245,10 @@ function fitHero(force) {
   if (matchMedia(HX_NARROW).matches) { el.style.height = ""; el.style.marginBottom = ""; hx.dataset.hxD = "0"; return; }
   const stTop = st?.getBoundingClientRect().height ? st.getBoundingClientRect().top : innerHeight;
   el.style.height = `${Math.max(420, Math.round(stTop - 16 - top))}px`;
-  // the status strip floats; the modules start at the window's bottom edge, never behind it
-  el.style.marginBottom = "";
-  const nx = el.nextElementSibling;
-  if (nx?.getClientRects().length) {
-    const gap = Math.ceil((sr ? sr.getBoundingClientRect().bottom : innerHeight) - (nx.getBoundingClientRect().top + sy));
-    if (gap > 0) el.style.marginBottom = `${gap + parseFloat(getComputedStyle(el).marginBottom || 0)}px`;
-  }
   const over = () => {
     const box = el.getBoundingClientRect();
     const lim = box.bottom - parseFloat(getComputedStyle(el).paddingBottom) + 1;
     if (hx.scrollHeight > hx.clientHeight + 1) return true;
-    const side = hx.querySelector(".hx-e-side"); // split into columns, an overflow runs sideways
-    if (side && side.scrollWidth > side.clientWidth + 1) return true;
     for (const n of hx.querySelectorAll("*")) {
       if (n.closest(".hx-pop, .hx-blk, .hx-tl-in")) continue;
       const b = n.getBoundingClientRect();
@@ -243,6 +258,15 @@ function fitHero(force) {
       if (n.clientHeight > 0 && n.scrollHeight > n.clientHeight + 1 && !/inline|contents/.test(getComputedStyle(n).display)) return true;
     }
     return false;
+  };
+  // the status strip floats; the modules start at the window's bottom edge, never behind it
+  const seat = () => {
+    el.style.marginBottom = "";
+    const nx = el.nextElementSibling;
+    if (nx?.getClientRects().length) {
+      const gap = Math.ceil((sr ? sr.getBoundingClientRect().bottom : innerHeight) - (nx.getBoundingClientRect().top + sy));
+      if (gap > 0) el.style.marginBottom = `${gap + parseFloat(getComputedStyle(el).marginBottom || 0)}px`;
+    }
   };
   // returns whether it is still over after the last step
   const climb = () => {
@@ -258,10 +282,30 @@ function fitHero(force) {
   // they still sit at the old height and read as overflow at every step; out of the layout while the climb runs
   // (the grid's own min-height per hour still counts)
   const tin = hx.querySelector(".hx-tl-in");
+  // while the page opens, last time's fit is taken as it is: checking it costs a walk of the whole panel per draw,
+  // and the forced fit 0.4 s later checks it anyway
+  const win = `${innerWidth}x${innerHeight}`;
+  let last = null;
+  if (hxOpening && !force) try { last = JSON.parse(localStorage[HX_LAST] || "null"); } catch {}
+  if (last?.win === win) { hx.dataset.hxD = last.d; if (last.h) el.style.height = last.h; seat(); return; }
   if (tin) tin.style.display = "none";
-  // still over at the last step: the right column splits in two (a form change), then the steps start again from 0
-  delete hx.dataset.hxSplit;
-  if (climb()) { hx.dataset.hxSplit = "1"; climb(); }
+  const grown = climb();
+  if (grown) {
+    hx.dataset.hxD = "0";
+    const side = hx.querySelector(".hx-e-side");
+    for (let i = 0; i < 3 && over(); i += 1) {
+      const lim = el.getBoundingClientRect().bottom - parseFloat(getComputedStyle(el).paddingBottom);
+      const low = Math.max(0, ...[...(side ? side.children : [])].map((n) => n.getBoundingClientRect().bottom));
+      const more = Math.ceil(Math.max(hx.scrollHeight - hx.clientHeight, side ? side.scrollHeight - side.clientHeight : 0, low - lim));
+      if (more <= 0) break;
+      el.style.height = `${el.offsetHeight + more}px`;
+    }
+  }
+  seat();
+  if (force) {
+    hxOpening = false;
+    try { localStorage[HX_LAST] = JSON.stringify({ win, d: hx.dataset.hxD, h: grown ? el.style.height : null }); } catch {}
+  }
   if (tin) tin.style.display = "";
 }
 function useHeroFit() {
@@ -594,7 +638,20 @@ function useBriefingSnapshot({ schedule, ready, wx, todayIso, now }) {
   }, [BL, ready, schedule, wx, todayIso]);
 }
 
-function TodayHero({ view, now, schedule, ready, wx, todayIso, onSelectDay, onRefresh }) {
+/* What App worked out for the day, with the presses the Hub has not answered yet (homeSave in Schedule.jsx) laid over it. */
+function pressedView(view, { now, schedule, days, wx }) {
+  const { BL, selIso, tIso } = view, id = (x) => x.key.slice(1), task = (x) => x.key[0] === "t";
+  const tasks = homeOver(view.due.tasks, schedule);
+  const soon = view.soon.filter(task).map((x) => ({ id: id(x), name: x.label, description: x.desc })), now2 = homeOver(soon, schedule);
+  const left = new Map(now2.map((t) => [t.id, t]));
+  const day = days === schedule ? view : computeTodayView({ now, schedule: days, wx, tasks: [], cards: [], snapshots: { [selIso]: view.snap }, selectedIso: selIso, todayIso: tIso });
+  return { ...day, hasSnap: view.hasSnap,
+    due: tasks === view.due.tasks ? view.due : { ...view.due, tasks: BL.selectDueItemsForDay(tasks, [], selIso, tIso).tasks },
+    soon: now2 === soon ? view.soon : view.soon.flatMap((x) => { const t = left.get(id(x)); return !task(x) ? [x] : t ? [{ ...x, label: t.name, desc: t.description }] : []; }) };
+}
+
+function TodayHero({ view: sentView, now, schedule, ready, wx, todayIso, onSelectDay, onRefresh }) {
+  const days = useHomeList("days", schedule), view = pressedView(sentView, { now, schedule, days, wx });
   useHeroFit();
   useBriefingSnapshot({ schedule, ready, wx, todayIso, now });
   const narrow = useNarrow();
@@ -605,7 +662,6 @@ function TodayHero({ view, now, schedule, ready, wx, todayIso, onSelectDay, onRe
   const [keptDone, setKeptDone] = useState(() => readKey(keptKey, []));
   useLayoutEffect(() => { setDone(new Set(readKey(doneKey, []))); setKeptDone(readKey(keptKey, [])); }, [dayStr]); // before paint: no frame of the last day's ticks
   const toggle = (k) => { const cur = new Set(readKey(doneKey, [])); cur.has(k) ? cur.delete(k) : cur.add(k); writeKey(doneKey, [...cur]); setDone(cur); };
-  const [completing, setCompleting] = useState(() => new Set());
   const [modal, setModal] = useState(null);
   const [pop, setPop] = useState(null); // "alerts" | "steps" | "routes" | "hours"
   const togglePop = (k) => setPop((p) => (p === k ? null : k));
@@ -622,24 +678,12 @@ function TodayHero({ view, now, schedule, ready, wx, todayIso, onSelectDay, onRe
     }))).then((pairs) => setLists((p) => ({ ...p, ...Object.fromEntries(pairs) }))).catch(() => {});
   }, [clNames.join("|"), schedule]);
   const out = useOuting(view, now);
-  // a tick waits for the refresh; once the task leaves the due list (or comes back reopened) it is clickable again
-  const dueIds = (view.due.tasks || []).map((t) => t.id).join("|");
-  useEffect(() => { setCompleting(new Set()); }, [dueIds]);
-  const completeTask = async (t) => {
-    if (t.id == null || completing.has(t.id)) return;
-    setCompleting((p) => new Set(p).add(t.id));
-    try {
-      const res = await fetch("/api/tasks/complete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: t.id }) });
-      if (!res.ok) throw new Error(res.status);
-      const kept = keptDone.filter((k) => k.id !== t.id).concat({ id: t.id, title: t.title || t.name });
-      setKeptDone(kept); writeKey(keptKey, kept);
-      if (onRefresh) onRefresh();
-    } catch {
-      setCompleting((p) => { const n = new Set(p); n.delete(t.id); return n; });
-      // the shared bottom stack (topbar.jsx hubStack), so a failed tick never just quietly unchecks
-      const el = Object.assign(document.createElement("div"), { className: "hub-toast hub-hold", role: "alert", textContent: `couldn't mark "${t.title || t.name}" done, try again` });
-      if (window.hubStack) { window.hubStack().appendChild(el); setTimeout(() => el.remove(), 6000); }
-    }
+  const setKept = (fn) => { const kept = fn(readKey(keptKey, [])); writeKey(keptKey, kept); setKeptDone(kept); };
+  const completeTask = (t) => {
+    if (t.id == null) return;
+    const rest = (rows) => rows.filter((k) => k.id !== t.id);
+    homeTick(t.id, true, { task: t, onRefresh,
+      apply: () => setKept((rows) => [...rest(rows), { id: t.id, title: t.title || t.name }]), undo: () => setKept(rest) });
   };
 
   const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -668,7 +712,7 @@ function TodayHero({ view, now, schedule, ready, wx, todayIso, onSelectDay, onRe
     return { e, start: t.start, end: t.end, past: ended.includes(e), live: isToday && t.start <= nowMin && t.end > nowMin, read: BL.readingAt(view.rail.hours, t.start) };
   });
   const range = gridRange(items, isToday ? nowMin : null);
-  const later = past ? [] : upcoming(schedule, selIso, 3);
+  const later = past ? [] : upcoming(days, selIso, 3);
   const dayLabel = isToday ? "today" : view.weekdays[view.selDate.getDay()];
   const empty = past ? (timed.length ? null : "nothing timed")
     : ahead.length ? null
@@ -723,12 +767,13 @@ function TodayHero({ view, now, schedule, ready, wx, todayIso, onSelectDay, onRe
             <LineBullet line={l} hit />
             <span>{[...new Set(als.map((al) => alertShort(al.text)))].join(" · ")}</span>
           </button>
-        )) : (
+        )) : null}
+        {out.alertsDown || !alertLines.length ? (
           <div className="hx-tr-row hx-tr-ok">
             <span className="hx-tr-bullets">{out.watched.map((l) => <LineBullet key={l} line={l} />)}</span>
-            <span>good service {out.rideLabel}</span>
+            <span>{out.alertsDown ? "subway alerts are not loading" : `good service ${out.rideLabel}`}</span>
           </div>
-        )}
+        ) : null}
         {moreAlerts.length ? (
           <div className="hx-tr-row">
             <button type="button" className="hub-btn gt-more hx-pop-open" aria-expanded={pop === "morealerts"} onClick={() => togglePop("morealerts")}>
@@ -814,7 +859,7 @@ function TodayHero({ view, now, schedule, ready, wx, todayIso, onSelectDay, onRe
   const dueTasks = due.tasks.slice().sort((a, b) => Number(overdueT(b)) - Number(overdueT(a)));
   const todoRows = [
     ...dueTasks.map((t, i) => (
-      <DueRow key={t.id != null ? `t${t.id}` : `t${i}`} label={t.title || t.name} done={t.done || completing.has(t.id)}
+      <DueRow key={t.id != null ? `t${t.id}` : `t${i}`} label={t.title || t.name} done={t.done}
         pill={!t.done && overdueT(t) ? overduePill(t) : null} onToggle={t.done ? undefined : () => completeTask(t)} />
     )),
     ...due.cards.map((c, i) => (
@@ -936,7 +981,7 @@ function TodayHero({ view, now, schedule, ready, wx, todayIso, onSelectDay, onRe
     <div className="hx hx-o-e">
       {narrow ? <PhoneStack D={D} /> : <LayoutE D={D} />}
       {pp ? <Pop key={pop} title={pp.title} wide={pp.wide} onClose={() => setPop(null)}>{pp.body}</Pop> : null}
-      {modal && EventModalCmp ? <EventModalCmp modalState={modal} onClose={() => setModal(null)} onSaved={() => window.location.reload()} /> : null}
+      {modal && EventModalCmp ? <EventModalCmp modalState={modal} onClose={() => setModal(null)} onRefresh={onRefresh} /> : null}
     </div>
   );
 }
@@ -951,18 +996,13 @@ function LayoutE({ D }) {
         {D.grid}
       </section>
       <section className="hx-e-side" aria-label="weather, next event, prep and to do">
-        {/* two columns only when fitHero splits; flat (display: contents) otherwise */}
-        <div className="hx-e-col">
-          <WxNow W={W} className="is-big" />
-          <WxCond W={W} />
-          <WxHours W={W} />
-          <WxWeek W={W} onSelectDay={D.onSelectDay} />
-        </div>
-        <div className="hx-e-col">
-          {D.detail}
-          {D.prepSec}
-          {D.todoSec}
-        </div>
+        <WxNow W={W} className="is-big" />
+        <WxCond W={W} />
+        <WxHours W={W} />
+        <WxWeek W={W} onSelectDay={D.onSelectDay} />
+        {D.detail}
+        {D.prepSec}
+        {D.todoSec}
       </section>
     </div>
   );

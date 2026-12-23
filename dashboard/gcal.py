@@ -1,12 +1,15 @@
 from __future__ import annotations
 
-import json
+import html
 import logging
 import re
+import threading
 import time
 import unicodedata
+from contextvars import ContextVar
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import google_auth
@@ -15,10 +18,7 @@ from google_auth import CREDENTIALS_FILE  # noqa: F401  (module surface)
 
 logger = logging.getLogger(__name__)
 
-DASHBOARD_DIR = Path(__file__).parent
 TOKEN_FILE = CONFIG_DIR / "token.json"
-CACHE_FILE = DASHBOARD_DIR / "calendar_cache.json"
-
 SCOPES = ["https://www.googleapis.com/auth/calendar"]
 
 
@@ -32,8 +32,27 @@ handle_callback = _auth.handle_callback
 _load_creds = _auth.load_creds
 
 
+_swallowed = threading.local()
+
+
+def last_error() -> Exception | None:
+    """Why the last delete, mark or unmark on this thread answered False."""
+    return getattr(_swallowed, "error", None)
+
+
+wrote: ContextVar[bool] = ContextVar("wrote", default=False)   # a request that changes something was sent to Google
+
+
 def _get_service():
-    return _auth.service("calendar", "v3")
+    from googleapiclient.http import HttpRequest
+
+    class Request(HttpRequest):
+        def execute(self, *a, **kw):
+            if self.method != "GET":
+                wrote.set(True)
+            return super().execute(*a, **kw)
+
+    return _auth.service("calendar", "v3", requestBuilder=Request)
 
 
 # Every read path here starts by listing the calendars, and that list is four rows
@@ -105,10 +124,12 @@ def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
 
 
-def _existing_event_id(service, date: str, summary: str, location: str) -> str:
-    """The id of an event already on `date` that is plainly this same thing, else "".
+def _existing_event(service, date: str, summary: str, location: str,
+                    all_day: bool = False) -> dict | None:
+    """An event already on `date` that is plainly this same thing, else None.
+    `all_day` looks at all-day events only.
 
-    Returns the id WITHOUT touching the event. A hand-made event carries a real
+    Returns it WITHOUT touching the event. A hand-made event carries a real
     start time and a description the board cannot reproduce (the board writes a
     timed body only when the activity has a time and the trip's arrival airport
     has a zone, and never a description as full as a hand-made one), so
@@ -116,10 +137,10 @@ def _existing_event_id(service, date: str, summary: str, location: str) -> str:
     worth keeping. The caller's job here is only to not insert a second copy.
     """
     if not date:
-        return ""
+        return None
     n_sum, n_loc = _norm(summary), _norm(location)
     if not n_sum and not n_loc:
-        return ""
+        return None
     try:
         items = (
             service.events()
@@ -130,18 +151,20 @@ def _existing_event_id(service, date: str, summary: str, location: str) -> str:
             .get("items", [])
         )
     except Exception:
-        logger.exception("_existing_event_id lookup failed for %s", date)
-        return ""  # a failed lookup must not block the push
+        logger.exception("_existing_event lookup failed for %s", date)
+        return None  # a failed lookup must not block the push
     for e in items:
+        if all_day and not e["start"].get("date"):
+            continue
         start = e["start"].get("date") or e["start"].get("dateTime", "")[:10]
         if start != date:
             continue
         e_sum, e_loc = _norm(e.get("summary", "")), _norm(e.get("location", ""))
         if n_sum and e_sum == n_sum:
-            return e["id"]
+            return e
         if n_loc and e_loc and (n_loc.startswith(e_loc) or e_loc.startswith(n_loc)):
-            return e["id"]
-    return ""
+            return e
+    return None
 
 
 # ── Titles arrive pre-escaped from other people's calendars ───────────────────
@@ -182,8 +205,32 @@ def _detitle(s: str) -> str:
     return s
 
 
+class EventGone(Exception):
+    """A change went to an event he deleted: Google keeps those as cancelled, and a patch lands on one
+    without bringing it back. Reads as Google's own 410."""
+    resp = SimpleNamespace(status=410)
+
+
+def _patch_event(service, event_id: str, body: dict) -> str:
+    """Write only the fields the board owns, so the label colour, guests and notes he set in
+    Google stay. Start and end name every key: a patch merges, and an event that changes between
+    all-day and timed would otherwise carry both."""
+    body = dict(body)
+    for k in ("start", "end"):
+        body[k] = {"date": None, "dateTime": None, "timeZone": None, **body[k]}
+    ev = service.events().patch(calendarId="primary", eventId=event_id, body=body).execute()
+    if ev.get("status") == "cancelled":
+        raise EventGone(event_id)
+    return ev["id"]
+
+
 def push_trip(trip: dict) -> str:
-    """Create or update the trip's Google Calendar all-day event. Returns event_id."""
+    """Create or update the trip's Google Calendar all-day event. Returns its id, or "" when his
+    own event already covers the trip and nothing was made.
+
+    Only an all-day event with the trip's own name is taken over. A timed event that day (a
+    hotel check-in, the flight out) is a different thing, whatever its place.
+    """
     service = _get_service()
     body = {
         "summary": trip["name"],
@@ -191,20 +238,17 @@ def push_trip(trip: dict) -> str:
         "start": {"date": trip.get("start_date", "")},
         "end": {"date": _next_day(trip.get("end_date", ""))},
     }
-    cal_event_id = trip.get("cal_event_id")
-    if cal_event_id:
-        result = (
-            service.events()
-            .update(calendarId="primary", eventId=cal_event_id, body=body)
-            .execute()
-        )
-        return result["id"]
-    hit = _existing_event_id(service, body["start"]["date"], body["summary"],
-                             body.get("location", ""))
-    if hit:
+    if trip.get("cal_event_id"):
+        return _patch_event(service, trip["cal_event_id"], body)
+    day = body["start"]["date"]
+    own = _existing_event(service, day, body["summary"], "", all_day=True)
+    if own:
+        return own["id"]
+    his = _existing_event(service, day, "", body["location"], all_day=True)
+    if his and his.get("end", {}).get("date") == body["end"]["date"]:
         logger.info("push_trip: %r already on the calendar as %s, not inserting",
-                    body["summary"], hit)
-        return hit
+                    body["summary"], his["id"])
+        return ""
     result = service.events().insert(calendarId="primary", body=body).execute()
     return result["id"]
 
@@ -260,31 +304,33 @@ def push_activity(activity: dict, trip: dict) -> str:
         "start": start,
         "end": end,
     }
-    cal_event_id = activity.get("cal_event_id")
-    if cal_event_id:
-        result = (
-            service.events()
-            .update(calendarId="primary", eventId=cal_event_id, body=body)
-            .execute()
-        )
-        return result["id"]
-    hit = _existing_event_id(service, date, body["summary"], body.get("location", ""))
+    if activity.get("cal_event_id"):
+        return _patch_event(service, activity["cal_event_id"], body)
+    hit = _existing_event(service, date, body["summary"], body.get("location", ""))
     if hit:
         # Deliberately NOT stored on the row: the caller only writes back an id that
         # differs from the one it passed in, and an unowned event should stay unowned.
         logger.info("push_activity: %r already on the calendar as %s, not inserting",
-                    body["summary"], hit)
-        return activity.get("cal_event_id") or ""
+                    body["summary"], hit["id"])
+        return ""
     result = service.events().insert(calendarId="primary", body=body).execute()
     return result["id"]
 
 
+def _gone(e: Exception) -> bool:
+    """Google says the event no longer exists."""
+    return getattr(getattr(e, "resp", None), "status", None) in (404, 410)
+
+
 def delete_event(event_id: str, calendar_id: str = "primary") -> bool:
-    """Delete an event (primary calendar by default). Returns True on success."""
+    """Delete an event (primary calendar by default). True once it is gone, False when Google refused."""
     try:
         _get_service().events().delete(calendarId=calendar_id, eventId=event_id).execute()
         return True
-    except Exception:
+    except Exception as e:
+        if _gone(e):
+            return True  # already gone, which is what was asked for
+        _swallowed.error = e
         logger.exception("delete_event failed for event %s", event_id)
         return False
 
@@ -339,355 +385,24 @@ def _list_calendar_events(service, cal_id: str, time_min: str, time_max: str,
             if not page_token:
                 break
     except Exception:
-        logger.exception("fetch_events: failed listing events for calendar %s", cal_id)
+        logger.exception("_list_calendar_events: failed listing events for calendar %s", cal_id)
     return out
-
-
-def _events_to_trip_candidates(events: list[dict]) -> list[dict]:
-    """Genuine multi-day trips (>= 2 nights) among `events`, deduplicated by id."""
-    seen_ids = set()
-    trips = []
-    for ev in events:
-        ev_id = ev.get("id", "")
-        if ev_id in seen_ids:
-            continue
-        seen_ids.add(ev_id)
-        start = ev.get("start", {})
-        end_ev = ev.get("end", {})
-        start_date = start.get("date") or start.get("dateTime", "")[:10]
-        end_date = end_ev.get("date") or end_ev.get("dateTime", "")[:10]
-        if not (start_date and end_date and end_date > start_date):
-            continue
-        try:
-            days = (
-                datetime.strptime(end_date, "%Y-%m-%d")
-                - datetime.strptime(start_date, "%Y-%m-%d")
-            ).days
-        except ValueError:
-            days = 0
-        if days < 2:
-            continue
-        trips.append({
-            "id": ev.get("id", ""),
-            "summary": _detitle(ev.get("summary", "")) or "Unnamed Event",
-            "location": ev.get("location", ""),
-            "start_date": start_date,
-            "end_date": end_date,
-        })
-    return trips
-
-
-def _drop_contained_trips(trips: list[dict]) -> list[dict]:
-    """Remove events fully contained within another event (sub-events, not
-    top-level trips)."""
-    return [
-        ev
-        for ev in trips
-        if not any(
-            other["start_date"] <= ev["start_date"]
-            and other["end_date"] >= ev["end_date"]
-            and other["id"] != ev["id"]
-            for other in trips
-        )
-    ]
-
-
-def fetch_events() -> list[dict]:
-    """Fetch upcoming multi-day events from Google Calendar."""
-    try:
-        service = _get_service()
-        now = datetime.utcnow().isoformat() + "Z"
-        end = (datetime.utcnow() + timedelta(days=180)).isoformat() + "Z"
-        cal_list = _calendars()
-
-        events = []
-        for cal in cal_list:
-            events.extend(_list_calendar_events(service, cal["id"], now, end))
-
-        trips = _events_to_trip_candidates(events)
-        trips = _drop_contained_trips(trips)
-        CACHE_FILE.write_text(json.dumps(trips, indent=2))
-        return trips
-    except Exception:
-        logger.exception("fetch_events failed")
-        return []
 
 
 def _extract_url(description: str) -> str:
     """Pull the first meaningful URL from an HTML or plain-text event description."""
-    skip = ("g.co/calendar", "mail.google.com", "google.com/calendar")
+    skip = ("g.co/calendar", "google.com/calendar")
+    # Only entities closed with ";": a plain link's own "&copy=1" must stay as typed.
+    description = re.sub(r"&#?\w+;", lambda m: html.unescape(m.group()), description)
     for m in re.finditer(r'href=["\']([^"\']+)["\']', description):
         url = m.group(1)
         if url.startswith("http") and not any(s in url for s in skip):
             return url
-    for m in re.finditer(r"https?://[^\s<>\"'&]+", description):
+    for m in re.finditer(r"https?://[^\s<>\"']+", description):
         url = m.group(0).rstrip(".,;)")
         if not any(s in url for s in skip):
             return url
     return ""
-
-
-def _collect_range_events(service, cal_list: list[dict], time_min: str, time_max: str,
-                          max_results: int) -> list[dict]:
-    """Every event across `cal_list` in the window, deduplicated by id. A
-    calendar whose listing fails is skipped, same as the caller's old inline
-    try/except-continue."""
-    all_events, seen = [], set()
-    for cal in cal_list:
-        try:
-            result = (
-                service.events()
-                .list(
-                    calendarId=cal["id"], timeMin=time_min, timeMax=time_max,
-                    maxResults=max_results, singleEvents=True, orderBy="startTime",
-                )
-                .execute()
-            )
-        except Exception:
-            logger.exception("fetch_sub_events: failed listing events for calendar %s", cal.get("id"))
-            continue
-        for ev in result.get("items", []):
-            if ev["id"] not in seen:
-                seen.add(ev["id"])
-                all_events.append(ev)
-    return all_events
-
-
-def _sub_event_time(dt_str: str) -> str:
-    if not dt_str:
-        return ""
-    try:
-        from datetime import datetime
-
-        dt = datetime.fromisoformat(dt_str)
-        return dt.strftime("%b %-d, %-I:%M") + ("a" if dt.hour < 12 else "p")
-    except Exception:
-        return dt_str[:16]
-
-
-def _housing_from_description(description: str, location: str, title: str) -> dict | None:
-    ci = re.search(r"check.?in:?\s*(.+)", description, re.IGNORECASE)
-    co = re.search(r"check.?out:?\s*(.+)", description, re.IGNORECASE)
-    if not (ci or co):
-        return None
-    conf = re.search(
-        r"confirmation\s*(?:number|#|code)?:?\s*([^\n]+)", description, re.IGNORECASE,
-    )
-    lines = [ln.strip() for ln in description.strip().splitlines() if ln.strip()]
-    hotel_name = lines[0] if lines else title
-    return {
-        "name": hotel_name,
-        "address": location,
-        "check_in": ci.group(1).strip() if ci else "",
-        "check_out": co.group(1).strip() if co else "",
-        "confirmation_code": conf.group(1).strip() if conf else "",
-        "status": "booked",
-    }
-
-
-def _match_check_marker(title_l: str) -> str | None:
-    """Check-in / check-out pairing (preserve event for URL extraction later)."""
-    if re.search(r"\bcheck.?in\b", title_l):
-        return "check_in"
-    if re.search(r"\bcheck.?out\b", title_l):
-        return "check_out"
-    return None
-
-
-def _match_flight(title: str, title_l: str, location: str, start_dt: str, end_dt: str,
-                  start_d: str) -> dict | None:
-    if not (re.search(r"\b[A-Z]{2}\s*\d{3,4}\b", title)
-            or any(k in title_l for k in ["flight", "depart", "arrive", "airline"])):
-        return None
-    codes = re.findall(r"\b([A-Z]{3})\b", title)
-    fnum_m = re.search(r"\b([A-Z]{2}\s*\d{3,4})\b", title)
-    return {
-        "direction": "return" if any(k in title_l for k in ["return", "back", "home"]) else "outbound",
-        "flight_num": fnum_m.group(1).replace(" ", "") if fnum_m else title,
-        "from_airport": codes[0] if codes else "",
-        "to_airport": codes[1] if len(codes) > 1 else "",
-        "departure_time": _sub_event_time(start_dt) or start_d,
-        "arrival_time": _sub_event_time(end_dt) or "",
-        "notes": location,
-        "status": "booked",
-    }
-
-
-# Word-boundary match to avoid e.g. "bus" in "columbus".
-_TRANSPORT_RE = re.compile(
-    r"\b(shuttle|express|bus|train|transit|metro|ferry|uber|lyft|taxi|rideshare"
-    r"|rental|pickup|pick.?up|car\s+pick|drop.?off|dropoff)\b",
-    re.IGNORECASE,
-)
-
-
-def _transport_type(title_l: str) -> str:
-    if any(k in title_l for k in ["rental", "pickup", "pick", "drop"]):
-        return "car"
-    if any(k in title_l for k in ["bus", "shuttle", "express"]):
-        return "bus"
-    if "train" in title_l:
-        return "train"
-    if "ferry" in title_l:
-        return "ferry"
-    if any(k in title_l for k in ["uber", "lyft", "taxi"]):
-        return "rideshare"
-    return "other"
-
-
-def _match_transport(title: str, title_l: str, description: str, location: str,
-                     start_dt: str, end_dt: str, start_d: str) -> dict | None:
-    if not _TRANSPORT_RE.search(title):
-        return None
-    cost_m = re.search(r"\$\s*([\d,]+(?:\.\d{2})?)", description)
-    cost = float(cost_m.group(1).replace(",", "")) if cost_m else None
-    return {
-        "type": _transport_type(title_l),
-        "description": title,
-        "departure": _sub_event_time(start_dt) or start_d,
-        "arrival": _sub_event_time(end_dt) or "",
-        "notes": " | ".join(p for p in (description.split("\n")[0], location) if p),
-        "cost": cost,
-        "status": "booked",
-    }
-
-
-def _match_activity(is_all_day: bool, start_d: str, end_d: str, title: str,
-                    location: str) -> dict | None:
-    """Multi-day sub-events → decided activities (e.g. a festival)."""
-    if not (is_all_day and end_d > start_d):
-        return None
-    try:
-        days = (
-            datetime.strptime(end_d, "%Y-%m-%d") - datetime.strptime(start_d, "%Y-%m-%d")
-        ).days
-    except Exception:
-        days = 0
-    if days < 1:
-        return None
-    return {"name": title, "location": location, "status": "decided"}
-
-
-def _classify_sub_event(ev: dict, start_date: str) -> dict:
-    """One event bucketed for fetch_sub_events. `kind` is one of housing,
-    check_in, check_out, flight, transport, activity, or None (skip)."""
-    title = _detitle(ev.get("summary", ""))
-    title_l = title.lower()
-    location = ev.get("location", "")
-    description = ev.get("description", "") or ""
-    start_info = ev.get("start", {})
-    end_info = ev.get("end", {})
-    start_d = start_info.get("date", "")
-    start_dt = start_info.get("dateTime", "")
-    end_d = end_info.get("date", "")
-    end_dt = end_info.get("dateTime", "")
-    is_all_day = bool(start_d and not start_dt)
-
-    # Skip recurring work/personal events
-    if any(k in title_l for k in ["shift", "birthday", "anniversary"]):
-        return {"kind": None}
-
-    # Main trip event (all-day, starts on trip start) — mine for hotel description
-    if is_all_day and start_d == start_date:
-        entry = _housing_from_description(description, location, title)
-        return {"kind": "housing", "entry": entry} if entry else {"kind": None}
-
-    marker = _match_check_marker(title_l)
-    if marker:
-        return {"kind": marker}
-
-    flight = _match_flight(title, title_l, location, start_dt, end_dt, start_d)
-    if flight:
-        return {"kind": "flight", "entry": flight}
-
-    transport = _match_transport(title, title_l, description, location, start_dt, end_dt, start_d)
-    if transport:
-        return {"kind": "transport", "entry": transport}
-
-    activity = _match_activity(is_all_day, start_d, end_d, title, location)
-    if activity:
-        return {"kind": "activity", "entry": activity}
-
-    return {"kind": None}
-
-
-def _housing_from_check_events(check_in_ev: dict | None, check_out_ev: dict | None) -> dict:
-    loc_ev = check_in_ev or check_out_ev
-    assert loc_ev is not None  # guarded by the caller
-    loc = loc_ev.get("location", "")
-    url = _extract_url(loc_ev.get("description", "") or "")
-    return {
-        "name": loc.split(",")[0].strip() if loc else "Accommodation",
-        "address": loc,
-        "check_in": _sub_event_time((check_in_ev or {}).get("start", {}).get("dateTime", "")),
-        "check_out": _sub_event_time((check_out_ev or {}).get("start", {}).get("dateTime", "")),
-        "url": url,
-        "status": "booked",
-    }
-
-
-def _enrich_housing_from_check_event(entry: dict, check_in_ev: dict | None,
-                                     check_out_ev: dict | None) -> None:
-    """Enrich from check-in event: address and URL."""
-    ev_ref = check_in_ev or check_out_ev
-    assert ev_ref is not None  # guarded by the caller
-    check_loc = ev_ref.get("location", "")
-    check_url = _extract_url(ev_ref.get("description", "") or "")
-    if check_loc and not entry.get("address"):
-        entry["address"] = check_loc
-    if check_url and not entry.get("url"):
-        entry["url"] = check_url
-
-
-def _finalize_housing(housing: list[dict], check_in_ev: dict | None,
-                      check_out_ev: dict | None) -> list[dict]:
-    """Build housing from check-in/out if not already found in description."""
-    if not housing and (check_in_ev or check_out_ev):
-        housing.append(_housing_from_check_events(check_in_ev, check_out_ev))
-    elif housing and (check_in_ev or check_out_ev):
-        _enrich_housing_from_check_event(housing[0], check_in_ev, check_out_ev)
-    return housing
-
-
-def fetch_sub_events(start_date: str, end_date: str) -> dict:
-    """Parse housing, flights, transport, activities from calendar events within a trip's date range."""
-    try:
-        service = _get_service()
-        cal_list = _calendars()
-        time_min = f"{start_date}T00:00:00Z"
-        time_max = f"{end_date}T23:59:59Z"
-        all_events = _collect_range_events(service, cal_list, time_min, time_max, 200)
-
-        housing, flights, transportation, activities = [], [], [], []
-        check_in_ev, check_out_ev = None, None
-
-        for ev in all_events:
-            res = _classify_sub_event(ev, start_date)
-            kind = res["kind"]
-            if kind == "housing":
-                housing.append(res["entry"])
-            elif kind == "check_in":
-                check_in_ev = ev
-            elif kind == "check_out":
-                check_out_ev = ev
-            elif kind == "flight":
-                flights.append(res["entry"])
-            elif kind == "transport":
-                transportation.append(res["entry"])
-            elif kind == "activity":
-                activities.append(res["entry"])
-
-        housing = _finalize_housing(housing, check_in_ev, check_out_ev)
-
-        return {
-            "housing": housing,
-            "flights": flights,
-            "transportation": transportation,
-            "activities": activities,
-        }
-    except Exception:
-        logger.exception("fetch_sub_events failed for range %s to %s", start_date, end_date)
-        return {"housing": [], "flights": [], "transportation": [], "activities": []}
 
 
 # --- Event labels (Google's 2026-06-17 expanded colors) -----------------------
@@ -735,15 +450,9 @@ def set_event_label(event_id: str, label: str, calendar_id: str = "primary") -> 
     import urllib.parse
 
     import requests
-    from google.auth.transport.requests import Request
 
     label_id = EVENT_LABELS.get(label, label)
-    # Refresh unconditionally: this connector does not persist token expiry, so a
-    # disk-loaded credential reports valid while carrying an expired access token,
-    # and the raw request 401s. The generated client hides this by refreshing on
-    # every build; doing it by hand costs one round trip.
     creds = _load_creds()
-    creds.refresh(Request())
     r = requests.patch(
         _EVENTS_URL.format(cal=urllib.parse.quote(calendar_id, safe=""),
                            eid=urllib.parse.quote(event_id, safe="")),
@@ -763,6 +472,8 @@ def create_event(event_body: dict, calendar_id: str = "primary",
     `label` files the event on one of Sam's 24 named colors (see
     EVENT_LABELS). Pass it instead of a `colorId` for any category that lives on
     one of the 13 colors Google added in 2026 — those have no colorId at all.
+    A failed colour never hides that the event exists: it comes back with
+    `label_error` set.
     """
     result = (
         _get_service()
@@ -771,7 +482,11 @@ def create_event(event_body: dict, calendar_id: str = "primary",
         .execute()
     )
     if label:
-        result = set_event_label(result["id"], label, calendar_id)
+        try:
+            result = set_event_label(result["id"], label, calendar_id)
+        except Exception as e:  # noqa: BLE001
+            logger.exception("create_event: %s was made but its label %r failed", result["id"], label)
+            result = {**result, "label_error": str(e)}
     return result
 
 
@@ -803,70 +518,6 @@ def snap_iso_to_5min(iso: str) -> str:
     else:
         dt = dt.replace(minute=r, second=0, microsecond=0)
     return dt.isoformat()
-
-
-def min_chip_patches(events: list[dict], min_minutes: int = 15) -> list[dict]:
-    """Detect + fix the sub-chip overlap: Google Calendar renders every event at a
-    minimum height of `min_minutes`, so an event shorter than that draws a chip
-    taller than its real duration and visually spills into whatever follows.
-
-    Rule (Sam's): when a timed event is shorter than `min_minutes` AND another
-    event starts inside its rendered chip (start < short.start + min_minutes),
-    extend the short event's end to short.start + min_minutes and push the
-    follower's start to that same mark, so the two touch cleanly. Cascades to a
-    fixpoint (a pushed follower that becomes short is fixed in turn). Only the
-    nearest strictly-later follower is moved (concurrent same-start events are
-    left alone). Boundaries land on the 5-minute grid via snap_iso_to_5min.
-
-    Input/return: lists of {'id','start','end'} with ISO datetimes. Returns only
-    the events whose times changed. All-day rows (no 'T') are ignored.
-    """
-    timed = [e for e in events if "T" in e.get("start", "")]
-    cur = [
-        {
-            "id": e["id"],
-            "s": datetime.fromisoformat(e["start"]),
-            "e": datetime.fromisoformat(e["end"]),
-            "touched": False,
-        }
-        for e in timed
-    ]
-    cur.sort(key=lambda c: c["s"])
-    delta = timedelta(minutes=min_minutes)
-    changed = True
-    while changed:
-        changed = False
-        for a in cur:
-            if (a["e"] - a["s"]) >= delta:
-                continue
-            chip_end = a["s"] + delta
-            # nearest strictly-later event that begins inside a's rendered chip
-            follower = min(
-                (b for b in cur if a["s"] < b["s"] < chip_end),
-                key=lambda b: b["s"],
-                default=None,
-            )
-            if follower is None:
-                continue
-            if a["e"] != chip_end:
-                a["e"] = chip_end
-                a["touched"] = changed = True
-            if follower["s"] != chip_end:
-                follower["s"] = chip_end
-                if follower["e"] <= follower["s"]:
-                    follower["e"] = follower["s"] + delta
-                follower["touched"] = changed = True
-    # Emit ONLY events the formula actually moved — never re-snap untouched events
-    # (that would round real off-grid times like an 11:26 flight arrival).
-    return [
-        {
-            "id": c["id"],
-            "start": snap_iso_to_5min(c["s"].isoformat()),
-            "end": snap_iso_to_5min(c["e"].isoformat()),
-        }
-        for c in cur
-        if c["touched"]
-    ]
 
 
 def snap_event_body(body: dict) -> dict:
@@ -967,21 +618,26 @@ def _batch_fetch_events(service, cal_list: list[dict], time_min: str, time_max: 
         if exception is None and response is not None:
             results[request_id] = response.get("items", [])
 
+    def _req(cal):
+        return _with_labels(service.events().list(
+            calendarId=cal["id"], timeMin=time_min, timeMax=time_max,
+            maxResults=2500, singleEvents=True, orderBy="startTime"))
+
     batch = service.new_batch_http_request(callback=_collect)
     for idx, cal in enumerate(cal_list):
-        req = service.events().list(
-            calendarId=cal["id"], timeMin=time_min, timeMax=time_max,
-            maxResults=50, singleEvents=True, orderBy="startTime",
-        )
-        # The static discovery doc lacks eventLabelVersion (see EVENT_LABELS);
-        # without it events come back with no eventLabelId.
-        req.uri += "&eventLabelVersion=1"
-        batch.add(req, request_id=str(idx))
+        batch.add(_req(cal), request_id=str(idx))
     batch.execute()
 
-    labels = _label_colors(service)
     events, seen_ids = [], set()
     for idx, cal in enumerate(cal_list):
+        if str(idx) not in results:
+            # Refused inside the batch (rate limit, 5xx): asked again on its own, so
+            # one busy moment does not empty that calendar's days on Home.
+            try:
+                results[str(idx)] = _req(cal).execute(num_retries=2).get("items", [])
+            except Exception:
+                logger.exception("calendar %s could not be read; its events are missing", cal["id"])
+        labels = _label_colors(service, cal["id"])
         for ev in results.get(str(idx), []):
             if ev["id"] not in seen_ids:
                 seen_ids.add(ev["id"])
@@ -998,8 +654,8 @@ HOME_TZ = "America/New_York"
 
 
 def current_tz_name(now: datetime | None = None, db_path: Path | None = None) -> str:
-    """The zone he is in now: the arrival airport's zone of the latest booked flight that has
-    landed, else home. Flight times are local wall clocks without a year, so the year comes
+    """The zone he is in now: the arrival airport's zone of his own latest booked flight that has
+    landed (a named passenger is a friend's flight), else home. Flight times are local wall clocks without a year, so the year comes
     from the trip's start date. Any read problem falls back to home, never breaks a page."""
     import sqlite3
 
@@ -1009,7 +665,8 @@ def current_tz_name(now: datetime | None = None, db_path: Path | None = None) ->
         con = sqlite3.connect(f"file:{db_path or DB_PATH}?mode=ro", uri=True)
         rows = con.execute(
             "select t.start_date, f.arrival_time, a.tz from flights f join trips t on t.id = f.trip_id "
-            "join airports a on a.iata = f.to_airport where f.status = 'booked' and a.tz != ''").fetchall()
+            "join airports a on a.iata = f.to_airport where f.status = 'booked' and a.tz != '' "
+            "and coalesce(f.passenger, '') = ''").fetchall()
         con.close()
     except Exception:  # noqa: BLE001
         logger.exception("current_tz_name: trips.db unreadable, using home zone")
@@ -1075,6 +732,14 @@ def _range_row(ev: dict, cal: dict, tz: str | None = None) -> dict:
     return row
 
 
+def event_row(ev: dict, cal: dict, labels: dict, tz: str | None = None) -> dict:
+    """A raw event of one calendar as the row the calendar page draws; labels is that calendar's _label_colors."""
+    ev["_cal_id"] = cal["id"]
+    cal_bg = cal.get("backgroundColor", "")
+    ev["_color"] = labels.get(ev.get("eventLabelId", ""), _MODERN.get(cal_bg.lower(), cal_bg))
+    return _range_row(ev, cal, tz)
+
+
 def range_events(start_date: str, end_date: str, tz: str | None = None) -> list[dict]:
     """Every event on every calendar in [start_date, end_date] (days in tz, default New York). Any failed
     calendar or page raises RangeReadError; never returns a partial list."""
@@ -1121,11 +786,7 @@ def range_events(start_date: str, end_date: str, tz: str | None = None) -> list[
             items.extend(page.get("items", []))
             token = page.get("nextPageToken")
         labels = _label_colors(service, cal["id"])
-        for ev in items:
-            ev["_cal_id"] = cal["id"]
-            cal_bg = cal.get("backgroundColor", "")
-            ev["_color"] = labels.get(ev.get("eventLabelId", ""), _MODERN.get(cal_bg.lower(), cal_bg))
-            rows.append(_range_row(ev, cal, tz))
+        rows += [event_row(ev, cal, labels, tz) for ev in items]
     return rows
 
 
@@ -1201,10 +862,7 @@ def _week_event_link(ev: dict, description: str) -> str:
     for ep in (ev.get("conferenceData", {}) or {}).get("entryPoints", []) or []:
         if ep.get("entryPointType") == "video" and ep.get("uri"):
             return ep["uri"]
-    m_url = re.search(r"https?://\S+", description)
-    if m_url:
-        return m_url.group(0).rstrip(").,;>\"'")
-    return ev.get("htmlLink", "") or ""
+    return _extract_url(description) or ev.get("htmlLink", "") or ""
 
 
 def _week_event_row(ev: dict) -> dict:
@@ -1256,9 +914,10 @@ def fetch_week_events(days: int = 7, days_back: int = 0) -> list[dict]:
     """
     try:
         service = _get_service()
-        now = datetime.utcnow()
-        time_min = (now - timedelta(days=days_back)).isoformat() + "Z"
-        time_max = (now + timedelta(days=days)).isoformat() + "Z"
+        # Whole days: a window opened at the current hour lost the oldest day's morning.
+        today = datetime.now(_NY).date()
+        time_min, time_max = ny_range_bounds((today - timedelta(days=days_back)).isoformat(),
+                                             (today + timedelta(days=days)).isoformat())
         cal_list = _calendars()
 
         events = _batch_fetch_events(service, cal_list, time_min, time_max)
@@ -1275,16 +934,6 @@ def fetch_week_events(days: int = 7, days_back: int = 0) -> list[dict]:
         return []
 
 
-def get_cached_events() -> list[dict]:
-    if CACHE_FILE.exists():
-        try:
-            return json.loads(CACHE_FILE.read_text())
-        except Exception:
-            logger.debug("get_cached_events: cache file unreadable, treating as empty",
-                         exc_info=True)
-    return []
-
-
 # --- task completion marker (edit-in-place, never delete/recreate) ---
 
 _DONE_PREFIX = "✓ "  # "✓ "
@@ -1294,7 +943,8 @@ _COMPLETED_RE = re.compile(r"^Completed \d{4}-\d{2}-\d{2}\s*$", re.MULTILINE)
 def mark_event_complete(event_id: str, calendar_id: str, done_date: str) -> bool:
     """Mark a calendar event done in place: prepend a checkmark to the title and
     ensure a 'Completed YYYY-MM-DD' line sits at the top of the description.
-    Never deletes or recreates the event. Returns True on success."""
+    Never deletes or recreates the event. True on success or when the event is gone
+    (nothing left to mark), False when Google refused."""
     try:
         service = _get_service()
         cal = calendar_id or "primary"
@@ -1315,7 +965,10 @@ def mark_event_complete(event_id: str, calendar_id: str, done_date: str) -> bool
 
         service.events().update(calendarId=cal, eventId=event_id, body=ev).execute()
         return True
-    except Exception:
+    except Exception as e:
+        if _gone(e):
+            return True
+        _swallowed.error = e
         logger.exception(
             "mark_event_complete failed for event %s on calendar %s", event_id, calendar_id
         )
@@ -1324,7 +977,7 @@ def mark_event_complete(event_id: str, calendar_id: str, done_date: str) -> bool
 
 def unmark_event_complete(event_id: str, calendar_id: str) -> bool:
     """Reverse mark_event_complete: strip the checkmark prefix and remove the
-    'Completed YYYY-MM-DD' line. Returns True on success."""
+    'Completed YYYY-MM-DD' line. Returns as mark_event_complete does."""
     try:
         service = _get_service()
         cal = calendar_id or "primary"
@@ -1339,7 +992,10 @@ def unmark_event_complete(event_id: str, calendar_id: str) -> bool:
 
         service.events().update(calendarId=cal, eventId=event_id, body=ev).execute()
         return True
-    except Exception:
+    except Exception as e:
+        if _gone(e):
+            return True
+        _swallowed.error = e
         logger.exception(
             "unmark_event_complete failed for event %s on calendar %s", event_id, calendar_id
         )

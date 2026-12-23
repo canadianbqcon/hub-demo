@@ -29,24 +29,33 @@
     }
     return null;
   }
+  var made = new WeakMap();   // scroller -> its bar: React rewrites class, so sb-host alone does not say "has a bar"
+  function drop(b) {
+    b.off.abort(); b.rail.remove(); sized.unobserve(b.sc); made.delete(b.sc);
+    b.sc.classList.remove("sb-host", "sb-pad");   // put back on the page later, it is measured afresh
+  }
   function make(sc) {
+    var had = made.get(sc);
+    if (had) { sc.classList.add("sb-host"); if (had.pad) sc.classList.add("sb-pad"); return; }
     sc.classList.add("sb-host");
+    var off = new AbortController(), signal = off.signal;
     var cd = card(sc);
     var rail = document.createElement("div"); rail.className = `sb-rail${cd ? " sb-sub" : ""}${sc === doc ? " sb-doc" : ""}`;
     rail.innerHTML = '<div class="sb-thumb"><i class="sb-spec"></i></div>';
     layer.appendChild(rail);
-    var b = { sc: sc, cd: cd, rail: rail, thumb: rail.firstChild, y: null, vy: 0, s: 0, drag: false, out: sc.hasAttribute("data-sb-out"), quiet: 0 };
+    var b = { sc: sc, cd: cd, rail: rail, thumb: rail.firstChild, y: null, vy: 0, s: 0, drag: false, out: sc.hasAttribute("data-sb-out"), quiet: 0, off: off, pad: false };
+    made.set(sc, b);
     // the rule: a bar never sits on content. A plain pane's groove runs 2-16px in from its right edge, so a pane
     // with less than 20px of right padding gets 20px (.sb-pad), on every page (mark 095430 #1: "fix wherever else this is happening")
     // A first child that already pads 16px right clears the groove on its own (Workbench compare's .hub-e3p-cards).
     // ponytail: first child only; a pane whose later children carry the padding still gets sb-pad.
     var kid = sc.firstElementChild;
     if (!cd && sc !== doc && !b.out && (parseFloat(getComputedStyle(sc).paddingRight) || 0) < 20 &&
-        !(kid && (parseFloat(getComputedStyle(kid).paddingRight) || 0) >= 16)) sc.classList.add("sb-pad");
-    (sc === doc ? window : sc).addEventListener("scroll", () => { b.quiet = performance.now() + 900; run(); }, { passive: true });
+        !(kid && (parseFloat(getComputedStyle(kid).paddingRight) || 0) >= 16)) { b.pad = true; sc.classList.add("sb-pad"); }
+    (sc === doc ? window : sc).addEventListener("scroll", () => { b.quiet = performance.now() + 900; run(); }, { passive: true, signal });
     if (cd) {
-      cd.addEventListener("pointerenter", () => { rail.classList.add("sb-near"); });
-      cd.addEventListener("pointerleave", () => { rail.classList.remove("sb-near"); });
+      cd.addEventListener("pointerenter", () => { rail.classList.add("sb-near"); }, { signal });
+      cd.addEventListener("pointerleave", () => { rail.classList.remove("sb-near"); }, { signal });
       // a press on the rim itself (not the thumb) glides the card to that spot
       rail.addEventListener("pointerdown", (e) => {
         if (e.target !== rail) return;
@@ -121,20 +130,68 @@
   }
   function scan() {
     queued = false;
+    bars = bars.filter((b) => b.sc.isConnected || drop(b));
     if (!doc.classList.contains("sb-host") && doc.scrollHeight > innerHeight + 4) make(doc);
-    document.querySelectorAll("body *").forEach((el) => {
-      if (!el.classList.contains("sb-host") && el.id !== "sb-layer" && !el.closest("#sb-layer") && scrollable(el)) make(el);
-    });
+    look(document.body);
+  }
+  // Every scroller under an element, found first and given bars after, so a new bar does not make the next
+  // measurement lay the page out again. A row the browser skips while it is off screen (content-visibility:auto,
+  // the list rows of entry-3-pane.css) is not looked into: measuring inside one lays it out, and Workbench's 115
+  // rows cost 0.2 s per scan (2026-12-22). It is looked into when it comes on screen, by the listener below.
+  function look(root) {
+    var found = [];
+    (function walk(el) {
+      if (el === layer) return;
+      if (el !== root && !el.classList.contains("sb-host") && scrollable(el)) found.push(el);
+      var kid = el.firstElementChild;
+      // the visibility question first: it is the cheaper of the two, and this runs for every element on every change
+      if (!kid || (kid.checkVisibility && !kid.checkVisibility({ contentVisibilityAuto: true }) && getComputedStyle(el).contentVisibility === "auto")) return;
+      for (; kid; kid = kid.nextElementSibling) walk(kid);
+    })(root);
+    found.forEach(make);
   }
   // pages render their panes after load, so scan on the frame after any change: a poll left the
   // native bar showing until its next tick. Content that grows without a DOM change (images) still
   // shows up through the resize observer, and the slow poll is the backstop.
-  var queued = false;
+  // Before the frame only what changed is looked at: the new elements, and the panes around them (they may just
+  // have started to scroll). A look at the whole page here held up the first frame of every press (0.1 to 0.4 s
+  // on Workbench with the PC busy, 2026-12-22), so that one waits until the page has nothing to do.
+  var queued = false, added = new Set(), around = new Set(), idle = false, looked = 0;
   var sized = new ResizeObserver(() => { run(); });
   function soon() { if (!queued) { queued = true; requestAnimationFrame(scan); } run(); }
+  // At most one whole-page look a second, and in the idle time itself, not in the next frame: a page that changes
+  // all the time (a reply being written on the Console) had ten a second, 5 to 8 ms each (2026-12-22).
+  function later() {
+    if (idle) return;
+    idle = true;
+    var go = () => { idle = false; looked = performance.now(); scan(); run(); };
+    var ask = () => { if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 2000 }); else setTimeout(go, 300); };
+    setTimeout(ask, Math.max(0, looked + 1000 - performance.now()));
+  }
+  function part() {
+    var fresh = [...added], up = new Set(), found = [];
+    added.clear();
+    bars.forEach((b) => { if (b.sc.isConnected && !b.sc.classList.contains("sb-host")) make(b.sc); });   // React rewrote its class
+    around.forEach((el) => { for (; el && el !== document.body && el !== layer && !up.has(el); el = el.parentElement) up.add(el); });
+    around.clear();
+    up.forEach((el) => { if (el.isConnected && !el.classList.contains("sb-host") && scrollable(el)) found.push(el); });
+    found.forEach(make);
+    fresh.forEach((el) => { if (el.isConnected && !up.has(el) && !layer.contains(el)) { if (!el.classList.contains("sb-host") && scrollable(el)) make(el); look(el); } });
+    run();
+  }
+  function changed(records) {
+    var first = !added.size && !around.size;
+    records.forEach((r) => {
+      if (r.target === layer || layer.contains(r.target)) return;
+      around.add(r.target);
+      r.addedNodes.forEach((n) => { if (n.nodeType === 1 && n !== layer) added.add(n); });
+    });
+    if (first && around.size) { requestAnimationFrame(part); later(); }
+  }
   scan();
-  new MutationObserver(soon).observe(document.body, { childList: true, subtree: true });
+  new MutationObserver(changed).observe(document.body, { childList: true, subtree: true });
   new ResizeObserver(soon).observe(document.body);
   addEventListener("resize", soon);
-  setInterval(soon, 3000);
+  document.addEventListener("contentvisibilityautostatechange", (e) => { if (!e.skipped) look(e.target); });
+  setInterval(later, 3000);
 })();

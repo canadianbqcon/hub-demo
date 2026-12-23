@@ -62,13 +62,19 @@ TRANSLATE_SYSTEM = (
     "name, number, code or web address, stays as it is. No markdown, notes or commentary.")
 TRANSLATE_CHARS = 5000  # of pieces per call, so a long email's reply never runs out of tokens
 
+NOT_MAIL = {"DRAFT", "SPAM", "TRASH"}
+
+
 def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
 def _thread(conn, thread_id):
-    return conn.execute("SELECT * FROM message WHERE account_id = 1 AND thread_id = ? "
+    """The thread's mail, oldest first. A saved draft syncs back as a message here: it is not mail, so it
+    never dates the summary or gets replied to. Spam and Trash count only when nothing else is left."""
+    rows = conn.execute("SELECT * FROM message WHERE account_id = 1 AND thread_id = ? "
                         "ORDER BY internal_date, id", (thread_id,)).fetchall()
+    return [r for r in rows if not NOT_MAIL & set(json.loads(r["label_ids"] or "[]"))] or rows
 
 
 def _own(conn):
@@ -243,14 +249,14 @@ NO_REPLY = ("noreply", "no-reply", "donotreply", "do-not-reply", "notifications@
 def auto_draftable(conn, thread_id) -> bool:
     """An open thread gets a draft written unasked only when the newest other sender can take a reply."""
     try:
-        _, to = _reply_target(conn, thread_id)
+        to = _reply_target(conn, thread_id)
     except ValueError:
         return False
     return not any(k in to.lower() for k in NO_REPLY)
 
 
 def _reply_target(conn, thread_id):
-    """(last message, recipient). Reply-To then From of the newest message not from him."""
+    """The recipient. Reply-To then From of the newest message not from him."""
     rows, own = _thread(conn, thread_id), _own(conn)
     others = [r for r in rows if (r["from_addr"] or "").lower() != own]
     if not others:
@@ -260,13 +266,13 @@ def _reply_target(conn, thread_id):
     name, addr = parseaddr(r["reply_to"] or "")
     if not addr:
         name, addr = r["from_name"] or "", r["from_addr"]
-    return rows[-1], formataddr((name, addr))
+    return formataddr((name, addr))
 
 
 def draft_reply(conn, thread_id, instruction, client=None, previous=None) -> dict:
     """Preview only: nothing is written. An empty instruction writes the likeliest reply (the draft made
     when a thread opens); previous is a draft he sent back, revised per the instruction as his notes."""
-    _, to = _reply_target(conn, thread_id)
+    to = _reply_target(conn, thread_id)
     subject = _thread(conn, thread_id)[-1]["subject"] or ""
     if not subject.lower().startswith("re:"):
         subject = "Re: " + subject

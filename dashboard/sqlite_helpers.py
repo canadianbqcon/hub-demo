@@ -453,16 +453,6 @@ _shm_fds: dict[str, int] = {}
 _shm_lock = threading.Lock()
 
 
-def forget(path: str) -> None:
-    """A database file about to be deleted (a retired offline copy): drop its keep-alive connection
-    and close its -shm descriptor. Only for a file nothing will open again."""
-    _unpin(path)
-    with _shm_lock:
-        fd = _shm_fds.pop(f"{path}-shm", None)
-    if fd is not None:
-        os.close(fd)
-
-
 def _shm_header(shm: str) -> bytes | None:
     """The first 48 bytes of a -shm (the wal-index header), read without ever closing a descriptor."""
     try:

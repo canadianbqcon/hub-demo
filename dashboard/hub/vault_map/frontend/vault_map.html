@@ -9,72 +9,22 @@
 <title>vault map</title>
 
 <!-- real theme fonts (all three; inert unless their data-theme is active) -->
-<!-- webfonts: one same-origin, render-blocking stylesheet carrying BOTH themes'
-     faces. Replaces the Google Fonts <link> this head used to inject from JS:
-     cross-origin, a second hop for each woff2, discovered too late to block
-     first paint, and `display=swap` — so the page painted in the fallback stack
-     and reflowed when the real faces landed. That reflow was the load flash.
-     Declaring the inactive theme's faces costs nothing (a @font-face downloads
-     only when a rule uses the family) and makes a live theme switch fetch-free,
-     which is why window.HUB_FONTS is gone — theme-switch.js no-ops without it.
-     See static/vendor/fonts/fonts.css; regenerate with tools/vendor-fonts.py. -->
+<!-- webfonts: every face, same origin; regenerate with tools/vendor-fonts.py -->
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
-<script>
-  /* Preload the ACTIVE theme's two latin faces. Without this they are not
-     discovered until fonts.css has parsed AND layout has reached text that uses
-     them — late enough on a slow link to paint a frame in the fallback stack and
-     reflow, which is the flash. Two files, ~40 KB. data-theme is already set by
-     the no-flash snippet above, which is why this sits after it. */
-  (function () {
-    var FACES = {
-      cobalt: ["/static/vendor/fonts/archivo-black-normal-latin.woff2",
-               "/static/vendor/fonts/space-grotesk-normal-latin.woff2"]
-    };
-    (FACES[document.documentElement.getAttribute("data-theme")] || []).forEach(function (href) {
-      var l = document.createElement("link");
-      l.rel = "preload"; l.as = "font"; l.type = "font/woff2"; l.crossOrigin = "anonymous";
-      l.href = href;
-      document.head.appendChild(l);
-    });
-  })();
-</script>
 
 <!-- real theme token contracts -->
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
-<link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
 <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 
 <style>
-  /* ── function-color tokens, defined PER THEME so each theme tones the ten
-       functions to its own register. quiet on vesper, electric on cobalt.
+  /* ── function-color tokens, one set per surface (light, dark).
        containment-tree palette from the vault-map production design spec. ── */
   /* role hues spread around the wheel + two non-role utilities (misc=quiet, unclassified=alarm).
      families: ingest(warm in) · code+data(green/teal=the machine) · knowledge(blue=the mind)
      · config+governance(indigo/violet=control) · records(gold) · asset(magenta=media). */
-  :root, [data-theme="vesper"][data-surface="dark"] {
-    --fn-knowledge:#5b8bd0; --fn-ingest:#d8923f; --fn-code:#5fa86a; --fn-data:#3fa79c;
-    --fn-config:#6f6fd0; --fn-governance:#9b6fd0; --fn-records:#b59b50; --fn-asset:#cf72ad;
-    --fn-misc:#5d6470; --fn-unclassified:#e05569;
-  }
-  [data-theme="vesper"][data-surface="light"] {
-    --fn-knowledge:#3b6ea5; --fn-ingest:#b06a1f; --fn-code:#3f7d4f; --fn-data:#2b7d76;
-    --fn-config:#4f52b0; --fn-governance:#7a4fb0; --fn-records:#8a7434; --fn-asset:#a8478a;
-    --fn-misc:#8a909c; --fn-unclassified:#c0354b;
-  }
-  [data-theme="cobalt"][data-surface="dark"] {   /* saturated — the brutalist shout */
-    --fn-knowledge:#3d9bff; --fn-ingest:#ff9e3d; --fn-code:#2fd07a; --fn-data:#21c7c0;
-    --fn-config:#6f7bff; --fn-governance:#b56bff; --fn-records:#d4b84a; --fn-asset:#ff6fc0;
-    --fn-misc:#5a6a90; --fn-unclassified:#ff4d6a;
-  }
-  [data-theme="cobalt"][data-surface="light"] {
-    --fn-knowledge:#1d5ed8; --fn-ingest:#c2670f; --fn-code:#1f9d57; --fn-data:#119089;
-    --fn-config:#3a44d0; --fn-governance:#7d3fd0; --fn-records:#9a7d1a; --fn-asset:#c2358f;
-    --fn-misc:#7a86a0; --fn-unclassified:#e01e44;
-  }
-
-  [data-theme="liquid"][data-surface="dark"] {   /* Apple system colours, dark */
+  :root, [data-theme="liquid"][data-surface="dark"] {   /* Apple system colours, dark */
     --fn-knowledge:#0a84ff; --fn-ingest:#ff9f0a; --fn-code:#30d158; --fn-data:#64d2ff;
     --fn-config:#5e5ce6; --fn-governance:#bf5af2; --fn-records:#ffd60a; --fn-asset:#ff375f;
     --fn-misc:#8e8e93; --fn-unclassified:#ff453a;
@@ -185,9 +135,6 @@
     border-bottom:1px solid var(--line-soft);
     transition:background 90ms ease-out;
   }
-  .row:hover { background:var(--bg-hover); }
-  .row.lit { background:var(--bg-elev); }
-  .row.sel { background:var(--bg-elev-2); }
   .row .nm {
     flex:1 1 auto; min-width:0; font-size:var(--fs-footnote); color:var(--fg);
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis;

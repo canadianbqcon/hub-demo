@@ -2,7 +2,7 @@
    same DOM, ids and classes, one GET (/vault-map/api/tree), nothing else on the wire (read-only page). */
 window.VaultMapUI = window.VaultMapUI || {};
 (() => {
-  const { useState, useEffect, useLayoutEffect, useMemo, useRef } = React;
+  const { useState, useEffect, useLayoutEffect, useRef } = React;
   const ROOT = "@";
 
   // function = role, derived from intrinsic tells (ext / frontmatter / location)
@@ -37,17 +37,63 @@ window.VaultMapUI = window.VaultMapUI || {};
   // Enter / Space activate a role=button element, as on the plain page.
   const keyAct = (fn) => (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } };
 
+  // The answer comes as columns (api.py _pack). A row becomes an object only when something asks for it: 100 are on
+  // screen, 75,000 are not. path, parent_path and depth come from the parent row.
+  function treeOf({ up, paths, words, word_cols, cols }) {
+    const below = new Map(), made = [], at = new Map(), sorted = new Map();
+    for (let i = 0; i < up.length; i++) {
+      const c = below.get(up[i]);
+      if (c) c.push(i); else below.set(up[i], [i]);
+    }
+    const node = (i) => {
+      if (made[i]) return made[i];
+      const n = {}, dad = up[i] < 0 ? null : node(up[i]);
+      for (const k in cols) { const v = cols[k][i]; n[k] = v != null && word_cols.includes(k) ? words[v] : v; }
+      n.parent_path = dad ? dad.path : null;
+      n.path = paths[i] ?? (!dad || dad.path === "." ? n.name : `${dad.path}/${n.name}`);
+      n.depth = dad ? dad.depth + 1 : 0;
+      at.set(n.path, i);
+      return (made[i] = n);
+    };
+    const all = () => up.map((_, i) => node(i));
+    let whole = false;
+    const find = (path) => {
+      // a path picked on the tree before this one: make every row once, then look
+      if (!at.has(path) && !whole) { whole = true; all(); }
+      return at.get(path);
+    };
+    for (const i of below.get(-1) || []) node(i);
+    return {
+      all,
+      get: (path) => { const i = find(path); return i === undefined ? undefined : made[i]; },
+      // folders first, then alpha (matches db.get_children intent)
+      kids: (path) => {
+        if (!sorted.has(path))
+          sorted.set(path, (below.get(find(path)) || []).map(node).sort((a, b) => (a.node_kind !== b.node_kind
+            ? (a.node_kind === "folder" ? -1 : 1) : a.name.toLowerCase().localeCompare(b.name.toLowerCase()))));
+        return sorted.get(path);
+      },
+      search: (s) => {
+        const hit = words.map((w) => w.toLowerCase().includes(s)), out = [];
+        const { name, node_function: fn, purpose } = cols;
+        for (let i = 0; i < up.length && out.length < 40; i++)
+          if (hit[name[i]] || hit[fn[i]] || (purpose[i] != null && hit[purpose[i]])) out.push(node(i));
+        return out;
+      },
+    };
+  }
+
   // full ancestry root→node, walked via parent_path:  [ "@", repoRoot, …, path ]
-  function chainOf(byPath, path) {
-    const chain = []; let cur = byPath.get(path);
-    while (cur) { chain.unshift(cur.path); cur = (cur.parent_path != null) ? byPath.get(cur.parent_path) : null; }
+  function chainOf(tree, path) {
+    const chain = []; let cur = tree.get(path);
+    while (cur) { chain.unshift(cur.path); cur = (cur.parent_path != null) ? tree.get(cur.parent_path) : null; }
     return chain;
   }
 
   // which parents' children become columns. ROOT renders as the merged repos column.
-  function colParents(byPath, path) {
-    const n = byPath.get(path); if (!n) return [ROOT];
-    const chain = chainOf(byPath, path);
+  function colParents(tree, path) {
+    const n = tree.get(path); if (!n) return [ROOT];
+    const chain = chainOf(tree, path);
     if (chain.length <= 2) return [ROOT];
     const tail = n.node_kind === "folder" ? chain.slice(2) : chain.slice(2, -1);
     return [ROOT].concat(tail);
@@ -69,20 +115,20 @@ window.VaultMapUI = window.VaultMapUI || {};
     );
   }
 
-  function NormalColumn({ pp, kids, selected, lit, onPick }) {
+  function NormalColumn({ pp, tree, selected, lit, onPick }) {
     return (
       <div className="col">
         <div className="col-head">{pp.split("/").pop()}</div>
-        {(kids.get(pp) || []).map((n) => <Row key={n.path} n={n} selected={selected} lit={lit} onPick={onPick} />)}
+        {tree.kids(pp).map((n) => <Row key={n.path} n={n} selected={selected} lit={lit} onPick={onPick} />)}
       </div>
     );
   }
 
-  function MergedColumn({ kids, selected, lit, onPick }) {
+  function MergedColumn({ tree, selected, lit, onPick }) {
     return (
       <div className="col">
         <div className="col-head">repos</div>
-        {(kids.get(ROOT) || []).map((repo) => {
+        {tree.kids(ROOT).map((repo) => {
           const act = () => onPick(repo.path);
           return (
             <React.Fragment key={repo.path}>
@@ -93,7 +139,7 @@ window.VaultMapUI = window.VaultMapUI || {};
                 <span className="rg-line"><span className="fnlabel">{FN_ABBR[repo.node_function] || "--"}</span><span className="rg-name">{repo.name}</span></span>
                 <span className="rg-meta">{repo.file_count.toLocaleString()} files · {humanSize(repo.size)}</span>
               </div>
-              {(kids.get(repo.path) || []).map((n) => <Row key={n.path} n={n} selected={selected} lit={lit} onPick={onPick} />)}
+              {tree.kids(repo.path).map((n) => <Row key={n.path} n={n} selected={selected} lit={lit} onPick={onPick} />)}
             </React.Fragment>
           );
         })}
@@ -138,59 +184,46 @@ window.VaultMapUI = window.VaultMapUI || {};
   }
 
   function VaultMap() {
-    const [nodes, setNodes] = useState([]);
+    const [tree, setTree] = useState(null);
     const [status, setStatus] = useState("loading");   // loading | error | ok
     const [errMsg, setErrMsg] = useState("");
     const [selected, setSelected] = useState(ROOT);
     const [q, setQ] = useState("");
     const [matches, setMatches] = useState(null);      // null = no list rendered (plain page's empty innerHTML)
     const [listHidden, setListHidden] = useState(true);
-    const mapRef = useRef(null);
+    const mapRef = useRef(null), readRef = useRef(null);
 
-    function loadTree() {
-      fetch("/vault-map/api/tree")
-        .then((r) => { if (!r.ok) throw new Error(`http ${r.status}`); return r.json(); })
-        .then((payload) => {
-          setNodes(payload.nodes || payload);
-          setSelected(ROOT);
-          setStatus("ok");
-        })
-        .catch((err) => { setErrMsg(err.message); setStatus("error"); });
-    }
-    useEffect(loadTree, []);
-
-    const { byPath, kids } = useMemo(() => {
-      const byPath = new Map(), kids = new Map();
-      for (const n of nodes) {
-        byPath.set(n.path, n);
-        const p = n.parent_path;
-        if (p === null || p === undefined) continue;
-        if (!kids.has(p)) kids.set(p, []);
-        kids.get(p).push(n);
-      }
-      // folders first, then alpha (matches db.get_children intent)
-      for (const arr of kids.values())
-        arr.sort((a, b) => (a.node_kind !== b.node_kind ? (a.node_kind === "folder" ? -1 : 1)
-                  : a.name.toLowerCase().localeCompare(b.name.toLowerCase())));
-      return { byPath, kids };
-    }, [nodes]);
+    useEffect(() => {
+      let stop, shown = false;
+      const read = () => {
+        stop?.();
+        // the kept tree first, then the live one; a press he made on the copy stays
+        stop = window.hubRead("/vault-map/api/tree", (payload, { kept, failed, error }) => {
+          if (payload?.up && !(kept && shown)) {
+            shown = true;
+            setTree(treeOf(payload));
+            setStatus("ok");
+          } else if (failed && !shown) { setErrMsg(error); setStatus("error"); }
+        });
+      };
+      readRef.current = read;
+      read();
+      const off = window.hubRead.back(read);
+      return () => { stop?.(); off(); };
+    }, []);
 
     // keep the deepest column in view
-    useLayoutEffect(() => { if (mapRef.current) mapRef.current.scrollLeft = mapRef.current.scrollWidth; }, [selected, status, nodes]);
+    useLayoutEffect(() => { if (mapRef.current) mapRef.current.scrollLeft = mapRef.current.scrollWidth; }, [selected, status, tree]);
 
     const ok = status === "ok";
-    const chain = ok ? chainOf(byPath, selected) : [];
+    const chain = ok ? chainOf(tree, selected) : [];
     const lit = new Set(chain); lit.add(selected);
-    const parents = ok ? colParents(byPath, selected) : [];
+    const parents = ok ? colParents(tree, selected) : [];
 
     function runSearch(v) {
       const s = v.trim().toLowerCase();
       if (!s) { setListHidden(true); setMatches(null); return; }
-      setMatches(nodes.filter((n) =>
-        n.name.toLowerCase().includes(s) ||
-        n.node_function.includes(s) ||
-        (n.purpose?.toLowerCase().includes(s))
-      ).slice(0, 40));
+      setMatches(tree.search(s));
       setListHidden(false);
     }
     function jump(path) { setSelected(path); setListHidden(true); setQ(""); }
@@ -226,7 +259,7 @@ window.VaultMapUI = window.VaultMapUI || {};
           <span className="crumbs-label">path</span>
           <div className="crumbs" id="crumbs">
             {chain.map((p, i) => {
-              const node = byPath.get(p);
+              const node = tree.get(p);
               const act = () => setSelected(p);
               return (
                 <React.Fragment key={`${selected}|${p}`}>
@@ -263,13 +296,13 @@ window.VaultMapUI = window.VaultMapUI || {};
             {status === "loading" ? <div className="map-status" aria-live="polite">loading vault tree…</div> : null}
             {status === "error" ? (
               <div className="hub-error" aria-live="assertive">could not load the vault tree ({errMsg}).{" "}
-                <button type="button" className="hub-error-retry" id="retryLoad" onClick={loadTree}>retry</button></div>
+                <button type="button" className="hub-error-retry" id="retryLoad" onClick={() => { setStatus("loading"); readRef.current(); }}>retry</button></div>
             ) : null}
             {ok ? parents.map((pp) => pp === ROOT
-              ? <MergedColumn key={`${selected}|${pp}`} kids={kids} selected={selected} lit={lit} onPick={setSelected} />
-              : <NormalColumn key={`${selected}|${pp}`} pp={pp} kids={kids} selected={selected} lit={lit} onPick={setSelected} />) : null}
+              ? <MergedColumn key={`${selected}|${pp}`} tree={tree} selected={selected} lit={lit} onPick={setSelected} />
+              : <NormalColumn key={`${selected}|${pp}`} pp={pp} tree={tree} selected={selected} lit={lit} onPick={setSelected} />) : null}
           </div>
-          {ok ? <Panel n={byPath.get(selected)} /> : <aside className="panel empty" id="panel">select a node to inspect.</aside>}
+          {ok ? <Panel n={tree.get(selected)} /> : <aside className="panel empty" id="panel">select a node to inspect.</aside>}
         </div>
       </React.Fragment>
     );

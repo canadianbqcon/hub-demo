@@ -13,6 +13,7 @@ const { useState, useEffect, useRef, useMemo } = React;
 
 const $ = (id) => document.getElementById(id);
 const PHONE = "(max-width: 900px)";  // where the tabbed-3-pane origin stacks into a document
+const FEED = "/viewer/api/feed";
 
 const GLYPH = {
   everything: <path d="M4 6h16v12H4z M4 15l4-4 4 4 3-3 5 5"/>,
@@ -260,30 +261,30 @@ function Zoom({ item, media, ver, setVer, onClose, zoomedRef }) {
 // that tab pointing it at these items (the open one, or the grid's selection)
 function SendTo({ ids, label = "send to Claude" }) {
   const [open, setOpen] = useState(false);
-  const [list, setList] = useState(null);
-  const [msg, setMsg] = useState({ text: "", bad: false });
+  const [list, setList] = useState(null);  // null while asking, then the terminals, or {error}
   const key = ids.join(" ");
-  useEffect(() => { setOpen(false); setMsg({ text: "", bad: false }); }, [key]);
+  useEffect(() => { setOpen(false); }, [key]);
   const toggle = () => {
     if (open) return setOpen(false);
     setOpen(true); setList(null);
-    fetch("/viewer/api/terminals").then((r) => r.json())
-      .then((j) => setList(j.terminals || []), () => setList([]));
+    fetch("/viewer/api/terminals").then((r) => r.json().then((j) => setList(r.ok ? j.terminals : { error: j.error || `error ${r.status}` })))
+      .catch(() => setList({ error: "could not reach the Hub" }));
   };
-  const go = (t) => {
-    setOpen(false); setMsg({ text: `Sending to ${t.label}…`, bad: false });
-    fetch("/viewer/api/send", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items: ids, pane: t.pane }) })
-      .then((r) => r.json().then((j) => (r.ok ? setMsg({ text: `Sent to ${t.label}`, bad: false })
-        : setMsg({ text: `Not sent: ${j.error || r.status}`, bad: true }))))
-      .catch(() => setMsg({ text: "Not sent: could not reach the Hub", bad: true }));
-  };
+  const go = (t) => window.hubSave({
+    item: "viewer-send",
+    label: `Send ${ids.length} ${ids.length === 1 ? "Item" : "Items"} to ${t.label}`,
+    url: "/viewer/api/send",
+    method: "POST",
+    body: { items: ids, pane: t.pane },
+    leaves: true,
+    apply: () => setOpen(false)
+  });
   return (
     <span className="vw-menu vw-send">
-      {msg.text ? <span className={msg.bad ? "vw-bad" : ""} role="status">{msg.text}</span>
-        : <button type="button" className="hub-btn vw-lnkbtn" aria-expanded={open} disabled={!ids.length} onClick={toggle}>{label}</button>}
+      <button type="button" className="hub-btn vw-lnkbtn" aria-expanded={open} disabled={!ids.length} onClick={toggle}>{label}</button>
       {open ? <span className="vw-pop">
         {list === null ? <span className="vw-dim">Finding terminals…</span>
+          : list.error ? <span className="vw-bad">{list.error}. Close and open to try again.</span>
           : !list.length ? <span className="vw-dim">No Claude terminals open in herdr</span>
           : list.map((t) => <button key={t.pane} type="button" className="hub-btn vw-term" onClick={() => go(t)}>
               <b>{t.label}</b>{t.title ? ` · ${t.title}` : ""}<span className="vw-dim"> · {t.status}</span></button>)}
@@ -365,7 +366,7 @@ function Card({ it, on, now, fresh, onPick, picking, chosen }) {
 // ── the page ────────────────────────────────────────────────────────────────
 
 function ViewerApp() {
-  const [items, setItems] = useState(null);
+  const [items, setItems] = useState(() => window.hubRead.last(FEED)?.data.items || null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("everything");
   const [sel, setSel] = useState(() => new URLSearchParams(location.search).get("item"));
@@ -403,22 +404,36 @@ function ViewerApp() {
       if (calm) setSel(list[0].id);
       else setFresh((s) => new Set([...s, ...added.map((x) => x.id)]));
     };
+    const take = (list) => { arrive(list); setItems(list); setError(""); lastOk.current = Date.now(); };
     const once = async () => {
-      const r = await fetch("/viewer/api/feed");
+      const r = await fetch(FEED);
       if (!r.ok) throw new Error(`feed ${r.status}`);
       const j = await r.json();
-      if (!stop) { arrive(j.items); setItems(j.items); setError(""); lastOk.current = Date.now(); }
+      if (!stop) take(j.items);
     };
     load.current = () => once().catch(() => {});
+    let busy = false;
+    const wait = (ms) => { clearTimeout(timer); if (!stop) timer = setTimeout(tick, ms); };
     const tick = async () => {
+      if (busy) return;
+      busy = true;
       let next = 3000;
-      if (document.visibilityState === "visible") {
+      if (!document.hidden) {
         try { await once(); } catch (e) { if (!stop) setError(String(e.message || e)); next = 30000; }
       }
-      if (!stop) timer = setTimeout(tick, next);
+      busy = false;
+      wait(next);
     };
-    tick();
-    return () => { stop = true; clearTimeout(timer); };
+    // the first read draws the kept copy, then the live feed; the poll starts after it
+    const first = window.hubRead(FEED, (j, { kept, failed, error: why }) => {
+      if (kept || failed) { if (j) setItems((old) => old || j.items); }
+      else take(j.items);
+      if (failed) setError(why);
+      if (!kept) wait(failed ? 30000 : 3000);
+    });
+    const shown = () => { if (!document.hidden) tick(); };
+    document.addEventListener("visibilitychange", shown);
+    return () => { stop = true; first(); clearTimeout(timer); document.removeEventListener("visibilitychange", shown); };
   }, []);
 
   // one-second clock for the ages and the footer
@@ -494,8 +509,9 @@ function ViewerApp() {
     const x = new XMLHttpRequest();
     x.open("POST", "/viewer/api/upload");
     x.upload.onprogress = (e) => e.lengthComputable && setUp({ msg: `Uploading ${files.length} ${files.length === 1 ? "file" : "files"}: ${Math.round(100 * e.loaded / e.total)}%`, bad: false });
-    x.onerror = () => setUp({ msg: "Upload failed: could not reach the Hub", bad: true });
+    x.onerror = () => { window.hubRead.saving(false); setUp({ msg: "Upload failed: could not reach the Hub", bad: true }); };
     x.onload = () => {
+      window.hubRead.saving(false);
       let err = "";
       try { err = JSON.parse(x.responseText).error || ""; } catch (_) { err = ""; }
       if (x.status >= 200 && x.status < 300) {
@@ -506,6 +522,7 @@ function ViewerApp() {
       } else setUp({ msg: `Upload failed: ${err || x.status}`, bad: true });
     };
     setUp({ msg: `Uploading ${files.length} ${files.length === 1 ? "file" : "files"}: 0%`, bad: false });
+    window.hubRead.saving(true);
     x.send(fd);
   };
 

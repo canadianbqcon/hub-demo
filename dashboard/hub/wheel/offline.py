@@ -1,13 +1,16 @@
 """Offline saves on the machine without the wheel (spec docs/specs/2026-12-16-mac-offline-saves-design.md).
 
-The live copy (points 2 and 3): `data/offline/<n>/live/{checklists,trips,tasks}.db`, made with
-SQLite's backup call, never a file copy. `<n>/base.json` is written last and records each file's
-`rev` at copy time, so a folder without it is unfinished and ignored. Waiting changes are the
-`hub_changes` rows above that base (wheel/changes.py); there is no separate queue.
+The live copy (points 2 and 3): `data/offline/live/{checklists,trips,tasks}.db`, one set of files
+that is refilled in place and never deleted, so a page reading it can always finish. It is in use
+while `data/offline/in-use` exists. Every fill is built in `data/offline/incoming/` and goes in with
+SQLite's backup call, one transaction per file. Each file carries its own base in hub_changes, the
+row ('_base', '', <copy id>) with the file's `rev` at copy time, so base and data never disagree
+after a crash. Waiting changes are the `hub_changes` rows above that base (wheel/changes.py); there
+is no separate queue.
 
 `activate()` installs the resolver in sqlite_helpers: while a live copy exists, every open of the
 three real files goes to the copy, chosen once per request (kept on flask.g) so one request never
-spans two copies. Connections to the copy are `query_only` unless the save guard called
+mixes the copy and the real files. Connections to the copy are `query_only` unless the save guard called
 `allow_writes()` for this request.
 """
 import base64
@@ -21,6 +24,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -52,32 +57,28 @@ def _root() -> Path:
 
 
 def reset() -> None:
-    """Forget the cached folder and data path (a test switched vaults, or a swap moved the folder)."""
+    """Forget the cached folder and data path (a test switched vaults, or the Hub starts again)."""
     global _data_dir, _live, blocked
     _data_dir, _live, blocked = None, False, None
 
 
-def _numbered() -> list[Path]:
-    try:
-        return sorted((p for p in _root().iterdir() if p.name.isdigit()), key=lambda p: int(p.name))
-    except OSError:
-        return []
-
-
 def live_dir() -> Path | None:
-    """The newest finished live copy, or None."""
+    """The live copy's folder while it is in use, or None."""
     global _live
     if _live is False:
-        done = [p for p in _numbered() if (p / "base.json").exists() and (p / "live").is_dir()]
-        _live = done[-1] / "live" if done else None
+        _live = _root() / "live" if (_root() / "in-use").exists() else None
     return _live
 
 
-def base() -> dict[str, int]:
-    d = live_dir()
-    if d is None:
-        return {}
-    return json.loads((d.parent / "base.json").read_text())["base"]
+def _ro(path) -> closing:
+    """A read-only connection for a with block, which closes it."""
+    return closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True))
+
+
+def _mark(conn) -> tuple[int, str | None]:
+    """(base rev, copy id) of one live copy file."""
+    r = conn.execute("SELECT rev, field FROM hub_changes WHERE tbl = '_base'").fetchone()
+    return (r[0], r[1]) if r else (0, None)
 
 
 def _write_json(path: Path, obj) -> None:
@@ -87,16 +88,15 @@ def _write_json(path: Path, obj) -> None:
     os.replace(tmp, path)
 
 
-def jump_counters(conn, gap: int = NUMBER_GAP) -> None:
-    """Move every in-scope AUTOINCREMENT counter `gap` above the highest number its table has used."""
+def jump_counters(conn) -> None:
+    """Move every in-scope AUTOINCREMENT counter NUMBER_GAP above the highest number its table has used."""
     stem = Path(conn.execute("PRAGMA database_list").fetchone()[2]).stem
     for tbl in changes.IN_SCOPE.get(stem, ()):
-        sql = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (tbl,)).fetchone()
-        if not sql or "AUTOINCREMENT" not in sql[0].upper():
+        if not changes._numbered(conn, tbl):
             continue
         hi = conn.execute(f'SELECT max(rowid) FROM "{tbl}"').fetchone()[0] or 0
         seq = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = ?", (tbl,)).fetchone()
-        top = max(hi, seq[0] if seq else 0) + gap
+        top = max(hi, seq[0] if seq else 0) + NUMBER_GAP
         if seq:
             conn.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = ?", (top, tbl))
         else:
@@ -125,79 +125,73 @@ def fence_copy(conn) -> None:
                          f"BEGIN SELECT RAISE(ABORT, '{tbl} is not saved offline'); END")
 
 
-def unfence(conn) -> None:
-    for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE ?",
-                                (BLOCK + "%",)).fetchall():
-        conn.execute(f'DROP TRIGGER "{name}"')
-
-
-def _prep(path: Path) -> int:
-    """Make a fresh copy file ready for saves: change triggers (a pulled file may lack them),
-    counters moved up, other tables fenced. Returns its rev."""
-    changes.install(path)
-    c = sqlite3.connect(path)
+def _counters(path: Path) -> dict:
+    """The counters of the copy file about to be refilled; {} for a first fill or an unreadable file."""
     try:
-        with c:
-            jump_counters(c)
-            fence_copy(c)
-        return changes.max_rev(c)
-    finally:
-        c.close()
+        with _ro(path) as c:
+            return dict(c.execute("SELECT name, seq FROM sqlite_sequence"))
+    except sqlite3.Error:
+        return {}
 
 
-def _forget(folder: Path) -> None:
-    for s in STEMS:
-        sqlite_helpers.forget(str(folder / "live" / f"{s}.db"))
-    shutil.rmtree(folder, ignore_errors=True)
+def _prep(path: Path, used: dict) -> None:
+    """Make a fresh copy file ready for saves: change triggers (a pulled file may lack them),
+    counters moved up and never below `used`, the numbers this machine already gave out (the source
+    can be behind the holder), other tables fenced, its base and a new copy id written."""
+    changes.install(path)
+    with closing(sqlite3.connect(path)) as c, c:
+        jump_counters(c)
+        for name, seq in used.items():
+            c.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = ? AND seq < ?", (seq, name, seq))
+        fence_copy(c)
+        c.execute("DELETE FROM hub_changes WHERE tbl = '_base'")
+        c.execute("INSERT INTO hub_changes VALUES('_base', '', ?, ?, ?, NULL)", (uuid.uuid4().hex, changes.max_rev(c), _now()))
+
+
+def _backup(src: Path, dst: Path) -> None:
+    with _ro(src) as a, closing(sqlite3.connect(dst)) as b:
+        a.backup(b)   # waits while either side is busy; one transaction on dst
+
+
+def _fill(sources: dict, before=None) -> None:
+    """Refill live copy files in place, from a file path or the answer's bytes. All are built aside
+    first, so a bad one changes nothing; `before` runs just before the live files change."""
+    inc, live = _root() / "incoming", _root() / "live"
+    shutil.rmtree(inc, ignore_errors=True)
+    inc.mkdir(parents=True)
+    live.mkdir(exist_ok=True)
+    for s, src in sources.items():
+        if isinstance(src, bytes):
+            (inc / f"{s}.db").write_bytes(src)
+        else:
+            _backup(src, inc / f"{s}.db")
+        _prep(inc / f"{s}.db", _counters(live / f"{s}.db"))
+    if before:
+        before()
+    for s in sources:
+        _backup(inc / f"{s}.db", live / f"{s}.db")
+    shutil.rmtree(inc, ignore_errors=True)
 
 
 def _drop() -> None:
-    """Remove every copy folder: pages read the real files again."""
+    """Stop using the copy: pages read the real files again. Its files stay for a page still on
+    them and for the next ensure_copy to refill."""
     global _live, blocked
     with save_lock:
-        for p in _numbered():
-            _forget(p)
+        (_root() / "in-use").unlink(missing_ok=True)
         _live, blocked = None, None
 
 
-def _made() -> str | None:
-    d = live_dir()
-    try:
-        return json.loads((d.parent / "base.json").read_text()).get("made") if d else None
-    except (OSError, ValueError):
-        return None
-
-
-def _set_base(stem: str, rev: int) -> None:
-    p = live_dir().parent / "base.json"
-    j = json.loads(p.read_text())
-    j["base"][stem] = rev
-    _write_json(p, j)
-
-
 def ensure_copy() -> Path:
-    """The live copy, made from the real files if there is none yet."""
+    """The live copy, made from the real files if none is in use."""
     global _live
     with save_lock:
         d = live_dir()
-        if d is not None:
-            return d
-        n = int(_numbered()[-1].name) + 1 if _numbered() else 1
-        folder = _root() / str(n)
-        (folder / "live").mkdir(parents=True)
-        revs = {}
-        for s in STEMS:
-            src = sqlite3.connect(f"file:{_data() / (s + '.db')}?mode=ro", uri=True)
-            dst = sqlite3.connect(folder / "live" / f"{s}.db")
-            try:
-                src.backup(dst)
-            finally:
-                src.close()
-                dst.close()
-            revs[s] = _prep(folder / "live" / f"{s}.db")
-        _write_json(folder / "base.json", {"base": revs, "made": datetime.now(timezone.utc).isoformat()})
-        _live = folder / "live"
-        return _live
+        if d is None:
+            _fill({s: _data() / f"{s}.db" for s in STEMS})
+            (_root() / "in-use").touch()
+            d = _live = _root() / "live"
+        return d
 
 
 def waiting_count() -> int:
@@ -205,16 +199,14 @@ def waiting_count() -> int:
     d = live_dir()
     if d is None:
         return 0
-    b, n = base(), 0
+    n = 0
     for s in STEMS:
-        c = sqlite3.connect(f"file:{d / (s + '.db')}?mode=ro", uri=True)
-        try:
-            n += c.execute("SELECT count(*) FROM hub_changes WHERE rev > ? AND substr(tbl, 1, 1) <> '_'",
-                           (b.get(s, 0),)).fetchone()[0]
-        except sqlite3.OperationalError:
-            pass
-        finally:
-            c.close()
+        with _ro(d / f"{s}.db") as c:
+            try:
+                n += c.execute("SELECT count(*) FROM hub_changes WHERE rev > ? AND substr(tbl, 1, 1) <> '_'",
+                               (_mark(c)[0],)).fetchone()[0]
+            except sqlite3.OperationalError:
+                pass
     return n
 
 
@@ -228,7 +220,7 @@ def _g():
 
 def _copy_for_pages() -> Path | None:
     # the holder always reads its real files, even while a failing settle leaves a copy behind
-    return None if wheel.holds(VAULT) else live_dir()
+    return None if blocked or wheel.holds(VAULT) else live_dir()
 
 
 def _chosen() -> Path | None:
@@ -258,7 +250,7 @@ def allow_writes() -> Path:
 
 def _resolve(path):
     p = Path(path)
-    if blocked or p.name not in NAMES or os.path.abspath(p.parent) != os.path.abspath(_data()):
+    if p.name not in NAMES or os.path.abspath(p.parent) != os.path.abspath(_data()):
         return path
     live = _chosen()
     return path if live is None else live / p.name
@@ -295,27 +287,9 @@ def _bell(key, title, body):
     notify_db.post("wheel", title, body, key=key)
 
 
-def _push_trip(*a, **k):
-    from trips.api_trips import push_trip_effects
-    push_trip_effects(*a, strict=True, **k)   # a failure raises, so the entry stays for the next turn
-
-
-def _push_activity(*a, **k):
-    from trips.api_items import push_activity_effects
-    push_activity_effects(*a, strict=True, **k)
-
-
-def _departures(trip_id):
-    from trips import db as trips_db
-    try:   # best-effort, as the routes' _seed_departures: never blocks the calendar push after it
-        trips_db.ensure_departures(trip_id)
-    except Exception:
-        log.exception("ensure_departures failed for trip %s", trip_id)
-
-
 def _task_effects(task_key, kind, payload):
     import tasks
-    tasks.apply_effects(task_key, kind, payload, strict=True)
+    tasks.apply_effects(task_key, kind, payload)
 
 
 def _text(v) -> str:
@@ -335,41 +309,30 @@ def _bell_text(kind, p) -> tuple[str, str]:
             f"{what} {p.get('pk')}, {p.get('field')} \"{_text(p.get('value'))}\": {p.get('why')}.")
 
 
-def _effect(conn, tbl, pk, p) -> None:
-    """The work outside the file for one merged row, on the row as it stands now."""
-    now = changes._fetch(conn, tbl, pk, {})
-    row = now or p.get("row") or {}
-    fields, op = set(p.get("fields") or ()), "delete" if now is None else p.get("op")
-    if tbl == "tasks":
-        if not row.get("task_key"):
-            return
-        if op == "delete" or op == "add":
-            kind = op
-        elif "status" in fields:
-            kind = "complete" if row.get("status") == "done" else "reopen"
-        else:
-            kind = "update"
+def _follow_up(conn, tbl, pk, p) -> None:
+    """The work outside the file for one merged row: the functions the page routes call, given this
+    machine's row from before the merge and the row as it stands now."""
+    before, now = p.get("before"), changes._fetch(conn, tbl, pk, {})
+    if now is None and p.get("op") != "delete":
+        return   # deleted here since; that delete did its own work
+    if tbl in ("checklists", "checklist_items"):
+        from checklists import db as checklists_db
+        checklists_db._deleted()
+    elif tbl == "tasks":
+        kind = p["op"] if p["op"] != "edit" else "update"
+        if kind == "update" and now["status"] != before["status"]:
+            kind = "complete" if now["status"] == "done" else "reopen"
+        row = now or before
         _task_effects(row["task_key"], kind, row)
-    elif tbl == "trips":
-        if op == "delete":
-            if (p.get("row") or {}).get("cal_event_id"):
-                _push_trip(int(pk), deleted_event_id=p["row"]["cal_event_id"])
-        else:
-            _push_trip(int(pk), create=op == "add")
-    elif tbl == "activities" and row.get("trip_id"):
-        if op == "delete":
-            if (p.get("row") or {}).get("cal_event_id"):
-                _push_activity(row["trip_id"], int(pk), deleted_event_id=p["row"]["cal_event_id"])
-            return
-        _departures(row["trip_id"])
-        if op != "add":   # as the routes do: a new activity gets its departure rows, an edit its event too
-            _push_activity(row["trip_id"], int(pk))
+    else:
+        from trips.follow_up import follow_up
+        follow_up(tbl, before, now, edited=p["edited"])
 
 
 def run_after(conn) -> int:
     """Do this file's waiting hub_after entries, oldest first: an 'effect' runs the calendar, wiki,
-    planner and departure work; a 'replaced' or 'refused' becomes one bell row. An entry that fails
-    stays for the next turn and never stops the others. Returns how many were done."""
+    planner and departure work, once, whatever came of it; a 'replaced' or 'refused' becomes one bell
+    row, and a bell that fails stays for the next turn. Neither stops the others. Returns how many were done."""
     stem = Path(conn.execute("PRAGMA database_list").fetchone()[2]).stem
     done = 0
     for id_, kind, tbl, pk, payload in conn.execute(
@@ -378,12 +341,16 @@ def run_after(conn) -> int:
             p = json.loads(payload or "{}")
             if kind == "effect":
                 r0 = changes.max_rev(conn)
-                _effect(conn, tbl, pk, p)
+                try:
+                    _follow_up(conn, tbl, pk, p)
+                except Exception:   # not the calendar (that never raises): the planner note or a locked file
+                    log.exception("offline after-work %s %s failed; not tried again", stem, id_)
                 if p.get("by"):   # the event id the push wrote is the sender's change, so it never blocks its later delete
-                    # ponytail: a PC edit to a trip in the same seconds as the push is credited to the sender too;
-                    # mark only the push's own fields if that ever refuses a delete it should not
+                    # only what the push itself writes (the event id, the "Leave home base" rows), so an edit made here
+                    # in the same seconds stays this machine's.
+                    # ponytail: a trip or activity added here in those seconds is still credited to the sender
                     conn.execute("UPDATE hub_changes SET by = ? WHERE rev > ? AND by IS NULL "
-                                 "AND tbl IN ('trips', 'activities')", (p["by"], r0))
+                                 "AND tbl IN ('trips', 'activities') AND field IN ('cal_event_id', '+')", (p["by"], r0))
             else:
                 _bell(f"offline-saves:{stem}:{id_}", *_bell_text(kind, {**p, "tbl": tbl, "pk": pk}))
         except Exception:
@@ -408,13 +375,11 @@ def _after_turn() -> None:
         p = _data() / f"{s}.db"
         if not p.exists():
             continue
-        c = sqlite3.connect(str(p), timeout=30)
-        try:
-            run_after(c)
-        except sqlite3.Error:
-            log.exception("offline after-work on %s failed", s)
-        finally:
-            c.close()
+        with closing(sqlite3.connect(str(p), timeout=30)) as c:
+            try:
+                run_after(c)
+            except sqlite3.Error:
+                log.exception("offline after-work on %s failed", s)
 
 
 def _ticker(name, fn, wake, every) -> threading.Thread:
@@ -477,11 +442,14 @@ def _post_changes(url, body, timeout) -> dict:
 
 
 def _rev_of(path) -> int:
-    c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    try:
+    with _ro(path) as c:
         return changes.max_rev(c)
-    finally:
-        c.close()
+
+
+def _now_at(path) -> tuple:
+    """(base, copy id, rev) of a live copy file, to tell whether anything moved during a send."""
+    with _ro(path) as c:
+        return (*_mark(c), changes.max_rev(c))
 
 
 def send_once() -> dict | None:
@@ -498,20 +466,21 @@ def send_once() -> dict | None:
         if not url:
             _set_status(reason="This machine has no address for the machine with the wheel.")
             return None
-        b, files, start = base(), {}, {}
+        files, start = {}, {}
         with save_lock:
+            if live_dir() is None:   # dropped since the look above
+                return None
             for s in STEMS:
-                c = sqlite3.connect(live / f"{s}.db", isolation_level=None)
-                try:
-                    rows = changes.since(c, b.get(s, 0))
+                with closing(sqlite3.connect(live / f"{s}.db", isolation_level=None)) as c:
+                    b, copy = _mark(c)
+                    rows = changes.since(c, b)
                     if any(r["field"] == "+" for r in rows):
                         jump_counters(c)   # point 5: the holder's next number never meets ours
-                    start[s] = changes.max_rev(c)
-                finally:
-                    c.close()
-                files[s] = {"base": b.get(s, 0), "rows": rows}   # every base: the answer brings any file changed there
+                    start[s] = (b, copy, changes.max_rev(c))
+                # every base: the answer brings any file changed there, and after a layout change every file
+                files[s] = {"base": b if rows or not blocked else -1, "copy": copy, "rows": rows}
             if not any(f["rows"] for f in files.values()):
-                if all(_rev_of(_data() / f"{s}.db") >= b.get(s, 0) for s in STEMS):
+                if all(_rev_of(_data() / f"{s}.db") >= start[s][0] for s in STEMS):
                     _drop()   # the pull caught up with the copy: pages read the real files again
                 return None
             sent = len(waiting())   # for the settled card's "n of m went in as you made them"
@@ -519,7 +488,7 @@ def send_once() -> dict | None:
             _set_status(send_no=n)
         # milliseconds: the holder's clock shift is now minus this, so whole seconds would put the sender up to 1 s ahead
         clock = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
-        body = {"sender": wheel.machine_name(), "send_no": n, "clock": clock, "files": files, "copy": _made()}
+        body = {"sender": wheel.machine_name(), "send_no": n, "clock": clock, "files": files}
         try:
             ans = _post_changes(url.rstrip("/") + "/wheel/peer/changes", body, SEND_TIMEOUT)
         except urllib.error.HTTPError as e:
@@ -542,48 +511,26 @@ def send_once() -> dict | None:
 
 def _swap(live: Path, start: dict, ans: dict, sent: int = 0) -> bool:
     """Under the save lock, and only if nothing was saved here since the send began: the answer's
-    copies (and this copy's other files) become folder <n+1>. The folder before the old one goes."""
-    global _live, blocked
-    copies = ans.get("files") or {}
+    copies refill the live files in place, which also ends a layout block (every file comes back
+    then). A file the holder did not send back stays as it is."""
+    global blocked
+    copies, results = ans.get("files") or {}, ans.get("results") or {}
     with save_lock:
-        if any(_rev_of(live / f"{s}.db") != start.get(s) for s in STEMS):
-            return False   # a save landed meanwhile: throw the answer away, the next turn resends
-        if blocked:   # the copy has the old layout and nothing waits now: the real files take over
-            _note_settled(ans.get("results") or {}, live, sent)
-            _drop()
-            return True
-        old = live.parent
-        new = _root() / str(int(old.name) + 1)
-        shutil.rmtree(new, ignore_errors=True)
-        (new / "live").mkdir(parents=True)
-        b, revs = base(), {}
-        for s in STEMS:
-            dst = new / "live" / f"{s}.db"
-            if copies.get(s):
-                dst.write_bytes(base64.b64decode(copies[s]))
-            else:
-                src, d = sqlite3.connect(live / f"{s}.db"), sqlite3.connect(dst)
-                try:
-                    src.backup(d)
-                finally:
-                    src.close()
-                    d.close()
-            rev = _prep(dst)
-            revs[s] = rev if copies.get(s) else b.get(s, 0)
-        _write_json(new / "base.json", {"base": revs, "made": datetime.now(timezone.utc).isoformat()})
-        _note_settled(ans.get("results") or {}, live, sent)
-        _live, blocked = new / "live", None
-        for s in STEMS:   # open requests finish on the old folder; its keep-alive handles go now
-            sqlite_helpers._unpin(str(live / f"{s}.db"))
-        for p in _numbered():
-            if int(p.name) < int(old.name):
-                _forget(p)
+        if live_dir() is None or any(_now_at(live / f"{s}.db") != start[s] for s in STEMS):
+            # a save landed or the copy was dropped meanwhile: the next turn resends, but the holder
+            # skips what it merged, so its lists are kept now
+            _note_settled(results, live, sent, resend=live_dir() is not None)
+            return False
+        # note first: the old rows name what was replaced or refused
+        _fill({s: base64.b64decode(copies[s]) for s in STEMS if copies.get(s)},
+              before=lambda: _note_settled(results, live, sent))
+        blocked = None
         return True
 
 
 UNREACHABLE = "The other machine is not reachable."
 SETTLED_FOR = timedelta(hours=24)   # how long a replaced or refused change stays on the Wheel tab
-SKIP = {"updated", "updated_at", "created", "created_at", "completed_date", "sort_order", "position", "ticked_at"}
+SKIP = changes.STAMPS | {"sort_order", "position"}
 LABELS = ("text", "name", "title", "description")
 TICKS = {"crew_packing_tick": ("trips", "crew_packing_item"), "packing_ticks": ("checklists", "checklist_items")}
 ICON = {"checklists": "list", "trips": "trip", "tasks": "task"}
@@ -629,10 +576,9 @@ class _Rows:
         c = self.conns.get((s, "live")) or self.conns.get((s, "real"))
         pks = changes._layout(c, tbl)[1] if c else []
         try:
-            vals = [pk] if len(pks) == 1 else json.loads(pk)
+            return dict(zip(pks, changes._is(pks, pk)[1]))
         except ValueError:
             return {}
-        return dict(zip(pks, vals))
 
     def close(self):
         for c in self.conns.values():
@@ -685,8 +631,9 @@ def _phrase(rows: _Rows, s, r) -> tuple[str, dict]:
     return f"Changed {f.replace('_', ' ')} on {name}", row
 
 
-def _note_settled(results: dict, live: Path | None = None, sent: int = 0) -> None:
-    """Replaced and refused changes from one answer, in plain words for the Wheel tab's settled card."""
+def _note_settled(results: dict, live: Path, sent: int, resend: bool = False) -> None:
+    """Replaced and refused changes from one answer, in plain words for the Wheel tab's settled card.
+    resend: the same changes go out again, so the next answer's count adds this one's."""
     holder = wheel.label(wheel.current_holder(VAULT)) or "the other machine"
     rows, got = _Rows(live), []
     try:
@@ -712,9 +659,12 @@ def _note_settled(results: dict, live: Path | None = None, sent: int = 0) -> Non
                     got.append(e)
     finally:
         rows.close()
-    kw = {"batch": {"sent": sent, "off": len(got), "at": _now()}}
+    st = _status()
+    last = st.get("batch") or {}
+    kw = {"batch": {"sent": sent, "off": len(got) + (last.get("off", 0) if last.get("resend") else 0),
+                    "at": _now(), "resend": resend}}
     if got:
-        kw["settled"] = (_status().get("settled") or []) + got
+        kw["settled"] = (st.get("settled") or []) + got
     _set_status(**kw)
 
 
@@ -723,14 +673,11 @@ def waiting() -> list[dict]:
     d = live_dir()
     if d is None:
         return []
-    b, out, rows = base(), [], _Rows(d)
+    out, rows = [], _Rows(d)
     try:
         for s in STEMS:
-            c = sqlite3.connect(f"file:{d / (s + '.db')}?mode=ro", uri=True)
-            try:
-                ch = changes.since(c, b.get(s, 0))
-            finally:
-                c.close()
+            with _ro(d / f"{s}.db") as c:
+                ch = changes.since(c, _mark(c)[0])
             added = {(r["tbl"], r["pk"]) for r in ch if r["field"] == "+"}
             for r in ch:
                 f = r["field"]
@@ -762,11 +709,8 @@ def state() -> dict:
 
 
 def _cols(path) -> dict:
-    c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    try:
+    with _ro(path) as c:
         return {t: changes._layout(c, t)[0] for t in changes.IN_SCOPE[Path(path).stem]}
-    finally:
-        c.close()
 
 
 def startup() -> None:
@@ -787,10 +731,9 @@ def _startup() -> None:
     live = live_dir()
     if live is None:
         return
-    b = base()
     changed = any(_cols(_data() / f"{s}.db") != _cols(live / f"{s}.db") for s in STEMS)
     if waiting_count() == 0:
-        if changed or any(_rev_of(_data() / f"{s}.db") > b.get(s, 0) for s in STEMS):
+        if changed or any(_rev_of(_data() / f"{s}.db") > _now_at(live / f"{s}.db")[0] for s in STEMS):
             _drop()
         return
     if changed:
@@ -820,20 +763,15 @@ def settle() -> None:
             return
         me = wheel.machine_name()
         for s in STEMS:
-            b = base().get(s, 0)
-            c = sqlite3.connect(f"file:{live / (s + '.db')}?mode=ro", uri=True)
-            try:
+            with _ro(live / f"{s}.db") as c:
+                b, copy = _mark(c)
                 rows, top = changes.since(c, b), changes.max_rev(c)
-            finally:
-                c.close()
             if rows:
-                dst = sqlite3.connect(_data() / f"{s}.db", isolation_level=None, timeout=30)
-                try:
-                    changes.merge(dst, me, {"base": b, "rows": rows}, 0.0, None,
+                with closing(sqlite3.connect(_data() / f"{s}.db", isolation_level=None, timeout=30)) as dst:
+                    changes.merge(dst, me, {"base": b, "copy": copy, "rows": rows}, 0.0, None,   # copy: a send whose answer was lost is in already
                                   _data() / "checklists.db" if s == "trips" else None)
-                finally:
-                    dst.close()
-                _set_base(s, top)
+                with closing(sqlite3.connect(live / f"{s}.db", timeout=30)) as c, c:
+                    c.execute("UPDATE hub_changes SET rev = ? WHERE tbl = '_base'", (top,))
         _drop()
     kick_after()
 

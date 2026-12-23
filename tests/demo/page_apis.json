@@ -43,7 +43,6 @@
  "/work/": [],
  "/jobs/": [
   "/jobs/api/candidate-profile",
-  "/jobs/api/interview-qa/template",
   "/jobs/api/resumes/base",
   "/jobs/api/applications",
   "/jobs/api/ready"

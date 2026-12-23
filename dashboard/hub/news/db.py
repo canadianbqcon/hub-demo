@@ -27,12 +27,12 @@ _cache_path: Path | None = None
 # reads, three levels up from this file (news/ -> hub/ -> dashboard/ -> repo root).
 _MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "db" / "migrations"
 _MIGRATION_FILENAME_RE = re.compile(r"^(\d{3})_([a-z0-9_-]+)\.sql$")
-_MARKER_TABLE = {"news": "sources", "news-cache": "items", "automations": "gmail_item", "mail": "account", "notify": "notification", "conductor": "items"}
+_MARKER_TABLE = {"news": "sources", "news-cache": "items", "automations": "gmail_item", "mail": "account", "notify": "notification", "conductor": "items", "speed": "entries"}
 # Gitignored and per-machine, so each also takes its later migrations here: the
 # Mac's copy would otherwise fail (mail sync on a missing column, grouping on a
 # missing table) until someone ran migrate.py there by hand. Tracked dbs travel
 # with git, so they stay on migrate.py.
-_SELF_MIGRATING = {"news-cache", "notify", "conductor", "mail", "automations"}
+_SELF_MIGRATING = {"news-cache", "notify", "conductor", "mail", "automations", "speed"}
 # ponytail: one lock per process; two processes (Hub plus a CLI run) opening the
 # same db in the first second after a pull can still race, and the loser's
 # connect raises once. Add a file lock if that ever shows up in a log.
@@ -190,8 +190,10 @@ def seed_sources(seed_path: Path) -> int:
 
 
 def seed_ticker_topics(stocks_db: Path) -> int:
-    """One 'ticker' topic per row already tracked in the shared stocks.db.
-    Returns the number of topics rows actually inserted."""
+    """One 'ticker' topic per row already tracked in the shared stocks.db,
+    except one he removed: the poll leaves a `topic:ticker:<T>` sources row
+    behind for every ticker it has read, so that row with no topic beside it
+    means he took it off. Returns the number of topics rows actually inserted."""
     tconn = sqlite3.connect(str(stocks_db))
     apply_pragmas(tconn)  # warehouse PRAGMA baseline
     try:
@@ -202,9 +204,9 @@ def seed_ticker_topics(stocks_db: Path) -> int:
     with _news() as conn:
         for ticker in tickers:
             cur = conn.execute(
-                "INSERT OR IGNORE INTO topics (kind, query, enabled) "
-                "VALUES ('ticker', ?, 1)",
-                (ticker,),
+                "INSERT OR IGNORE INTO topics (kind, query, enabled) SELECT 'ticker', ?, 1 "
+                "WHERE NOT EXISTS (SELECT 1 FROM sources WHERE id = ?)",
+                (ticker, f"topic:ticker:{ticker}"),
             )
             inserted += cur.rowcount
     return inserted

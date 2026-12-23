@@ -19,10 +19,10 @@ CLASSES = {
     # per machine
     "/wheel/": PER_MACHINE,
     "/notify/": PER_MACHINE,
+    "/speed/": PER_MACHINE,
     "/conductor/": PER_MACHINE,
     "/mail/": PER_MACHINE,                    # mail.db is untracked
     "/viewer/": PER_MACHINE,                  # data/viewer is gitignored
-    "/console/": PER_MACHINE,                 # this machine's Claude tabs and in-memory permission requests
     "/inventory/": PER_MACHINE,               # data/inventory/<this machine>/
     "/automations/api/act": PER_MACHINE,      # automations.db and Gmail
     "/automations/api/note/": PER_MACHINE,    # automations.db

@@ -40,16 +40,14 @@
   }
 
   function App() {
-    const [accounts, setAccounts] = useState(null);   // open book accounts, for Transactions' sub-tabs
+    const [accounts, setAccounts] = useState(() => U.last("/finances/api/book/accounts")?.accounts ?? null);   // open book accounts, for Transactions' sub-tabs
     const [loc, setLoc] = useState(() => settle(null));
     const [open, setOpen] = useState(false);           // the phone drawer
     const { tab, sub } = loc;
 
     useEffect(() => {
       root.setAttribute("data-react-mounted", "finances");
-      fetch("/finances/api/book/accounts").then(r => r.json())
-        .then(d => setAccounts(Array.isArray(d) ? d : (d.accounts || [])))
-        .catch(err => { console.error("[finances] accounts failed", err); setAccounts([]); });
+      U.read("accounts", "/finances/api/book/accounts", d => setAccounts(d.accounts || []), () => setAccounts([]));
     }, []);
 
     useEffect(() => {
@@ -91,6 +89,7 @@
     return (
       <React.Fragment>
         <U.Rail tab={tab} go={t => go(t)} />
+        <U.SyncNotice accounts={accounts} />
         <div className="hub-th3p-head fin-head">
           <h1 className="hub-th3p-title">{U.LABEL[tab]}</h1>
           <U.ReloadButton />

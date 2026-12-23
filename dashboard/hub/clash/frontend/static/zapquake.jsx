@@ -6,7 +6,7 @@ function zqMount(box, D) {
   const n = (x) => Math.round(x).toLocaleString("en-US");
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const ic = (f, c) => `<img class="zq-ic ${c || ""}" src="/clash/static/icons/${f}" alt="">`;
-  const S = { mod: 0, grouped: true, open: null, th: D.th || 18,
+  const S = { mod: 0, grouped: true, open: null, th: D.th,
     src: Object.fromEntries(D.sources.map((s) => [s.id, { lvl: s.his || s.b.length, on: s.type === "spell" }])),
     tgt: Object.fromEntries(D.targets.map((t) => [t.id, Math.min(t.his || t.rows.length, t.rows.length) - 1])) };
   const lvlTxt = (t, i) => i < t.top ? `${i + 1}` : `${t.top} +SC${i - t.top + 1}`;
@@ -20,11 +20,12 @@ function zqMount(box, D) {
     const pl = plansCache.get(pk);
     return D.targets.map((t) => { const i = S.tgt[t.id], h = Z.targetHp(t, i, S.mod); return { t, i, h, combos: Z.combos(src, t, h.hp, pl) }; });
   };
+  const halls = D.targets.find((t) => t.n === "Town Hall").rows.length;
   const thSet = (th) => {
     S.th = th;
     for (const t of D.targets) {
       if (t.n === "Town Hall") { S.tgt[t.id] = th - 1; continue; }
-      if (t.rows[0][1] == null) { if (th >= 18) S.tgt[t.id] = t.rows.length - 1; continue; } // heroes: Clashify sets max only at TH 18
+      if (t.rows[0][1] == null) { if (th >= 18) S.tgt[t.id] = t.rows.length - 1; continue; } // crafted defenses: open at Town Hall 18, no hall per level
       let best = -1; t.rows.forEach((r, i) => { if (r[1] != null && r[1] <= th) best = i; });
       if (best >= 0) S.tgt[t.id] = best;
     }
@@ -67,7 +68,7 @@ function zqMount(box, D) {
     const groups = S.grouped ? Z.group(res) : Z.group(res).flatMap((g) => g.items.map((r) => ({ combo: r.combos[0], items: [r] })));
     box.innerHTML = slab(hd("Damage sources", "") + `<div class="zq-srcs">${D.sources.map(srcCard).join("")}</div>`
       + `<div class="zq-ctl"><label>Battle modifier<select data-k="mod">${Z.MODS.map((m, i) => `<option value="${i}" ${i === S.mod ? "selected" : ""}>${m.n}</option>`).join("")}</select></label>
-        <label>Town Hall<select data-k="th">${Array.from({ length: 18 }, (_, i) => `<option value="${i + 1}" ${i + 1 === S.th ? "selected" : ""}>${i + 1}${i + 1 === D.th ? " (yours)" : ""}</option>`).join("")}</select></label>
+        <label>Town Hall<select data-k="th">${Array.from({ length: halls }, (_, i) => `<option value="${i + 1}" ${i + 1 === S.th ? "selected" : ""}>${i + 1}${i + 1 === D.th ? " (yours)" : ""}</option>`).join("")}</select></label>
         <label class="zq-sw"><input type="checkbox" data-k="grouped" ${S.grouped ? "checked" : ""}>Group by best combo</label></div>`
       + modMath())
       + slab(`${hd(S.grouped ? `${groups.length} groups for ${res.length} targets` : `${res.length} targets`, "hardest first")}<div class="zq-gs">${groups.map(card).join("")}</div>`)
@@ -98,9 +99,11 @@ function ZqBox({ zd }) {
 function ZapQuakeApp() {
   const w = useWp("/clash/api/zapquake");
   const zd = w.d?.zd;
+  // remount only when what it draws changed, so a re-read never resets what he has switched on
+  const zdKey = React.useMemo(() => JSON.stringify(zd), [zd]);
   return (
     <WpPage crumb="clash zapquake" title="ZapQuake" sub="spell plans per target" w={w}>
-      {zd && <ZqBox key={zd.village + (w.d.ok_at || "")} zd={zd} />}
+      {zd && <ZqBox key={zdKey} zd={zd} />}
     </WpPage>
   );
 }

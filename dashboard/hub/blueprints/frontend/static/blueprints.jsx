@@ -177,7 +177,7 @@ window.BlueprintsUI = window.BlueprintsUI || {};
     // flushSync: the status strip is itself a captured blueprint, so the source dots
     // must be in the DOM before captureAll clones it
     ReactDOM.flushSync(() => setSrc(
-      `<span class="ok">●</span> base.css<span class="sep">·</span><span class="ok">●</span> chrome.css` +
+      `<span class="ok">●</span> base.css<span class="sep">·</span><span class="ok">●</span> theme-switch.js` +
       `<span class="sep">·</span><span class="ok">●</span> theme-switch.js<span class="sep">·</span><span class="ok">●</span> topbar.jsx`));
     mountCharts();
     const shot = captureAll(d.blueprints);
@@ -474,37 +474,49 @@ window.BlueprintsUI = window.BlueprintsUI || {};
       document.addEventListener("click", onClick);
 
       const listeners = [];
-      const start = () => {
-        fetch("/blueprints/api/budget.json").then(r => r.json()).then(b => {
-          const top = b.files.slice(0, 3).map(f => `<code>${esc(f.path)}</code> ${f.lines}`).join(" · ");
-          setBudget(`page CSS: ${b.total} lines · largest: ${top}`);
-        }).catch(() => { setBudget("budget unavailable"); });
-
-        fetch("/blueprints/api/blueprints.json?resolved=1").then(r => {
-          if (!r.ok) throw new Error(r.status);
-          return r.json();
-        }).then(d => {
-          const draw = () => {
-            renderBrand();
-            render(d, setSrc, setDebt);
-            renderOrigins(d);
-          };
-          draw();
-          for (const ev of ["hub:themechange", "hub:surfacechange"]) {
-            // setTimeout, not a direct call: theme-switch.js dispatches the event and
-            // THEN repaints the toggle glyph, so capturing inline clones the old icon.
-            const h = () => setTimeout(draw, 0);
-            document.addEventListener(ev, h);
-            listeners.push([ev, h]);
+      // each read draws the kept copy, then the live answer; only a changed document redraws
+      let doc = null, drawn = "", off = null;
+      const stops = [];
+      const draw = () => {
+        if (!doc) return;
+        renderBrand();
+        render(doc, setSrc, setDebt);
+        renderOrigins(doc);
+      };
+      const read = () => {
+        stops.splice(0).forEach(stop => { stop(); });
+        stops.push(window.hubRead("/blueprints/api/budget.json", (b, { failed }) => {
+          if (b) {
+            const top = b.files.slice(0, 3).map(f => `<code>${esc(f.path)}</code> ${f.lines}`).join(" · ");
+            setBudget(`page CSS: ${b.total} lines · largest: ${top}`);
+          } else if (failed) setBudget(old => old === "reading\u2026" ? "budget unavailable" : old);
+        }));
+        stops.push(window.hubRead("/blueprints/api/blueprints.json?resolved=1", (d, { kept, failed, error }) => {
+          if (d && !(kept && doc)) {
+            const text = JSON.stringify(d);
+            if (text === drawn) return;
+            doc = d; drawn = text;
+            draw();
+          } else if (failed && !doc) {
+            document.getElementById("cards-basics").innerHTML =
+              `<div class="hub-error">Could not read the shared layer (${esc(String(error))}).
+               <button class="hub-btn hub-error-retry" onclick="location.reload()">Retry</button></div>`;
+            setDebt("unavailable");
+            document.getElementById("panel-pages").innerHTML =
+              `<p class="el-intro">pages unavailable (${esc(String(error))}).</p>`;
           }
-        }).catch(err => {
-          document.getElementById("cards-basics").innerHTML =
-            `<div class="hub-error">Could not read the shared layer (${esc(String(err))}).
-             <button class="hub-btn hub-error-retry" onclick="location.reload()">Retry</button></div>`;
-          setDebt("unavailable");
-          document.getElementById("panel-pages").innerHTML =
-            `<p class="el-intro">pages unavailable (${esc(String(err))}).</p>`;
-        });
+        }));
+      };
+      const start = () => {
+        read();
+        off = window.hubRead.back(read);
+        for (const ev of ["hub:themechange", "hub:surfacechange"]) {
+          // setTimeout, not a direct call: theme-switch.js dispatches the event and
+          // THEN repaints the toggle glyph, so capturing inline clones the old icon.
+          const h = () => setTimeout(draw, 0);
+          document.addEventListener(ev, h);
+          listeners.push([ev, h]);
+        }
       };
       // on load, not mount: theme-switch.js and topbar.jsx are deferred, so before
       // load none of the chrome exists yet and every capture would miss.
@@ -518,6 +530,7 @@ window.BlueprintsUI = window.BlueprintsUI || {};
         document.removeEventListener("click", onOver);
         document.removeEventListener("click", onClick);
         listeners.forEach(([ev, h]) => { document.removeEventListener(ev, h); });
+        stops.forEach(stop => { stop(); }); off?.();
       };
     }, []);
 

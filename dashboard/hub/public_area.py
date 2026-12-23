@@ -41,6 +41,9 @@ SHARED_STATIC = frozenset({
     "js/tab-glide.js",  # theme-switch.js injects it on every page (liquid tab pill)
     "js/hub-tooltip.js",  # theme-switch.js injects it on every page (hover tooltip)
     "js/early-fetch.js",      # injected into every head, login included; holds no data
+    "js/hub-timing.js",       # the same; it stops by itself on /login and /public/
+    "js/hub-read.js",         # the same; it does nothing until a page calls it
+    "js/hub-save.js",         # the same
     "vendor/react.production.min.js",
     "vendor/react-dom.production.min.js",
     "assets/favicon.png",

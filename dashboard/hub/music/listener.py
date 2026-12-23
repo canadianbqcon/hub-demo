@@ -306,7 +306,7 @@ def sweep_stale(base=None):
 GPU_OK = False  # Task 1, 2026-10-27: any CUDA call segfaults in this WSL, so the child runs on CPU
 MEASURE_PY = Path(__file__).with_name("listener_measure.py")
 REQUIREMENTS = Path(__file__).with_name("listener-requirements.txt")
-MEASURED_BAR = 45  # blind-test measured-tempo hits (of 50) that let a lone measured vote stand
+MEASURED_BAR = 45  # ponytail: no longer gates (blind_passed does); deleting it moves pipeline_id
 CHILD_TIMEOUT_S = 1800
 
 
@@ -394,9 +394,8 @@ def _child(path, out):
 
 
 def _measured_only_ok(con, pid):
-    row = con.execute("SELECT measured_hits FROM blind_tests WHERE pipeline_id = ? ORDER BY run_at DESC LIMIT 1",
-                      (pid,)).fetchone()
-    return bool(row and (row[0] or 0) >= MEASURED_BAR)
+    """One passed blind test opens the gate, the same rule library.listener_why reads."""
+    return con.execute("SELECT 1 FROM blind_tests WHERE pipeline_id = ? AND passed = 1", (pid,)).fetchone() is not None
 
 
 def measure_track(uri, extra_votes=(), *, spotify=True, identify_fn=None, child=None, neighbours_fn=None):

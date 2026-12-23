@@ -264,9 +264,7 @@ def get_areas() -> list[dict]:
         ))
 
 
-def get_places(city=None, borough=ANY, neighborhood=ANY, cuisine_broad=None,
-               cuisine_specific=None, discovery=None, min_depth=None,
-               price_band=None) -> list[dict]:
+def get_places(city=None, borough=ANY, neighborhood=ANY) -> list[dict]:
     """Places under a filter. `borough`/`neighborhood` are three-state, see ANY.
 
     They have to be, and the reason is live in the data: `East Colfax` exists twice, once
@@ -283,15 +281,9 @@ def get_places(city=None, borough=ANY, neighborhood=ANY, cuisine_broad=None,
         else:
             clauses.append(f"{col} = ?")
             params.append(val)
-    for col, val in (("city", city), ("cuisine_broad", cuisine_broad),
-                     ("cuisine_specific", cuisine_specific), ("discovery", discovery),
-                     ("price_band", price_band)):
-        if val:
-            clauses.append(f"{col} = ?")
-            params.append(val)
-    if min_depth is not None:
-        clauses.append("depth_score >= ?")
-        params.append(min_depth)
+    if city:
+        clauses.append("city = ?")
+        params.append(city)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with _conn() as conn:
         # The two counts ride along because the list view has to render a thin score

@@ -1,4 +1,4 @@
-/* home · 3 of 4: mobile stacking, resizable stack, schedule add-row, event modal, font overrides.
+/* home · 3 of 4: mobile stacking, schedule add-row, event modal, font overrides.
    Split from home.css 2026-07-29 (1665 lines). The four load in order from
    templates/index.html and cascade as one sheet: order between them is
    load-bearing (the contrast audit block at the end of day.css wins on it). */
@@ -108,75 +108,6 @@ body.home .scroll-region { container-type: size; }
   background: currentColor; opacity: .35; cursor: pointer; }
 .lh-dots button.on { opacity: 1; }
 
-/* ============================================================================
-   RESIZABLE STACK — vertical splitters between panels in a column.
-   each .rs-cell is a flex item that grows/shrinks based on its inline ratio.
-   the .splitter between cells is a thin draggable handle.
-   ============================================================================ */
-.resizable-stack {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-.rs-cell {
-  display: flex;
-  flex-direction: column;
-  min-height: 80px;
-  overflow: hidden;
-}
-/* panels inside a resizable cell fill the cell and lose their own bottom rule
-   (the splitter handles separation). higher specificity than .panel.flex /
-   .panel.fixed so it overrides their flex behaviour. */
-.rs-cell > .panel,
-.rs-cell > .panel.flex,
-.rs-cell > .panel.fixed {
-  flex: 1 1 auto;
-  min-height: 0;
-  border-bottom: 0;
-}
-
-.splitter {
-  flex: 0 0 7px;
-  margin: 0;
-  cursor: row-resize;
-  background: transparent;
-  position: relative;
-  z-index: 1;
-  /* a touch-friendly 7px hitbox with a 1px visible rule centered. */
-}
-.splitter::before {
-  content: "";
-  position: absolute;
-  left: 0; right: 0; top: 3px;
-  height: 1px;
-  background: var(--line);
-  /* thickens on hover/drag by scaling, not by animating height+top — same 1→2→3px
-     result (the line stays centred on 3.5px either way) off the compositor
-     instead of relayout on every frame of a drag. */
-  transform-origin: center;
-  transition: background var(--dur-fast, 120ms) ease-out, transform var(--dur-fast, 120ms) ease-out;
-}
-.splitter:hover::before {
-  background: var(--accent);
-  transform: scaleY(2);
-}
-.splitter:active::before {
-  background: var(--accent);
-  transform: scaleY(3);
-}
-
-/* free-scroll content model (all widths). the page now scrolls as one under the
-   pinned bars, so panels size to their content and stack naturally instead of
-   sharing a fixed column height. the draggable splitters/ratios are retired —
-   they only made sense when everything had to fit one screen. (ResizableStack is
-   no longer rendered; these rules also neutralize it defensively if it returns.) */
-.resizable-stack { display: block; flex: none; }
-.rs-cell { flex: none !important; min-height: 0; height: auto; overflow: visible; }
-.splitter { display: none; }
-.rs-cell > .panel,
-.rs-cell > .panel.flex,
-.rs-cell > .panel.fixed { border-bottom: 1px solid var(--line); }
 /* panels grow to content; no internal scroll (the scroll-region owns the scroll). */
 .panel.flex { flex: 0 0 auto; min-height: 0; }
 .panel-body { max-height: none; }
@@ -248,13 +179,8 @@ body.home .scroll-region { container-type: size; }
   to   { opacity: 1; }
 }
 
-/* base.css's .hub-modal-scrim carries the signature. What stays is what makes this
-   the event panel rather than a dialog: it hangs from the top, not the centre, and
-   it sits at 50 so it does not cover chrome the shared 100 would. */
+/* position and layer come from the shared .hub-modal-scrim; only the fade is this panel's */
 .hub-modal-scrim.event-scrim {
-  z-index: 50;
-  align-items: flex-start;
-  padding-top: 96px;
   animation: ep-scrim-in 180ms ease-out both;  /* both: hubCloseMirror reverses it on close */
 }
 .event-panel {
@@ -262,7 +188,8 @@ body.home .scroll-region { container-type: size; }
   background: var(--bg-elev);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-card);
-  overflow: hidden;
+  max-height: calc(100dvh - var(--s-4));  /* the scrim's own padding */
+  overflow: hidden auto;
   box-shadow: var(--modal-shadow);
   font-family: var(--font-body);
   animation: ep-enter var(--dur-base, 220ms) ease-out both;
@@ -420,6 +347,6 @@ body.home .scroll-region { container-type: size; }
 /* ---------------- body font overrides ---------------- */
 /* small text, metadata, labels, and UI chrome use --font-body (Fraunces),
    leaving --font (Cormorant Garamond) for titles only. */
-.panel-meta, .day-date, .event-time, .event-sub, .task-flag, .cc-name .last4, .cc-due, .cc-status, .sub-cycle, .sub-flag, .sub-modal-amt, .sub-modal-reason, .sub-modal-dismiss, .sub-modal-close, .task-tab, .task-dd-trigger, .task-dd-group-head, .task-dd-row, .task-section-head, .task-empty, .task-detail, .task-edit-btn, .task-modal-label, .task-edit-save, .task-edit-cancel, .ghost-time, .ghost-label, .ep-label, .ep-sublabel, .ep-cal-name, .ep-allday-label, .ep-btn-delete, .ep-btn-cancel, .ep-btn-save, .ep-input, .ep-textarea, .ep-select {
+.panel-meta, .day-date, .event-time, .event-sub, .task-flag, .cc-name .last4, .cc-due, .cc-status, .sub-cycle, .task-tab, .task-dd-trigger, .task-dd-group-head, .task-dd-row, .task-section-head, .task-empty, .task-detail, .task-edit-btn, .task-modal-label, .task-edit-save, .task-edit-cancel, .ghost-time, .ghost-label, .ep-label, .ep-sublabel, .ep-cal-name, .ep-allday-label, .ep-btn-delete, .ep-btn-cancel, .ep-btn-save, .ep-input, .ep-textarea, .ep-select {
   font-family: var(--font-body);
 }

@@ -3,7 +3,7 @@
     python3 calendar_view/verify_frontend.py week     # Day and Week grid (Task 6)
     python3 calendar_view/verify_frontend.py month    # Month grid (Task 7)
     python3 calendar_view/verify_frontend.py schedule # Schedule list (Task 7)
-    python3 calendar_view/verify_frontend.py editor   # card, quick popup, editor, repeat dialog (Task 8)
+    python3 calendar_view/verify_frontend.py editor   # opened event, its spending, links to it, quick popup, editor, repeat dialog
 
     python3 calendar_view/verify_frontend.py phone    # 390x844: Day and Schedule, drawer, tap to create
     python3 calendar_view/verify_frontend.py keys     # keyboard, never while typing
@@ -14,6 +14,7 @@ fingerprinted before and after and must be unchanged. Screenshots: Downloads/cal
 Exits non-zero on any finding.
 """
 import os
+import re
 import sys
 import time
 from datetime import date, datetime, timedelta
@@ -31,6 +32,7 @@ BASE = "http://127.0.0.1:5002"
 SHOT = "/app/home/Downloads/calendar-module-verify"
 NY = ZoneInfo("America/New_York")
 TITLE = testcal.TEST_EVENT_PREFIX
+FORM = ".cal-evf"
 fails = []
 
 CLIP_PROBE = """() => {
@@ -135,8 +137,10 @@ def week(pw):
             need(nows == [today.isoformat()] if today in days else nows == [], "now-line only in today's column %s" % nows)
             st = page.evaluate("document.querySelector('.cal-wk-scroll').scrollTop")
             want = (max(0, now.hour * 60 + now.minute - 60) if today in days else 480) / 60 * 68
-            want = min(want, page.evaluate("(() => { const s = document.querySelector('.cal-wk-scroll'); return s.scrollHeight - s.clientHeight; })()"))
-            need(abs(st - want) <= 24, "first scroll %dpx, expected about %dpx" % (st, want))
+            most = page.evaluate("(() => { const s = document.querySelector('.cal-wk-scroll'); return s.scrollHeight - s.clientHeight; })()")
+            slack = 48 if want > most else 24      # late in the day the grid stops at its end, and the all-day row arriving after moves that end
+            want = min(want, most)
+            need(abs(st - want) <= slack, "first scroll %dpx, expected about %dpx" % (st, want))
             need(page.query_selector('.cal-col[data-date="%s"] .cal-chip[data-ev="%s"]' % (tue, mid)) is not None
                  and page.query_selector('.cal-col[data-date="%s"] .cal-chip[data-ev="%s"]' % (wed, mid)) is not None,
                  "midnight-crossing event drawn in both days")
@@ -171,7 +175,7 @@ def week(pw):
             box = page.query_selector('.cal-chip[data-ev="%s"]' % mv).bounding_box()
             colw = page.evaluate("document.querySelector('.cal-col').getBoundingClientRect().width")
             cx, cy = box["x"] + box["width"] / 2, box["y"] + 14
-            drag(page, cx, cy, cx + colw, cy + 24)      # next day, +30 minutes
+            drag(page, cx, cy, cx + colw, cy + 34)      # next day, +30 minutes
             s, e = wait_for(lambda: (lambda w: w if w[0].date().isoformat() == thu else None)(ev_wall(cid, mv)))
             need(s.date().isoformat() == thu and (s.hour, s.minute) == (14, 30) and e - s == timedelta(minutes=90),
                  "move: Thursday 14:30, 90 minutes kept (%s to %s)" % (s, e))
@@ -180,7 +184,7 @@ def week(pw):
 
             box = page.query_selector('.cal-chip[data-ev="%s"]' % rs).bounding_box()
             hx, hy = box["x"] + box["width"] / 2, box["y"] + box["height"] - 3
-            drag(page, hx, hy, hx, hy + 48)               # one hour longer
+            drag(page, hx, hy, hx, hy + 68)               # one hour longer
             s, e = wait_for(lambda: (lambda w: w if w[1].hour == 18 else None)(ev_wall(cid, rs)))
             need((s.hour, s.minute) == (16, 0) and (e.hour, e.minute) == (18, 0), "resize: end 18:00, start unchanged (%s to %s)" % (s, e))
             page.wait_for_timeout(1500)
@@ -385,7 +389,33 @@ def find_ev(cid, summary):
     return None
 
 
+def stub_book(ctx):
+    """The charges of an event come from here, never from his book. Returns the charges by event id (a list, or None
+    for a failed read) and the event-seen bodies the page sent."""
+    charges: dict[str, Any] = {}
+    seen: list[dict] = []
+
+    def answer(r):
+        import json
+        q, u = r.request, r.request.url
+        if "event-seen" in u:
+            seen.append(json.loads(q.post_data))
+            return r.fulfill(json={"ok": True, "changed": 1})
+        if "event-charges" in u:
+            rows = charges.get(u.split("event_id=")[1].split("&")[0], [])
+            if rows is None:
+                return r.fulfill(status=500, json={"error": "stub"})
+            return r.fulfill(json={"charges": rows, "total_cents": sum(x["amount_cents"] for x in rows), "mine_cents": sum(x["mine_cents"] for x in rows)})
+        return r.fallback()
+    ctx.route("**/finances/api/book/**", answer)
+    ctx.route("**/calendar/api/places*", lambda r: r.fulfill(json={"results": []}))
+    return charges, seen
+
+
 CORE = ("description", "location", "start", "end", "reminders", "transparency", "visibility", "colorId", "recurrence")
+
+
+HTML_NOTE = '<p>Bring <b>two</b> bags</p>Door code 4412<br><ul><li>Side entrance</li></ul><a href="https://example.com/hub-test">the form</a>'
 
 
 def editor(pw):
@@ -402,17 +432,22 @@ def editor(pw):
             return (svc.events().insert(calendarId=cid, body={
                 "summary": TITLE + " " + name, "start": start, "end": end, **kw}).execute()["id"])
         card = ins("Card", timed(tue, 10), timed(tue, 11, 30), location="Test Hall", description="Notes https://example.com/hub-test")
-        edid = ins("Editor", timed(wed, 10), timed(wed, 11), location="Juniper and Co", description="desc X",
+        edid = ins("Editor", timed(wed, 10), timed(wed, 11), location="Juniper and Co", description=HTML_NOTE,
                    transparency="transparent", visibility="private",
                    reminders={"useDefault": False, "overrides": [{"method": "popup", "minutes": 30}]})
         mv = ins("Move", timed(thu, 10), timed(thu, 11))
         ser = ins("Series", timed(fri, 14), timed(fri, 15), recurrence=["RRULE:FREQ=WEEKLY;COUNT=4"])
+        gone = ins("Gone", timed(tue, 16), timed(tue, 17))
+        once = ins("Once", timed(thu, 14), timed(thu, 15))
         browser = pw.chromium.launch(channel="chrome")
         try:
             dark = his_hidden_ctx(browser, "dark", cid, size)
+            charges, seen = stub_book(dark)
             refresh_server_calendars(dark)
             page = dark.new_page()
             page.on("pageerror", lambda e: fails.append("PAGEERROR " + str(e)))
+            writes: list[str] = []
+            page.on("request", lambda r: writes.append(r.method + " " + (r.post_data or "")) if r.method != "GET" and "/calendar/api/" in r.url else None)
             url = "%s/calendar/?view=week&date=%s" % (BASE, wed)
 
             def load(p):
@@ -438,13 +473,9 @@ def editor(pw):
             def shots(p, theme):
                 os.makedirs(SHOT, exist_ok=True)
                 chip(p, card).click()
-                p.wait_for_selector(".cal-peek", timeout=5000)
-                p.wait_for_timeout(300)
-                p.screenshot(path="%s/editor-card-%s.png" % (SHOT, theme))
-                p.click(".cal-peek .cal-edit")
-                p.wait_for_selector('.cal-ed [name="title"]', timeout=10000)
-                p.wait_for_timeout(300)
-                p.screenshot(path="%s/editor-full-%s.png" % (SHOT, theme))
+                p.wait_for_selector(FORM + " .cal-sw", timeout=10000)
+                p.wait_for_timeout(600)
+                p.screenshot(path="%s/editor-event-%s.png" % (SHOT, theme))
                 esc_all(p)
                 quick_drag(p, 15)
                 p.fill('.cal-quick [name="title"]', TITLE + " Shot")
@@ -461,19 +492,215 @@ def editor(pw):
 
             load(page)
 
-            print("card")
-            chip(page, card).click()
-            page.wait_for_selector(".cal-peek", timeout=5000)
-            def txt(f):
-                return page.locator('.cal-peek [data-f="%s"]' % f).inner_text() if page.locator('.cal-peek [data-f="%s"]' % f).count() else ""
-            need(TITLE + " Card" in txt("title"), "card shows the title (%r)" % txt("title"))
-            need("10am" in txt("when") and "11:30am" in txt("when"), "card shows the time (%r)" % txt("when"))
-            need(txt("cal").startswith(testcal.TEST_CAL_PREFIX), "card shows the calendar (%r)" % txt("cal"))
-            need(txt("loc") == "Test Hall", "card shows the location (%r)" % txt("loc"))
-            need("example.com" in (page.get_attribute('.cal-peek [data-f="link"]', "href") or ""), "card shows the link")
-            need(page.locator(".cal-peek .cal-edit").count() == 1, "card offers Edit on an editable event")
+            def opened(p, eid, prefix=False, ready=True):
+                chip(p, eid, prefix).click()
+                p.wait_for_selector(FORM, timeout=5000)
+                if ready:
+                    p.wait_for_selector(FORM + " [name=desc]:enabled", timeout=20000)
+
+            def closed(p):
+                p.wait_for_selector(FORM, state="detached", timeout=5000)
+
+            def val(f):
+                return page.input_value('%s [name="%s"]' % (FORM, f))
+
+            def settled():      # the saves so far have been read back, so a chip shows what Google holds
+                page.wait_for_timeout(2500)
+
+            def outside():
+                page.mouse.move(4, 400)
+                page.mouse.move(6, 420)
+                page.mouse.down()
+                page.mouse.up()
+
+            print("opened event")
+            opened(page, card)
+            need(val("title") == TITLE + " Card" and (val("sd"), val("st"), val("ed"), val("et")) == (tue, "10:00", tue, "11:30"), "form shows the title and time")
+            need(page.locator(FORM + " [name=cal] option:checked").inner_text().startswith(testcal.TEST_CAL_PREFIX), "form shows the calendar")
+            need(val("loc") == "Test Hall" and "destination=Test%20Hall" in (page.get_attribute(FORM + " .cal-evf-loc a", "href") or ""), "form shows the place, with Directions")
+            need("example.com" in (page.get_attribute(FORM + ' [data-f="link"]', "href") or ""), "form shows the link")
+            need(page.locator(FORM + " .cal-del").count() == 1 and page.locator(FORM + " .cal-evf-sum").count() == 0, "Delete offered, no Spending row without charges")
+            for how, act in (("Done", lambda: page.click(FORM + " .cal-done")), ("the X", lambda: page.click(FORM + " .cal-ico")), ("a press outside", outside)):
+                if page.locator(FORM).count() == 0:
+                    opened(page, card)
+                act()
+                closed(page)
+                need(writes == [], "%s with nothing changed sends nothing %s" % (how, writes))
+            opened(page, card)
+            page.fill(FORM + " [name=title]", TITLE + " Dropped")
+            page.keyboard.press("Escape")
+            closed(page)
+            page.wait_for_timeout(400)
+            need(writes == [] and "Dropped" not in chip(page, card).inner_text(), "Escape discards")
+
+            print("opened event: title in place, notes untouched")
+            raw0 = gcal.get_event(edid, cid)
+            opened(page, edid)
+            need(val("desc") == "Bring two bags\nDoor code 4412\nSide entrance\nthe form (https://example.com/hub-test)", "HTML notes read as text (%r)" % val("desc"))
+            need(val("loc") == "Juniper and Co", "the raw location, not the display one")
+            need(page.locator(FORM + " [name=notif] option:checked").inner_text() == "30 min before", "a reminder of its own is named")
+            sw = page.locator(FORM + " .cal-sw").count()
+            need(sw == 25, "colour picker shows Calendar default plus 24 swatches (%d)" % sw)
+            page.fill(FORM + " [name=title]", TITLE + " Editor renamed")
+            page.click(FORM + " .cal-done")
+            need("Editor renamed" in chip(page, edid).inner_text(), "the calendar shows it in the press")
+            need(wait_for(lambda: gcal.get_event(edid, cid).get("summary") == TITLE + " Editor renamed"), "title saved")
+            raw1 = gcal.get_event(edid, cid)
+            diff = [k for k in CORE if raw0.get(k) != raw1.get(k)]
+            need(not diff, "Google's other fields are byte-identical after a title-only save, HTML notes included (changed: %s)" % diff)
+            settled()
+
+            print("opened event: a press outside saves, colour, notes")
+            opened(page, edid)
+            page.fill(FORM + " [name=et]", "11:30")
+            outside()
+            need(wait_for(lambda: ev_wall(cid, edid)[1].strftime("%H:%M") == "11:30"), "a press outside saves the new end")
+            settled()
+            opened(page, edid)
+            pick = page.locator(FORM + " .cal-sw[data-label]:not([data-label=''])").nth(3)
+            lab = pick.get_attribute("data-label")
+            pick.click()
+            page.fill(FORM + " [name=desc]", "Line one\nLine two")
+            page.click(FORM + " .cal-done")
+            need(wait_for(lambda: gcal.get_event(edid, cid).get("eventLabelId") == lab), "colour change saved as a label id")
+            need(gcal.get_event(edid, cid).get("description") == "Line one\nLine two", "edited notes saved as plain text (%r)" % gcal.get_event(edid, cid).get("description"))
+            settled()
+
+            print("opened event: repeating")
+            opened(page, ser, True)
+            need(page.locator(FORM + " [name=repeat] option:checked").inner_text() == "Custom (kept)", "repeat shows Custom (kept) for a COUNT rule")
+            page.fill(FORM + " [name=title]", TITLE + " One night")
+            page.click(FORM + " .cal-done")
+            page.wait_for_selector(".cal-scope", timeout=5000)
+            page.click(".cal-scope .cal-cancel")
+            page.wait_for_timeout(400)
+            need(val("title") == TITLE + " One night", "cancelling the question returns to the form with the text")
+            page.click(FORM + " .cal-done")
+            page.wait_for_selector(".cal-scope", timeout=5000)
+            page.click(".cal-scope .cal-ok")
+
+            def nights():
+                return [e.get("summary", "").replace(TITLE + " ", "") for e in sorted(svc.events().instances(calendarId=cid, eventId=ser).execute()["items"], key=lambda e: e["start"]["dateTime"])]
+            need(wait_for(lambda: nights() == ["One night", "Series", "Series", "Series"]), "this event: one night renamed (%s)" % nights())
+            settled()
+            opened(page, ser, True)
+            page.fill(FORM + " [name=loc]", "Side Door")
+            page.click(FORM + " .cal-done")
+            page.wait_for_selector(".cal-scope", timeout=5000)
+            page.check(".cal-scope [value=all]")
+            page.click(".cal-scope .cal-ok")
+            need(wait_for(lambda: gcal.get_event(ser, cid).get("location") == "Side Door"), "all events: the series has the place")
+            settled()
+            opened(page, once)
+            page.select_option(FORM + " [name=repeat]", "daily")
+            page.click(FORM + " .cal-done")
+            need(wait_for(lambda: gcal.get_event(once, cid).get("recurrence") == ["RRULE:FREQ=DAILY"]), "a one-off event can be made to repeat")
+            settled()
+
+            print("opened event: refused, early, locked")
+            one = re.compile(r"/calendar/api/events/[^/?]+(\?.*)?$")
+            page.route(one, lambda r: r.fulfill(status=400, json={"error": "forced refusal"}) if r.request.method == "PATCH" else r.continue_())
+            opened(page, card)
+            page.fill(FORM + " [name=title]", TITLE + " Refused")
+            page.click(FORM + " .cal-done")
+            page.wait_for_selector(FORM + " .cal-ed-err", timeout=8000)
+            need("Forced refusal" in page.locator(FORM + " .cal-ed-err").inner_text() and val("title") == TITLE + " Refused", "a refused save opens the form again with the text and the reason")
+            need("Refused" not in chip(page, card).inner_text() and page.locator(".hub-save-card").count() == 0, "the change is off the calendar, no second Not saved card")
+            page.screenshot(path=SHOT + "/editor-refused-dark.png")
+            page.keyboard.press("Escape")
+            closed(page)
+            page.unroute(one)
+            held: list[Any] = []
+            page.route(one, lambda r: held.append(r) if r.request.method == "GET" else r.continue_())
+            opened(page, card, ready=False)
+            page.fill(FORM + " [name=title]", TITLE + " Card early")
+            need(page.locator(FORM + " :is([name=repeat], [name=notif], [name=desc]):disabled").count() == 3, "repeat, reminder and notes wait for the raw event")
+            wait_for(lambda: held or page.wait_for_timeout(100), 10)
+            for r in held:
+                r.continue_()
+            page.unroute(one)
+            page.wait_for_selector(FORM + " [name=desc]:enabled", timeout=20000)
+            need(val("title") == TITLE + " Card early" and "example.com" in val("desc"), "the title typed before it came is kept, the notes fill in")
+            page.click(FORM + " .cal-done")
+            need(wait_for(lambda: gcal.get_event(card, cid).get("summary") == TITLE + " Card early"), "and saves")
+            settled()
+
+            def lock(r):
+                j = r.fetch().json()
+                for e in j["events"]:
+                    if e["id"] == card:
+                        e.update(can_edit=False, can_time=False, can_color=False, can_calendar=False)
+                r.fulfill(json=j)
+            days_read = re.compile(r"/calendar/api/events\?")
+            page.route(days_read, lock)
+            charges[card] = [{"uid": "t9", "payee": "Whole Foods", "memo": "Pie", "amount_cents": 2199, "mine_cents": 2199}]
+            load(page)
+            writes.clear()
+            opened(page, card, ready=False)
+            page.wait_for_selector(FORM + " .cal-evf-sum", timeout=5000)
+            need(page.locator(FORM + " :is(input, select, textarea):enabled").count() == 0 and page.locator(FORM + " .cal-del").count() == 0, "a locked calendar: every field disabled, no Delete")
+            page.click(FORM + " .cal-evf-sum")
+            need(page.locator(FORM + " .cal-evf-charge").is_visible(), "a locked calendar: Spending opens")
+            page.click(FORM + " .cal-done")
+            closed(page)
+            need(writes == [], "a locked calendar: Done just closes")
+            page.unroute(days_read)
+
+            print("spending")
+            row = page.evaluate("([a, id]) => fetch('/calendar/api/events?start=' + a + '&end=' + a).then(r => r.json()).then(j => j.events.find(e => e.id === id))", [tue, card])
+            now = {"title": row["summary"], "start": row["ny_start"], "color": row["color"], "gone": False}
+
+            def cost(uid, payee, memo, cents, mine=None, **held):
+                return {"uid": uid, "payee": payee, "memo": memo, "amount_cents": cents, "mine_cents": cents if mine is None else mine, "calendar_id": cid, **now, **held}
+
+            def spending(rows):
+                charges[card] = rows
+                load(page)
+                seen.clear()
+                opened(page, card)
+                page.wait_for_timeout(800)
+                s = page.locator(FORM + " .cal-evf-sum")
+                line = s.inner_text().split("\n") if s.count() else None
+                if line:
+                    need(s.get_attribute("aria-expanded") == "false", "Spending starts closed")
+                    s.click()
+                tots = page.locator(FORM + " .cal-evf-tots")
+                return line, page.locator(FORM + " .cal-evf-charge").count(), tots.inner_text().split("\n") if tots.count() else []
+            got = spending([cost("t1", "Chase ATM", "Cash", 6000)])
+            need(got == (["Chase ATM", "$60.00"], 1, []) and seen == [], "one charge: shop and amount, no total, nothing to correct (%s %s)" % (got, seen))
+            need(page.get_attribute(FORM + " .cal-evf-charge", "href") == "/finances/?txn=t1#transactions", "a charge links to Finances")
+            got = spending([cost("t1", "Blue Bottle", "Latte", 1450), cost("t2", "Joe's Pizza", "", 2200), cost("t3", "Uber", "Home", 3000, title="Old name")])
+            need(got == (["3 charges", "$66.50"], 3, ["Total", "$66.50"]), "three charges: count and total (%s)" % (got,))
+            need(seen == [{"calendar_id": cid, "event_id": card, "title": now["title"], "start": now["start"], "color": now["color"]}], "an old saved title is corrected, once (%s)" % seen)
+            got = spending([cost("t1", "Uber", "Ride", 3000, 1500)])
+            need(got == (["Uber", "$30.00"], 1, ["Your part", "$15.00"]), "a shared charge: your part (%s)" % (got,))
+            need(spending([])[0] is None and spending(None)[0] is None, "no charges, or a failed read: no row")
             esc_all(page)
-            need(page.locator(".cal-peek").count() == 0, "Esc closes the card")
+
+            print("a link to an event")
+            def link(eid, day):
+                page.goto("%s/calendar/?event=%s&cal=%s&view=day#%s" % (BASE, eid, cid, day), wait_until="load")
+            link(card, tue)
+            page.wait_for_selector(FORM, timeout=20000)
+            at = page.evaluate("location.search + location.hash")
+            need(val("title") == TITLE + " Card early" and at == "?view=day" + ("" if tue == today.isoformat() else "#" + tue), "opens the event on its day, event and cal leave the address (%s)" % at)
+            esc_all(page)
+            page.reload(wait_until="networkidle")
+            page.wait_for_timeout(800)
+            need(page.locator(FORM).count() == 0, "a reload does not open it again")
+            svc.events().delete(calendarId=cid, eventId=gone).execute()
+            seen.clear()
+            link(gone, tue)
+            page.wait_for_selector(".cal-toast", timeout=20000)
+            page.wait_for_timeout(300)
+            need("no longer on the calendar" in page.locator(".cal-toast").inner_text() and seen == [{"calendar_id": cid, "event_id": gone, "gone": True}], "a deleted event says so and is marked gone (%s)" % seen)
+            page.route(one, lambda r: r.fulfill(status=429, json={"error": "busy"}))
+            seen.clear()
+            link(card, tue)
+            page.wait_for_selector(".cal-toast", timeout=20000)
+            need("could not be opened" in page.locator(".cal-toast").inner_text() and seen == [], "any other failure marks nothing")
+            page.unroute(one)
+            load(page)
 
             print("quick create")
             quick_drag(page)
@@ -503,42 +730,6 @@ def editor(pw):
                  "Create button opens tomorrow at 9:00")
             esc_all(page)
 
-            print("editor: title only")
-            raw0 = gcal.get_event(edid, cid)
-            chip(page, edid).click()
-            page.click(".cal-peek .cal-edit")
-            page.wait_for_selector('.cal-ed [name="title"]', timeout=10000)
-            need(page.input_value('.cal-ed [name="loc"]') == "Juniper and Co", "editor loads the raw location, not the display one")
-            need(page.locator('.cal-ed [name="notif"] option', has_text="Custom (kept)").count() == 1
-                 and page.eval_on_selector('.cal-ed [name="notif"]', "e => e.value") == "custom", "notification shows Custom (kept) for existing overrides")
-            sw = page.locator(".cal-ed .cal-sw").count()
-            need(sw == 25, "colour picker shows Calendar default plus 24 swatches (%d)" % sw)
-            page.fill('.cal-ed [name="title"]', TITLE + " Editor renamed")
-            page.click(".cal-ed .cal-save")
-            ok = wait_for(lambda: gcal.get_event(edid, cid).get("summary") == TITLE + " Editor renamed")
-            need(ok, "title saved")
-            raw1 = gcal.get_event(edid, cid)
-            diff = [k for k in CORE if raw0.get(k) != raw1.get(k)]
-            need(not diff, "Google's other fields are byte-identical after a title-only save (changed: %s)" % diff)
-            page.wait_for_timeout(1200)
-
-            print("editor: colour and recurring editor")
-            chip(page, edid).click()
-            page.click(".cal-peek .cal-edit")
-            page.wait_for_selector('.cal-ed [name="title"]', timeout=10000)
-            pick = page.locator(".cal-ed .cal-sw[data-label]:not([data-label=''])").nth(3)
-            lab = pick.get_attribute("data-label")
-            pick.click()
-            page.click(".cal-ed .cal-save")
-            need(wait_for(lambda: gcal.get_event(edid, cid).get("eventLabelId") == lab), "colour change saved as a label id")
-            page.wait_for_timeout(1200)
-            chip(page, ser, True).click()
-            page.click(".cal-peek .cal-edit")
-            page.wait_for_selector('.cal-ed [name="repeat"]', timeout=10000)
-            need(page.locator('.cal-ed [name="repeat"] option', has_text="Custom (kept)").count() == 1
-                 and page.eval_on_selector('.cal-ed [name="repeat"]', "e => e.value") == "custom", "repeat shows Custom (kept) for a COUNT rule")
-            esc_all(page)
-
             print("recurring drag and failures")
             b = chip(page, ser, True).bounding_box()
             y0 = b["y"]
@@ -557,34 +748,25 @@ def editor(pw):
             m0 = gcal.get_event(mv, cid)["start"]
             b = chip(page, mv).bounding_box()
             y0 = b["y"]
-            import re
             page.route(re.compile(r"/calendar/api/events/[^/?]+$"), lambda r: r.fulfill(status=500, content_type="application/json", body='{"error":"forced failure"}')
                        if r.request.method == "PATCH" else r.continue_())
             drag(page, b["x"] + b["width"] / 2, b["y"] + 14, b["x"] + b["width"] / 2, b["y"] + 38)
-            page.wait_for_selector(".cal-toast", timeout=8000)
-            need("forced failure" in page.locator(".cal-toast").inner_text(), "forced 500 shows a toast")
+            page.wait_for_selector(".hub-save-card", timeout=8000)
+            words = page.locator(".hub-save-card").inner_text()
+            need("not saved" in words.lower() and "forced failure" in words.lower(), "forced 500 shows the Not saved card with the reason (%r)" % words)
             page.wait_for_timeout(1500)
             need(abs(chip(page, mv).bounding_box()["y"] - y0) < 3 and gcal.get_event(mv, cid)["start"] == m0, "forced 500 snaps back, Google unchanged")
             page.unroute(re.compile(r"/calendar/api/events/[^/?]+$"))
 
-            def slow(r):
-                time.sleep(2.5)
-                r.continue_()
+            page.click(".hub-save-card >> text=Dismiss")
             page.route(re.compile(r"/calendar/api/events/[^/?]+$"), lambda r: r.abort("timedout") if r.request.method == "PATCH" else r.continue_())
-            page.route(re.compile(r"/calendar/api/events\?"), slow)
             b = chip(page, mv).bounding_box()
             drag(page, b["x"] + b["width"] / 2, b["y"] + 14, b["x"] + b["width"] / 2, b["y"] + 38)
-            seen = False
-            try:
-                page.wait_for_selector(".cal-chip.pending", timeout=6000)
-                seen = True
-            except Exception:
-                pass
-            need(seen, "a timeout shows the event pending")
-            page.unroute(re.compile(r"/calendar/api/events\?"))
+            page.wait_for_selector(".hub-save-card", timeout=8000)
+            need("Not confirmed" in page.locator(".hub-save-card").inner_text(), "a save cut off shows the Not confirmed card")
             page.unroute(re.compile(r"/calendar/api/events/[^/?]+$"))
             page.wait_for_timeout(3500)
-            need(page.locator(".cal-chip.pending").count() == 0 and abs(chip(page, mv).bounding_box()["y"] - y0) < 3
+            need(abs(chip(page, mv).bounding_box()["y"] - y0) < 3
                  and gcal.get_event(mv, cid)["start"] == m0, "then Google's state shows (unchanged)")
 
             print("render")
@@ -594,7 +776,19 @@ def editor(pw):
             need(not clips, "CLIP probe dark: %d" % len(clips))
             load(page)
             shots(page, "dark")
+            pc = his_hidden_ctx(browser, "dark", cid, PHONE)
+            stub_book(pc)
+            ph = pc.new_page()
+            ph.goto("%s/calendar/?view=day&date=%s" % (BASE, tue), wait_until="networkidle")
+            ph.wait_for_selector('.cal-chip[data-ev="%s"]' % card, timeout=20000)
+            opened(ph, card)
+            ph.wait_for_timeout(400)
+            box, foot = ph.locator(FORM).bounding_box(), ph.locator(FORM + " .cal-evf-foot").bounding_box()
+            need(box["x"] == 0 and box["width"] == 390 and round(box["y"] + box["height"]) == 844 and round(foot["y"] + foot["height"]) <= 844, "phone: a sheet from the bottom, its buttons on screen (%s)" % box)
+            need(ph.evaluate(CLIP_PROBE) == [] and ph.evaluate("document.documentElement.scrollWidth") <= 390, "phone: nothing clipped, no sideways scroll")
+            ph.screenshot(path=SHOT + "/editor-event-phone-dark.png")
             lt = his_hidden_ctx(browser, "light", cid, size)
+            stub_book(lt)
             lp = lt.new_page()
             load(lp)
             shots(lp, "light")
@@ -616,6 +810,7 @@ def phone(pw):
     try:
         x = browser.new_context(viewport=PHONE, is_mobile=True, has_touch=True, service_workers="block")
         x.add_init_script("localStorage.setItem('hub.theme','liquid');localStorage.setItem('hub.surface','dark');localStorage.setItem('cal.view','week')")
+        stub_book(x)
         refresh_server_calendars(x)
         page = x.new_page()
         page.on("pageerror", lambda e: fails.append("PAGEERROR " + str(e)))
@@ -645,7 +840,9 @@ def phone(pw):
         page.wait_for_timeout(400)
         need(not page.locator("#cal-rail").is_visible(), "tapping the scrim closes the drawer")
         r = page.locator(".cal-col").bounding_box()   # the column is the whole 24 hours, so aim at the screen, not the column
-        page.touchscreen.tap(r["x"] + r["width"] / 2, 500)
+        free = page.evaluate("""([x]) => { for (let y = 340; y < 640; y += 20) if (document.elementFromPoint(x, y)?.classList.contains('cal-col')) return y; }""", [r["x"] + r["width"] / 2])   # not on one of his events
+        need(free is not None, "an empty slot is on screen")
+        page.touchscreen.tap(r["x"] + r["width"] / 2, free)
         page.wait_for_selector(".cal-quick", timeout=5000)
         need(page.locator(".cal-quick").is_visible(), "tapping an empty slot opens the quick popup")
         qb = page.locator(".cal-quick").bounding_box()
@@ -676,7 +873,7 @@ def keys(pw):
         page.goto("%s/calendar/?view=week&date=%s" % (BASE, start), wait_until="networkidle")
         page.wait_for_selector(".cal-wk", timeout=20000)
         def st():
-            return page.evaluate("() => { const p = new URLSearchParams(location.search); return [p.get('view'), p.get('date')]; }")
+            return page.evaluate("() => { const p = new URLSearchParams(location.search); return [p.get('view'), location.hash.slice(1) || '%s']; }" % today.isoformat())
         def press(k):
             return (page.keyboard.press(k), page.wait_for_timeout(350))
         press("t")
@@ -750,9 +947,10 @@ def shots(pw):
                         need(page.evaluate("document.querySelectorAll('.cal-now').length") == 1, "%s: now-line on today" % name)
                     page.screenshot(path="%s/%s.png" % (SHOT, name))
                 x.close()
-        # FAMILY is listed and its events offer no Edit
+        # FAMILY is listed and its events open locked
         x = browser.new_context(viewport={"width": 1280, "height": 1300}, service_workers="block")
         x.add_init_script("localStorage.setItem('hub.theme','liquid');localStorage.setItem('hub.surface','dark')")
+        stub_book(x)
         page = x.new_page()
         page.goto("%s/calendar/?view=schedule&date=%s" % (BASE, today), wait_until="networkidle")
         page.wait_for_selector(".cal-sched", timeout=20000)
@@ -761,9 +959,9 @@ def shots(pw):
         rows = page.locator(".cal-srow", has=page.locator(".cal-scal", has_text="FAMILY"))
         if rows.count():
             rows.first.click()
-            page.wait_for_selector(".cal-pop", timeout=5000)
-            need(page.locator(".cal-pop button", has_text="Edit").count() == 0, "a FAMILY event card shows no Edit")
-        else:   # no FAMILY event in range: serve one real row as a FAMILY reader row and open its card
+            page.wait_for_selector(FORM, timeout=5000)
+            need(page.locator(FORM + " :is(input, select, textarea):enabled").count() == 0, "a FAMILY event opens locked")
+        else:   # no FAMILY event in range: serve one real row as a FAMILY reader row and open it
             fam = [c["id"] for c in page.evaluate("() => fetch('/calendar/api/meta').then(r => r.json())")["calendars"] if c["name"] == "FAMILY"][0]
 
             def as_family(route):
@@ -776,10 +974,10 @@ def shots(pw):
             page.wait_for_selector(".cal-sched", timeout=20000)
             page.wait_for_timeout(800)
             page.locator(".cal-srow", has_text="ZZ family read-only probe").first.click()
-            page.wait_for_selector(".cal-pop", timeout=5000)
-            need(page.locator(".cal-pop", has_text="FAMILY").count() == 1, "the probe card names FAMILY")
-            need(page.locator(".cal-pop button", has_text="Edit").count() == 0, "a FAMILY (can_edit false) card shows no Edit")
-            need(page.locator(".cal-pop button", has_text="Delete").count() == 0, "a FAMILY (can_edit false) card shows no Delete")
+            page.wait_for_selector(FORM, timeout=5000)
+            need(page.locator(FORM + " [name=cal] option:checked").inner_text() == "FAMILY", "the opened event names FAMILY")
+            need(page.locator(FORM + " :is(input, select, textarea):enabled").count() == 0, "a FAMILY (can_edit false) event opens locked")
+            need(page.locator(FORM + " .cal-del").count() == 0, "a FAMILY (can_edit false) event offers no Delete")
             page.wait_for_timeout(400)
             page.screenshot(path=SHOT + "/final-family-card-dark-1280x1300.png")
         x.close()

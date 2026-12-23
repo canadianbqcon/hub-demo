@@ -93,18 +93,27 @@ window.CapabilitiesUI = window.CapabilitiesUI || {};
   }
 
   function Capabilities() {
-    const [data, setData] = useState(null);
+    const [data, setData] = useState(() => window.hubRead.last("/capabilities/api/data")?.data || null);
     const [err, setErr] = useState(null);
     const [view, setView] = useState({ query: "", n: 0 }); // n bumps per render so the DOM rebuilds like the plain page
     const input = useRef(null);
     const timer = useRef(null);
-    const dataRef = useRef(null);
+    const dataRef = useRef(data);
 
     useEffect(() => {
-      fetch("/capabilities/api/data")
-        .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-        .then((payload) => { dataRef.current = payload; setData(payload); setView((v) => ({ query: "", n: v.n + 1 })); })
-        .catch((e) => { setErr(e); });
+      let stop;
+      const read = () => {
+        stop?.();
+        // only a changed answer redraws, so his filter and open groups stay
+        stop = window.hubRead("/capabilities/api/data", (payload, { kept, failed, error }) => {
+          if (payload && !(kept && dataRef.current)) {
+            if (JSON.stringify(payload) === JSON.stringify(dataRef.current)) return;
+            dataRef.current = payload; setData(payload); setErr(null);
+          } else if (failed && !dataRef.current) setErr({ message: error });
+        });
+      };
+      read();
+      const off = window.hubRead.back(read);
       // "/" focuses search from anywhere on the page, except while already typing
       // into a text field (matches the common list-page convention).
       const onKey = (e) => {
@@ -115,7 +124,7 @@ window.CapabilitiesUI = window.CapabilitiesUI || {};
         input.current.focus();
       };
       document.addEventListener("keydown", onKey);
-      return () => document.removeEventListener("keydown", onKey);
+      return () => { document.removeEventListener("keydown", onKey); stop?.(); off(); };
     }, []);
 
     const rerender = (query) => setView((v) => ({ query, n: v.n + 1 }));

@@ -44,9 +44,8 @@
   }
 
   function Item({ k, gd, cls }) {
-    const g = gd.items?.[k] || gd.augs?.[k];
+    const g = gd.items?.[k] || gd.augs?.[k] || { n: unitName(k, gd) }; // not in the game data: named from its key
     const [bad, setBad] = useState(false);
-    if (!g) return null;
     if (!g.icon || bad) return <span className={`tv-i tv-ifb ${cls || ""}`} title={g.n}>{g.n.slice(0, 2)}</span>;
     return <img className={`tv-i ${cls || ""}`} src={g.icon} alt={g.n} title={g.n} loading="lazy" onError={() => setBad(true)} />;
   }
@@ -67,8 +66,8 @@
   function Hex({ units, gd }) {
     const cells = Array(28).fill(null);
     units.forEach((u) => {
-      let i = u.cell ? (u.cell.y - 1) * 7 + (u.cell.x - 1) : u.boardIndex;
-      if (i == null || i < 0 || i > 27 || cells[i]) i = cells.indexOf(null, 21) >= 0 ? cells.indexOf(null, 21) : cells.indexOf(null); // no cell from OP.GG: back row first, then any free hex
+      let i = u.b; // 0 to 27, front row first
+      if (i == null || i < 0 || i > 27 || cells[i]) i = cells.indexOf(null); // no usable place given: any free hex
       if (i >= 0) cells[i] = u;
     });
     return (
@@ -140,7 +139,6 @@
     const op = r.opName || !r.tier ? r.final : null, ac = r.acFinal;
     const sub = [
       ["Early", r.early.length && <div className="tv-row">{r.early.map((k) => <Unit key={k} k={k} gd={gd} size="sm" />)}</div>],
-      ["Level 7", r.mid.length && <div className="tv-row">{r.mid.map((k) => <Unit key={k} k={k} gd={gd} size="sm" />)}</div>],
       ["Augments", r.aug.length && <div className="tv-row">{r.aug.map((k) => <Item key={k} k={k} gd={gd} cls="aug" />)}</div>],
       ["Carousel", r.carousel.length && <div className="tv-row">{r.carousel.map((k) => <Item key={k} k={k} gd={gd} />)}</div>],
     ].filter((x) => x[1]);
@@ -157,8 +155,8 @@
         </div>
         {op || ac ? (
           <div className="tv-boards">
-            {op ? <div><p className="k">Final board · OP.GG</p><Hex units={op} gd={gd} /></div> : null}
-            {ac ? <div><p className="k">Final board · TFT Academy</p><div className="tv-row">{ac.map((u, i) => <UnitWithItems key={i} u={u} gd={gd} />)}</div></div> : null}
+            {ac ? <div><p className="k">Final board · TFT Academy</p><Hex units={ac} gd={gd} /></div> : null}
+            {op ? <div><p className="k">Final board · OP.GG</p><div className="tv-row">{op.map((u, i) => <UnitWithItems key={i} u={u} gd={gd} />)}</div></div> : null}
           </div>
         ) : null}
         {sub.length ? <div className="tv-sub">{sub.map(([t, body]) => <div key={t}><p className="k">{t}</p>{body}</div>)}</div> : null}
@@ -227,7 +225,7 @@
   /* ---- page ---- */
 
   function TftApp() {
-    const [d, setD] = useState(null);
+    const [d, setD] = useState(() => hubRead.last("/tft/api/data")?.data ?? null);
     const [err, setErr] = useState("");
     const [now, setNow] = useState(Date.now() / 1000);
     const [held, setHeld] = useState({ units: [], comps: [] });
@@ -241,10 +239,17 @@
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
         .then((j) => { if (!dead) { setD(j); setErr(""); } })
         .catch((e) => { if (!dead) setErr(String(e.message || e)); });
-      load();
+      // the first draw and each return: the last copy, then the live answer (kept so the next open has it)
+      const open = () => hubRead("/tft/api/data", (got, { kept, failed, error }) => {
+        if (got) setD((old) => (kept && old ? old : got));
+        if (!kept) setErr(failed ? error : "");
+        setNow(Date.now() / 1000);
+      });
+      const stop = open();
+      const back = hubRead.back(open);
       const poll = setInterval(() => { if (document.visibilityState === "visible") load(); }, POLL_MS);
       const tick = setInterval(() => setNow(Date.now() / 1000), 30000);
-      return () => { dead = true; clearInterval(poll); clearInterval(tick); };
+      return () => { dead = true; stop(); back(); clearInterval(poll); clearInterval(tick); };
     }, []);
 
     useEffect(() => {
@@ -276,10 +281,9 @@
     if (!d) {
       body = err ? <p className="gx-err">Could not load TFT data ({err})</p> : <p className="gx-err">Loading TFT data</p>;
     } else {
-      const patch = String(d.status.gamedata?.source_updated || "").split(".").slice(0, 2).join(".");
       body = (
         <React.Fragment>
-          <header className="gx-page"><div><h1>Teamfight Tactics</h1><p>{[patch && `Patch ${patch}`, "CanadianBacon#PORK"].filter(Boolean).join(" · ")}</p></div></header>
+          <header className="gx-page"><div><h1>Teamfight Tactics</h1><p>{[d.patch && `Patch ${d.patch}`, "CanadianBacon#PORK"].filter(Boolean).join(" · ")}</p></div></header>
           <Stamps status={d.status} d={d} now={now} />
           <Slab cls="tv-a-tray">
             <Head t="Holding" s="filters comps" />

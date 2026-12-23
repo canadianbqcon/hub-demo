@@ -262,12 +262,14 @@ function listBriefing(head, list) {
     const bh = box(head), bl = box(list);
     roots = { head: ReactDOM.createRoot(bh), list: ReactDOM.createRoot(bl), boxHead: bh, boxList: bl };
   }
-  paint(cache && cache.id === id ? cache.res : "loading");
+  const url = `/trips/${id}/briefing`;
+  if (!cache || cache.id !== id) { const c = U.last(url); cache = c && { id, res: c }; }
+  paint(cache ? cache.res : "loading");
   const n = ++seq;
   // every tab switch unmounts (seq++) and every repaint or trip switch calls here (seq++), so only the newest fetch paints;
   // a box another writer wiped (the load error) means the pane is no longer the briefing's, so nothing paints either
   const live = () => n === seq && roots.boxHead.isConnected && roots.boxList.isConnected;
-  API.get(`/trips/${id}/briefing`).then((res) => {
+  API.get(url, (c) => { if (live() && !cache && paint(c)) cache = { id, res: c }; }).then((res) => {
     if (!res || typeof res !== "object") throw new Error("bad briefing");
     // a tab switch, a trip switch or a newer call may have happened while this was in flight
     if (live() && paint(res)) cache = { id, res };  // only a doc that drew is cached for the next repaint

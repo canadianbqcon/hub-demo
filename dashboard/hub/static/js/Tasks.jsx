@@ -11,6 +11,8 @@ const GROUPS = [
 
 const ALL_SECTIONS = GROUPS.flatMap((g) => g.sections);
 
+const NO_TASKS = [];
+const FIRST_ROWS = 60; // finished rows drawn with the press; all 650 at once took 150 ms (2026-12-23)
 const SCHEDULED = "scheduled"; // synthetic top section holding every timed task
 
 // Urgency triage chip: a single field with two states. `critical` = must-do,
@@ -72,34 +74,26 @@ function countdownParts(target, now) {
   return { text, overdue: false };
 }
 
-function taskPost(url, body) {
-  return fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-}
-
-function TaskEditModal({ task, source, onSave, onClose }) {
+function TaskEditModal({ task, source, onRefresh, onClose }) {
   const [name, setName] = tasksUseState(task.name);
   const [urgency, setUrgency] = tasksUseState(task.urgency || "");
   const [inputLevel, setInputLevel] = tasksUseState(task.input_level || "");
   const [group, setGroup] = tasksUseState(task.group_label || "");
   const [desc, setDesc] = tasksUseState(task.description || "");
 
-  async function save() {
+  function save() {
     const trimmed = name.trim();
     if (!trimmed) return;
-    const res = await taskPost("/api/tasks/update", {
-      id: task.id,
-      name: trimmed,
-      description: desc.trim(),
-      urgency,
-      input_level: inputLevel,
-      group_label: group.trim(),
-      source,
-    });
-    if (res.ok) onSave();
+    const to = { name: trimmed, description: desc.trim(), urgency, input_level: inputLevel, group_label: group.trim() };
+    const put = (rows) => {
+      const was = rows.find((t) => t.id === task.id);
+      if (!was) return rows;
+      const now = { ...was, ...to };
+      return (was.group_label || "") === to.group_label ? rows.map((t) => (t === was ? now : t)) : homePut(rows.filter((t) => t !== was), now);
+    };
+    homeSave({ item: `task:${task.id}`, label: `Edit ${task.name}`, url: "/api/tasks/update", body: { id: task.id, ...to, source }, again: true, onRefresh,
+      draw: { tasks: put, completed: put } });
+    onClose();
   }
 
   const dref = useDialogA11y(onClose);
@@ -163,32 +157,21 @@ function TaskEditModal({ task, source, onSave, onClose }) {
   );
 }
 
-// done/total counts keyed by a row->key function, over the combined active+completed
-// pool, so a section/group header can show progress even on the active tab (where
-// completed rows aren't rendered).
+// How many rows fall under each key.
 function countBy(rows, keyFn) {
   const m = {};
   for (const t of rows) {
     const k = keyFn(t);
-    if (!k) continue;
-    if (!m[k]) m[k] = { done: 0, total: 0 };
-    m[k].total++;
-    if (t.done) m[k].done++;
+    if (k) m[k] = (m[k] || 0) + 1;
   }
   return m;
 }
 
-function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title, narrow, onTasks, onView }) {
-  const [tasks, setTasks] = tasksUseState(initial || []);
-  const [completed, setCompleted] = tasksUseState(initialCompleted || []);
+function Tasks({ initial, done: doneSent, hideDueThrough, hideHead, title, narrow, onTasks, onView, onRefresh }) {
+  const [read, setCompleted] = tasksUseState(null); // read when its tab opens: null is not read yet, false could not be read
 
-  // Adopt the parent's data when it arrives. With progressive load the panel
-  // mounts with empty arrays and App fills them once /api/home returns. The props
-  // are referentially stable after that (App holds them in one `home` object), so
-  // these fire once on arrival and never clobber local optimistic edits from
-  // complete/reopen on later re-renders.
-  tasksUseEffect(() => { if (initial) setTasks(initial); }, [initial]);
-  tasksUseEffect(() => { if (initialCompleted) setCompleted(initialCompleted); }, [initialCompleted]);
+  // the lists the Hub sent, with the presses it has not answered yet laid over them (homeSave in Schedule.jsx)
+  const tasks = useHomeList("tasks", initial || NO_TASKS), done = useHomeList("counts", doneSent), completed = useHomeList("completed", read);
   tasksUseEffect(() => { if (onTasks) onTasks(tasks); }, [tasks]); // Planner counts from the live list
 
   // Today's due/scheduled tasks live in the today zone (right column cap), so the
@@ -204,6 +187,11 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title, nar
   const activeShown = narrow ? narrow(activeTasks) : activeTasks;
 
   const [tab, setTab] = tasksUseState("active");
+  tasksUseEffect(() => {
+    if (tab !== "completed") return;
+    return hubRead("/api/tasks/completed", (d, { kept }) => setCompleted((was) => (was && (kept || !d) ? was : d || false)));
+  }, [tab, doneSent]);
+  const [drawn, setDrawn] = tasksUseState(FIRST_ROWS); // finished rows on the page so far
   const [selected, setSelected] = tasksUseState(new Set());
   const [ddOpen, setDdOpen] = tasksUseState(false);
   const [expanded, setExpanded] = tasksUseState(new Set());
@@ -221,7 +209,7 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title, nar
     let timer;
     const tick = () => {
       const t = Date.now();
-      setNow(t);
+      if (!document.hidden) setNow(t);
       const subHour = activeTasks.some((task) => {
         if (task.done || !task.due_target) return false;
         const diff = new Date(task.due_target).getTime() - t;
@@ -258,21 +246,21 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title, nar
     return () => document.removeEventListener("mousedown", handler);
   }, [ddOpen]);
 
-  const sectionCount = (sec) =>
-    [...activeTasks, ...completed].filter((t) => t.section === sec).length;
+  const sectionCount = (sec) => progress(secOpen, sec).total;
 
   tasksUseEffect(() => { if (onView) onView({ tab, selected }); }, [tab, selected]); // Planner's toggle follows the tab and section filter
-  const visibleTasks = (tab === "active" ? activeShown : completed).filter(
+  const visibleTasks = (tab === "active" ? activeShown : completed || []).filter(
     (t) => selected.size === 0 || selected.has(t.section)
   );
 
   // progress totals span active + completed regardless of the section filter, so
   // a header reads "1/3 done" even when the done ones live on the other tab.
-  const allRows = [...activeTasks, ...completed];
-  const secProgress = countBy(allRows, (t) => t.section);
-  const groupProgress = countBy(allRows, (t) =>
+  // The done half is counted by the server (tasks.done_counts), under the same keys.
+  const secOpen = countBy(activeTasks, (t) => t.section);
+  const groupOpen = countBy(activeTasks, (t) =>
     t.group_label ? `${t.section}::${t.group_label}` : null
   );
+  const progress = (open, key) => ({ done: done[key] || 0, total: (open[key] || 0) + (done[key] || 0) });
 
   const ddLabel =
     selected.size === 0
@@ -289,30 +277,11 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title, nar
     });
   }
 
-  async function refresh() {
-    const data = await fetch("/api/home").then((r) => r.json());
-    setTasks(data.TASKS || []);
-    setCompleted(data.TASKS_COMPLETED || []);
-  }
-
-  async function handleComplete(task) {
-    const res = await taskPost("/api/tasks/complete", { id: task.id });
-    if (!res.ok) return;
-    setTasks((xs) => xs.filter((t) => t.id !== task.id));
-    const data = await fetch("/api/home").then((r) => r.json());
-    setCompleted(data.TASKS_COMPLETED || []);
-  }
-
-  async function handleReopen(task) {
-    const res = await taskPost("/api/tasks/reopen", { id: task.id });
-    if (!res.ok) return;
-    setCompleted((xs) => xs.filter((t) => t.id !== task.id));
-    const data = await fetch("/api/home").then((r) => r.json());
-    setTasks(data.TASKS || []);
-  }
+  const handleComplete = (t) => homeTick(t.id, true, { task: t, onRefresh });
+  const handleReopen = (t) => homeTick(t.id, false, { task: t, onRefresh });
 
   const activeCount = activeShown.length;
-  const doneCount = completed.length;
+  const doneCount = Object.entries(done).reduce((n, [key, v]) => (key.includes("::") ? n : n + v), 0);
   const source = tab === "completed" ? "completed" : "active";
 
   // Section blocks to render, top-down. On the active tab every task with a due
@@ -334,6 +303,20 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title, nar
       .map((sec) => ({ sec, items: sectionPool.filter((t) => t.section === sec) }))
       .filter(({ items }) => items.length > 0),
   ];
+
+  // The finished tab opens on its first rows and the rest follow while the page is idle.
+  let room = tab === "completed" ? drawn : Infinity;
+  const shown = blocks.map((b) => {
+    const items = b.items.slice(0, room);
+    room -= items.length;
+    return { ...b, items };
+  }).filter((b) => b.items.length);
+  const cut = tab === "completed" && blocks.reduce((n, b) => n + b.items.length, 0) > drawn;
+  tasksUseEffect(() => {
+    if (!cut) return;
+    const id = setTimeout(() => React.startTransition(() => setDrawn((n) => n + 100)), 60);
+    return () => clearTimeout(id);
+  }, [cut, drawn]);
 
   // One task row. Shared by grouped and ungrouped rendering.
   function renderTask(t) {
@@ -415,7 +398,7 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title, nar
       if (curGroup == null) return;
       const key = `${sec}::${curGroup}`;
       const collapsed = collapsedGroups.has(key);
-      const p = groupProgress[key];
+      const p = progress(groupOpen, key);
       const items = groupRun;
       out.push(
         <div key={`g:${key}`} className="task-group">
@@ -427,7 +410,7 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title, nar
           >
             <span className="task-group-caret">{collapsed ? "▸" : "▾"}</span>
             <span className="task-group-name">{curGroup}</span>
-            {p && <span className="task-group-count">{p.done}/{p.total}</span>}
+            <span className="task-group-count">{p.done}/{p.total}</span>
           </button>
           <HubCollapse open={!collapsed}>{items.map((t) => renderTask(t))}</HubCollapse>
         </div>
@@ -455,7 +438,7 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title, nar
         <TaskEditModal
           task={modalTask}
           source={source}
-          onSave={async () => { setModalTask(null); await refresh(); }}
+          onRefresh={onRefresh}
           onClose={() => setModalTask(null)}
         />
       )}
@@ -476,7 +459,7 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title, nar
         </button>
         <button type="button"
           className={`task-tab${tab === "completed" ? " active" : ""}`}
-          onClick={() => setTab("completed")}
+          onClick={() => { setDrawn(FIRST_ROWS); setTab("completed"); }}
         >
           completed <span className="task-tab-count">{doneCount}</span>
         </button>
@@ -518,12 +501,12 @@ function Tasks({ initial, initialCompleted, hideDueThrough, hideHead, title, nar
       <div className="panel-body scroll">
         <div className="task-list">
           {visibleTasks.length === 0 && (
-            <div className="task-empty">{narrow && tab === "active" && activeTasks.some((t) => selected.size === 0 || selected.has(t.section)) ? "nothing critical or due soon" : "no tasks"}</div>
+            <div className="task-empty">{narrow && tab === "active" && activeTasks.some((t) => selected.size === 0 || selected.has(t.section)) ? "nothing critical or due soon" : tab === "active" || completed ? "no tasks" : completed === null ? "loading" : "couldn't load the finished tasks"}</div>
           )}
-          {blocks.map(({ sec, items }) => {
+          {shown.map(({ sec, items }) => {
             const isScheduled = sec === SCHEDULED;
             const secCollapsed = collapsedSecs.has(sec);
-            const p = isScheduled ? null : secProgress[sec];
+            const p = isScheduled ? null : progress(secOpen, sec);
             return (
               <div key={sec} className="task-section">
                 <button
@@ -568,7 +551,7 @@ function plannerSplit(tasks, todayIso, hide = true) {
 }
 
 // biome-ignore lint/correctness/noUnusedVariables: shared global; App.jsx renders <Planner>
-function Planner({ tasks, completed, todayIso, showingToday = true }) {
+function Planner({ tasks, done, todayIso, showingToday = true, onRefresh }) {
   const [all, setAll] = tasksUseState(false);
   const [live, setLive] = tasksUseState(tasks); // Tasks' own list, so a complete inside it updates the count
   tasksUseEffect(() => setLive(tasks), [tasks]);
@@ -578,8 +561,8 @@ function Planner({ tasks, completed, todayIso, showingToday = true }) {
   const narrow = React.useCallback((xs) => plannerSplit(xs, todayIso, showingToday).few, [todayIso, showingToday]);
   return (
     <>
-      <Tasks initial={tasks} initialCompleted={completed} narrow={all ? null : narrow}
-        hideDueThrough={showingToday ? todayIso : null} title="planner" onTasks={setLive} onView={setV} />
+      <Tasks initial={tasks} done={done} narrow={all ? null : narrow}
+        hideDueThrough={showingToday ? todayIso : null} title="planner" onTasks={setLive} onView={setV} onRefresh={onRefresh} />
       {v.tab === "active" && few.length < total && <button type="button" className="hub-btn planner-more" onClick={() => setAll(!all)} aria-expanded={all}>
         {all ? `show ${few.length} soon and critical` : `show all ${total}`}
       </button>}

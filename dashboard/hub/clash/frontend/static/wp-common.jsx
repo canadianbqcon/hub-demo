@@ -19,9 +19,82 @@ const tag0 = tagQ || storedTag();
 /* JSON in and out (FormData goes as is); a non-2xx answer rejects with the server's error text. */
 function api(method, url, body) {
   const form = body instanceof FormData;
+  // a write tells hubRead, so no read undoes it; the two previews (POSTs that write nothing) do not
+  const save = method !== "GET" && !body?.preview && !url.endsWith("/queue/plan");
+  if (save) hubRead.saving(true);
   return fetch(url, { method, headers: body && !form ? { "Content-Type": "application/json" } : undefined,
     body: form ? body : body ? JSON.stringify(body) : undefined })
-    .then((r) => r.json().catch(() => ({})).then((j) => (r.ok ? j : Promise.reject(new Error(j.error || j.reason || `HTTP ${r.status}`)))));
+    .then((r) => r.json().catch(() => ({})).then((j) => (r.ok ? j : Promise.reject(new Error(j.error || j.reason || `HTTP ${r.status}`)))))
+    .finally(() => save && hubRead.saving(false));  // runs before the caller's reload, which would otherwise wait on it
+}
+
+/* A kept copy brought up to now: the server's clock and the data's age moved on by the copy's own age.
+   _kept marks it, so nothing writes back on its own from an old copy. */
+function wpAged(j, at) {
+  if (!j || Array.isArray(j)) return j;
+  const s = (Date.now() - at) / 1000;
+  return { ...j, _kept: true, ...(j.now && { now: new Date(Date.parse(j.now) + s * 1000).toISOString() }), ...(j.age_secs != null && { age_secs: j.age_secs + s }) };
+}
+
+// a row added here is called "new-..." until the Hub has numbered it; real() finds it by either name
+const made = {};
+const real = (id) => made[id] ?? id;
+
+/* One read that opens from the copy this browser kept: the copy draws first, the live answer replaces it, and
+   coming back to the page reads again. load() reads again quietly and ends when that answer is drawn; a read under
+   way is shared, since hubRead asks again by itself when a save lands meanwhile. address() is asked at call time,
+   so a reload from an old render asks for what is picked now. err: nothing to draw; failed: not live.
+   save() is hubSave with change(d) => d in place of apply and undo: what is on screen is the last answer (base) with
+   the presses it does not hold yet (mine) made on it in order, so taking one back leaves the others. A live answer
+   holds them all: hubRead gives none while a save is on its way. */
+function useKept(address, age = wpAged) {
+  const at = React.useRef(address); at.current = address;
+  const url = address();
+  const put = (base, mine) => ({ base, mine, d: mine.reduce((v, m) => (v && v.account?.tag === m.tag ? m.change(v) : v), base) });
+  const [s, set] = React.useState(() => { const c = hubRead.last(url); return put(c && age(c.data, c.at), []); });
+  const d = s.d;
+  const setD = (fn) => set((o) => put(typeof fn === "function" ? fn(o.base) : fn, o.mine));
+  const [err, setErr] = React.useState("");
+  const [failed, setFailed] = React.useState(false);
+  const seq = React.useRef(0);    // only the newest request may set state: fast tab clicks can answer out of order
+  const live = React.useRef("");  // the address whose live answer is on screen; its copy never replaces it
+  const read = React.useRef(null);  // the read under way: { u, p, stop }
+  const load = React.useCallback(() => {
+    const u = at.current();
+    if (read.current?.u === u) return read.current.p;
+    read.current?.stop();
+    const n = ++seq.current, me = { u };
+    read.current = me;
+    me.p = new Promise((ok) => {
+      const end = () => { if (read.current === me) read.current = null; ok(); };
+      const off = hubRead(u, (j, o) => {
+        if (n !== seq.current) return end();
+        if (!o.kept) { live.current = u; set(put(j, [])); setErr(""); setFailed(false); return end(); }
+        if (o.failed) { setFailed(true); if (!j && live.current !== u) setErr(o.error); }
+        if (j && live.current !== u) { live.current = ""; set((x) => put(age(j, o.at), x.mine)); setErr(""); }
+        if (o.failed) end();
+      });
+      me.stop = () => { off(); end(); };
+    });
+    return me.p;
+  }, []);
+  const save = ({ change, apply, undo, done, ...o }) => {
+    const m = { change, tag: d?.account?.tag };
+    const mine = (fn) => set((x) => put(x.base, fn(x.mine)));
+    return hubSave({ method: "POST", ...o,
+      apply: () => { mine((l) => [...l, m]); apply?.(); },
+      undo: () => { mine((l) => l.filter((x) => x !== m)); undo?.(); },
+      done: (r) => { if (o.makes && r?.id != null) made[o.makes] = r.id; mine((l) => [...l]); done?.(r); load(); },
+    }).then((r) => { if (!r.ok) load(); return r; });
+  };
+  React.useEffect(() => {
+    load();
+    const off = hubRead.back(load);
+    globalThis.addEventListener?.("hub-reread", load);
+    return () => { off(); globalThis.removeEventListener?.("hub-reread", load); read.current?.stop(); };
+  }, [load, url]);
+  const drop = () => { seq.current++; read.current?.stop(); };  // an answer still on its way is for something no longer picked
+  return { d, setD, err, setErr, failed, load, save, drop };
 }
 
 function wpAge(secs) {
@@ -43,7 +116,8 @@ function WpBanner({ b }) {
   return <div className="wp-banner" role="alert"><b>The API refused the key.</b> Check that the key is current and not revoked, then press Refresh.</div>;
 }
 
-const wpTh = (n) => `/clash/static/icons/i-town-hall${n >= 1 && n <= 18 ? `-${n}` : ""}.png`;
+// one picture per Town Hall level, icons/i-town-hall-N.png; raise 19 when the next hall's art is added
+const wpTh = (n) => `/clash/static/icons/i-town-hall${n >= 1 && n <= 19 ? `-${n}` : ""}.png`;
 
 // Account switcher: one card per village with its Town Hall, the same look as the village page's cards (mark 2026-11-14-020826 #1).
 function WpBar({ d, setTag, onRefresh, busy }) {
@@ -69,30 +143,29 @@ function WpBar({ d, setTag, onRefresh, busy }) {
 }
 
 /* Loads url (with ?tag=), exposes refresh(); the refresh answer's banner (it carries the live IP) wins over the stored one. */
-// biome-ignore lint/correctness/noUnusedVariables: shared global; compare/ores/meta/war/guide/zapquake/profile.jsx call it
+// biome-ignore lint/correctness/noUnusedVariables: shared global; clash/compare/ores/meta/war/guide/zapquake/profile.jsx call it
 function useWp(url) {
   const [tag, setTagRaw] = React.useState(tag0);
-  const setTag = (t) => { pickTag(t); setTagRaw(t); };
-  const [d, setD] = React.useState(null);
-  const [err, setErr] = React.useState("");
+  // the chosen village lives in a ref too, so a reload called from an old render (a save that resolves after a
+  // switch) asks for the village on screen now, and a switch drops the answers still on their way
+  const cur = React.useRef(tag0);
+  const { d, setD, err, setErr, load, save, drop } = useKept(() => `${url + (url.includes("?") ? "&" : "?")}tag=${encodeURIComponent(cur.current)}`);
+  const setTag = (t) => { if (t !== cur.current) drop(); cur.current = t; pickTag(t); setTagRaw(t); };
   const [busy, setBusy] = React.useState(false);
   const [live, setLive] = React.useState(null);
-  const seq = React.useRef(0);  // only the newest request may set state: fast tab clicks can answer out of order
-  const load = React.useCallback(() => {
-    const n = ++seq.current;
-    return api("GET", `${url + (url.includes("?") ? "&" : "?")}tag=${encodeURIComponent(tag)}`)
-      .then((j) => { if (n === seq.current) { setD(j); setErr(""); } })
-      .catch((e) => { if (n === seq.current) setErr(String(e.message || e)); });
-  }, [url, tag]);
-  React.useEffect(() => { load(); }, [load]);
   const refresh = () => {
     if (!d?.account) return;
     setBusy(true);
-    fetch(`/clash/api/refresh?tag=${encodeURIComponent(d.account.tag)}`, { method: "POST" })
-      .then((r) => r.json()).then((j) => { setLive(j.banner || null); return load(); })
+    api("POST", `/clash/api/refresh?tag=${encodeURIComponent(d.account.tag)}`)
+      .then((j) => {
+        setLive(j.banner || null);
+        // the game's API down or busy comes back as errors on a 200; "not_in_war" is an answer, and a banner says its own
+        const bad = !j.banner && Object.values(j.errors || {}).find((x) => x !== "not_in_war");
+        return load().then(() => bad && setErr(`the game's API: ${bad}`));
+      })
       .catch((e) => setErr(String(e.message || e))).finally(() => setBusy(false));
   };
-  return { d, err, tag, setTag, busy, refresh, load, banner: live || (d?.banner) };
+  return { d, setD, err, tag, setTag, busy, refresh, load, save, banner: live || (d?.banner) };
 }
 
 // The village's tabs: every Clash page is one tab of the Village (mark 2026-11-13-032000 #1).

@@ -25,7 +25,7 @@ Generic SaaS dashboard slop: the hero-metric template (big number + gradient), p
 1. **At-a-glance or it failed.** Every surfaced value carries the scale that makes it readable; no abstract label stands alone.
 2. **Exact cents, never rounded.** Money is shown to the cent. A rounded figure is a bug.
 3. **The top bar is global.** One shared chrome across every module; change it once, it applies everywhere.
-4. **Inherit the system, never invent.** Modules consume the existing token vocabulary and the theme matrix (vesper/cobalt/glass × dark/light). A per-module palette is wrong.
+4. **Inherit the system, never invent.** Modules consume the existing token vocabulary and the liquid theme in dark and light. A per-module palette is wrong.
 5. **Earned familiarity.** Standard affordances, consistent component vocabulary screen to screen. The tool should read as trustworthy to someone fluent in Linear/Notion/Raycast.
 
 ## Accessibility & Inclusion

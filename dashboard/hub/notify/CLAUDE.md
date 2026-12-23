@@ -36,6 +36,15 @@ Key table (`key` names one occurrence; namespace it by module, `clash:...`):
 | `push` on with state `none` | set `pending` |
 | `push` off with state `pending` | set `none` |
 
+## Out of sync: calendar changes that did not land [BINDING]
+
+`notify/out_of_sync.py`, table `out_of_sync` in the same file (migration 003). His pick 2026-12-22, "One try, then the notice": a Google Calendar change a save makes is tried once, never retried by itself.
+
+- Wrap every such change in `with out_of_sync.tried(key, name):` (keys `trip:<id>`, `activity:<id>`, `task:<task_key>`, `event:<event id>` for an event whose row is deleted, which needs `name`). A failure is recorded and never raised, a success clears the row. Decide first whether there is anything to write: signed out with nothing to write is not a failure.
+- gcal's delete, mark and unmark answer False instead of raising: pass the answer to `out_of_sync.accepted(ok, gcal)`, which raises with the error gcal kept in `last_error()`.
+- `GET /notify/api/out-of-sync` lists, `POST /notify/api/out-of-sync/retry {"key"}` pushes that thing as it stands now (200 in sync, 502 failed again, 409 without the wheel). Rows whose trip, activity or task is gone are dropped on read.
+- Not a bell row on purpose: clearing the bell leaves a tombstone that would hide a problem still there.
+
 ## Sources: rows for what waits on him [BINDING]
 
 `notify/sources.py` posts rows for things waiting on Sam elsewhere in the Hub, and removes them once he deals with them where they live. A module with "something is waiting on you" state adds a source there rather than calling `post` from its own write paths.
@@ -46,7 +55,7 @@ Key table (`key` names one occurrence; namespace it by module, `clash:...`):
 - A source that raises (store missing, locked, a bad read) is logged and skipped for that tick. It is never synced as empty, which would wipe its rows.
 - The sources today:
   - `mail`: inbox and unread, not Promotions or Social, arrived after `MAIL_SINCE` and within the last 3 days.
-  - `automations`: one row counting proposed rules, keyed by the newest id so a new proposal rings again. Links to `/automations/?tab=rules`.
+  - `automations`: one row counting proposed rules, keyed by the highest id in the whole rule table, so a new proposal rings again and deciding the newest one does not. Links to `/automations/?tab=rules`.
   - `trips`: pending code requests and pending trip submissions.
   - `jobs`: fit over 7.5 (`fit_score` > 75), not applied, cut, ignored or rejected, created in the last 30 days.
   - `wheel`: a handover ask waiting on the holder ("Mac wants the wheel. Hand over?"), with a phone push, plus the answer and halfway-scan results on the asker. Links to `/machines/?tab=wheel`.
@@ -65,7 +74,7 @@ Delete: `POST /notify/api/delete` takes `{"ids": [...]}` and answers with the li
 - A row is claimed (`pending` to `sending`, committed) before the send and never resent; a raise marks it `failed`, never retried. A `sending` row older than 5 minutes turns `failed`.
 - A pending row more than 6 hours past due is `skipped` (it still shows in the bell).
 - The sweep pushes nothing unless `~/.config/vault-api/ntfy_topic` exists, is readable and non-empty, since `news.alerts._post` would otherwise mint a topic the phone does not follow; the 30-day prune runs either way. Logs name the row id, never the request URL (it holds the topic).
-- A relative `url` gets the Hub tailnet base before sending. Read rows older than 30 days are deleted in the same run.
+- A relative `url` gets the Hub tailnet base before sending. Read rows older than 30 days are deleted in the same run, except the keys of the sources synced in that run (`synced`): `db.sync()` removes those once they stop waiting, and pruning one that still waits would ring it again as new.
 
 ## Fail open [BINDING]
 

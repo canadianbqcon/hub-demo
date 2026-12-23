@@ -1,6 +1,6 @@
 """The /blueprints page: the Hub's shared UI vocabulary, rendered from its own CSS.
 
-Read-only. Every response is generated from static/css/base.css + chrome.css at
+Read-only. Every response is generated from static/css/base.css, theme-switch.js and the rest of extract.SHARED at
 request time, so the page cannot disagree with what ships. No cache: the shared
 layer is 548 lines and the whole resolve is a few milliseconds, so a TTL would buy
 nothing and could show a stale component to someone editing one.

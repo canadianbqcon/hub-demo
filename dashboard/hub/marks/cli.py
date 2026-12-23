@@ -439,7 +439,8 @@ def _run(a, me) -> int:
             # a self-mark on the wrong element: its drawer may drop it before fixing; his marks still need fixed
             store.set_status(a.session, a.n, "fixed", me=me)
         stuck = store.decide(a.session, a.n, "close", reply=None, me=me,
-                             record=lambda s, n, v, _w, snap: wb_store.record_mark(s, n, v, "closed from terminal", snap))
+                             record=lambda s, n, v, _w, snap: wb_store.record_mark(s, n, v, "closed from terminal", snap),
+                             closed=wb_store.mark_closed)
     except store.NotWaiting:
         print(f"mark {a.n} is not fixed, nothing changed", file=sys.stderr)
         return 2

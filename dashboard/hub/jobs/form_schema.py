@@ -93,8 +93,8 @@ def parse_greenhouse_questions(data: dict) -> list[dict]:
 
     `questions` are the ordinary application fields; `compliance` entries
     carry the EEOC-style voluntary demographic questions (disability,
-    veteran status, race, gender) -- flagged is_demographic so the submitter
-    always picks the decline option and never guesses at real data.
+    veteran status, race, gender) -- flagged is_demographic, so they get his
+    standing answers and nothing guesses at real data.
     location_questions is skipped: its Longitude/Latitude fields are hidden,
     JS-filled by an autocomplete widget rather than typed, so there is
     nothing here for a form filler to answer.
@@ -160,13 +160,28 @@ def _group_label(el) -> str:
 
 
 # Voluntary self-identification: Lever's diversity survey and EEO block, plus any
-# question whose wording is about identity. The submitter always takes the decline
-# option on these.
+# question whose wording is about identity. sweep_prep stores his standing answer
+# (not a veteran, he/him, decline the rest); the submitter declines when none is stored.
 _DEMOGRAPHIC_NAME_RE = re.compile(r"^(surveysResponses|eeo)\[")
+# "race" stands alone, or "embrace" and "trace" would match; an underscore may touch
+# it (Ashby's "<uuid>__systemfield_eeoc_race").
 _DEMOGRAPHIC_LABEL_RE = re.compile(
-    r"gender|race|ethnic|veteran|disabilit|sexual orientation|transgender|pronoun",
+    r"(?<![a-z])(?:gender|rac(?:e|es|ial)(?![a-z])|ethnic)"
+    r"|veteran|disabilit|sexual orientation|transgender|pronoun",
     re.IGNORECASE,
 )
+DECLINE_RE = re.compile(
+    r"decline|prefer not|(?:don.?t|do not) (?:wish|want)|not to (?:disclose|answer|say)",
+    re.IGNORECASE,
+)
+
+
+def decline_option(field: dict) -> str:
+    """The option that declines to answer, or "" when the field has none."""
+    for o in field.get("options") or []:
+        if DECLINE_RE.search(o.get("label") or ""):
+            return str(o.get("value") or o.get("label"))  # some Ashby radios carry no value
+    return ""
 
 
 def _is_demographic(name: str, label: str) -> bool:
@@ -337,8 +352,12 @@ def _fetch_rendered_html(url: str, wait_selector: str = "form", reveal: bool = F
 
 
 def _slug_from_canonical(canonical_url: str) -> str:
-    path = urlsplit(canonical_url).path.strip("/")
-    return path.split("/")[0] if path else ""
+    """The board name, or "" for a company-site Greenhouse link (?gh_jid=): that URL
+    names the job but not the board, and its first path part is not one."""
+    parts = urlsplit(canonical_url)
+    if "gh_jid=" in parts.query:
+        return ""
+    return parts.path.strip("/").split("/")[0]
 
 
 def _looks_like_application(fields: list[dict]) -> bool:
@@ -351,7 +370,7 @@ def read_url(url: str) -> list[dict] | str | None:
     canonical_url, ats_host, posting_id = sweep_sources.canonicalize(url)
     slug = _slug_from_canonical(canonical_url)
     try:
-        if ats_host == "greenhouse":
+        if ats_host == "greenhouse" and slug:
             return parse_greenhouse_questions(fetch_greenhouse_questions(slug, posting_id))
         if ats_host == "lever":
             html = _fetch_rendered_html(f"https://jobs.lever.co/{slug}/{posting_id}/apply")

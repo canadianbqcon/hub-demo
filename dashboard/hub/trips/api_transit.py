@@ -341,16 +341,18 @@ def _transit_staleness(when: str, out: list) -> dict:
     one UTC date and lands on the next, so comparing the raw Z strings would call
     a perfectly good 9pm answer stale.
     """
-    asked = when[:10]
-    got = ""
-    if out and out[0].get("end"):
-        try:
-            got = (datetime.datetime.fromisoformat(out[0]["end"].replace("Z", "+00:00"))
-                   .astimezone(ZoneInfo(_RIDE_TZ)).date().isoformat())
-        except Exception:  # noqa: BLE001 - an unreadable stamp just skips the check
-            got = ""
-    if asked and got and asked != got:
-        return {"stale_for": got, "asked_for": asked}
+    if not (out and out[0].get("end")):
+        return {}
+    zone = ZoneInfo(_RIDE_TZ)
+    try:
+        got = datetime.datetime.fromisoformat(out[0]["end"].replace("Z", "+00:00")).astimezone(zone)
+        asked = datetime.datetime.fromisoformat(when.replace("Z", "+00:00"))
+    except ValueError:  # an unreadable stamp just skips the check
+        return {}
+    asked = asked.astimezone(zone) if asked.tzinfo else asked.replace(tzinfo=zone)
+    # The hours matter as well as the date: 11:55 PM is the right train for 12:10 AM.
+    if asked.date() != got.date() and abs(asked - got) > datetime.timedelta(hours=6):
+        return {"stale_for": got.date().isoformat(), "asked_for": when[:10]}
     return {}
 
 

@@ -230,7 +230,7 @@ def _rule_generated(c: _ClassifyCtx) -> bool:
 
 def _rule_governance_file(c: _ClassifyCtx) -> bool:
     # 2. the rule files themselves
-    return c.name == "CLAUDE.md" or (c.name.startswith("CLAUDE-") and c.name.endswith(".md"))
+    return c.name.endswith(".md") and c.name.startswith(("CLAUDE.", "CLAUDE-", "AGENTS.", "AGENTS-"))
 
 
 def _rule_claude_dir(c: _ClassifyCtx) -> bool:
@@ -562,21 +562,6 @@ def get_tree() -> list[dict]:
     with _conn() as conn:
         rows = conn.execute("SELECT * FROM map_node ORDER BY depth, path").fetchall()
     return [dict(r) for r in rows]
-
-
-def get_children(parent_path: str) -> list[dict]:
-    with _conn() as conn:
-        rows = conn.execute(
-            "SELECT * FROM map_node WHERE parent_path = ? ORDER BY node_kind DESC, name",
-            (parent_path,),
-        ).fetchall()
-    return [dict(r) for r in rows]
-
-
-def get_node(path: str) -> dict | None:
-    with _conn() as conn:
-        row = conn.execute("SELECT * FROM map_node WHERE path = ?", (path,)).fetchone()
-    return dict(row) if row else None
 
 
 def node_count() -> int:

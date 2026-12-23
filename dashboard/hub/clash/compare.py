@@ -1,11 +1,8 @@
 """Compare tab: what each village has left to max at its own Town Hall, every village measured at one as_of.
 
 Per structure copy: gamedata cost and time of levels level+1 to max_level(id, th), supercharges included.
-A building the Town Hall allows that the village has never placed counts from level 0, count_for_th copies.
-Only buildings with no copy at all, and only when some village at this Town Hall or higher has one:
-merges (Cannons into Ricochet Cannons, Archer Towers, Wizard Towers) leave a TH18 village with none,
-so count_for_th minus owned would invent copies. Ids no export carries at this Town Hall or above
-(guardians, Crafting Station, fully merged Cannons) are skipped, since the data cannot say they exist.
+Building copies the Town Hall allows that the village has not placed count from level 0 (gamedata.expected, the
+wall's own rule: it knows which copies were merged away).
 A running upgrade counts only its time left, its cost already paid. Times and costs take the Gold Pass cut
 (modifiers.effective) and no event, since an event ends long before the work does.
 Percent to max is levels gained over levels available, walls excluded. Ore comes from ores.remaining."""
@@ -22,12 +19,13 @@ RES = ("Gold", "Elixir", "Dark Elixir")
 FAR_PAST = "1970-01-01T00:00:00Z"  # ponytail: effective() at a time before every event = Gold Pass cut only
 
 
-def village(c, acct, as_of: str, exported: dict) -> dict:
+def village(c, acct, as_of: str) -> dict:
     tag, th = acct["tag"], acct["th_level"]
     cost = dict.fromkeys(RES, 0)
     secs = {"builder": 0, "lab": 0, "pet_house": 0}
     gained = avail = 0
-    heroes, owned = [], {}
+    heroes: list = []
+    copies: dict = {}  # data_id -> {level: copies}
     eq_done = eq_total = 0
     running = {}
     for u in c.execute("SELECT data_id, from_level, finishes_at FROM upgrade WHERE tag=?", (tag,)):
@@ -57,7 +55,7 @@ def village(c, acct, as_of: str, exported: dict) -> dict:
         except KeyError:
             continue
         cat, mx = e["category"], gamedata.max_level(r["data_id"], th)
-        owned[r["data_id"]] = owned.get(r["data_id"], 0) + r["cnt"]
+        copies.setdefault(r["data_id"], {})[r["level"]] = r["cnt"]
         if cat == "hero-equipment":
             if mx:
                 eq_done += r["cnt"] if r["level"] >= mx else 0
@@ -78,13 +76,11 @@ def village(c, acct, as_of: str, exported: dict) -> dict:
     for d in gamedata._index().values():
         if d["category"] == "hero-equipment":
             eq_total += 1 if gamedata.max_level(d["dataId"], th) else 0
-            continue
-        missing = 0 if d["dataId"] in owned or exported.get(d["dataId"], 0) < th else gamedata.count_for_th(d["dataId"], th)
-        if missing > 0:
-            mx = gamedata.max_level(d["dataId"], th)
-            if d["category"] != "wall":
-                avail += mx * missing
-            steps(d["dataId"], d["category"], 0, mx, missing)
+    for m in gamedata.expected(copies, th, th):
+        if m["kind"] == "building":
+            mx = gamedata.max_level(m["data_id"], th)
+            avail += mx * m["cnt"]
+            steps(m["data_id"], gamedata.entity(m["data_id"])["category"], 0, mx, m["cnt"])
 
     ore = ores.remaining(c, tag)
     return {"tag": tag, "name": acct["name"], "th": th, "builders": acct["builders"], "th_icon": gamedata.icon_file(f"i-town-hall-{th}.png"),
@@ -103,6 +99,4 @@ def _age_left(as_of, finishes_at):
 def villages(c, as_of: str) -> list[dict]:
     """Every village, in the picker's order (main first)."""
     rows = c.execute("SELECT * FROM account ORDER BY position, name COLLATE NOCASE, tag").fetchall()
-    exported = {r[0]: r[1] for r in c.execute(  # data_id -> highest Town Hall that has a copy
-        "SELECT s.data_id, MAX(a.th_level) FROM structure s JOIN account a USING (tag) GROUP BY s.data_id")}
-    return [village(c, a, as_of, exported) for a in rows]
+    return [village(c, a, as_of) for a in rows]

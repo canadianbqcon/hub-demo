@@ -157,7 +157,7 @@ function AddrCombo({ id, value, onChange, maxLength, source, render, resolve, wa
   return (
     <>
       <input id={id} name={name} className={className} placeholder={placeholder} type="text" maxLength={maxLength} value={value} onChange={typed} onKeyDown={keys}
-        onBlur={() => { setTimeout(close, 120); }}
+        onBlur={() => { clearTimeout(timer.current); seq += 1; setTimeout(close, 120); }}
         autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={open ? "true" : "false"}
         aria-controls={listId} aria-activedescendant={active} data-acombo="1" ref={inputRef} />
       {ReactDOM.createPortal(

@@ -287,7 +287,9 @@ enemy damage mix. The Draft build reads `data/forge-sets.json` for counter swaps
 `data/forge-mayhem.json` holds ARAM: Mayhem per champion: `build {games, starting,
 items, augments{Silver,Gold,Prismatic}}` off metasrc's Mayhem page, written by
 `python -m forge.bake_mayhem [--champ X]` (headless, about 15 s a champion; `failed` lists
-the ones metasrc did not serve, and a rerun with `--champ` fills them). Rerun on a patch.
+the ones metasrc did not serve, and a rerun with `--champ` fills them). Part of the patch
+rebake since 2026-12-21; over 5% failed exits 75 and runs again the next day. Each row keeps
+the `patch` its build was read on, and the Draft page names it when it is not the live one.
 
 Item effects for that fight come from `bake_passives.py` into
 `data/forge-item-passives.json`, block by block off the item bin. A passive that feeds no

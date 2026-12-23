@@ -2,10 +2,10 @@
    Owns data-theme, data-surface and data-glass on <html>. The no-flash inline
    snippet (in each <head>) has ALREADY set them before first paint; this file
    wires runtime changes and exposes the API the top bar renders against
-   (window.HubTheme, window.HubBack). It also injects the bar's stylesheet, holds
+   (window.HubTheme). It also injects the bar's stylesheet, holds
    the liquid scroll island and builds the refract lenses.
 
-   It draws no controls. The bar, light/dark, theme picker, back and modules
+   It draws no controls. The bar, light/dark, theme picker and modules
    launcher are one React component in topbar.jsx (2026-10-12); the DOM-building
    copies that used to live here were its twin and are gone. */
 (() => {
@@ -211,30 +211,17 @@
         "padding:var(--s-2) var(--s-4) var(--s-2) var(--s-5);border-bottom:1px solid var(--line);" +
         "background:var(--bg);min-height:56px;}" +
       ".topbar-l{display:flex;align-items:center;gap:var(--s-5);min-width:0;}" +
-      /* ONE height for every control in the bar (back, light/dark, theme, modules,
+      /* ONE height for every control in the bar (theme, modules,
          sign-out). They used to size themselves from padding + their own font, so
          four fonts gave four heights. --ctl-h is the single source; the phone
          breakpoint below raises it to a 40px touch target. */
       ".topbar-r,.topbar-l{--ctl-h:32px;}" +
-      /* universal back control — an edge TAB, not a boxed button (rig decision
-         2026-09-03, option C). It is the bar's own left edge: full bar height,
-         flush with the viewport, raised ground, one rule on its right; the bar
-         drops its left padding on any page that carries it so the tab sits at
-         x=0 and the wordmark starts after it. Square regardless of theme radius. */
-      ".topbar:has(.hub-back){padding-left:0;}" +
-      ".hub-back{display:inline-flex;align-items:center;justify-content:center;align-self:stretch;" +
-        "width:44px;margin:calc(var(--s-2) * -1) 0;flex:none;padding:0;border:0;border-right:1px solid var(--line);" +
-        "border-radius:0;background:var(--bg-elev);color:var(--fg-dim);" +
-        "font-family:var(--font-display);font-size:var(--fs-body);line-height:1;cursor:pointer;" +
-        "transition:background 150ms ease-out,color 150ms ease-out,border-color 150ms ease-out;}" +
-      ".hub-back:hover{background:var(--accent);color:var(--on-accent);border-right-color:var(--accent);}" +
-      ".topbar-l .hub-back+.brand-stack{margin-left:calc(var(--s-4) - var(--s-5));}" +
       ".brand-stack{display:flex;flex-direction:column;gap:var(--s-0-5, 2px);line-height:1;}" +
       ".brand-link{text-decoration:none;color:inherit;cursor:pointer;}" +
       /* margin:0 is load-bearing, not tidiness: the wordmark is an <h1> and the
          shared layer zeroes no UA margins, so without it the browser's 0.67em
          top and bottom made the bar 86px on any page whose own CSS did not
-         happen to reset h1 (/work did not). Twin of the rule in chrome.css. */
+         happen to reset h1 (/work did not). */
       ".brand-wordmark{margin:0;font-family:var(--font-display);font-feature-settings:var(--feat-display);" +
         "font-weight:400;font-size:var(--fs-title);letter-spacing:0.04em;color:var(--fg);text-transform:lowercase;line-height:1;}" +
       ".brand-slogan{font-family:var(--font-display);font-feature-settings:var(--feat-meta);font-style:italic;" +
@@ -261,8 +248,9 @@
       /* a crumb's ancestor links (food, recipes detail): the way back out, dimmed until hovered.
          Promoted from food.css and recipes.css, fix plan A12. */
       ".crumb a{color:inherit;text-decoration:none;opacity:.62;}.crumb a:hover{opacity:1;color:var(--accent);}" +
-      /* second crumb line — a live count or status under the page name. Twin of
-         the rule in chrome.css; line-height:1 is what keeps it inside the 56px bar. */
+      /* the title crumb links to its hub's base page (topbar.jsx hubHome) */
+      ".crumb-home{cursor:pointer;}.crumb-home:hover,.crumb-home:focus-visible{color:var(--accent);}" +
+      /* second crumb line — a live count or status under the page name. line-height:1 is what keeps it inside the 56px bar. */
       ".crumb-meta{font-family:var(--font-body);font-feature-settings:var(--feat-meta);font-style:italic;" +
         "font-size:var(--fs-footnote);line-height:1;color:var(--fg-dim);letter-spacing:0.01em;white-space:nowrap;}" +
       ".crumb-meta .sep{color:var(--fg-ghost);margin:0 var(--s-1-5, 6px);font-style:normal;}" +
@@ -281,7 +269,6 @@
         ".brand-wordmark,.brand-slogan,.crumb-meta{display:none;}" +
         /* the mark alone: the ::before sits in the padding, so the box is just its 32px */
         ".brand-stack.brand-link{padding-left:var(--s-7, 32px);min-height:32px;flex:none;}" +
-        ".topbar-l .hub-back+.brand-stack{margin-left:0;}.hub-back{margin:0;}" +
         ".crumb-block{flex:1 1 auto;min-width:0;padding-left:0;margin-left:0;border-left:0;}" +
         /* the dock. position:relative is dropped for fixed, which still anchors
            the menus that hang off .topbar-r, so they only have to open upward. */
@@ -296,13 +283,11 @@
            (its order:99 from the rule below) on the left, a spacer, then the chrome
            under the right thumb in desktop order (light/dark, theme, modules). */
         ".topbar-r>*{order:6;}.topbar-r>.module-launcher{order:104;}.topbar-r>.theme-picker{order:103;}" +
-        ".topbar-r>.surface-toggle{order:102;}" +
         '.topbar-r::after{content:"";order:100;flex:1 1 auto;}' +
         ".topbar-r .theme-picker-menu{top:auto;bottom:calc(100% + 6px);left:auto;right:0;}" +
         /* glyphs, not words: the theme's own name costs ~70px of a 390px dock */
         ".theme-picker-label{display:none;}.theme-picker-btn{padding-left:var(--s-2, 8px);padding-right:var(--s-2, 8px);}}" +
-      /* light/dark toggle: ICON form everywhere (☾/☀), rendered by topbar.jsx */
-      ".surface-toggle,.theme-picker-btn,.launcher{height:var(--ctl-h);box-sizing:border-box;padding-top:0;padding-bottom:0;}" +
+      ".theme-picker-btn,.launcher{height:var(--ctl-h);box-sizing:border-box;padding-top:0;padding-bottom:0;}" +
       /* modules: a drawn 2x2 grid at every size (topbar.jsx). 1 unit = 1px and 1px
          strokes on .5 coords, so every edge lands on a whole pixel; 16px of ink */
       ".launcher.module-launcher{width:var(--ctl-h);justify-content:center;padding-left:0;padding-right:0;}" +
@@ -323,43 +308,10 @@
         ".topbar-r>.module-launcher{order:100;}" +
         ".topbar .launcher.launcher-icon.module-launcher{align-self:stretch;height:auto;width:auto;aspect-ratio:1;" +
           "margin-block:calc(var(--mod-g) - var(--bar-py));}}" +
-      /* cobalt's 641-900 bar is 57px: a 12px gap left a 32px button beside 40px controls */
-      '@media (min-width:641px) and (max-width:900px){:root:not([data-theme="liquid"]) .topbar{--mod-g:6px;}}' +
-      /* DESKTOP BAR SIZE (cobalt): 76px bar, 44px controls, 48px mark (a
-         multiple of 16, see the mark note above). Twin of the liquid block in
-         liquid.css, which sizes its own bar. From 901 up only: narrower, these
-         sizes cut the crumb to "che…". :root:not(liquid) lifts it over the
-         plain-class rules later in this sheet and keeps it off liquid. */
-      "@media (min-width:901px){" +
-        ':root:not([data-theme="liquid"]) .topbar{min-height:76px;}' +
-        ':root:not([data-theme="liquid"]) :is(.topbar-r,.topbar-l){--ctl-h:44px;}' +
-        ':root:not([data-theme="liquid"]) .hub-back{width:56px;font-size:var(--fs-title);}' +
-        ':root:not([data-theme="liquid"]) .brand-wordmark{font-size:var(--fs-large-title);}' +
-        ':root:not([data-theme="liquid"]) .crumb{font-size:var(--fs-title);}' +
-        ':root:not([data-theme="liquid"]) .crumb-meta{font-size:var(--fs-subhead);}' +
-        ':root:not([data-theme="liquid"]) .brand-stack.brand-link{padding-left:calc(48px + var(--s-3));min-height:48px;}' +
-        ':root:not([data-theme="liquid"]) .brand-stack.brand-link::before{width:48px;height:48px;border-radius:var(--r-2, 8px);}' +
-        ':root:not([data-theme="liquid"]) .topbar :is(.surface-toggle,.theme-picker-btn,.launcher){padding-left:var(--s-3, 12px);padding-right:var(--s-3, 12px);font-size:var(--fs-subhead);}' +
-        ':root:not([data-theme="liquid"]) .topbar :is(.surface-toggle-icon,.launcher-icon){padding:0;}' +
-        ':root:not([data-theme="liquid"]) .topbar .surface-ico{font-size:var(--fs-body);}' +
-        '}' +
       /* sign-out sits at the far right of the cluster, after modules */
       '.topbar-r [title="sign out"]{order:99;}' +
-      ".surface-toggle{display:inline-flex;align-items:center;gap:var(--s-2);padding:var(--s-1-5, 6px) var(--s-2-5, 10px);" +
-        "border:1px solid var(--line);border-radius:var(--r-card);background:transparent;" +
-        "font-family:var(--font-body);font-feature-settings:var(--feat-meta);font-size:var(--fs-footnote);" +
-        "letter-spacing:0.06em;color:var(--fg-dim);text-transform:lowercase;cursor:pointer;" +
-        "transition:border-color 120ms ease-out,color 120ms ease-out,background 120ms ease-out;}" +
-      ".surface-toggle:hover{border-color:var(--accent-dim);color:var(--fg);background:var(--bg-elev);}" +
-      /* square, and a hard box: the sun glyph renders as a colour EMOJI on phones
-         (iOS/Android substitute the emoji font for U+2600), which is far wider and
-         taller than the moon and shoved the whole bar into a second row the moment
-         you switched to light. The glyph now carries U+FE0E (text presentation) and
-         the button no longer sizes to its content, so neither state can move it. */
-      ".surface-toggle-icon{width:var(--ctl-h);padding:0;justify-content:center;overflow:hidden;}" +
-      ".surface-ico{font-size:var(--fs-subhead);line-height:1;display:inline-block;font-variant-emoji:text;}" +
-      /* icon-only launcher (the trips account link): same square box as the
-         surface toggle, stroke glyph on currentColor like the fnav glyphs. */
+      /* icon-only launcher (the trips account link): a square box,
+         stroke glyph on currentColor like the fnav glyphs. */
       ".launcher-icon{width:var(--ctl-h);padding:0;justify-content:center;}" +
       ".launcher-g{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}" +
       /* modules button (opens the box-cutout) */
@@ -380,8 +332,7 @@
          clipped by overflow:hidden, so growing the launcher from 11 tiles to 13
          put the foot 29px past the fold at 1440x900 and the whole UTILITIES tier
          past it at 1024x768 — unreachable, because a fixed scrim gives nothing
-         to scroll. Same failure the phone overlay was built to fix, arriving on
-         the desktop side; chrome.css named this as the fix if it ever mattered.
+         to scroll. Same failure the phone overlay was built to fix.
          100% resolves against the scrim's content box, so the padding above and
          below is the card's breathing room and no viewport maths is duplicated. */
       ".launch-panel{width:min(720px,92vw);background:var(--bg-elev);border:1px solid var(--line-strong);" +
@@ -397,11 +348,10 @@
       ".launch-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line-soft);padding:1px;}" +
       ".launch-tile{display:flex;flex-direction:column;gap:var(--s-2);padding:var(--s-5) var(--s-4);" +
         "background:var(--bg-elev);border:0;text-align:left;cursor:pointer;transition:background 120ms ease-out;}" +
-      /* hover = the "select the module" gesture: quiet hard-stop diagonal fill;
-         cobalt.css overrides with its brutalist version. mirror of chrome.css. */
+      /* hover = the "select the module" gesture: quiet hard-stop diagonal fill. */
       ".launch-tile:hover{background:linear-gradient(135deg,var(--accent-faint) 50%,var(--bg-elev-2) 50%);}" +
       ".launch-tile.is-current{cursor:default;}" +
-      /* tiered launcher — twin of chrome.css */
+      /* tiered launcher */
       ".launch-tier + .launch-tier{border-top:1px solid var(--line);}" +
       ".tier-label{font-family:var(--font-body);font-feature-settings:var(--feat-meta);font-weight:500;" +
         "font-size:var(--fs-caption);letter-spacing:0.18em;text-transform:uppercase;color:var(--fg-faint);padding:var(--s-4) var(--s-4) var(--s-2);}" +
@@ -409,7 +359,7 @@
       ".launch-tile.tile-home{flex-direction:row;align-items:center;justify-content:space-between;}" +
       ".launch-tile.tile-home .tile-name{font-size:var(--fs-large-title);}" +
       ".launch-tile.tile-home .tile-arrow{font-family:var(--font-body);font-size:var(--fs-title);color:var(--accent);line-height:1;}" +
-      /* glyph + name on one line (treatment C) — twin of chrome.css. 20px is fixed
+      /* glyph + name on one line (treatment C). 20px is fixed
          everywhere including the wide home tile: the 1.2n+0.6 stroke grid the marks
          are drawn on only lands on whole pixels at 20px and 60px. */
       ".launch-tile .tile-row{display:flex;align-items:center;gap:var(--s-3);}" +
@@ -437,10 +387,9 @@
          window. ponytail: a genuinely short desktop window (~600-700px tall) still
          clips the card, since the deliverable was "no desktop change".
          Keep last in this string: a media query adds no specificity, so source
-         order is what makes it win over the .launch-* rules above. Twin of
-         chrome.css's block; change both. Desktop untouched above 640px wide /
+         order is what makes it win over the .launch-* rules above. Desktop untouched above 640px wide /
          500px tall. */
-      /* soft header bands (Workbench pick 2026-10-11): four columns, one per group, each under a band tinted in its group color; rows keep the 20px glyph in that color. Selectors carry .launch-panel so cobalt's tile border, hover drop and current-tile stripes stay off the rows. Twin of chrome.css; change both. */
+      /* soft header bands (Workbench pick 2026-10-11): four columns, one per group, each under a band tinted in its group color; rows keep the 20px glyph in that color. Selectors carry .launch-panel so cobalt's tile border, hover drop and current-tile stripes stay off the rows. */
       ".launch-panel{width:min(1000px,94vw);padding-bottom:var(--s-5);}" +
       ".launch-cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s-2, 8px);padding:var(--s-4) var(--s-3, 12px) 0;}" +
       ".launch-cols .g-today{--g:#e0a030;}.launch-cols .g-life{--g:#36b37e;}.launch-cols .g-career{--g:#5b8cff;}.launch-cols .g-system{--g:#a77bff;}" +
@@ -464,7 +413,7 @@
           "text-transform:lowercase;color:var(--fg-dim);}" +
         ".launch-grid{grid-template-columns:repeat(2,minmax(0,1fr));}" +
         // last tile of an odd tier spans both columns, so two columns leave no
-        // tile-shaped hole. Twin of chrome.css; change both.
+        // tile-shaped hole.
         ".launch-grid>.launch-tile:last-child:nth-child(odd){grid-column:1/-1;}" +
         ".launch-tile .tile-row{min-width:0;}" +
         ".launch-tile .tile-name{min-width:0;font-size:var(--fs-body);overflow-wrap:anywhere;}" +
@@ -502,29 +451,6 @@
     document.dispatchEvent(new CustomEvent("hub:surfacechange", { detail: { surface: s } }));
   }
   function toggleSurface() { setSurface(currentSurface() === "dark" ? "light" : "dark"); }
-
-  /* ---- universal back ----
-     Every hub page except home gets one. It is a real "back" when there is somewhere
-     in-hub to go back TO (a same-origin referrer), and falls up one path level
-     otherwise — so a page opened cold from a bookmark still has a working control
-     instead of a dead button. /food/denver-co -> /food -> /. */
-  /* behaviour only; topbar.jsx renders the button against window.HubBack */
-  function backVisible() {
-    return location.pathname.replace(/\/+$/, "") !== "";   // home has nothing above it
-  }
-
-  function goBack() {
-    var internal = false;
-    try {
-      const ref = new URL(document.referrer);
-      internal = !!document.referrer && ref.origin === location.origin &&
-                 ref.pathname !== location.pathname;
-    } catch { internal = false; }
-    if (internal && history.length > 1) { history.back(); return; }
-    var parts = location.pathname.replace(/\/+$/, "").split("/").filter(Boolean);
-    parts.pop();
-    location.href = `/${parts.join("/")}`;
-  }
 
   /* liquid's top bar becomes an island once the page scrolls (set 13 pick). Home, /finances and
      /recipes scroll an inner region, not the document, so a document sentinel misses them: one
@@ -618,7 +544,9 @@
   var lensTimers = {}, lensRO = null;
   function scheduleLens(name, el) {
     clearTimeout(lensTimers[name]);
-    lensTimers[name] = setTimeout(function () { if (root.getAttribute("data-glass") === "refract") buildLens(name, el); }, 250);
+    // a page's first one waits until it has opened: drawing the maps took 70 ms in the middle of it
+    var wait = el.dataset.lensSize ? 250 : Math.max(250, 1500 - performance.now());
+    lensTimers[name] = setTimeout(function () { if (root.getAttribute("data-glass") === "refract") buildLens(name, el); }, wait);
   }
   function mountLenses() {
     if (!window.ResizeObserver) return;
@@ -666,11 +594,15 @@
     window.addEventListener("load", mountLenses, { once: true });
   }
 
-  window.HubBack = { visible: backVisible, go: goBack };
-
   applyGlass();
   window.HubTheme = { get: current, set: setTheme, glass: { get: getGlass, set: setGlass }, list: THEMES.slice(), meta: meta, injectCss: injectCss, slogan: () => sloganFor(current()), slogans: THEME_SLOGANS,
     surface: { get: currentSurface, set: setSurface, toggle: toggleSurface } };
+
+  // chosen in another open page: this one follows, kept pages of the Hub's outer page above all
+  addEventListener("storage", function (e) {
+    if (e.key === SURFACE_KEY && e.newValue && e.newValue !== currentSurface()) setSurface(e.newValue);
+    if (e.key === GLASS_KEY) applyGlass();
+  });
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", autoMount);

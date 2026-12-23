@@ -79,11 +79,11 @@ def mail(now=None) -> dict:
 
 
 def automations() -> dict:
-    """One row for every proposed rule: keyed by the newest, so a fresh proposal rings
-    again, while confirming or rejecting older ones only updates the count."""
+    """One row for every proposed rule: keyed by the newest ever proposed (every rule starts
+    as one), so a fresh proposal rings again, while deciding any of them only updates the count."""
     conn = _ro("automations.db")
     try:
-        r = conn.execute("SELECT COUNT(*) n, MAX(id) top, MAX(created_at) at FROM rule WHERE state='proposed'").fetchone()
+        r = conn.execute("SELECT SUM(state='proposed') n, MAX(id) top, MAX(created_at) at FROM rule").fetchone()
     finally:
         conn.close()
     if not r["n"]:

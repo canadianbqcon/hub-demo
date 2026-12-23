@@ -24,7 +24,7 @@ a map pan. Opt a region out with data-no-ptr.
 _TAG = b"""<script data-hub-ptr>(function(){
 if(!matchMedia("(pointer:coarse)").matches)return;
 var TRIG=141,REST=73,MAX=200,SPRING="cubic-bezier(.34,1.56,.64,1)",d=document,html=d.documentElement;
-var ind,at,mk,glass,mv=[],tick,hit=false,y0=null,pull=0,live=false,busy=false,raf=0,want=null,shown="";
+var ind,at,mk,glass,mv=[],tick,hit=false,y0=null,pull=0,live=false,busy=false,raf=0,want=null,shown="",rest=0;
 var still=matchMedia("(prefers-reduced-motion:reduce)");
 // The glass sits at z-index 1 in the root: above the moved page block (its translate makes it a
 // stacking context at z 0), under the sticky top bar (80), the scroll island (60) and the dock (1040),
@@ -56,7 +56,7 @@ function anchorTop(){
 }
 // once per pull: the page block under the top bar (body children on pages without .hub-shell)
 function begin(){
- if(!ind)build();
+ if(!ind)build();clearTimeout(rest);
  mv=[].slice.call(d.querySelectorAll(d.querySelector(".hub-shell")?".hub-shell>:not(.topbar)":"body>:not(script,style,.topbar)"));
  mv.forEach(function(e){e.style.transformOrigin="50% 0";e.style.willChange="translate,scale"});
  anchorTop();
@@ -113,7 +113,7 @@ function end(){
  if(!live){y0=null;return}
  live=false;y0=null;want=null;if(raf){cancelAnimationFrame(raf);raf=0}
  if(pull>=TRIG){busy=true;set(REST,1,0,"go",true);check()}
- else{set(0,0,0,"pull",true);setTimeout(clear,520)}
+ else{set(0,0,0,"pull",true);rest=setTimeout(clear,520)}
 }
 // One tick when the pull crosses the trigger. Android: vibrate. iOS Safari has no vibrate,
 // but since iOS 18 toggling a switch-style checkbox gives the system tick, so click a hidden one.

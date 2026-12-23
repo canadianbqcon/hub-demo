@@ -80,24 +80,25 @@ def _fetch_prices(tickers: list[str]) -> tuple[dict[str, float], bool]:
 # 2.5 s on EVERY load of the finances page — the single slowest thing on the Hub, paid
 # by the reader while the panel sat empty. Prices are served from this cache instead and
 # the refresh happens off the request: a visit never waits on Yahoo, it just gets prices
-# that are at most _PRICE_TTL old. Before the first successful fetch the cache is empty,
-# which is the path that already existed — each row falls back to its stored
+# from the last fetch, marked stale once they are older than two refreshes. Before the
+# first successful fetch the cache is empty, which is the path that already existed — each row falls back to its stored
 # latest_price and renders with the `*` stale marker until the refresh lands.
 # ponytail: one module-level tuple and a non-blocking lock, no eviction — there is one
 # watchlist. Swap for a scheduled refresher if the page ever wants sub-minute prices.
 _PRICE_TTL = 300
-_price_cache: tuple[float, dict[str, float], bool] | None = None
+_price_cache: tuple[float, dict[str, float]] | None = None
 _price_lock = threading.Lock()
 
 
 def _cached_prices(tickers: list[str]) -> tuple[dict[str, float], bool]:
-    """Last known prices now; a refresh in the background if they have aged out."""
-    global _price_cache
+    """(last known prices, whether they are too old to pass as live); a refresh in the
+    background if they have aged out."""
     cached = _price_cache
-    if not cached or time.monotonic() - cached[0] >= _PRICE_TTL:
+    age = time.monotonic() - cached[0] if cached else float("inf")
+    if age >= _PRICE_TTL:
         if _price_lock.acquire(blocking=False):
             threading.Thread(target=_refresh_prices, args=(tickers,), daemon=True).start()
-    return (cached[1], cached[2]) if cached else ({}, True)
+    return cached[1] if cached else {}, age >= 2 * _PRICE_TTL
 
 
 def _refresh_prices(tickers: list[str]) -> None:
@@ -105,7 +106,7 @@ def _refresh_prices(tickers: list[str]) -> None:
     try:
         prices, failed = _fetch_prices(tickers)
         if not failed:
-            _price_cache = (time.monotonic(), prices, failed)
+            _price_cache = (time.monotonic(), prices)
     finally:
         _price_lock.release()
 

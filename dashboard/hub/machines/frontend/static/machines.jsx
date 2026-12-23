@@ -1,6 +1,6 @@
-/* machines.jsx: the /machines page body (Wheel, Claude tabs, Merges), ported from machines.js,
+/* machines.jsx: the /machines page body (Wheel, Claude tabs, Merges, Slow), ported from machines.js,
    merges-tab.js and conductor.js. Renders everything inside <main class="cd mc">; the top bar is
-   topbar.jsx's. All three panes stay mounted (each keeps its own poll) and the tab only hides panes. */
+   topbar.jsx's. All four panes stay mounted (each keeps its own poll) and the tab only hides panes. */
 window.MachinesUI = window.MachinesUI || {};
 
 (() => {
@@ -18,12 +18,12 @@ const wheelAgo = (at) => {
 };
 // extra: the offline rows (Waiting to send, Last sent, Last reached) between the jobs and the record
 const wheelRows = (hold, n, extra) => [["Saves", hold ? "Everything" : "Lists, trips, tasks"], ["Scheduled jobs", hold ? "Run here" : "Off"], ...(extra || []), ["Wheel record", n == null ? "None" : `#${n}`]];
-// 10:42a, as the bottom bar's clock reads
+// 10:42a, as the bottom bar's clock reads; "Sun 10:42a" on any other day (saves can wait overnight)
 const tod = (iso) => {
   const d = new Date(iso || "");
   if (Number.isNaN(d.getTime())) return "";
-  const h = d.getHours();
-  return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}${h < 12 ? "a" : "p"}`;
+  const h = d.getHours(), day = d.toDateString() === new Date().toDateString() ? "" : `${d.toLocaleDateString("en-US", { weekday: "short" })} `;
+  return `${day}${h % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}${h < 12 ? "a" : "p"}`;
 };
 const recent = (iso) => (Date.now() - new Date(iso || "").getTime() < 60000 ? "Just now" : tod(iso));
 const KIND_ICON = {
@@ -68,9 +68,10 @@ const MachineCard = ({ name, pill, pillCls, rows, foot, off }) => (
     <div className="wbx-kv">{rows.map((r) => <div key={r[0]}>{r[0]}<b>{r[1]}</b></div>)}</div></div>{foot ? <div className="wbx-foot">{foot}</div> : null}</section>
 );
 
+const WHEEL = "/wheel/api/state";
 function WheelTab() {
   const hw = window.hubWheel;
-  const [s, setS] = useState(hw.state);
+  const [s, setS] = useState(() => hw.state || hubRead.last(WHEEL)?.data || null);   // the last copy until the top bar has read it live
   const [unreachable, setUnreachable] = useState(false);
   const [waiting, setWaiting] = useState(null);
   const [note, setNote] = useState("");
@@ -78,12 +79,14 @@ function WheelTab() {
 
   useEffect(() => hw.subscribe((st) => { if (st.holds || st.state !== "idle") setUnreachable(false); setS(st); }), []);
 
+  useEffect(() => hubRead(WHEEL, (d, { kept }) => { if (d && !kept) setS(hw.state || d); }), []);
+
   const onClick = (e) => {
     const b = e.target.closest("[data-act]");
     if (!b) return;
     const a = b.dataset.act;
-    if (a === "wait") { setWaiting(hw.state.job?.name); return; }
-    const [path, body] = a === "take-force" ? ["take", { force: true }] : a === "take-expect" ? ["take", { expect: hw.state.scan.heads }] : [a];
+    if (a === "wait") { setWaiting(s.job?.name); return; }
+    const [path, body] = a === "take-force" ? ["take", { force: true }] : a === "take-expect" ? ["take", { expect: s.scan.heads }] : [a];
     setBusy(a);  // the old page disabled the clicked button until the repaint
     hw.post(path, body).then((res) => {
       setUnreachable(!!res.unreachable);
@@ -211,7 +214,7 @@ function DiffersCard({ rec, rs }) {
 // card 3: rulings, progress, Run
 function RulingsCard({ rec, rs, err }) {
   const ask = rs.filter((x) => x.opts);
-  const left = rec.missing.length;
+  const left = ask.filter((x) => !x.choice).length;   // the picks on screen; Run waits for the Hub's own count
   const running = rec.status === "running";
   const sub = left ? `${ask.length - left} of ${ask.length} ruled` : running ? "Running in a Claude tab" : `All ${ask.length} ruled · opens a Claude tab`;
   const one = (x, i) => (
@@ -222,7 +225,7 @@ function RulingsCard({ rec, rs, err }) {
     <MCard title="Your rulings" sum={`${ask.length - left} of ${ask.length} ruled`}>
       <div className="mt-body">{ask.length ? ask.map(one) : <p className="mt-kl">Nothing to rule</p>}</div>
       {rec.progress.length ? <ul className="mt-prog">{rec.progress.map((p, i) => <li key={i}><time>{hm(p.at)}</time><span>{p.step || p.result || ""}</span></li>)}</ul> : null}
-      <div className="mt-run"><span className="mt-sub">{err || sub}</span><button type="button" className="hub-btn hub-btn--accent" data-run={rec.id} disabled={!!(left || running)}>Run the merge</button></div>
+      <div className="mt-run"><span className="mt-sub">{err || sub}</span><button type="button" className="hub-btn hub-btn--accent" data-run={rec.id} disabled={!!(rec.missing.length || running)}>Run the merge</button></div>
     </MCard>
   );
 }
@@ -234,41 +237,68 @@ const NOTE = {
   error: (r) => <MCard title="Split could not be read" sum={r.id}><NoteP>{r.error}</NoteP></MCard>,
 };
 
+const MERGES = "/merges/api/list";
 function MergesTab() {
-  const [view, setView] = useState({ recs: [], loadErr: "", err: "" });
-  const recsRef = useRef([]);
+  const [opened] = useState(() => hubRead.last(MERGES)?.data);
+  const [view, setView] = useState({ recs: opened || [], loadErr: "", err: "", up: !!opened });
+  const last = useRef({ recs: opened || [], loadErr: "" });
+  const up = useRef(!!opened);              // a list is on screen
   const busy = useRef(false);
   const err = useRef("");
 
-  function load() {
-    const done = (recs, loadErr) => { recsRef.current = recs; setView({ recs, loadErr, err: err.current }); };
-    return fetch("/merges/api/list")
-      .then((r) => { if (!r.ok) throw new Error(`the Hub answered ${r.status}`); return r.json(); })
-      .then((recs) => done(recs, ""), (e) => done([], e.message || "the Hub did not answer"));
+  const done = (recs, loadErr) => { up.current = true; last.current = { recs, loadErr }; setView({ recs, loadErr, err: err.current, up: true }); };
+  // opened, or come back to: the last copy first
+  const open = () => hubRead(MERGES, (recs, { kept, failed, error }) => {
+    if (busy.current || (kept && !failed && up.current)) return;
+    done((!(kept && up.current) && recs) || last.current.recs, failed ? error : "");
+  });
+  // a ruling shows at the press; Run is a long run and keeps its own send
+  function rule(mid, db, kind, rid, choice) {
+    const key = kind === "conflict" ? "conflicts" : "deletes";
+    let was;
+    const set = (v) => {
+      const recs = last.current.recs.map((r) => {
+        if (r.id !== mid) return r;
+        const of = { conflicts: {}, deletes: {}, ...r.rulings[db] }, picks = { ...of[key] };
+        was = picks[rid];
+        if (v === undefined) delete picks[rid]; else picks[rid] = v;
+        return { ...r, rulings: { ...r.rulings, [db]: { ...of, [key]: picks } } };
+      });
+      err.current = "";
+      last.current = { ...last.current, recs };
+      setView((x) => ({ ...x, recs, err: "" }));
+    };
+    let before;
+    const what = mergeRows(last.current.recs.find((r) => r.id === mid)).find((x) => x.kind === kind && x.id === rid)?.what;
+    hubSave({ item: `merge:${mid}:${db}:${kind}:${rid}`, label: `Rule ${what}`, url: `/merges/api/${encodeURIComponent(mid)}/rule`, method: "POST",
+      body: { db, kind, id: rid, choice }, again: true,
+      apply: () => { set(choice); before = was; }, undo: () => set(before), done: () => open() });
   }
-  function post(url, body) {
+  function post(url) {
     busy.current = true; err.current = "";
-    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+    hubRead.saving(true);
+    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
       .then((r) => (r.ok ? null : r.json().catch(() => ({})).then((j) => { err.current = j.error || "That did not go through."; })))
       .catch((_e) => { err.current = "The Hub did not answer."; })
-      .then(() => { busy.current = false; return load(); });
+      .then(() => { hubRead.saving(false); busy.current = false; open(); });
   }
   const onClick = (e) => {
     const c = e.target.closest("[data-choice]");
-    if (c) return post(`/merges/api/${encodeURIComponent(c.dataset.id)}/rule`, { db: c.dataset.db, kind: c.dataset.kind, id: c.dataset.rid, choice: c.dataset.choice });
+    if (c) return rule(c.dataset.id, c.dataset.db, c.dataset.kind, c.dataset.rid, c.dataset.choice);
     const run = e.target.closest("[data-run]");
     if (run && !run.disabled) post(`/merges/api/${encodeURIComponent(run.dataset.run)}/run`);
   };
   useEffect(() => {
-    const t = setInterval(() => { if (!busy.current && !document.hidden && recsRef.current.some((r) => r.status === "running")) load(); }, 5000);
-    load();
-    return () => clearInterval(t);
+    const t = setInterval(() => { if (!busy.current && !document.hidden && (last.current.loadErr || last.current.recs.some((r) => r.status === "running"))) open(); }, 5000);
+    open();
+    const offBack = hubRead.back(open);
+    return () => { offBack(); clearInterval(t); };
   }, []);
 
   const { recs, loadErr } = view;
   let content;
-  if (loadErr) content = <div className="hub-empty-state">{`Merges did not load · ${loadErr}`}</div>;
-  else if (!recs.length) content = <div className="hub-empty-state">No open merge</div>;
+  if (!recs.length && loadErr) content = null;
+  else if (!recs.length) content = <div className="hub-empty-state">{view.up ? "No open merge" : "Loading"}</div>;
   else content = recs.map((rec, i) => {
     if (rec.kind) return NOTE[rec.kind] ? <React.Fragment key={i}>{NOTE[rec.kind](rec)}</React.Fragment> : null;
     const rs = mergeRows(rec);
@@ -276,7 +306,7 @@ function MergesTab() {
       return <MCard key={i} title="Already agreed" sum={rec.id}><NoteP>{`Both say ${rec.agreed} has the wheel · only the wheel file differs`}</NoteP></MCard>;
     return <div key={i} className="mt-set" data-merge={rec.id}><WhyCard rec={rec} /><DiffersCard rec={rec} rs={rs} /><RulingsCard rec={rec} rs={rs} err={view.err} /></div>;
   });
-  return <div id="machines-merges" onClick={onClick}>{content}</div>;
+  return <div id="machines-merges" onClick={onClick}>{loadErr ? <div className="hub-error">{`Merges did not load · ${loadErr} · trying again`}</div> : null}{content}</div>;
 }
 
 /* ---------------- Claude tabs (conductor) ----------------
@@ -320,7 +350,7 @@ function Figs({ D }) {
   );
 }
 
-function PageHead({ D, post }) {
+function PageHead({ D, act }) {
   const q = D.quota || {};
   let quota = "quota not read yet";
   if (typeof q.age_s === "number" && q.state !== "missing") {
@@ -329,20 +359,20 @@ function PageHead({ D, post }) {
   }
   return (
     <header className="cd-head"><div className="cd-head-t"><h2>Conductor</h2><p>{`${D.enabled ? "Routing every 20 s" : "Off · nothing new routes"} · ${quota}`}</p></div>
-      <div className="cd-head-r"><label className="hub-chip-toggle cd-switch"><input type="checkbox" data-act="toggle" checked={!!D.enabled} onChange={(e) => post("enabled", { on: e.target.checked })} />{" "}<span>{D.enabled ? "Conductor on" : "Conductor off"}</span></label>
-        {D.enabled ? <button type="button" className="hub-btn hub-btn--danger cd-btn" data-act="stop" onClick={() => post("enabled", { on: false })}>Stop everything new</button> : null}</div></header>
+      <div className="cd-head-r"><label className="hub-chip-toggle cd-switch"><input type="checkbox" data-act="toggle" checked={!!D.enabled} onChange={(e) => act.setOn(e.target.checked)} />{" "}<span>{D.enabled ? "Conductor on" : "Conductor off"}</span></label>
+        {D.enabled ? <button type="button" className="hub-btn hub-btn--danger cd-btn" data-act="stop" onClick={() => act.setOn(false)}>Stop everything new</button> : null}</div></header>
   );
 }
 
-function TabTable({ D, post, ask }) {
+function TabTable({ D, acts, ask }) {
   if (!D.tabs.length) return <Empty>No Claude tabs open.</Empty>;
-  const closeTab = (k) => ask({ title: "Close this tab?", ok: "Close", run: () => post(`tab/${encodeURIComponent(k)}/close`) });
+  const closeTab = (t) => ask({ title: "Close this tab?", ok: "Close", run: () => acts.closeTab(t) });
   return (
     <table className="hub-table cd-tbl"><thead><tr><th>Tab</th><th>State</th><th className="cd-hide-ph">Working on</th><th>Context to handoff</th><th><span hidden>Action</span></th></tr></thead><tbody>
       {D.tabs.map((t, i) => {
         const [l, tone] = stateOf(t), tok = t.ctx_tokens, f = tok ? Math.min(1, tok / HANDOFF_TOK) : 0;
         const file = t.owner_file ? <span className="cd-file">{String(t.owner_file).replace(/^\.(pending|handoff)\//, "")}</span> : <span className="cd-mute">&ndash;</span>;
-        const act = t.focused ? <span className="cd-mute">yours, never closed</span> : <button type="button" className="hub-btn cd-btn" data-act="close" data-k={t.tab_id} onClick={() => closeTab(t.tab_id)}>Close</button>;
+        const act = t.focused ? <span className="cd-mute">yours, never closed</span> : <button type="button" className="hub-btn cd-btn" data-act="close" data-k={t.tab_id} onClick={() => closeTab(t)}>Close</button>;
         return (
           <tr key={i} className={t.focused ? "cd-focus" : ""}><td><b className="cd-name">{t.title}</b><span className="cd-sub">{`${t.pane_id} · ${t.opened_by === "conductor" ? "Opened by conductor" : "Opened by you"}`}</span></td>
             <td><span className="hub-dot cd-dot" style={{ "--dot-color": `var(--${tone === "dim" ? "fg-faint" : tone})` }}>{l}</span></td>
@@ -355,14 +385,14 @@ function TabTable({ D, post, ask }) {
   );
 }
 
-function QueueList({ D, post }) {
+function QueueList({ D, act }) {
   if (!D.queue.length) return <Empty>Queue empty</Empty>;
   // parked rows gave up delivering; they are not "waiting", so they get their own group (sweep 2026-12-07, C1)
   const rows = (list, verb) => (
     <ul className="cd-list">{list.map((q, i) => (
       <li key={i} className="hub-row cd-row"><div className="hub-row-meat"><div className="hub-row-title" title={q.label}>{q.label}</div>
         <div className="hub-row-sub">{`${kindOf(q)} · ${verb} ${q.wait_s == null ? "unknown" : span(q.wait_s)}${q.reason ? ` · ${q.reason}` : ""}`}</div></div>
-        <span className="cd-ra"><button type="button" className="hub-btn cd-btn" data-act="cancel" data-k={q.key} onClick={() => post(`item/${encodeURIComponent(q.key)}/cancel`)}>Cancel</button></span></li>
+        <span className="cd-ra"><button type="button" className="hub-btn cd-btn" data-act="cancel" data-k={q.key} onClick={() => act.cancel(q)}>Cancel</button></span></li>
     ))}</ul>
   );
   const live = D.queue.filter((q) => !q.parked), stuck = D.queue.filter((q) => q.parked);
@@ -374,17 +404,17 @@ function QueueList({ D, post }) {
   );
 }
 
-function ChainList({ D, post, ask }) {
+function ChainList({ D, act, ask }) {
   const live = D.chains.filter((c) => c.state !== "ended");
   const ended = D.chains.length - live.length;
   const tail = ended ? <p className="cd-ended">{`${ended} ended ${ended === 1 ? "chain" : "chains"} hidden`}</p> : null;
   if (!live.length) return <><Empty>No running chains.</Empty>{tail}</>;
-  const end = (k) => ask({ title: `End chain ${k}?`, ok: "End chain", run: () => post(`chain/${encodeURIComponent(k)}/end`) });
+  const end = (c) => ask({ title: `End chain ${c.name}?`, ok: "End chain", run: () => act.endChain(c) });
   return (
     <><ul className="cd-list">{live.map((c, i) => (
       <li key={i} className="hub-row cd-row"><div className="hub-row-meat"><div className="hub-row-title">{c.name}{" "}<span className={`hub-pill cd-pill ${c.state === "running" ? "is-good" : ""}`}>{c.state || "unknown"}</span></div>
         <div className="hub-row-sub"><span className="cd-legs">{c.legs.map((l, j) => <i key={j} className={`cd-leg s-${l.state}`} role="img" aria-label={`Leg ${l.seq}: ${l.state}`} title={`Leg ${l.seq}: ${l.state}`} />)}</span>{" "}{`${c.legs.length} legs${c.last?.at ? ` · last ${clock(c.last.at)}` : ""}`}</div></div>
-        <span className="cd-ra"><button type="button" className="hub-btn hub-btn--danger cd-btn" data-act="end" data-k={c.name} onClick={() => end(c.name)}>End chain</button></span></li>
+        <span className="cd-ra"><button type="button" className="hub-btn hub-btn--danger cd-btn" data-act="end" data-k={c.name} onClick={() => end(c)}>End chain</button></span></li>
     ))}</ul>{tail}</>
   );
 }
@@ -414,30 +444,47 @@ function Dialog({ dlg, close }) {
 }
 
 function ConductorTab() {
-  const [D, setD] = useState(null);
+  const [opened] = useState(() => hubRead.last(`${API}state`));
+  const [D, setD] = useState(opened?.data || null);
   const [dlg, setDlg] = useState(null);
-  const [failed, setFailed] = useState(false);
-  const Dref = useRef(null);
-  const busy = useRef(false);
+  const [failed, setFailed] = useState(0); // when the last poll failed; a new time each poll redraws the ages
+  const readAt = useRef(opened ? new Date(opened.at).toISOString() : ""); // when the picture on screen was read
   const rootRef = useRef(null);
 
+  // hubRead waits for saves on their way, so a poll never draws over a press
   function load() {
-    if (busy.current) return;
-    fetch(`${API}state`)
-      .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
-      .then((d) => { Dref.current = d; setD(d); setFailed(false); }, (_e) => setFailed(!Dref.current));
+    return hubRead(`${API}state`, (d, { kept, failed, at }) => {
+      if (kept && !failed && readAt.current) return;
+      if (d && !(kept && readAt.current)) { readAt.current = new Date(at || Date.now()).toISOString(); setD(d); }
+      setFailed(failed ? Date.now() : 0);
+    });
   }
-  function post(path, body) {
-    busy.current = true;
-    fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined })
-      .then((r) => (r.ok ? null : r.json().catch(() => ({})).then((e) => { setDlg({ title: e.error || "Did not go through" }); })))
-      .catch((_e) => { setDlg({ title: "Did not go through" }); })
-      .then(() => { busy.current = false; load(); });
+  const save = ({ path, ...o }) => hubSave({ url: API + path, method: "POST", done: load, ...o });
+  // take a row out of one of D's lists; the returned undo puts that row back where it was
+  function dropRow(list, id, idOf, count = () => ({})) {
+    let at = -1, row;
+    return {
+      apply: () => setD((d) => { at = d[list].findIndex((r) => idOf(r) === id); if (at < 0) return d; row = d[list][at]; return { ...d, [list]: d[list].filter((r) => idOf(r) !== id), ...count(d, row, -1) }; }),
+      undo: () => setD((d) => (!row || d[list].some((r) => idOf(r) === id) ? d : { ...d, [list]: d[list].toSpliced(at, 0, row), ...count(d, row, 1) })),
+    };
   }
+  const act = {
+    setOn: (on) => save({ path: "enabled", item: "conductor:enabled", label: `Turn conductor ${on ? "on" : "off"}`, body: { on }, again: true,
+      apply: () => setD((d) => ({ ...d, enabled: on })), undo: () => setD((d) => ({ ...d, enabled: !on })) }),
+    closeTab: (t) => save({ path: `tab/${encodeURIComponent(t.tab_id)}/close`, item: `conductor-tab:${t.tab_id}`, label: `Close tab ${t.title}`, leaves: true,
+      ...dropRow("tabs", t.tab_id, (r) => r.tab_id) }),
+    cancel: (q) => save({ path: `item/${encodeURIComponent(q.key)}/cancel`, item: `conductor-item:${q.key}`, label: `Cancel ${q.label}`,
+      ...dropRow("queue", q.key, (r) => r.key, (d, r, by) => (r.parked ? {} : { queued: d.queued + by })) }),
+    endChain: (c) => {
+      const set = (state) => setD((d) => ({ ...d, chains: d.chains.map((x) => (x.name === c.name ? { ...x, state } : x)) }));
+      save({ path: `chain/${encodeURIComponent(c.name)}/end`, item: `conductor-chain:${c.name}`, label: `End chain ${c.name}`,
+        apply: () => set("ended"), undo: () => set(c.state) });
+    },
+  };
   useEffect(() => {
-    load();
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
+    const stop = load();
+    const t = setInterval(load, 5000);      // waits while he is on another page, and runs once when he is back
+    return () => { stop(); clearInterval(t); };
   }, []);
   // the template's load fallback reads this flag; set on mount, not on first data, so a slow state call
   // (it can take 6 s) never lets the fallback wipe a root React still owns
@@ -449,11 +496,12 @@ function ConductorTab() {
     const running = D.chains.filter((c) => c.state === "running").length;
     content = (
       <>
-        <PageHead D={D} post={post} />
+        {failed ? <div className="hub-error">{`The Hub is not answering · this was read ${ago(readAt.current)}`}</div> : null}
+        <PageHead D={D} act={act} />
         <Figs D={D} />
-        <CCard title="Tabs" sum={`${D.tabs.length} Claude tabs`}><TabTable D={D} post={post} ask={setDlg} /></CCard>
-        <CCard title="Chains" sum={`${running} running`}><ChainList D={D} post={post} ask={setDlg} /></CCard>
-        <CCard title="Queue" sum={`${D.queued} waiting${D.queue.length > D.queued ? ` · ${D.queue.length - D.queued} stuck` : ""}`}><QueueList D={D} post={post} /></CCard>
+        <CCard title="Tabs" sum={`${D.tabs.length} Claude tabs`}><TabTable D={D} acts={act} ask={setDlg} /></CCard>
+        <CCard title="Chains" sum={`${running} running`}><ChainList D={D} act={act} ask={setDlg} /></CCard>
+        <CCard title="Queue" sum={`${D.queued} waiting${D.queue.length > D.queued ? ` · ${D.queue.length - D.queued} stuck` : ""}`}><QueueList D={D} act={act} /></CCard>
         <Dialog dlg={dlg} close={() => setDlg(null)} />
       </>
     );
@@ -461,9 +509,44 @@ function ConductorTab() {
   return <div className="cd" id="cd-root" data-page="conductor" ref={rootRef}>{content}</div>;
 }
 
-/* ---------------- Shell: header, segmented tabs (?tab=wheel|claude|merges), panes ---------------- */
-const TABS = ["wheel", "claude", "merges"];
-const TAB_LABEL = { wheel: "Wheel", claude: "Claude tabs", merges: "Merges" };
+/* ---------------- Slow tab ----------------
+   The slow list (hub-slow-log-place option B): one row per open entry of /speed/api/entries, the slowest
+   timing of each. Pressing a row shows where the time went. Read only; an entry is closed with speed.cli. */
+const SLOW_PARTS = [["restart", "The Hub restarting", "warn"], ["server", "The Hub working", "accent"], ["network", "The internet", "sl-net"], ["browser", "The browser drawing", "fg-mute"], ["unknown", "Not placed", "line-strong"]];
+const SLOW_WHY = { restart: "the Hub was restarting", server: "the Hub was slow to answer", network: "the internet was slow", browser: "the browser was slow to draw it", unknown: "no cause could be placed" };
+const SLOW_THING = { "": "a button", "tick box": "a tick box", menu: "a menu" };
+const secs = (ms) => `${(ms / 1000).toFixed(ms < 995 ? 2 : 1)} s`;
+const slowPage = (path) => (path === "/" ? "Home" : cap(path.replace(/^\/|\/$/g, "").replace(/-/g, " ").replace(/\//g, " / ")));
+const slowWhy = (e) => (e.kind === "fallback" ? "Fell back to a plain page load"
+  : `${e.kind === "press" ? `Pressed ${SLOW_THING[e.action] || e.action}` : "Opened"}: ${SLOW_WHY[e.main]}`);
+
+function SlowTab({ list, failed }) {
+  const [open, setOpen] = useState({});
+  if (!list) return failed ? <div className="hub-error">Could not load the slow list.</div> : <Empty>Loading</Empty>;
+  return (
+    <MCard title="Slow moments" sum={list.length ? `${list.length} open` : ""}>
+      {list.length ? <div className="sl-list">{list.map((e) => {
+        const parts = SLOW_PARTS.filter(([k]) => k !== "unknown" || e.slowest.parts.unknown > 0);
+        return (
+          <div className="sl-item" key={e.id}>
+            <button type="button" className="hub-row sl-row" aria-expanded={!!open[e.id]} onClick={() => setOpen({ ...open, [e.id]: !open[e.id] })}>
+              <span className="sl-tx"><span className="sl-n">{slowPage(e.page)}</span><span className="sl-w">{slowWhy(e)}</span></span>
+              <span className="sl-s">{secs(e.slowest.total)}</span>
+            </button>
+            {open[e.id] ? <div className="sl-more">
+              <window.HubCharts.ShareStrip parts={parts.map(([k, label, tone]) => ({ label, tone, value: +(e.slowest.parts[k] / 1000).toFixed(2) }))} />
+              <dl className="sl-parts">{parts.map(([k, label, tone]) => <React.Fragment key={k}><dt style={{ "--c": `var(--${tone})` }}>{label}</dt><dd>{`${(e.slowest.parts[k] / 1000).toFixed(2)} s`}</dd></React.Fragment>)}</dl>
+            </div> : null}
+          </div>
+        );
+      })}</div> : <p className="sl-none">Nothing slow this week.</p>}
+    </MCard>
+  );
+}
+
+/* ---------------- Shell: header, segmented tabs (?tab=wheel|claude|merges|slow), panes ---------------- */
+const TABS = ["wheel", "claude", "merges", "slow"];
+const TAB_LABEL = { wheel: "Wheel", claude: "Claude tabs", merges: "Merges", slow: "Slow" };
 
 function MachinesApp() {
   const [tab, setTab] = useState(() => {
@@ -475,6 +558,17 @@ function MachinesApp() {
     document.querySelector("main.mc").setAttribute("data-react-mounted", "machines");
     return window.hubWheel.subscribe((s) => { if (s?.me_label) setMe(s.me_label); });
   }, []);
+  // read here, not in the pane: the tab's own label carries the count
+  const [slow, setSlow] = useState(() => ({ list: hubRead.last("/speed/api/entries")?.data.entries || null, failed: false }));
+  useEffect(() => {
+    const load = () => {
+      if (document.hidden) return;
+      hubRead("/speed/api/entries", (d, { kept, failed }) => setSlow((s) => ({ list: d && !(kept && s.list) ? d.entries : s.list, failed })));
+    };
+    load();
+    document.addEventListener("visibilitychange", load);
+    return () => document.removeEventListener("visibilitychange", load);
+  }, [tab === "slow"]);
   const pick = (e) => {
     const b = e.target.closest("[data-tab]");
     if (!b) return;
@@ -487,13 +581,14 @@ function MachinesApp() {
         <div className="cd-head-t"><h1>Machines</h1><p id="mc-sub">{me ? `You are on the ${me}` : " "}</p></div>
         <div className="cd-head-r">
           <div className="hub-tabs hub-tabs--segmented" role="tablist" aria-label="machines" onClick={pick}>
-            {TABS.map((t) => <button key={t} type="button" className="hub-tab" role="tab" data-tab={t} aria-selected={String(tab === t)}>{TAB_LABEL[t]}</button>)}
+            {TABS.map((t) => <button key={t} type="button" className="hub-tab" role="tab" data-tab={t} aria-selected={String(tab === t)}>{TAB_LABEL[t]}{t === "slow" && slow.list?.length ? ` ${slow.list.length}` : ""}</button>)}
           </div>
         </div>
       </header>
       <section className="mc-pane" data-pane="wheel" role="tabpanel" hidden={tab !== "wheel"}><WheelTab /></section>
       <section className="mc-pane" data-pane="claude" role="tabpanel" hidden={tab !== "claude"}><ConductorTab /></section>
       <section className="mc-pane" data-pane="merges" role="tabpanel" hidden={tab !== "merges"}><MergesTab /></section>
+      <section className="mc-pane" data-pane="slow" role="tabpanel" hidden={tab !== "slow"}><SlowTab {...slow} /></section>
     </>
   );
 }

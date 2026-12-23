@@ -26,54 +26,43 @@ function range(s, e) {
   return `${clock(s, !same)} - ${clock(e, true)}`;
 }
 
-/* ── optimistic writes (R6): ok, failed, unknown ── */
+/* ── saves: the change is drawn in the press, hubSave sends it behind ── */
+/* save(cal, {row, label, method, url, body, change, fresh}). row is the event pressed, change(events) -> events draws it,
+   fresh: true on an add. The change lies over what the Hub last sent and goes once the read made after it is on screen.
+   Answers hubSave's promise. */
 let ops = [];
-const subs = new Set();
+const subs = new Set(), read = {};
 const notify = () => subs.forEach((f) => { f(); });
-/* op = {method, url, body, optimistic(events) -> events, rollback?}. Resolves "ok" | "failed" | "unknown".
-   A create carries body.client_id (R6), so an unknown create stays drawn as unsaved until a refetch shows it, and a click retries it. */
-async function save(cal, op) {
-  const o = { fn: op.optimistic || ((x) => x), settled: false, pending: false, cal, op, cid: op.method === "POST" && op.body && op.body.client_id };
-  ops.push(o); notify();
-  const end = cal.beginWrite();
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), op.body && op.body.scope === "following" ? 60000 : 15000);
-  let outcome = "ok", msg = "";
-  try {
-    const r = await fetch(op.url, { method: op.method, signal: ctl.signal,
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: op.body ? JSON.stringify(op.body) : undefined });
-    const j = await r.json().catch(() => null);
-    if (r.status >= 500) { outcome = "unknown"; msg = (j?.error) || ""; }  // a 5xx, even with an error body: Google may or may not have the change
-    else if (j && (j.partial || j.label_error)) msg = j.error || j.label_error || "Saved only in part.";
-    else if ((j?.error) || !r.ok) { outcome = "failed"; msg = (j?.error) || `The change was not saved (HTTP ${r.status}).`; }
-  } catch { outcome = "unknown"; }
-  clearTimeout(timer);
-  if (outcome === "failed") {
-    ops = ops.filter((x) => x !== o); notify();
-    if (op.rollback) op.rollback();
-    if (op.inline) op.msg = msg; else toast(msg);   // the full editor shows a refusal in its own error line, not under its buttons
-  } else {
-    o.settled = true; o.pending = outcome === "unknown"; notify();   // dropped when the refetch lands
-    const why = msg ? msg.replace(/\.?$/, ". ") : "";
-    if (outcome === "unknown") toast(why + (o.cid ? "Could not confirm the new event. It is marked unsaved: click it to retry." : "Could not confirm the change. Showing what Google has."));
-    else if (msg) toast(msg);
-  }
-  cal.refetch(); end();   // a refetch put off by an open write runs once, from end()
-  return outcome;
+const itemOf = (r) => r.recurring_event_id || r.id;      // a series and its copies are saved in the order pressed
+function save(cal, { row, label, change, fresh, ...send }) {
+  const o = { change, fresh, body: send.body, item: itemOf(row) };
+  const out = () => { ops = ops.filter((x) => x !== o); }, again = () => { if (ops.every((x) => x.over)) cal.refetch(); };   // one read when the last of them has landed
+  let end;
+  const over = () => { o.over = true; notify(); end(); };
+  return hubSave({ ...send, item: `calendar:${o.item}`, label: `${label} ${row.summary || "(No title)"}`, leaves: true,
+    apply: () => { out(); o.over = false; o.seen = {}; o.end = new Promise((r) => { end = r; }); o.end.then(again); ops.push(o); notify(); },   // a Retry comes through here again
+    undo: () => { out(); notify(); end(); },
+    unclear: over,
+    done: (j) => { over(); if (j?.partial || j?.label_error) toast(j.error || j.label_error); } });
 }
-const lost = (o, events) => o.pending && o.cid && !events.some((r) => r.id === o.cid);   // an unconfirmed create the refetch did not show
-function retry(o) { ops = ops.filter((x) => x !== o); notify(); return save(o.cal, o.op); }
-/* the events as drawn: each live op applied in order; an unconfirmed op marks what it touched as pending */
-function useOptimistic(events) {
+/* the events a press changes: this one, this and the later ones, or the whole series */
+const hits = (r, scope) => (x) => (scope === "this" || !r.recurring_event_id ? key(x) === key(r)
+  : x.calendar_id === r.calendar_id && x.recurring_event_id === r.recurring_event_id && (scope === "all" || x.ny_start >= r.ny_start));
+/* the raw event as far as this page knows it: whole for one added here and not saved yet, else null once its saves have landed (Google has it then) */
+function rawAhead(r) {
+  const mine = ops.filter((o) => o.item === itemOf(r));
+  if (mine[0]?.fresh && !mine[0].over) return Promise.resolve(mine.reduce((e, { body: b }) => (b ? { ...e, ...b.fields, ...(b.label_id === undefined ? {} : { eventLabelId: b.label_id }) } : e), {}));
+  return Promise.all(mine.map((o) => o.end)).then(() => null);
+}
+/* the events as drawn. from is the answer they came in: a change that has landed is laid only over the answer it landed on (F19) */
+function useOptimistic(events, from, list = "main") {
   const [, tick] = useState(0);
+  read[list] = from;
   useEffect(() => { const f = () => tick((n) => n + 1); subs.add(f); return () => subs.delete(f); }, []);
-  useEffect(() => { if (ops.some((o) => o.settled && !lost(o, events))) { ops = ops.filter((o) => !o.settled || lost(o, events)); notify(); } }, [events]);
-  // F19: a settled op is applied only to the events it settled against; once the refetch lands the server rows already hold its change
+  useEffect(() => { ops = ops.filter((o) => { const k = Object.keys(o.seen); return !o.over || !k.length || k.some((n) => o.seen[n] === read[n]); }); }, [from]);
   return U.dedupe(ops.reduce((evs, o) => {
-    if (o.settled) { o.seen = o.seen || events; if (o.seen !== events && !lost(o, events)) return evs; }
-    const next = o.fn(evs);
-    const was = new Set(evs);   // rows the op touched or added are the ones not in the list it started from (a delete shortens the list)
-    return o.pending ? next.map((r) => (was.has(r) ? r : { ...r, _pending: true, _retry: o.cid ? o : undefined })) : next;
+    if (o.over) { o.seen[list] ||= from; if (o.seen[list] !== from) return evs; }
+    return o.change(evs);
   }, events));
 }
 
@@ -124,7 +113,7 @@ function WeekView({ cal, light, days: count }) {
 
   // dedup events shared between calendars (R4), then apply the optimistic overlay and the drag ghost
   const base = useMemo(() => U.dedupe(cal.events), [cal.events]);
-  const shown = useOptimistic(base);
+  const shown = useOptimistic(base, cal.read);
   const evs = useMemo(() => shown.map((r) => (drag && drag.k === key(r)
     ? { ...r, ny_start: r.ny_start.length === 10 ? dateOf(Math.floor(drag.S / 1440)) : wallOf(drag.S),
         ny_end: r.ny_end.length === 10 ? dateOf(Math.floor(drag.E / 1440)) : wallOf(drag.E) } : r)), [shown, drag]);
@@ -224,20 +213,18 @@ function WeekView({ cal, light, days: count }) {
       [body.delta_days, body.delta_minutes] = mode === "resize" ? [0, 0] : dl(S, to.S);   // F7: start and end shift apart
       [body.end_delta_days, body.end_delta_minutes] = dl(E, to.E);
     }
-    const hits = (x) => (scope === "this" || !recurring ? key(x) === key(r)
-      : x.calendar_id === r.calendar_id && x.recurring_event_id === r.recurring_event_id && (scope === "all" || x.ny_start >= r.ny_start));
-    const fmt = (x, abs) => (x.ny_start.length === 10 ? dateOf(Math.floor(abs / 1440)) : wallOf(abs));
-    await save(c, { method: "PATCH", url: `/calendar/api/events/${encodeURIComponent(r.id)}`, body,
-      optimistic: (list) => list.map((x) => {
-        if (!hits(x)) return x;
+    const hit = hits(r, scope), fmt = (x, abs) => (x.ny_start.length === 10 ? dateOf(Math.floor(abs / 1440)) : wallOf(abs));
+    save(c, { row: r, label: mode === "resize" ? "Change the length of" : "Move", method: "PATCH", url: `/calendar/api/events/${encodeURIComponent(r.id)}`, body,
+      change: (list) => list.map((x) => {
+        if (!hit(x)) return x;
         const xs = absOf(x.ny_start), xe = absOf(x.ny_end);
         return mode === "resize" ? { ...x, ny_end: fmt(x, xe + (to.E - E)) } : { ...x, ny_start: fmt(x, xs + ds), ny_end: fmt(x, xe + ds) };
       }) });
   }
 
-  const open = (r) => { if (U.sup.on) return; if (r._retry) { retry(r._retry); return; } if (U.openCard) U.openCard(r); };
+  const open = (r) => { if (!U.sup.on && U.openCard) U.openCard(r); };
   const evStyle = (r) => ({ "--c": U.eventColor(r, light) });
-  const evCls = (r, extra) => `cal-ev ${extra}${r._pending ? " pending" : ""}${drag && drag.k === key(r) ? " dragging" : ""}`;
+  const evCls = (r, extra) => `cal-ev ${extra}${drag && drag.k === key(r) ? " dragging" : ""}`;
   const title = (r) => r.summary || "(No title)";
   const nowTop = now.min / 60 * HH;
 
@@ -315,5 +302,5 @@ function WeekView({ cal, light, days: count }) {
   );
 }
 
-Object.assign(U, { WeekView, save, useOptimistic, retry });
+Object.assign(U, { WeekView, save, useOptimistic, hits, rawAhead });
 })();

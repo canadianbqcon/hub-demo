@@ -19,6 +19,12 @@
       "enabled": true
     },
     {
+      "job": "armory-prices",
+      "description": "Fetches today's CS2 item prices and your Steam inventory for Armory and Gaming",
+      "time": "05:30",
+      "enabled": true
+    },
+    {
       "job": "music-pull",
       "description": "Copies your Spotify playlists into the music library and logs changes",
       "time": "06:00",
@@ -269,6 +275,12 @@
       "job": "code-mode-track",
       "description": "Measures Code Mode sessions against normal ones; parks new error kinds and a weekly review",
       "time": "06:00",
+      "enabled": true
+    },
+    {
+      "job": "speed-check",
+      "description": "Times every Hub page and its buttons, idle and with the PC busy, and tells you when one is over its limit",
+      "time": "04:30",
       "enabled": true
     },
     {

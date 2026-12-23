@@ -1,14 +1,14 @@
 (() => {
   var TIER = { S: 0, A: 1, B: 2, C: 3, X: 4 };
   var tierKey = (r) => r.tier in TIER ? TIER[r.tier] : 9;
-  var name = (k, gd) => { if (k == null) return ""; var c = gd?.champs?.[k]; return (c?.n) || String(k).replace(/^DA_(18_)?|18(_.*)?$/g, "").replace(/_/g, " "); };
+  var name = (k, gd) => { if (k == null) return ""; var c = gd?.champs?.[k]; return (c?.n) || String(k).replace(/^(DA|TFT\d*)_(\d\d_)?|\d\d(_.*)?$/g, "").replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2"); };
   var has = (a, k) => (a || []).indexOf(k) >= 0;
 
   function score(r, held, gd) {
     var s = 0, why = [], items = gd?.items || {};
     (held.units || []).forEach((k) => {
       if (has(r.board, k)) { const c = has(r.core, k); s += c ? 3 : 1; why.push(name(k, gd) + (c ? ": core" : ": on board")); }
-      else if (has(r.early, k) || has(r.mid, k)) { s += 1; why.push(`${name(k, gd)}: early item holder`); }
+      else if (has(r.early, k)) { s += 1; why.push(`${name(k, gd)}: early item holder`); }
     });
     var need = {}, have = {}, ci = 0;
     (r.final || []).filter((u) => has(r.core, u.k)).forEach((u) => {

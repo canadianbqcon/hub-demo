@@ -17,16 +17,12 @@
      of the load. modulepreload starts the imports beside the stylesheets, and
      the preflight below starts the data beside both, so one hop covers all of
      it. The module at the bottom awaits promises that have already settled. -->
+<script src="/forge/static/forge-read.js?v=1"></script>
 <script>
-  (function () {
-    var j = function (u, fb) {
-      return fetch(u).then(function (r) { return r.json(); }).catch(function () { return fb; });
-    };
-    window.__FORGE = {
-      notes: j('api/patchnotes', { sections: [] }),
-      landing: j('api/landing', { champions: [] }),   // his pool, for the header
-    };
-  }());
+  window.__FORGE = forgeReads({
+    notes: ['api/patchnotes', { sections: [] }],
+    landing: ['api/landing', { champions: [] }],   // his pool, for the header
+  });
 </script>
 <script>
 /* Forge is one theme: the Hub's Liquid Glass bar and wallpaper, retinted Rift by the
@@ -38,11 +34,10 @@ document.documentElement.setAttribute("data-surface", "dark");
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
-<link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
 <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <link rel="stylesheet" href="static/forge-base.css">
 
-<link rel="stylesheet" href="static/patch.css?v=3">
+<link rel="stylesheet" href="static/patch.css?v=4">
 </head>
 <body class="forge">
 <header class="topbar"><span data-slot="crumb" class="crumb">forge · patch</span></header>
@@ -54,8 +49,8 @@ document.documentElement.setAttribute("data-surface", "dark");
 <script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 <!-- defer keeps document order: the bridge module (ForgeLib), then the bar, then the page body -->
 <script type="module" src="static/forge-lib-bridge.js"></script>
-<script defer src="/jsx/forge/frontend/static/forge-bar.jsx?v=5"></script>
-<script defer src="/jsx/forge/frontend/static/patch.jsx?v=3"></script>
+<script defer src="/jsx/forge/frontend/static/forge-bar.jsx?v=8"></script>
+<script defer src="/jsx/forge/frontend/static/patch.jsx?v=4"></script>
 <script>
 /* fallback outside React: if the body never mounted, say so instead of a blank page */
 window.addEventListener("load", function () {

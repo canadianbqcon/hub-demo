@@ -6,35 +6,8 @@
 <link rel="icon" type="image/png" href="/static/assets/favicon.png">
 <script src="/static/js/hub-boot.js?v=1"></script>
 <title>HUB · food</title>
-<!-- webfonts: one same-origin, render-blocking stylesheet carrying BOTH themes'
-     faces. Replaces the Google Fonts <link> this head used to inject from JS:
-     cross-origin, a second hop for each woff2, discovered too late to block
-     first paint, and `display=swap` — so the page painted in the fallback stack
-     and reflowed when the real faces landed. That reflow was the load flash.
-     Declaring the inactive theme's faces costs nothing (a @font-face downloads
-     only when a rule uses the family) and makes a live theme switch fetch-free,
-     which is why window.HUB_FONTS is gone — theme-switch.js no-ops without it.
-     See static/vendor/fonts/fonts.css; regenerate with tools/vendor-fonts.py. -->
+<!-- webfonts: every face, same origin; regenerate with tools/vendor-fonts.py -->
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
-<script>
-  /* Preload the ACTIVE theme's two latin faces. Without this they are not
-     discovered until fonts.css has parsed AND layout has reached text that uses
-     them — late enough on a slow link to paint a frame in the fallback stack and
-     reflow, which is the flash. Two files, ~40 KB. data-theme is already set by
-     the no-flash snippet above, which is why this sits after it. */
-  (function () {
-    var FACES = {
-      cobalt: ["/static/vendor/fonts/archivo-black-normal-latin.woff2",
-               "/static/vendor/fonts/space-grotesk-normal-latin.woff2"]
-    };
-    (FACES[document.documentElement.getAttribute("data-theme")] || []).forEach(function (href) {
-      var l = document.createElement("link");
-      l.rel = "preload"; l.as = "font"; l.type = "font/woff2"; l.crossOrigin = "anonymous";
-      l.href = href;
-      document.head.appendChild(l);
-    });
-  })();
-</script>
 {% if view == "areas" %}
 <!-- maplibre: the landing globe. Leaflet cannot project a sphere, and this is the
      one page that needs to. v5 UMD is pinned deliberately — v6 ships ESM only and
@@ -50,16 +23,13 @@
 <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
 <script defer src="/static/vendor/leaflet/leaflet.js"></script>
 {% endif %}
-<!-- order per DESIGN.md: chrome -> base -> themes -> module. chrome.css carries the
-     shared topbar/launcher; theme-switch.js re-injects the topbar layout on top so
-     the module CSS never redefines those selectors. -->
-<link rel="stylesheet" href="/static/css/chrome.css?v=12">
+<!-- order per DESIGN.md: base -> themes -> module. theme-switch.js injects the topbar
+     and launcher rules, so the module CSS never redefines those selectors. -->
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
-<link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
 <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <link rel="stylesheet" href="/static/css/map.css?v=5">
-<!-- food-view.css dresses the area renderer (static/js/food-view.js); this page and the
+<!-- food-view.css dresses the area renderer (static/js/food-view.jsx); this page and the
      trips board's food tab both load it, so the two surfaces cannot drift apart. food.css
      is only this page's shell — the globe index, the columns, the crumb. -->
 <link rel="stylesheet" href="/static/css/food-view.css?v=5">
@@ -81,7 +51,7 @@
 </div>
 
 <script defer src="/jsx/static/js/basemap.jsx?v=1"></script>
-<script defer src="/jsx/static/js/food-view.jsx?v=2"></script>
+<script defer src="/jsx/static/js/food-view.jsx?v=3"></script>
 <script defer src="/jsx/food/frontend/static/food.jsx?v=1"></script>
 <script>
 /* load fallback: if the React body never mounted, say so instead of leaving a blank page */

@@ -18,9 +18,11 @@ Two things this cannot do, and works around instead:
 Exits non-zero on the first failing run, and prints every check either way.
 Screenshots land in the Downloads process folder.
 """
+import atexit
 import json
 import os
 import re
+import urllib.parse
 import urllib.request
 import sys
 from urllib.parse import parse_qs, urlparse
@@ -28,6 +30,27 @@ from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
 BASE = 'http://127.0.0.1:5002/forge'
 SHOT = '/app/home/Downloads/forge-item-builder-rework'
+
+PROBES = ('autosave probe zz', 'plan probe zz')
+BANS_BEFORE: dict = {}   # {champion: his list}, filled just before the plan pass adds a ban
+
+
+@atexit.register
+def clean_probes():
+    """Take the probe sets and the probe ban back out of his real library. Runs on every
+    exit, so a check that times out half way leaves nothing behind."""
+    def send(path, method, body=None):
+        urllib.request.urlopen(urllib.request.Request(
+            f'{BASE}/api/{path}', method=method, headers={'Content-Type': 'application/json'},
+            data=None if body is None else json.dumps(body).encode()), timeout=20).read()
+    with urllib.request.urlopen(f'{BASE}/api/sets', timeout=20) as r:
+        rows = json.loads(r.read())['sets']
+    for s in rows:
+        if s['name'] in PROBES:
+            send('sets/' + urllib.parse.quote(s['id']), 'DELETE')
+    for champ, keep in BANS_BEFORE.items():
+        send('bans/' + urllib.parse.quote(champ), 'PUT', {'champions': keep})
+
 
 SET_JSON = json.dumps({
     "title": "verify",
@@ -248,11 +271,11 @@ def estimate_pass(b):
         pc.goto(f"{BASE.rsplit('/forge', 1)[0]}/forge/c/Nasus/top")
         pc.wait_for_selector('.cp-traits.wide .cp-t', timeout=15000)
         row = pc.locator('.cp-traits.wide .cp-t', has_text='10 s damage')
-        notes = pc.locator('.cp-note', has_text=re.compile('^(Computed|Estimate):'))
+        notes = pc.locator('.cp-note', has_text=re.compile(r'^(Computed|Estimate)\b'))
         dmg = row.first.inner_text(timeout=5000) if row.count() else ''
         note = notes.first.inner_text(timeout=5000) if notes.count() else ''
         check('an estimated trait reads ~ with its range', '~' in dmg and ' to ' in dmg, dmg or 'no 10 s damage row')
-        check('an estimated trait is not called computed', note.startswith('Estimate:'), note[:60] or 'no trait note')
+        check('an estimated trait is not called computed', note.startswith('Estimate'), note[:60] or 'no trait note')
         check('the Nasus page throws no error', not errs, errs[:2])
     except PlaywrightError as e:
         check('the Nasus estimate pass ran to its end', False, str(e).splitlines()[0])
@@ -720,12 +743,15 @@ with sync_playwright() as pw:
     # a strip whose whole job is "did anything under my figures move".
     served_diff = json.loads(urllib.request.urlopen(f'{BASE}/api/diff', timeout=20).read())
     strip = page.locator('#patchChanges .change')
-    check('the strip renders every changed item the diff carries',
-          strip.count() == len(served_diff.get('items', [])),
-          f"{strip.count()} on page vs {len(served_diff.get('items', []))} served")
+    # figures already read on the new patch leave nothing to warn about, so the strip hides
+    stats_patch = json.loads(urllib.request.urlopen(f'{BASE}/api/stats', timeout=20).read()).get('patch')
+    current = stats_patch == '.'.join(str(served_diff.get('to')).split('.')[:2])
+    want = 0 if current else len(served_diff.get('items', []))
+    check('the strip renders every changed item the diff carries, or none on current figures',
+          strip.count() == want, f'{strip.count()} on page vs {want} wanted')
     mine_n = page.locator('#patchChanges .change.mine').count()
     check('including items this champion does not buy',
-          strip.count() > mine_n, f'{mine_n} of {strip.count()} are bought here')
+          strip.count() > mine_n or strip.count() < 2, f'{mine_n} of {strip.count()} are bought here')
 
     # Collapsed to the icon: the numbers moved into the hover card, and the edge
     # carries the direction. A verdict of 'rework' on every entry is the failure
@@ -738,17 +764,20 @@ with sync_playwright() as pw:
     verdicts = page.evaluate("""() => [...document.querySelectorAll('#patchChanges .change')]
       .map(c => c.dataset.verdict)""")
     check('every icon carries a verdict on its edge',
-          all(v in ('buff', 'nerf', 'rework') for v in verdicts) and verdicts, verdicts)
-    check('and they are not all the same verdict', len(set(verdicts)) > 1, verdicts)
+          all(v in ('buff', 'nerf', 'rework') for v in verdicts) and len(verdicts) == strip.count(), verdicts)
+    # a quiet patch can change one item, or several the same way
+    if len(verdicts) > 3:
+        check('and they are not all the same verdict', len(set(verdicts)) > 1, verdicts)
 
-    page.locator('#patchChanges .change').first.hover()
-    page.wait_for_timeout(450)
-    card = page.locator('.hovercard').first.inner_text()
-    # the word, not only the colour -- a red edge and a green edge are the same
-    # edge to about 8% of men, which is the rule the patch page's badges follow
-    check('hovering an icon opens the full change, with the verdict spelled out',
-          any(w in card.upper() for w in ('BUFF', 'NERF', 'REWORK')) and '\u2192' in card,
-          card.replace('\n', ' | ')[:160])
+    if verdicts:
+        page.locator('#patchChanges .change').first.hover()
+        page.wait_for_timeout(450)
+        card = page.locator('.hovercard').first.inner_text()
+        # the word, not only the colour -- a red edge and a green edge are the same
+        # edge to about 8% of men, which is the rule the patch page's badges follow
+        check('hovering an icon opens the full change, with the verdict spelled out',
+              any(w in card.upper() for w in ('BUFF', 'NERF', 'REWORK')) and '\u2192' in card,
+              card.replace('\n', ' | ')[:160])
 
     # The strip has to carry what RIOT says changed, not what Data Dragon happens to
     # expose. Riot templates its passive numbers out of ddragon -- Sterak's Gage
@@ -801,7 +830,7 @@ with sync_playwright() as pw:
           'Resource bar turns purple' in txt and '\u2192 Resource bar' not in txt,
           txt.strip()[:150])
 
-    if matched:
+    if matched and not current:
         name = sorted(matched)[0]
         entry = on_page.get(name) or on_page[name.replace('Cape', 'Aegis')]
         row = matched[name][0]
@@ -1566,7 +1595,7 @@ with sync_playwright() as pw:
 
     # ── autosave: after one manual save the row keeps itself current ─────────
     print('\n== autosave: items and runes write themselves once the row exists ==')
-    NAME = 'autosave probe zz'
+    NAME = PROBES[0]
 
     def probe_rows():
         return [x for x in json.loads(
@@ -1622,9 +1651,7 @@ with sync_playwright() as pw:
         r1 = json.dumps(probe_rows()[0].get('runes'))
         check('a rune edit writes itself with no Save clicked', r0 != r1)
 
-    for row in probe_rows():                   # leave the log as it was found
-        p6.evaluate("id => fetch('api/sets/' + id, {method: 'DELETE'})", row['id'])
-    p6.wait_for_timeout(400)
+    clean_probes()                             # leave the log as it was found
     check('the autosave probe cleaned up after itself', not probe_rows())
     check('no uncaught script errors through the autosave flow', not e6, e6[:3])
 
@@ -1635,7 +1662,7 @@ with sync_playwright() as pw:
     # off, a path note dropped on the way to the server, and bans that fork with a
     # set instead of staying with the champion.
     print('\n== the plan page ==')
-    PNAME = 'plan probe zz'
+    PNAME = PROBES[1]
     PCHAMP = 'Master Yi'
 
     def plan_rows(pg):
@@ -1783,7 +1810,7 @@ with sync_playwright() as pw:
           all(n in dict(counters) for n, _ in sug), [n for n, _ in sug][:5])
 
     # --- bans: keyed by champion, so they do not fork with a set
-    before = ban_keys(p7)
+    before = BANS_BEFORE[PCHAMP] = ban_keys(p7)
     p7.fill('#planBanIn', 'Kayle')
     p7.dispatch_event('#planBanIn', 'change')
     p7.wait_for_timeout(900)
@@ -1802,15 +1829,7 @@ with sync_playwright() as pw:
     p8.close()
 
     # leave the log and the ban list as they were found
-    p7.evaluate("""async ([c, keep]) => {
-      await fetch('api/bans/' + encodeURIComponent(c), {
-        method: 'PUT', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({champions: keep}),
-      });
-    }""", [PCHAMP, before])
-    for row in plan_rows(p7):
-        p7.evaluate("id => fetch('api/sets/' + id, {method: 'DELETE'})", row['id'])
-    p7.wait_for_timeout(400)
+    clean_probes()
     check('the plan probe cleaned up after itself',
           not plan_rows(p7) and ban_keys(p7) == before)
     p7.screenshot(path=f'{SHOT}/10-plan.png', full_page=True)

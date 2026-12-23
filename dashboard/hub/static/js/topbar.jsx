@@ -87,8 +87,14 @@ function useDocEvent(name) {
    only: the iframe copy and phones never open one.
    ponytail: width media queries only; pointer:coarse rules do not fire in the frame. */
 const PHONE_KEY = "hub.phoneview";
-const phoneOk = () => window.top === window && !!window.matchMedia && matchMedia("(pointer:fine)").matches;
+const hubTop = window.hubTop || (() => window.top === window);   // early-fetch.js
+const phoneOk = () => hubTop() && !!window.matchMedia && matchMedia("(pointer:fine)").matches;
 const phoneStored = () => { try { return localStorage.getItem(PHONE_KEY) === "1"; } catch { return false; } };
+// Chrome leaves a frame blank when two of the pages around it have its own address, which is where the phone
+// sits inside the Hub's outer page, so there its address carries a mark that never reaches the address bar.
+const PHONE_MARK = "hub-phone=1";
+const phoneSrc = () => location.pathname + (window.hubShell ? `${location.search ? `${location.search}&` : "?"}${PHONE_MARK}` : location.search) + location.hash;
+const phoneAt = (l) => l.pathname + l.search.replace(/([?&])hub-phone=1(&|$)/, (_, a, b) => (b ? a : "")) + l.hash;
 function phoneView(on) {
   try { if (on) localStorage.setItem(PHONE_KEY, "1"); else localStorage.removeItem(PHONE_KEY); } catch { /* per-viewer nicety */ }
   const html = document.documentElement;
@@ -99,7 +105,7 @@ function phoneView(on) {
     // back to desktop on the page the phone was showing, not the one phone view opened on (his report 2026-11-12:
     // news -> phone -> recipes -> desktop landed on news)
     let u = null;
-    try { const l = el.querySelector("iframe").contentWindow.location; u = l.pathname + l.search + l.hash; } catch { /* frame off the Hub */ }
+    try { u = phoneAt(el.querySelector("iframe").contentWindow.location); } catch { /* frame off the Hub */ }
     el.remove();
     if (u && u !== location.pathname + location.search + location.hash) location.assign(u);
     return;
@@ -166,10 +172,10 @@ function phoneView(on) {
   // the real page follows the phone (his ask 2026-11-12): a page the frame opens moves the top page too, so reload and back keep his place
   f.addEventListener("load", () => {
     let u = null;
-    try { const l = f.contentWindow.location; u = l.pathname + l.search + l.hash; } catch { return; }
+    try { u = phoneAt(f.contentWindow.location); } catch { return; }
     if (u && u !== location.pathname + location.search + location.hash) location.assign(u);
   });
-  f.src = location.pathname + location.search + location.hash;
+  f.src = phoneSrc();
   const phone = document.createElement("div"); phone.className = "pv-phone";
   const hw = document.createElement("div"); hw.className = "pv-hw";
   hw.innerHTML = '<div class="pv-status"><span class="pv-time"></span>' +
@@ -213,8 +219,9 @@ function fillStatus(f, hw, box) {
     bat.style.background = `linear-gradient(90deg,${fg} ${level}%,color-mix(in srgb,${fg} 50%,transparent) ${level}%)`;
     bat.style.color = band.style.backgroundColor || "#000";
   };
+  const onSurface = () => setTimeout(colours, 50);
   const tick = () => {
-    if (!box.isConnected) return clearInterval(iv);
+    if (!box.isConnected) { document.removeEventListener("hub:surfacechange", onSurface); return clearInterval(iv); }
     const d = new Date();
     time.textContent = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   };
@@ -232,7 +239,7 @@ function fillStatus(f, hw, box) {
   };
   f.addEventListener("load", colours);
   // light/dark flipped from the gear re-themes the framed page; follow it
-  document.addEventListener("hub:surfacechange", () => setTimeout(colours, 50));
+  document.addEventListener("hub:surfacechange", onSurface);
 }
 
 /* The frame's own scrollbars are hidden and this bar beside the frame stands in for them
@@ -317,7 +324,7 @@ const wbStore = (s, k, v) => {
 };
 // the gear row and the drawer: every top-level Hub page, Workbench too (universal chrome, run 20);
 // not inside a frame (previews), not login
-const wbTop = () => window.top === window && (window.MODULES || []).length > 0 && !/^\/(marks\/frame|login)(\/|$)/.test(location.pathname);
+const wbTop = () => hubTop() && (window.MODULES || []).length > 0 && !/^\/(marks\/frame|login)(\/|$)/.test(location.pathname);
 // hub.wb.last and the ?wb= bounce: never Workbench itself, or its panel=1 bounce would land back on it
 const wbAllowed = () => wbTop() && !/^\/workbench(\/|$)/.test(location.pathname);
 let wbLoad = null;
@@ -340,6 +347,28 @@ function hubDrawer(hero) {
     () => { location.href = `/workbench/${hero && hero.q ? `?${hero.q}` : ""}`; });
 }
 window.hubDrawer = hubDrawer;
+// what a Workbench query asks the drawer to put on top; a bare panel=1 names nothing, so the drawer opens on its list
+const wbHero = (query) => {
+  const w = new URLSearchParams(query);
+  w.delete("panel");
+  return w.has("build") || w.has("walk") ? { build: w.get("build"), step: w.get("step"), walk: w.get("walk"), q: w.toString() } : null;
+};
+/* A plain click on a panel=1 Workbench link opens the drawer over the page he is on (mark 2026-12-22-165018 #1:
+   the link left Console, then workbench.html bounced him to whichever page had loaded last). True when it did.
+   A modified click, or a click on Workbench itself, still follows the link. */
+function wbClick(e, href) {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !wbAllowed()) return false;
+  let u;
+  try { u = new URL(href, location.href); } catch { return false; }
+  if (u.origin !== location.origin || !/^\/workbench\/?$/.test(u.pathname) || u.searchParams.get("panel") !== "1") return false;
+  e.preventDefault();
+  hubDrawer(wbHero(u.search));
+  return true;
+}
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.("a[href]");
+  if (a) wbClick(e, a.href);
+});
 
 /* ---------------- ControlPane ----------------
    One gear in the bar opens the panel holding light/dark, the theme, liquid's
@@ -358,7 +387,19 @@ function ControlPane() {
   const [meta, setMeta] = useState(() => VT.meta());
   const [glass, setGlassState] = useState(() => VT.glass.get());
   const [phone, setPhone] = useState(() => phoneOk() && phoneStored());
-  useEffect(() => { if (phone) phoneView(true); }, []); // reopen on each page while it is on
+  useEffect(() => {
+    if (phone) phoneView(true);   // reopen on each page while it is on
+    if (!window.hubShell) return;
+    // a kept page puts its phone away when he leaves it, and on return follows what he last chose
+    const on = () => {
+      if (document.hidden) { document.getElementById("hub-phone-view")?.remove(); return; }
+      const want = phoneOk() && phoneStored();
+      if (want || document.documentElement.classList.contains("hub-phone")) phoneView(want);
+      setPhone(want);
+    };
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, []);
   const setPhoneView = (on) => { phoneView(on); setPhone(on); setOpen(false); };
 
   // reflect changes made from anywhere (programmatic, other tab logic)
@@ -561,8 +602,7 @@ function ModuleLauncher({ open, modules, onClose }) {
    a 401 clears both. Titles, bodies and sources are React text only; the one
    innerHTML is the module icon from window.MODULES. NotifyBoundary keeps a render
    fault in here from taking the rest of the bar with it. */
-/* Pages do not link chrome.css (theme-switch.js injects the bar's rules), so the bell carries its own
-   copy, the twin of the .nb block in chrome.css. Edit both. */
+/* The bell's rules. The bar's own are injected by theme-switch.js. */
 const NB_CSS = `.nb { position: relative; display: flex; align-items: center; }
 .nb-btn { position: relative; color: var(--fg); }
 .nb-g { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -620,7 +660,7 @@ const NB_CSS = `.nb { position: relative; display: flex; align-items: center; }
 /* phone: the controls are a bottom dock, so the pane opens upward as a sheet */
 @media (max-width: 640px) {
   .nb { position: static; }
-  .nb-pane { position: fixed; top: auto; left: 12px; right: 12px; bottom: calc(var(--dock-gap, 16px) + 72px); width: auto; max-width: none; max-height: 62vh; overflow: auto; background: var(--bg-elev); }  /* solid on the phone, as the control pane does */
+  .nb-pane { position: fixed; top: auto; left: 12px; right: 12px; bottom: calc(var(--dock-gap, 16px) + 72px + var(--pins-h, 0px)); width: auto; max-width: none; max-height: 62vh; overflow: auto; background: var(--bg-elev); }  /* solid on the phone, as the control pane does */
   .nb-list { max-height: none; overflow: visible; }
   .nb-all { min-height: 44px; padding: 0 var(--s-3, 12px); }  /* phone tap target */
   .nb-src { min-height: 44px; }
@@ -659,7 +699,8 @@ function nbLink(it, onRead) {
   const via = url && !ext && !it.read;
   return {
     href: via ? "/notify/go/" + it.id : url || "#",
-    onClick: (e) => { if (!url) e.preventDefault(); if (!it.read) onRead(it.id, !via); },
+    // a Workbench row opens the drawer here, so nothing visits /notify/go and the POST marks it read
+    onClick: (e) => { const here = url && wbClick(e, url); if (!url) e.preventDefault(); if (!it.read) onRead(it.id, here || !via); },
     onAuxClick: (e) => { if (e.button === 1 && !it.read) onRead(it.id, !via); },  // middle-click skips onClick
     target: ext ? "_blank" : undefined, rel: ext ? "noopener" : undefined,
   };
@@ -723,7 +764,6 @@ function NotifyBellInner() {
   const wRef = useRef(null), bRef = useRef(null);
   const gen = useRef(0);   // bumped at the start and end of every mark
   const busy = useRef(0);  // marks in flight; a list fetch is applied only when none overlapped it
-  const last = useRef(0);  // the newest mark; only its answer is applied, since an older one may predate it
   const apply = (d) => setSt({ unread: Number(d.unread) || 0, items: Array.isArray(d.items) ? d.items : [], failed: false });
 
   useEffect(() => {
@@ -762,25 +802,26 @@ function NotifyBellInner() {
     return () => { document.removeEventListener("mousedown", onDoc); document.removeEventListener("keydown", onEsc); };
   }, [open]);
 
-  const send = (path, ids) => {  // the POST answers with the fresh list, which replaces any fetch it overlapped
-    gen.current++; busy.current++;
-    const me = ++last.current, c = new AbortController(), t = setTimeout(() => c.abort(), 8000);  // a hung POST must not freeze the bell
-    fetch(path, { method: "POST", signal: c.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) })
-      .then((r) => (r.ok ? r.json() : null)).catch(() => null)
-      .then((d) => { clearTimeout(t); busy.current--; gen.current++; if (d && !busy.current && me === last.current) apply(d); });
+  // draw is the list with the press in it, back the list without it. The answer is the fresh list; the last one is used.
+  const send = (path, ids, label, again, draw, back) => {
+    let on = false;
+    const left = () => { if (on) { on = false; busy.current--; gen.current++; } };
+    hubSave({ item: "notifications", label, url: path, body: { ids }, again,
+      apply: () => { on = true; gen.current++; busy.current++; setSt(draw); },
+      undo: () => { left(); setSt(back); },
+      done: (d) => { left(); if (d && !busy.current) apply(d); } }).then(left);
   };
-  const readLocal = (ids) => setSt((s) => {
-    const hit = s.items.filter((i) => !i.read && ids.includes(i.id)).length;
-    return { ...s, unread: Math.max(0, s.unread - hit), items: s.items.map((i) => (ids.includes(i.id) ? { ...i, read: true } : i)) };
-  });
-  const mark = (ids) => send("/notify/api/read", ids);
-  const onRead = (id, post) => { gen.current++; readLocal([id]); if (post) mark([id]); };
+  const setRead = (ids, read) => (s) => {
+    const hit = s.items.filter((i) => !!i.read !== read && ids.includes(i.id)).length;
+    return { ...s, unread: Math.max(0, s.unread + (read ? -hit : hit)), items: s.items.map((i) => (ids.includes(i.id) ? { ...i, read } : i)) };
+  };
+  const mark = (ids) => send("/notify/api/read", ids, "Mark notifications read", true, setRead(ids, true), setRead(ids, false));
+  const onRead = (id, post) => { if (post) mark([id]); else { gen.current++; setSt(setRead([id], true)); } };
   const onDelete = (id) => {  // no confirm, as he asked: the row goes at once; an array is a group's clear all
-    const ids = [].concat(id);
-    gen.current++;
-    setSt((s) => ({ ...s, unread: Math.max(0, s.unread - s.items.filter((i) => ids.includes(i.id) && !i.read).length),
-      items: s.items.filter((i) => !ids.includes(i.id)) }));
-    send("/notify/api/delete", ids);
+    const ids = [].concat(id), was = st.items.map((i, at) => [i, at]).filter(([i]) => ids.includes(i.id)), fresh = was.filter(([i]) => !i.read).length;
+    send("/notify/api/delete", ids, was.length === 1 ? `Clear ${was[0][0].title}` : "Clear notifications", false,
+      (s) => ({ ...s, unread: Math.max(0, s.unread - fresh), items: s.items.filter((i) => !ids.includes(i.id)) }),
+      (s) => ({ ...s, unread: s.unread + fresh, items: was.reduce((l, [i, at]) => l.toSpliced(at, 0, i), s.items.filter((i) => !ids.includes(i.id))) }));
   };
   // publish every applied state so the pin strip's badges reuse this poll instead of fetching again
   useEffect(() => {
@@ -789,7 +830,7 @@ function NotifyBellInner() {
   }, [st]);
   const readAll = () => {  // the ids shown, from one snapshot: a row that came due since stays unread
     const ids = st.items.filter((i) => !i.read).map((i) => i.id);
-    if (ids.length) { readLocal(ids); mark(ids); }
+    if (ids.length) mark(ids);
   };
   const fresh = st.items.filter((i) => !i.read), older = st.items.filter((i) => i.read);
   const n = st.unread;
@@ -804,7 +845,7 @@ function NotifyBellInner() {
         <div className="nb-pane" role="dialog" aria-label="notifications">
           <div className="nb-head"><b>notifications</b>
             {st.failed ? <span className="nb-fail">unavailable</span> : null}
-            {n && !st.failed ? <button type="button" className="nb-all" onClick={readAll}>mark all read</button> : null}</div>
+            {n ? <button type="button" className="nb-all" onClick={readAll}>mark all read</button> : null}</div>
           <div className="nb-list">
             {fresh.length ? <p className="nb-grp">new</p> : null}
             <NotifyGroups items={fresh} folded={folded} onFold={onFold} onRead={onRead} onDelete={onDelete} />
@@ -814,6 +855,61 @@ function NotifyBellInner() {
           </div>
         </div>
       </HubCollapse>
+    </div>
+  );
+}
+/* ---------------- the save mark (Workbench pick "A fixed spot beside the bell", 2026-12-21) ----------------
+   What the save queue (hub-save.js) and the last-copy reader (hub-read.js) are doing, in one round spot on every
+   page. A card opens under it by itself only for trouble; a press on the mark says in words what it shows.
+   Rules: .hub-savemark in components.css. */
+const SV_WORDS = { idle: "Everything saved", reading: "Updating", saved: "Saved", sent: "Sent", saving: "Saving", sending: "Sending",
+                   waiting: "Waiting for the Hub", unsure: "Not confirmed", failed: "Not saved" };
+const SV_TICK = "M3.2 8.6l3.1 3.1 6.5-7", SV_BANG = "M8 3.4v5.4M8 12.2v.2", SV_WAIT = "M5.4 4v8M10.6 4v8";
+const SV_ICON = { failed: SV_BANG, unsure: SV_BANG, waiting: SV_WAIT, kept: SV_WAIT };
+function svWhen(at) {
+  const d = new Date(at), time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? time : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + ", " + time;
+}
+function SaveMarkInner() {
+  const { useState, useEffect } = React;
+  const [q, setQ] = useState({ state: "idle", count: 0, cards: [] });
+  const [read, setRead] = useState({ updating: 0, kept: null });
+  const [told, setTold] = useState(false);
+  useEffect(() => window.hubSave?.watch(setQ), []);
+  useEffect(() => {
+    const on = () => setRead(window.hubRead.state());
+    if (!window.hubRead) return;
+    on();
+    window.addEventListener("hub-read", on);
+    return () => window.removeEventListener("hub-read", on);
+  }, []);
+  const st = q.state !== "idle" ? q.state : read.updating ? "reading" : read.kept ? "kept" : "idle";
+  const turning = ["saving", "sending", "reading"].includes(st);
+  const words = st === "kept" ? "Saved copy, " + svWhen(read.kept) : SV_WORDS[st] + (turning && q.count > 1 ? " " + q.count + " changes" : "");
+  useEffect(() => {
+    if (!told) return;
+    const t = setTimeout(() => setTold(false), 4000);
+    return () => clearTimeout(t);
+  }, [told]);
+  return (
+    <div className="hub-save">
+      <button type="button" className="launcher launcher-icon hub-savemark" data-st={st} onClick={() => setTold((x) => !x)} aria-label={words} title={words}>
+        {turning ? <><i />{st !== "reading" ? <b>{q.count}</b> : null}</>
+          : <svg viewBox="0 0 16 16" aria-hidden="true"><path d={SV_ICON[st] || SV_TICK} /></svg>}
+      </button>
+      <div className="hub-save-cards" role="status">
+        {q.cards.map((c) => (
+          <div key={c.state} className="hub-save-card">
+            <div className="hub-save-tx"><b>{c.head}: {c.label}</b>{c.why ? <span>{c.why}</span> : null}</div>
+            {c.act || c.drop ? <div className="hub-save-acts">
+              {c.drop ? <button type="button" className="hub-btn" onClick={() => window.hubSave.act("drop", c.ids)}>{c.drop}</button> : null}
+              {c.act ? <button type="button" className="hub-btn hub-btn--accent" onClick={() => window.hubSave.act(c.act === "Check" ? "check" : "retry", c.ids)}>{c.act}</button> : null}
+            </div> : null}
+          </div>
+        ))}
+        {told && !q.cards.length ? <div className="hub-save-card"><div className="hub-save-tx"><b>{words}</b>
+          {st === "kept" ? <span>The Hub did not answer. This page shows what was loaded then.</span> : null}</div></div> : null}
+      </div>
     </div>
   );
 }
@@ -834,7 +930,7 @@ function hubHome(path) {
 
 /* ---------------- pinned pages (Workbench pick hub-pin-strip B, 2026-12-07) ----------------
    Up to 8 pages as icon tabs in the bar (a floating tab bar above the dock on phone) and a pushpin
-   toggle beside the crumb. The list lives on the server (/api/pins). Twin CSS: PIN_CSS here, chrome.css. */
+   toggle beside the crumb. The list lives on the server (/api/pins). CSS: PIN_CSS. */
 const PIN_CSS = `.pins { display: flex; align-items: center; gap: var(--s-0-5, 2px); }
 /* shrink 1e6, not 1000: at 1000 the crumb still got a sub-pixel share of the squeeze and showed an ellipsis */
 /* left of the bar, after the crumb, behind a divider (mark 191140 #1); margin-right auto keeps the controls right */
@@ -906,15 +1002,15 @@ function pinIcon(href) {
 }
 function usePins(on) {
   const [pins, setPinsRaw] = useState(null);
-  const s = useRef({ list: null, run: false, next: null, seq: 0 });
+  const s = useRef({ list: null, out: 0, seq: 0 });
   const put = (list) => { s.current.list = list; s.current.seq++; setPinsRaw(list); };
-  // a GET is dropped when a write is queued or running, or any change landed while it was in flight
+  // a GET is dropped while a save is on its way, or when any change landed while it was in flight
   const read = () => {
     const c = s.current;
-    if (c.run || c.next) return;
+    if (c.out) return;
     const seq = c.seq;
     fetch("/api/pins", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((d) => {
-      if (d && Array.isArray(d.pins) && !c.run && !c.next && seq === c.seq) { c.list = d.pins; setPinsRaw(d.pins); }
+      if (d && Array.isArray(d.pins) && !c.out && seq === c.seq) { c.list = d.pins; setPinsRaw(d.pins); }
     }).catch(() => {});
   };
   useEffect(() => {
@@ -923,23 +1019,15 @@ function usePins(on) {
     window.addEventListener("focus", read);
     return () => window.removeEventListener("focus", read);
   }, [on]);
-  // one PUT at a time per tab; the server's answer becomes the state; a failure re-reads instead of rolling back
-  const flush = async () => {
-    const c = s.current;
-    if (c.run) return;
-    c.run = true;
-    while (c.next) {
-      const body = c.next; c.next = null;
-      try {
-        const r = await fetch("/api/pins", { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pins: body }) });
-        if (!r.ok) throw new Error("pins " + r.status);
-        const d = await r.json();
-        if (!c.next && Array.isArray(d.pins)) put(d.pins);
-      } catch (e) { if (c.next) continue; c.run = false; read(); return; }   // a pin made meanwhile is still sent
-    }
-    c.run = false;
+  const write = (list) => {
+    const c = s.current, was = c.list;
+    let on = false;
+    const left = () => { if (on) { on = false; c.out--; } };
+    hubSave({ item: "pins", label: "Change the pinned pages", url: "/api/pins", method: "PUT", body: { pins: list }, again: true,
+      apply: () => { on = true; c.out++; put(list); },
+      undo: () => { left(); put(was); },
+      done: (d) => { left(); if (!c.out && Array.isArray(d.pins)) put(d.pins); } }).then(left);
   };
-  const write = (list) => { put(list); s.current.next = list; flush(); };
   return { pins, write, list: () => s.current.list };
 }
 // hold a tab (or drag it with a mouse) to lift it, slide to reorder, drop to save the order (mark 191140 #1)
@@ -1127,7 +1215,7 @@ function TopbarInner({ crumb, slots }) {
     slots.right.forEach((n) => { r.insertBefore(n, first); });
   }, []);
   const modules = window.MODULES || [];
-  const pinOn = modules.length > 0 && window.top === window;  // framed pages (previews) draw no strip
+  const pinOn = modules.length > 0 && hubTop();  // framed pages (previews) draw no strip
   const pn = usePins(pinOn);
   const showPins = pinOn && pn.pins !== null;
   const home = modules.length ? hubHome(location.pathname) : null;
@@ -1161,6 +1249,7 @@ function TopbarInner({ crumb, slots }) {
       {/* its own bar item, not inside .topbar-r: the controls stay flex-shrink 0 and the tabs alone give way (Check 12) */}
       {showPins ? <PinStrip pins={pn.pins} write={pn.write} /> : null}
       <div className="topbar-r" ref={rRef}>
+        {modules.length ? <NotifyBoundary><SaveMarkInner /></NotifyBoundary> : null}
         {modules.length ? <NotifyBoundary><NotifyBellInner /></NotifyBoundary> : null}
         <WheelSegment dock />
         <ControlPane />
@@ -1199,7 +1288,7 @@ if (!window.hubWheel) {
   pull();
   setInterval(pull, 15000);
 }
-/* Pages do not link chrome.css, so the segment carries its own rules (wheel-chip option C). */
+/* the segment's own rules (wheel-chip option C) */
 const WHEEL_CSS = `:root { --wbx-warn-ink: color-mix(in oklab, var(--warn) 58%, black); }
 [data-surface="dark"] { --wbx-warn-ink: color-mix(in oklab, var(--warn) 70%, white); }
 .wbx-g { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -1210,7 +1299,7 @@ const WHEEL_CSS = `:root { --wbx-warn-ink: color-mix(in oklab, var(--warn) 58%, 
 .wbx-c.is-view .wbx-g { color: var(--warn); }
 .wbx-c-dock { display: none; order: 6; align-items: center; gap: var(--s-1-5, 6px); min-width: 0; height: 44px; padding: 0 var(--s-1-5, 6px); color: var(--fg); text-decoration: none; font: 600 var(--fs-footnote)/1.1 var(--font); white-space: nowrap; }
 .wbx-c-dock .wbx-g { color: var(--good); }
-.wbx-c-dock span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--fg-dim); }
+.wbx-c-dock span { min-width: 0; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--fg-dim); }
 .wbx-c-dock.is-view .wbx-g { color: var(--warn); }
 .wbx-c-dock.is-view span { color: var(--wbx-warn-ink); }
 @media (max-width: 900px) { .wbx-c { display: none; } .wbx-c-dock { display: inline-flex; } }
@@ -1401,6 +1490,13 @@ function hubStack() {
   return s;
 }
 
+// a write that did not go through says so there: a control that quietly springs back reads as broken
+function hubFail(text) {
+  const el = Object.assign(document.createElement("div"), { className: "hub-toast hub-hold", role: "alert", textContent: text });
+  hubStack().appendChild(el);
+  setTimeout(() => el.remove(), 6000);
+}
+
 /* The hold client (spec docs/specs/2026-12-07-workbench-drawer-design.md section 6, amendment h).
    A hold is the server's row: {id, label, url, answer, meta, until, state, why}; state is waiting,
    then sent, refused (a check that changed in the 5 s said no) or undone. Every check ran at the
@@ -1510,7 +1606,7 @@ function holdPoll() {
   return fetch(`${HOLD_API}/holds${ids.length ? `?ids=${[...new Set(ids)].join(",")}` : ""}`, { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null)).then((d) => { holdListing(d, true, sent); })
     .catch(() => { /* the Hub restarting: the next poll asks again */ })
-    .finally(() => { if ([...holds.values()].some(LIVE) || mine.size) pollT = setTimeout(holdPoll, 1000); });
+    .finally(() => { if (!(window.hubShell && document.hidden) && ([...holds.values()].some(LIVE) || mine.size)) pollT = setTimeout(holdPoll, 1000); });
 }
 // keepalive: a push still in flight when the page goes on to land (run 23 finding 169). The browser
 // rejects a keepalive body over 64 KiB every time, so a bigger one goes plain (run 28 finding 198)
@@ -1578,12 +1674,12 @@ window.hubHolds = {
     toasts.delete(id);
   },
 };
-if (window.top === window) {
+if (hubTop()) {
   holdPoll();
   // a hidden tab's timers are throttled: read the listing again when he comes back
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") holdPoll(); });
 }
-window.hubAnchor = hubAnchor; window.hubPlace = hubPlace; window.hubStack = hubStack;
+window.hubAnchor = hubAnchor; window.hubPlace = hubPlace; window.hubStack = hubStack; window.hubFail = hubFail;
 
 /* ---------------- mount on plain pages ----------------
    flushSync so the bar is in the DOM before any later script (a page's own
@@ -1627,16 +1723,19 @@ function mount() {
     // a sign-off link arrives as ?wb=<Workbench query>: workbench.html's panel=1 bounce sends it
     // to the last Hub page with this, so it opens in the drawer there with that item on top
     const q = new URLSearchParams(location.search);
-    let hero = null;
+    let hero = null, opened = false;
     if (q.has("wb")) {
-      const w = new URLSearchParams(q.get("wb"));
-      hero = { build: w.get("build"), step: w.get("step"), walk: w.get("walk"), q: q.get("wb") };
+      hero = wbHero(q.get("wb"));
+      opened = true;
       q.delete("wb");
       const rest = q.toString();
       history.replaceState(history.state, "", location.pathname + (rest ? `?${rest}` : "") + location.hash);
     }
-    wbStore("localStorage", "hub.wb.last", location.pathname + location.search + location.hash);
-    if (hero) hubDrawer(hero);
+    // the page on screen, not the last one loaded: a kept page comes back without loading again
+    const last = () => { if (!document.hidden) wbStore("localStorage", "hub.wb.last", location.pathname + location.search + location.hash); };
+    last();
+    document.addEventListener("visibilitychange", last);
+    if (opened) hubDrawer(hero);
   }
 }
 
@@ -1708,6 +1807,18 @@ window.useDialogA11y = useDialogA11y;
 window.Topbar = Topbar;
 window.StatusStrip = StatusStrip;
 window.HubCollapse = HubCollapse;
+
+/* A balance, budget or owed amount. v is null while it is not live yet: a shimmer, or a dash once the live read
+   failed (CLAUDE-blueprints.md "Money that is not live yet"). children draw the figure when it is not v itself. */
+function HubMoney({ v, failed, className = "", children, as: Tag = "span" }) {
+  const held = v == null;
+  return (
+    <Tag className={`hub-money ${className}`} data-held={held ? (failed ? "none" : "wait") : undefined} title={held && failed ? "no live figure" : undefined}>
+      {held ? null : children ?? v}
+    </Tag>
+  );
+}
+window.HubMoney = HubMoney;
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount);
 else mount();
 })();

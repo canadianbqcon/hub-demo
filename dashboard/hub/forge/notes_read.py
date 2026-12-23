@@ -244,6 +244,11 @@ LOWER_IS_BETTER = (
 )
 
 
+def inverted(field: str) -> bool:
+    """True when a higher number in this field is the change getting worse."""
+    return any(k in field.lower() for k in LOWER_IS_BETTER)
+
+
 # A RUN is a maximal number list: one quantity written once per level band.
 # "10 / 15 / 20 / 25" is a run; so is a lone "20". Pairing at run level rather
 # than at number level is what lets a flat value and a per-level curve occupy
@@ -330,8 +335,7 @@ def _pair_dir(field: str, a: str, b: str) -> str | None:
     fa, fb = float(a), float(b)
     if fa == fb:
         return None
-    low = any(k in field.lower() for k in LOWER_IS_BETTER)
-    return "buff" if (fb > fa) != low else "nerf"
+    return "buff" if (fb > fa) != inverted(field) else "nerf"
 
 
 def _total_dir(field: str, old: str, new: str) -> str | None:
@@ -345,8 +349,7 @@ def _total_dir(field: str, old: str, new: str) -> str | None:
     sa, sb = sum(map(float, a)), sum(map(float, b))
     if sa == sb:
         return None
-    low = any(k in field.lower() for k in LOWER_IS_BETTER)
-    return "buff" if (sb > sa) != low else "nerf"
+    return "buff" if (sb > sa) != inverted(field) else "nerf"
 
 
 def compare(field: str, old: str, new: str) -> list[dict]:

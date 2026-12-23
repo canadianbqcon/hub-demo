@@ -16,23 +16,19 @@
      byte of anything worth rendering, which on a phone off the tailnet is most
      of the load. modulepreload starts the imports beside the stylesheets, and
      the preflight below starts the data beside both, so one hop covers all of
-     it. The module at the bottom awaits promises that have already settled. -->
+     it. The page draws the last copy this browser kept until it lands (forge-read.js). -->
 <link rel="modulepreload" href="static/itemset.js">
 <link rel="modulepreload" href="static/build-overlay.js">
 <link rel="modulepreload" href="static/loadout.js">
+<script src="/forge/static/forge-read.js?v=1"></script>
 <script>
-  (function () {
-    var j = function (u, fb) {
-      return fetch(u).then(function (r) { return r.json(); }).catch(function () { return fb; });
-    };
-    window.__FORGE = {
-      landing: j('api/landing', { champions: [] }),
-      sets: j('api/sets', { sets: [] }),
-      runes: j('static/runes.json', { runes: {}, trees: {} }),
-      champ: j('api/champion/' + ((location.pathname.match(/\/c\/([^/]+)/) || [])[1] || '_'), null),
-      catalog: j('static/catalog.json', { items: [] }),
-    };
-  }());
+  window.__FORGE = forgeReads({
+    landing: ['api/landing', { champions: [] }],
+    sets: ['api/sets', { sets: [] }],
+    runes: ['static/runes.json', { runes: {}, trees: {} }],
+    champ: ['api/champion/' + ((location.pathname.match(/\/c\/([^/]+)/) || [])[1] || '_'), {}],
+    catalog: ['static/catalog.json', { items: [] }],
+  });
 </script>
 <script>
 /* Forge is one theme: the Hub's Liquid Glass bar and wallpaper, retinted Rift by the
@@ -44,7 +40,6 @@ document.documentElement.setAttribute("data-surface", "dark");
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
-<link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
 <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <link rel="stylesheet" href="static/forge-base.css">
 <link rel="stylesheet" href="static/build-overlay.css">
@@ -309,9 +304,9 @@ i.cp-ic { border: 1px dashed var(--line); }
 <!-- the logic modules (itemset, loadout, build-overlay) reach the JSX through window.ForgeLib -->
 <script type="module" src="static/forge-lib-bridge.js"></script>
 <!-- defer keeps document order: forge-bar.jsx (ForgeUI.Bar) before the page body -->
-<script defer src="/jsx/forge/frontend/static/forge-bar.jsx?v=5"></script>
-<script defer src="/jsx/forge/frontend/static/build-overlay.jsx?v=3"></script>
-<script defer src="/jsx/forge/frontend/static/champion.jsx?v=22"></script>
+<script defer src="/jsx/forge/frontend/static/forge-bar.jsx?v=8"></script>
+<script defer src="/jsx/forge/frontend/static/build-overlay.jsx?v=5"></script>
+<script defer src="/jsx/forge/frontend/static/champion.jsx?v=25"></script>
 <script>
 // load fallback: if the React body never mounted, say so instead of leaving a blank page
 window.addEventListener("load", function () {

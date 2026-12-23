@@ -7,11 +7,11 @@ const U = window.TripsUI;
 const { esc, setHTML, money, rowCost, isGuest, viewerKey, state, T } = U;
 const { absDate, dayOfSel, checkpointLiveHTML, bindCheckpointLive, cpSetLeave, cpCar, terminalOf, rideMode, soloRide, ridePref, saveRidePref,
   blankStop, chainable, ridePlan, savePlan, shortAddr, liftChips, osrmRoute, airportLead, driveMin, absOf,
-  groundOptions, readerMember, dayReadHTML, legKey, dayLong, flightLegBlock, viewerFlightMissing,
+  groundOptions, readerMember, legKey, dayLong, flightLegBlock, viewerFlightMissing,
   daysAway, bindPanel, ctxLink } = U.fwd("absDate", "dayOfSel", "checkpointLiveHTML", "bindCheckpointLive", "cpSetLeave", "cpCar", "terminalOf", "rideMode",
   "soloRide", "ridePref", "saveRidePref", "blankStop", "chainable", "ridePlan", "savePlan", "shortAddr",
   "liftChips", "osrmRoute", "airportLead", "driveMin", "absOf", "groundOptions", "readerMember",
-  "dayReadHTML", "legKey", "dayLong", "flightLegBlock", "viewerFlightMissing", "daysAway", "bindPanel",
+  "legKey", "dayLong", "flightLegBlock", "viewerFlightMissing", "daysAway", "bindPanel",
   "ctxLink");
 const hubBasemap = (map) => window.hubBasemap(map);
 
@@ -483,7 +483,7 @@ const hubBasemap = (map) => window.hubBasemap(map);
             at.color ? `;--tc:${esc(at.color)}` : ""}">`
           + `<span class="mchip"><b>${esc(roundel)}</b><em>${esc(at.name)}</em></span>`
           + `<span class="mlead"></span><span class="mdot"></span></span>` }) })
-        .addTo(map).bindTooltip((xfer ? "transfer · " : "") + (at.name || "station"));
+        .addTo(map).bindTooltip(esc((xfer ? "transfer · " : "") + (at.name || "station")));
       return { marker, lat: at.pt[0], lng: at.pt[1] };
     });
   }
@@ -527,7 +527,7 @@ const hubBasemap = (map) => window.hubBasemap(map);
         html: `<span class="mstop" style="--lift:0px"><span class="mchip"><b>${esc(lead)}</b>`
           + `<em>${esc(p.who || p.term || shortAddr(p) || stopLabel(i, n))}</em></span>`
           + `<span class="mlead"></span><span class="mdot"></span></span>` }) })
-        .addTo(map).bindTooltip(p.who ? p.who + (p.addr ? ` · ${p.addr}` : "") : (p.addr || "the terminal"));
+        .addTo(map).bindTooltip(esc(p.who ? p.who + (p.addr ? ` · ${p.addr}` : "") : (p.addr || "the terminal")));
       return { marker, lat: p.lat, lng: p.lng };
     });
     /* Frame the WHOLE route, as tight as it will go.
@@ -650,6 +650,7 @@ const hubBasemap = (map) => window.hubBasemap(map);
      `arriveBy` is the whole point. The reader does not want the next train, they
      want the last one that still gets them to bag drop. */
   const transitCache = {};
+  let transitFailed = false;   // the last lookup got no answer, as opposed to an answer with no trains
 
   /* When you have to BE there, naive, the way the itinerary was typed. The proxy
      puts the zone on it, the browser must not, because a guest reading this from
@@ -674,9 +675,12 @@ const hubBasemap = (map) => window.hubBasemap(map);
     return fetch("/trips/api/transit?from=" + a.join(",") + "&to=" + b.join(",")
       + "&arriveBy=1" + (when ? `&time=${encodeURIComponent(when)}` : ""))
       .then((r) => r.json())
-      .then((j) => ({ its: j.itineraries || [], stale: j.stale_for || "", asked: j.asked_for || "" }))
-      .catch(() => null)
-      .then((res) => { transitCache[key] = res; return res; });
+      .then((j) => {
+        if (j.error) throw new Error(j.error);
+        transitCache[key] = { its: j.itineraries || [], stale: j.stale_for || "", asked: j.asked_for || "" };
+        return transitCache[key];
+      })
+      .catch(() => { transitFailed = true; return null; });   // not kept: the next look asks again
   }
 
   /* One routed leg, reduced to what the map draws. The station names and where they
@@ -753,6 +757,7 @@ const hubBasemap = (map) => window.hubBasemap(map);
 
   function transitPlan(t, sel, pts) {
     const when = bagDropISO(t, sel);
+    transitFailed = false;
     if (pts.length > 2) return transitChain(t, sel, pts, when);
     const a = pts[0], b = pts[pts.length - 1];
     const key = `${a.join(",")}|${b.join(",")}|${when}`;
@@ -777,6 +782,8 @@ const hubBasemap = (map) => window.hubBasemap(map);
      train time cannot disagree with the bag-drop time above it. */
   function transitHTML(geo) {
     if (!geo || !(geo.its || []).length) {
+      if (transitFailed) return `<div class="hub-infocard-fine">train times could not be read —`
+        + ` switch tabs and back to ask again</div>`;
       return `<div class="hub-infocard-fine">no train or bus times for that morning —`
         + ` the dashed line is the shape of the trip, not a schedule</div>`;
     }
@@ -844,7 +851,6 @@ const hubBasemap = (map) => window.hubBasemap(map);
     // The box keeps its tick while a solo tab is open, switching back to the car
     // must find the chain exactly as it was left, not silently unticked.
     const chained = () => !!(box?.checked) && !soloRide();
-    let seq = 0;   // a slow geocode must not land on top of a newer one
 
     /* Tap the leave-by pill to set the car time yourself (Sam 2026-12-15, mark
        065754 #1). It becomes a time field; the time is saved as cpCar reads it, and
@@ -922,13 +928,13 @@ const hubBasemap = (map) => window.hubBasemap(map);
       // The live timeline's Leave step follows this pill. A train's leave-by is its
       // own departure, so the step's lead is door minus that clock, not the journey.
       const door = absOf(sel.row.departure_time) - airportLead(sel.row);
-      cpSetLeave(l && isT ? { clock: l.clock, mins: (((door - geo.start_min) % 1440) + 1440) % 1440, measured: true } : l);
+      cpSetLeave(l && isT ? { clock: l.clock, mins: (((door - geo.start_min) % 1440) + 1440) % 1440, measured: true, train: true } : l);
       setHTML(host, l ? leavePill(l, isT ? "transit" : "road", carEdit(t, isT ? "transit" : "road"))
         : (isT
             ? `<span class="hub-pill hub-pill--dashed ridepill" title="${esc(geo?.stale
                 ? "the bus timetable for this date is not published yet — the times below are "
                   + geo.stale + "'s, shown as the shape of the trip"
-                : "the router returned nothing for this morning")}">${
+                : transitFailed ? "the train router did not answer" : "the router returned nothing for this morning")}">${
                 // No departure clock, but the LENGTH of the route still ships, it is
                 // what he asked the tab for, and it is the part a week's difference
                 // in the timetable barely moves.
@@ -1001,17 +1007,20 @@ const hubBasemap = (map) => window.hubBasemap(map);
     function commit(i, inp) {
       const q = inp.value.trim();
       const stops = ridePlan(t, sel, chained()).stops.slice();
-      if (!stops[i]) return;
-      if (q === String(stops[i].addr || "")) return;   // blurred without changing anything
+      const was = stops[i];
+      if (!was) return;
+      if (q === String(was.addr || "")) return;   // blurred without changing anything
       // `off` rides along through every rewrite below: correcting the spelling of an
       // address you are not stopping at today does not mean you are stopping at it.
-      const off = !!stops[i].off;
+      const off = !!was.off;
+      const mine = (Number(inp.dataset.look) || 0) + 1;   // a slow lookup must not land on a newer edit of this row
+      inp.dataset.look = mine;
       if (!q) {
+        inp.classList.remove("is-busy");
         stops[i] = { who: "", addr: "", lat: null, lng: null, off: off };
         inp.classList.add("is-nogeo");
         savePlan(sel, chained(), stops); paint(); return;
       }
-      const mine = ++seq;
       inp.classList.add("is-busy");
       let hit = null;
       return fetch(`/trips/api/prefs/address-search?q=${encodeURIComponent(q)}`)
@@ -1019,16 +1028,24 @@ const hubBasemap = (map) => window.hubBasemap(map);
         .then((j) => { hit = (j.places || [])[0] || null; })
         .catch(() => { /* offline, falls through to the unplaced branch below */ })
         .then(() => {
-          if (mine !== seq) return;
+          if (Number(inp.dataset.look) !== mine) return;
           inp.classList.remove("is-busy");
-          inp.classList.toggle("is-nogeo", !hit);
-          if (hit) inp.value = hit.address;
+          // The list may have changed while the lookup ran (a stop added, moved or
+          // skipped), so read it again and find the row by the stop it held.
+          const now = ridePlan(t, sel, chained()).stops.slice();
+          const same = (x) => !!x && x.addr === was.addr && x.who === was.who && x.lat === was.lat && x.lng === was.lng;
+          const k = same(now[i]) ? i : now.findIndex(same);
+          if (k < 0) return;
+          // a redraw may have replaced the field this lookup started from
+          const row = inp.isConnected ? inp : host.querySelector(`[data-stop="${k}"]`);
+          row?.classList.toggle("is-nogeo", !hit);
+          if (row && row !== document.activeElement) row.value = hit ? hit.address : q;
           // The name goes with the address it belonged to. Retyping Jasmine's row to a
           // different address does not make that address Jasmine's house.
-          stops[i] = hit
-            ? { who: "", addr: hit.address, lat: hit.lat, lng: hit.lng, off: off }
-            : { who: "", addr: q, lat: null, lng: null, off: off };
-          savePlan(sel, chained(), stops);
+          now[k] = hit
+            ? { who: "", addr: hit.address, lat: hit.lat, lng: hit.lng, off: !!now[k].off }
+            : { who: "", addr: q, lat: null, lng: null, off: !!now[k].off };
+          savePlan(sel, chained(), now);
           paint();
         });
     }
@@ -1210,17 +1227,25 @@ const hubBasemap = (map) => window.hubBasemap(map);
   const DAYOF_KEY = (t, sel) => "trips.dayof." + t.id + "." + (viewerKey() || "me")
     + (sel?.row ? `.${legKey(sel.row)}` : "");
   const dayOfScope = (sel) => "dayof:" + (sel?.row ? legKey(sel.row) : "");
-  // one-time upload of this viewer's local day-of ticks, one scope per leg; keys go only after a 2xx
+  // upload of this viewer's local day-of ticks and checkpoint times (trips.cp.*, cpLocalKey), one scope
+  // per leg; keys go only after a 2xx
   function dayOfCarry(t) {
-    const pre = "trips.dayof." + t.id + "." + (viewerKey() || "me"), body = {}, keys = [];
+    const who = t.id + "." + (viewerKey() || "me"), pre = "trips.dayof." + who, cp = "trips.cp." + who + ".";
+    const body = {}, keys = [];
+    const put = (leg, sc) => { if (Object.keys(sc).length) Object.assign(body["dayof:" + leg] ||= {}, sc); };
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
+        if (k.startsWith(cp)) {
+          keys.push(k);
+          let v = {}; try { v = JSON.parse(localStorage.getItem(k)) || {}; } catch { /* drop it */ }
+          put(k.slice(cp.length), Object.fromEntries(Object.entries(v).map(([id, min]) => ["cp:" + id, String(min)])));
+          continue;
+        }
         if (k !== pre && !k.startsWith(pre + ".")) continue;
         keys.push(k);
         let ids = []; try { const v = JSON.parse(localStorage.getItem(k)); if (Array.isArray(v)) ids = v; } catch { /* drop it */ }
-        const sc = {}; ids.forEach((x) => { sc[x] = "1"; });
-        if (Object.keys(sc).length) body["dayof:" + k.slice(pre.length + 1)] = sc;
+        put(k.slice(pre.length + 1), Object.fromEntries(ids.map((x) => [x, "1"])));
       }
     } catch { return null; }
     if (!keys.length) return null;
@@ -1238,6 +1263,7 @@ const hubBasemap = (map) => window.hubBasemap(map);
     const cur = dayOfTicks(t, sel).filter((x) => x !== id);
     if (on) cur.push(id);
     try { localStorage.setItem(DAYOF_KEY(t, sel), JSON.stringify(cur)); } catch { /* nicety, not a failure */ }
+    U.readerTicks.retry(t);
   }
   /* Split by WHEN: the night before you can still fix a bag that is over weight,
      on the way out you cannot and only the walk-out-the-door rows matter. */
@@ -1278,7 +1304,7 @@ const hubBasemap = (map) => window.hubBasemap(map);
 
   function listDayOf(head, list) {
     const t = state.trip;
-    if (U.readerTicks.need(t, "dof")) {
+    if (U.readerTicks.need(t, "dof") && !U.readerTicks.open(t, "dof", () => dayOfCarry(t))) {
       setHTML(head, "");
       setHTML(list, `<div class="hub-empty-state focus-empty">reading your ticks…</div>`);
       return U.readerTicks.load(t, "dof", () => dayOfCarry(t), () => U.renderFocus());

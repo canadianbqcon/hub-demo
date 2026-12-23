@@ -82,9 +82,13 @@ function TopBar({ cal, drawer, setDrawer }) {
   );
 }
 
+const LoadError = ({ cal }) => (
+  <div className="cal-error" role="alert"><strong>{cal.drawn ? "Could not update the calendar." : "Could not load the calendar."}</strong> {cal.error}
+    <button type="button" className="hub-btn" onClick={cal.refetch}>Try again</button></div>
+);
+
 function Body({ cal, light }) {
-  if (cal.error) return <div className="cal-error" role="alert"><strong>Could not load the calendar.</strong> {cal.error}
-    <button type="button" className="hub-btn" onClick={cal.refetch}>Try again</button></div>;
+  if (cal.error && !cal.drawn) return <LoadError cal={cal} />;
   const V = { day: U.WeekView, week: U.WeekView, month: U.MonthView, schedule: U.ScheduleView }[cal.view];
   if (!V) return <p className="cal-quiet cal-placeholder">The {LABELS[cal.view].toLowerCase()} view is not available yet.</p>;
   return <V cal={cal} light={light} days={cal.view === "day" ? 1 : 7} />;
@@ -110,6 +114,8 @@ function App({ root }) {
         </aside>
         <section className="cal-pane" aria-busy={cal.pending}>
           <TopBar cal={cal} drawer={drawer} setDrawer={setDrawer} />
+          {window.OutOfSync && <OutOfSync />}
+          {cal.error && cal.drawn && <LoadError cal={cal} />}
           <div className="cal-view"><Body cal={cal} light={light} /></div>
         </section>
       </main>

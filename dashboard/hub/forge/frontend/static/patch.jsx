@@ -1,13 +1,14 @@
 /* patch.jsx - the Forge patch-notes page body, as React.
 
    Same DOM and classes as the plain page's inline module (patch.html): the bar comes from
-   ForgeUI.Bar (forge-bar.jsx), the notes from window.__FORGE.notes, the promise the head
+   ForgeUI.Bar (forge-bar.jsx), the notes from ForgeUI.useReads(), which the head
    preflight started before any script ran. Read-only: no request is made from here.
    Mount marker: data-react-mounted="forge-patch" on #forge-root. */
 window.ForgeUI = window.ForgeUI || {};
 
 (() => {
   const { useState, useEffect } = React;
+  const useReads = () => window.ForgeUI.useReads();
 
   /* Champions, Items, Runes and Systems are what touch a ranked Summoner's Rift
      build. Classic, ARAM: Mayhem, Arena and the bugfix list are all baked into the
@@ -110,16 +111,13 @@ window.ForgeUI = window.ForgeUI || {};
   }
 
   /* The patch note body: header, section tabs, entries. Shared by /forge/patch and the
-     landing page's inline Patch view, which hands it the same notes promise. */
-  function PatchBody({ notes }) {
+     landing page's inline Patch view. */
+  function PatchBody() {
+    const { notes = null, landing } = useReads();
     const [tab, setTab] = useState(0);
     /* his pool: the landing's champion cards, the same list the rail draws. Both pages
        start the api/landing fetch in their head preflight. */
-    const [pool, setPool] = useState(null);
-    useEffect(() => {
-      (window.__FORGE.landing || Promise.resolve({ champions: [] }))
-        .then(d => setPool((d.champions || []).map(c => ({ name: c.name, roles: c.poolRoles || [] }))));
-    }, []);
+    const pool = landing ? (landing.champions || []).map(c => ({ name: c.name, roles: c.poolRoles || [] })) : null;
     const sections = notes ? (notes.sections || []).filter(s => RIFT.includes(s.name)) : [];
     const all = sections.reduce((a, s) => a.concat(s.entries), []);
     const n = t => all.filter(e => triageOf(e) === t).length;
@@ -197,8 +195,7 @@ window.ForgeUI = window.ForgeUI || {};
   }
 
   function PatchPage() {
-    const [notes, setNotes] = useState(null);
-    useEffect(() => { window.__FORGE.notes.then(setNotes); }, []);
+    const { notes } = useReads();
     const baked = notes && (notes.sections || []).length;
     return (
       <React.Fragment>
@@ -207,7 +204,7 @@ window.ForgeUI = window.ForgeUI || {};
           <span className="meta" id="patchTag">{baked ? `patch ${notes.patch}` : ''}</span>
           <span className="meta"></span>
         </ForgeUI.Bar>
-        <PatchBody notes={notes} />
+        <PatchBody />
       </React.Fragment>
     );
   }

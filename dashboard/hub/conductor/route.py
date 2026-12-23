@@ -59,6 +59,7 @@ def login_renewed(conn, expires_ms, clear):
     for k in LOGIN_KEYS:
         clear(key=k)
     store.set_setting(conn, "login_expiry_notified", 0)
+    store.set_setting(conn, "login_renewed_at", store._now())
     store.set_setting(conn, "new_tabs", 1)
     return True
 
@@ -124,6 +125,15 @@ def _pending_for(vault):
                 return f.name
         return None
     return find
+
+
+def _moved_text(item):
+    """What a full tab is told once the click it was waiting for went to a new tab."""
+    check = "`M waiting` (/marks skill: M = marks/cli.py)" if item.source == "mark" else "`workbench/cli.py waiting`"
+    return (f"Workbench: he clicked on {item.slug}. This tab is too full to take it, so another tab has that work now; "
+            f"leave it alone. Your last report's Waiting line is stale. Run {check} and end on a fresh short report: "
+            f"drop {item.slug} from Required, keep only what is yours and still listed, and say in one Notes line that "
+            "another tab has it. Do no other work.")
 
 
 class _Tick:
@@ -256,6 +266,15 @@ class _Tick:
         if r["tries"] == 0:
             screen = self.herdr.read(pane_id) or ""
             if LOGIN_BLOCK.search(screen):
+                if (store.get_setting(self.conn, "login_renewed_at") or "") > r["updated"]:
+                    # he signed in after this tab came up: its screen is old, so it says nothing about the
+                    # login now. Close it and let the item open a fresh tab; one he is looking at stays.
+                    tab = fresh.get("tab_id") or pane_id
+                    if not fresh.get("focused") and self.herdr.tab_close(tab):
+                        self.conn.execute("DELETE FROM slots WHERE pane_id=? OR tab_id=?", (pane_id, tab))
+                        store.set_state(self.conn, r["key"], "queued", pane_id=None, attempt_token=None,
+                                        reason="signed in again, opening a new tab")
+                    return
                 # F10: only new tabs stop; clicks still reach the tabs that are already logged in
                 was_on = store.get_setting(self.conn, "new_tabs", "1") == "1"
                 store.set_setting(self.conn, "new_tabs", 0)
@@ -358,12 +377,15 @@ class _Tick:
             return self.open(r, item, "burn")
         if item.key.startswith("wb:") and not self.newest(item.key[3:]):
             return self.wait(r, "superseded by a newer decision", state="done")
+        if item.source == "moved" and self.row(item.file)["state"] not in ("delivered", "done"):
+            return self.wait(r, "the new tab is starting")
         kind = "click" if item.source in ("wb", "mark") else item.kind
+        note = item.source in ("close", "moved")  # corrects one tab's report: never a new tab, however full it is
         if item.owner_pid:  # a mark sent back while the tab working it lives: that tab is the owner
             x = self.pane(owners.pane_of(item.owner_pid))
             how = "owner" if x and x.get("agent") == "claude" else "none"
-            if how == "none" and item.source == "close":  # only the tab showing the stale line needs it
-                return self.wait(r, "the tab that walked it is gone", state="done")
+            if how == "none" and note:  # only the tab showing the stale line needs it
+                return self.wait(r, "the tab showing the old line is gone", state="done")
         elif item.source in ("mark", "wb") and (x := self.folder_tab(item)):
             if x.get("agent") != "claude":
                 return self.wait(r, "a tab for this folder is starting")
@@ -383,12 +405,18 @@ class _Tick:
             # a focused owner is held only while something is typed in its box; an empty box is delivered to
             if x.get("focused") and not self.herdr.box_empty(x["pane_id"]):
                 return self.wait(r, f"owner tab {self.title(x)} has text in its box", notify=True)
-            if not self.over(x):
+            if note or not self.over(x):
                 stop = int(store.get_setting(self.conn, "quota_stop", 80))
                 if kind != "click" and (self.quota["state"] in ("expired", "missing") or (self.quota["pct"] or 0) > stop):
                     return self.wait(r, f"quota past {stop}%")
                 return self.send(r, x["pane_id"], item.prompt)
         self.open(r, item, kind)
+        # a full owner never hears of the click, so its report kept saying "waiting on you" for an hour
+        # (2026-12-22): once a tab is on its way, owe the old one a note. tick() lists it, held until the click lands
+        if how == "owner" and item.source in ("wb", "mark") and self.row(r["key"])["attempt_token"]:
+            if pid := item.owner_pid or owners.pid_of_pane(x["pane_id"]):
+                store.ingest(self.conn, [{"source": "moved", "key": f"moved:{pid}:{r['key']}", "kind": "click",
+                                          "prompt": _moved_text(item)}])
 
 
 def tick(conn, herdr, items, panes, quota, now, *, notify=None, resolve=None, newest=None,
@@ -401,9 +429,16 @@ def tick(conn, herdr, items, panes, quota, now, *, notify=None, resolve=None, ne
     t = _Tick(conn, herdr, panes, quota, now, notify or _post, resolve, newest or _newest(vault),
               pending_for or _pending_for(vault), find_token or owners.find_by_token, ctx_dir, vault, park_to)
     by_key = {i.key: i for i in items}
-    # a never-tried row its source no longer lists (resumed elsewhere, superseded) is dropped, not left
-    # queued forever; if the source lists it again it is simply re-inserted
-    for r in conn.execute("SELECT key FROM items WHERE state='queued' AND tries=0 AND pane_id IS NULL").fetchall():
+    # notes route() owes to full tabs live only in this table; one whose click was parked or cancelled is dropped below
+    from .sources import Item
+    for r in conn.execute("SELECT key, prompt FROM items WHERE source='moved' AND state='queued'").fetchall():
+        _, pid, click = r["key"].split(":", 2)
+        c = t.row(click)
+        if c and c["state"] not in ("parked", "cancelled"):
+            by_key[r["key"]] = Item("moved", r["key"], "click", r["prompt"], None, click, int(pid))
+    # a queued row its source no longer lists (resumed elsewhere, superseded) is dropped, not left queued
+    # forever: with no pane nothing is in flight. If the source lists it again it is simply re-inserted
+    for r in conn.execute("SELECT key FROM items WHERE state='queued' AND pane_id IS NULL").fetchall():
         if r["key"] not in by_key:
             conn.execute("DELETE FROM items WHERE key=?", (r["key"],))
     conn.commit()
@@ -461,8 +496,11 @@ def advance_chains(conn, herdr, panes, now):
             conn.execute("UPDATE chains SET state=? WHERE name=?", (t.get("status") or "ended", name))
             conn.commit()
     for r in conn.execute("SELECT * FROM items WHERE source='chain' AND state='delivered'").fetchall():
-        _, name, seq = r["key"].split(":")
+        _, name, *run, seq = r["key"].split(":")  # rows written before 2026-12-22 carry no run
         t = _tracker(conn, name)
+        if t and run and run[0] != t.get("run"):  # an earlier chain of the same name: these legs are not its legs
+            store.set_state(conn, r["key"], "done", reason=None)
+            continue
         legs = {lg["seq"]: lg for lg in (t or {}).get("legs", [])}
         leg, prev = legs.get(int(seq)), legs.get(int(seq) - 1) or {}
         if not t or not leg or not leg.get("pid") or leg.get("state") not in ("working", "handed", "done"):
@@ -472,7 +510,10 @@ def advance_chains(conn, herdr, panes, now):
         tab = prev.get("tab")
         if tab and tab.get("tab_id") != (leg.get("tab") or {}).get("tab_id"):
             p = herdr.pane(tab["pane_id"]) or {}
-            if p.get("terminal_id") == tab.get("terminal_id") and p.get("tab_id") == tab["tab_id"]:
+            # /clear keeps the terminal but starts a new conversation: that tab is his again (relay.py records it)
+            shows = (p.get("agent_session") or {}).get("value")
+            reused = tab.get("session") and shows and shows != tab["session"]
+            if not reused and p.get("terminal_id") == tab.get("terminal_id") and p.get("tab_id") == tab["tab_id"]:
                 if p.get("focused"):
                     continue  # F6: he is looking at the old leg; retry next tick
                 if herdr.tab_close(tab["tab_id"]):

@@ -1,6 +1,6 @@
-# CLAUDE-gmail-reference.md — Gmail label taxonomy and glance-file format
+# CLAUDE-gmail-reference.md — Gmail label taxonomy
 
-Reference material split out of `CLAUDE-gmail.md` on 2026-08-31 (396 lines against the 250-line governance ceiling). Nothing here changed in the move. The operating rules — contact-check, decision types, classification, subagent parallelism, rectification — stay in `CLAUDE-gmail.md`; this file holds the static tree and formats those rules refer to.
+Reference material split out of `CLAUDE-gmail.md` on 2026-08-31 (396 lines against the 250-line governance ceiling). Nothing here changed in the move. The operating rules — contact-check, decision types, classification, subagent parallelism, rectification — stay in `CLAUDE-gmail.md`; this file holds the static label tree those rules refer to.
 
 ## Label structure (as of 2026-05-24, updated 2026-05-25)
 
@@ -106,59 +106,3 @@ VIII. Customer Service    support with no purchase or charge behind it: account 
 - `V. Work/AV Care` — created 2026-05-25; 50 emails moved from I. IMPORTANT (Gary Gelbfish MD / AV Care employment: HR, scheduling, Fingercheck, Viventium, onboarding). Direct deposit credential email trashed.
 - `VI. Finances/B. Invoices/2. Services/a. Transportation/iv. Packages` — 11 Uber Connect delivery courier receipts moved from Ride Share (Oct 2025–Jan 2026)
 - `VI. Finances/B. Invoices/5. Portfolio/b. Account Notices` — created 2026-05-25; 3 Coinbase API key emails moved from Portfolio root
-
-## Glance file format
-
-Glance files are markdown notes written by Claude during the Gmail skill run. They live at `wiki/notes/job-glances/<company-slug>.md`. The dashboard reads them via `data/job-glances-index.json` (maps `message_id → company_slug`).
-
-**Frontmatter:**
-```yaml
----
-type: job-glance
-company: Acme Corp
-company_slug: acme-corp
-status: active
-created: YYYY-MM-DD
-updated: YYYY-MM-DD
----
-```
-
-**Body format** (must follow this structure exactly — dashboard parses these fields by pattern):
-```markdown
-**Role:** [job title or empty string if not determinable]
-**Applied:** [YYYY-MM-DD from email date header]
-**Last activity:** [YYYY-MM-DD — plain-language description, e.g. "2026-05-23 — recruiter follow-up re: scheduling"]
-**Reply needed:** [yes / no]
-
-**TL;DR:** [1–2 sentence plain-language summary of where things stand]
-
-**Key points:**
-- [key fact or action item, under 12 words each]
-- [2–5 bullets total]
-
-**Links:**
-- [descriptive label](url)
-```
-
-**Rules:**
-- **One file per email.** `glance_slug` = `<company_slug>-<email_descriptor>`. `company_slug` = kebab-case of company name (lowercase, spaces/specials → `-`). `email_descriptor` = short label for this email's content: `application`, `case-study`, `offer`, `phone-screen`, `interview-request`, `follow-up`.
-- TL;DR captures the narrative state for this specific email — not just what it said.
-- Key points: only facts that affect what Sam should do or know. No filler.
-- Links: extract every actionable URL from the body — job posting, application portal, scheduling link, etc.
-- On re-process (same message ID already indexed): update `updated:` and `**Last activity:**` only. Do not overwrite TL;DR.
-
-**Lifecycle:**
-- **Created** during Phase 5.5 when an inbox email moves to Applications.
-- **Updated** during Phase 5.5 on subsequent emails from the same company.
-- **Deleted** during Phase 5.5 (CLOSE_PROCESS rectification) when a rejection is confirmed. Remove message IDs from `data/job-glances-index.json` at the same time.
-
-**Index file** (`data/job-glances-index.json`): flat JSON object mapping Gmail message IDs to per-email glance slugs:
-```json
-{
-  "18e2f3a4b5c6d7e8": "acme-corp-application",
-  "18e2f3a4b5c6d7e9": "acme-corp-case-study",
-  "18e9a1b2c3d4e5f6": "other-company-application"
-}
-```
-
-One entry per message ID. Each message ID maps to its own unique slug — multiple emails from the same company get different slugs. The dashboard uses this for O(1) lookup when a user opens an email in the inbox panel.

@@ -66,7 +66,7 @@
      It used to be a 52px literal in forge.html's .stepnav while the bar itself
      was auto-height and taller than that on the builder, so the step tabs stuck
      four pixels up under it. */
-  --topbar-h: 56px;   /* the Hub bar's height (chrome.css .topbar min-height) */
+  --topbar-h: 56px;   /* the Hub bar's height (theme-switch.js .topbar min-height) */
 
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --fast: 140ms;

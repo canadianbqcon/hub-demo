@@ -53,7 +53,7 @@
   }
   function arm(t, wait) {
     if (t === cur) return;
-    var was = tip?.classList.contains("on");
+    var was = tip?.classList.contains("is-on");
     hide(); cur = t; stash(t);
     if (was || !wait) show(t); // moving between targets: no second wait
     else timer = setTimeout(() => { show(t); }, wait);

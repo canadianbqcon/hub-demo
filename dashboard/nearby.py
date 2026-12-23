@@ -156,7 +156,12 @@ def _fetch(lat: float, lng: float, radius: int) -> list[dict]:
         )
         try:
             with urllib.request.urlopen(req, timeout=45) as resp:
-                return json.loads(resp.read().decode()).get("elements", [])
+                reply = json.loads(resp.read().decode())
+            # A query that ran out of time or memory still answers 200 with an empty
+            # list; saved, it would say "nothing nearby" for a month.
+            if str(reply.get("remark", "")).startswith("runtime error"):
+                raise RuntimeError(f"overpass gave up: {reply['remark']}")
+            return reply.get("elements", [])
         except urllib.error.HTTPError as e:
             # A 400 is our query being wrong and will fail identically forever;
             # only the load signals are worth waiting out.

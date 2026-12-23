@@ -73,6 +73,19 @@ def _access_url() -> str:
     return url
 
 
+class _SameHost(urllib.request.HTTPRedirectHandler):
+    """Keep the credentials on a redirect back to the same https host, as the Bridge's own guide does
+    (curl -L), and only there. urllib drops an unredirected header on every hop."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        old, to = urlsplit(req.full_url), urlsplit(newurl)
+        auth = req.unredirected_hdrs.get("Authorization")
+        if new is not None and auth and (to.scheme, to.netloc) == (old.scheme, old.netloc):
+            new.add_unredirected_header("Authorization", auth)
+        return new
+
+
 def _http(url: str, method: str = "GET") -> str:
     """One request. Basic-auth creds embedded in the URL move into a header."""
     parts = urlsplit(url)
@@ -86,8 +99,13 @@ def _http(url: str, method: str = "GET") -> str:
         req.add_unredirected_header("Authorization", "Basic " + base64.b64encode(cred).decode())
     # 180s: the Bridge refreshes banks inside this request and read-timed-out at 60s
     # on 71 of 101 scheduled pulls 2026-10-08..20, while a manual pull took 2s.
-    with urllib.request.urlopen(req, timeout=180) as r:
-        return r.read().decode()
+    try:
+        with urllib.request.build_opener(_SameHost).open(req, timeout=180) as r:
+            return r.read().decode()
+    except urllib.error.HTTPError as e:
+        if e.url and e.url != req_url:  # says whether the "No credentials provided" 403s follow a redirect
+            e.msg = f"{e.msg} (after a redirect to {urlsplit(e.url).hostname})"
+        raise
 
 
 def claim(token: str, env_file: Path | None = None, post=None) -> None:
@@ -267,8 +285,9 @@ def _set_balance(c, acct_id: int, bal_cents: int, at: str) -> None:
 def _payee_key(text: str) -> tuple[str, ...]:
     """Bank text reduced to its merchant words: "MTA*NYCT PAYGO" -> (mta, nyct, paygo),
     "Amazon.com*3C6XP87V3" -> (amazon, com). Any token with a digit (order ids, store
-    numbers, masked account numbers) is dropped."""
-    text = re.sub(r"['\u2019]", "", text.lower())
+    numbers, masked account numbers) is dropped. "&" reads as the word "and", so "&pizza" is
+    (and, pizza) and no longer opens "PIZZA HUT ..." (2026-12-21: Pizza Hut filed as &pizza)."""
+    text = re.sub(r"['\u2019]", "", text.lower()).replace("&", " and ")
     return tuple(t for t in re.sub(r"[^a-z0-9]+", " ", text).split() if not re.search(r"\d", t))
 
 
@@ -449,6 +468,10 @@ def _supersede(c, charge_uids: list[str], now: str) -> int:
         c.execute("UPDATE txn SET category_id=?, memo=?, approved=?, updated_at=? WHERE id=?",
                   (cat, memo, approved, now, chg["rid"]))
         for h in holds:
+            for side in ("event", "place"):  # his own picks and clears; automatic ties are worked out again
+                ctx = book.get_context(c, h["uid"])
+                if ctx and ctx[f"{side}_by"] == "sam":
+                    book.set_context(c, chg["uid"], side, ctx[side], "sam", only_empty=True)
             c.execute("UPDATE txn SET deleted=1, updated_at=? WHERE id=?", (now, h["rid"]))
         n += len(holds)
     return n
@@ -569,7 +592,45 @@ def _lock_path() -> Path:
     return Path(tempfile.gettempdir()) / f"book-sync-{key}.lock"
 
 
-def sync(fetch=None) -> dict:
+# The bank bridge turning a pull away (_network_fetch writes this text). Timeouts and bank-side
+# warnings are not refusals, so they are never retried.
+def refused(errors: list[str]) -> bool:
+    return any("fetch failed: HTTPError: HTTP Error 403:" in e for e in errors)
+
+
+def last_pull_refused() -> bool:
+    """A waiting retry goes ahead only while this holds, so a good Sync button pull cancels it."""
+    with book._conn() as c:
+        r = c.execute("SELECT errors FROM sync_run ORDER BY id DESC LIMIT 1").fetchone()
+    return bool(r) and refused(json.loads(r["errors"]))
+
+
+def _has_attempt(c) -> bool:  # migration 008 may not be applied yet
+    return any(r[1] == "attempt" for r in c.execute("PRAGMA table_info(sync_run)"))
+
+
+def retry_stats(c) -> dict:
+    """{"retried", "worked"}. retried: refused first tries followed by at least one more try
+    (each such chain has exactly one attempt 2). worked: the chains that ended in a good pull
+    (a chain stops at its first good one). Zeros until migration 008 is applied."""
+    if not _has_attempt(c):
+        return {"retried": 0, "worked": 0}
+    r = c.execute("SELECT COUNT(CASE WHEN attempt = 2 THEN 1 END), "
+                  "COUNT(CASE WHEN attempt > 1 AND status IN ('ok','partial') THEN 1 END) FROM sync_run").fetchone()
+    return {"retried": r[0], "worked": r[1]}
+
+
+def retry_report(c) -> dict | None:
+    """retry_stats from the 10th retry on, for 7 days after that one only: a bell item
+    read and pruned 30 days later must not come back as new."""
+    stats = retry_stats(c)
+    if stats["retried"] < 10:
+        return None
+    at = c.execute("SELECT at FROM sync_run WHERE attempt = 2 ORDER BY id LIMIT 1 OFFSET 9").fetchone()[0]
+    return stats if at >= (datetime.now() - timedelta(days=7)).isoformat() else None
+
+
+def sync(fetch=None, attempt: int = 1) -> dict:
     """One pull. Returns {added, updated, superseded, status, errors}; always writes a sync_run row.
 
     Raises Busy, writing nothing, when another sync of this book holds the lock.
@@ -580,12 +641,12 @@ def sync(fetch=None) -> dict:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Busy("a book sync is already running") from None
-        return _sync(fetch)
+        return _sync(fetch, attempt)
     finally:
         os.close(fd)
 
 
-def _sync(fetch) -> dict:
+def _sync(fetch, attempt: int) -> dict:
     res = {"added": 0, "updated": 0, "superseded": 0}
     errors: list[str] = []
     status = "ok"
@@ -640,9 +701,11 @@ def _sync(fetch) -> dict:
         status = "error"
         errors.append(_redact(f"{type(e).__name__}: {e}"))
     with book._conn() as c:
-        c.execute("INSERT INTO sync_run(at, status, added, updated, superseded, errors) "
-                  "VALUES (?,?,?,?,?,?)",
-                  (now, status, res["added"], res["updated"], res["superseded"], json.dumps(errors)))
+        row = {"at": now, "status": status, **res, "errors": json.dumps(errors)}
+        if _has_attempt(c):
+            row["attempt"] = attempt
+        c.execute(f"INSERT INTO sync_run({', '.join(row)}) "  # noqa: S608 - keys are the literals above
+                  f"VALUES ({','.join('?' * len(row))})", tuple(row.values()))
     return {**res, "status": status, "errors": errors}
 
 

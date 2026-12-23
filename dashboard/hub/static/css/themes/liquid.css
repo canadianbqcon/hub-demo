@@ -20,7 +20,7 @@
 [data-theme="liquid"][data-surface="dark"] {
   --bg:#000000; --bg-elev:#1c1c1e; --bg-elev-2:#2c2c2e; --bg-hover:#3a3a3c;
   --line:#38383a; --line-soft:#2c2c2e; --line-strong:#48484a;
-  --fg:#ffffff; --fg-mute:#ebebf5; --fg-dim:#aeaeb2; --fg-faint:#8e8e93; --fg-ghost:#636366;
+  --fg:#ffffff; --fg-mute:#ebebf5; --fg-dim:#bababf; --fg-faint:#8e8e93; --fg-ghost:#636366;
   --chrome:#1c1c1e;
   --accent:#0a84ff; --accent-dim:#0060c0; --accent-faint:#0a2a4a;
   --warn:#ff9f0a; --warn-dim:#8a5600; --warn-ink:color-mix(in oklab, var(--warn) 70%, white); /* warn as text: --warn is a fill */
@@ -189,7 +189,7 @@
 [data-theme="liquid"] .hub-btn > .g { display:none; }   /* pick: the label alone, glyph hidden */
 [data-theme="liquid"] .hub-btn.hub-btn--accent, [data-theme="liquid"] .hub-btn.hub-btn--accent:hover { background:var(--accent); color:var(--on-accent); }
 [data-theme="liquid"] .hub-btn.hub-btn--accent:hover { filter:brightness(1.1); }
-[data-theme="liquid"] .hub-btn.hub-btn--danger, [data-theme="liquid"] .hub-btn.hub-btn--danger:hover { color:var(--alert); }
+[data-theme="liquid"] .hub-btn.hub-btn--danger, [data-theme="liquid"] .hub-btn.hub-btn--danger:hover { color:color-mix(in oklab, var(--alert) 58%, var(--fg)); }  /* as text on the glass the plain red is 2.5 to 3.5:1 */
 [data-theme="liquid"] .hub-input { height:36px; padding:0 var(--s-5); border:0; border-radius:999px; background-color:var(--lq-fill); font-size:var(--fs-subhead); }   /* a field is a capsule on the button's body, text inset like the button's */
 [data-theme="liquid"] select.hub-input { padding-right:38px; background-position:right 16px center; }
 [data-theme="liquid"][data-surface="dark"] .hub-input { background-color:var(--bg-elev); }   /* the grey capsule fill washes white text out on a grey card; a solid dark field keeps it readable */
@@ -199,6 +199,8 @@
 [data-theme="liquid"] .hub-row-delete:hover, [data-theme="liquid"] .hub-row-delete:focus-visible { border:0; background:var(--lq-fill-hover); color:var(--alert); }
 
 [data-theme="liquid"] .hub-link-chip { gap:var(--s-1); height:30px; padding:0 var(--s-3); border-radius:999px; background:var(--lq-fill); color:var(--accent); font-size:var(--fs-footnote); font-weight:600; letter-spacing:0; }
+[data-theme="liquid"][data-surface="light"] .hub-link-chip { color:color-mix(in srgb, var(--accent-dim) 80%, #000); }
+[data-theme="liquid"][data-surface="dark"] .hub-link-chip { color:color-mix(in srgb, var(--accent) 60%, #fff); }
 [data-theme="liquid"] .hub-link-chip:hover { background:var(--lq-fill-hover); }
 
 [data-theme="liquid"] .hub-chip-toggle { height:auto; min-height:36px; padding:var(--s-2) var(--s-4) var(--s-2) var(--s-2); gap:var(--s-2); border-radius:999px; background:var(--lq-fill); color:var(--fg-mute); font-size:var(--fs-subhead); font-weight:500; line-height:1.25; letter-spacing:0; white-space:normal; text-align:left; }
@@ -339,7 +341,6 @@
 [data-theme="liquid"] .hub-card-head { display:grid; gap:1px; padding:var(--s-4) var(--s-5) var(--s-3); }
 [data-theme="liquid"] .hub-card-title { font:600 var(--fs-body)/1.25 var(--font); letter-spacing:0; text-transform:none; color:var(--fg); }
 [data-theme="liquid"] .hub-card-subtitle { font-size:var(--fs-footnote); letter-spacing:0; text-transform:none; color:var(--fg-dim); }
-[data-theme="liquid"] .hub-card[data-header="tape"] :is(.hub-card-title, .hub-card-subtitle) { font-family:var(--font); }   /* the tape keeps its label look; components.css's bare monospace was off the system stack */
 
 [data-theme="liquid"] :is(.hub-card-facts, .hub-card-notes) { display:block; margin:0; padding:0; border:0; }
 [data-theme="liquid"] :is(.hub-card-fact, .hub-card-note) { display:flex; justify-content:space-between; gap:var(--s-3); padding:var(--s-2-5) var(--s-5); background:var(--lq-hair); font-size:var(--fs-subhead); line-height:1.3; white-space:nowrap; }
@@ -352,10 +353,8 @@
 /* selectable: no lift; the selected card shows a check at the head's trailing edge, no ring */
 [data-theme="liquid"] .hub-card--selectable:hover { transform:none; box-shadow:none; background:var(--bg-elev); border-color:transparent; }
 [data-theme="liquid"] .hub-card--selectable.selected, [data-theme="liquid"] .hub-card--selectable.selected:hover { box-shadow:none; border-color:transparent; }
-[data-theme="liquid"] .hub-card.selected:has(> .hub-card-foil)::after { box-shadow:none; }
 [data-theme="liquid"] .hub-card.selected .hub-card-head::after { content:"\2713"; position:absolute; top:15px; right:18px; font-size:var(--fs-body); font-weight:700; color:var(--accent); }
 [data-theme="liquid"] .hub-card--selectable:focus-visible { outline:2px solid var(--accent); outline-offset:-3px; }   /* inside: clip-path would cut an outer ring */
-[data-theme="liquid"] .hub-card.is-live { --mx:28%; --my:18%; }
 
 /* plate card: the head is a section label on the card, not an accent plate */
 [data-theme="liquid"] .hub-plate-card > .hub-section-head { padding:var(--s-4) var(--s-5) var(--s-3); gap:var(--s-3); border:0; border-radius:0; background:none; align-items:baseline; }
@@ -384,8 +383,8 @@
 [data-theme="liquid"] :is(.hub-figure-delta, .hub-figure-split) { padding:var(--s-2-5) var(--s-5); background:var(--lq-hair); font-size:var(--fs-subhead); }
 [data-theme="liquid"] .hub-figure-split { padding-bottom:var(--s-3); color:var(--fg-dim); }
 
-/* ---- set 6: Parts of a whole (stat, stat-row, stat-figure, track-bar, coverage-bar, chart) ----
-   Figures are quiet, the colour is in the parts: capsule tracks, a segmented coverage bar, flat
+/* ---- set 6: Parts of a whole (stat, stat-row, stat-figure, track-bar, coverage counts, chart) ----
+   Figures are quiet, the colour is in the parts: capsule tracks, flat
    columns. Skipped from the pick: the dot key and the .fx-parts split bar (page markup, no blueprint
    class), and the hero figure (.is-hero is page markup). The --lq-g0..g4 part colours are ready for
    a page that adds is-g0..is-g4 to a bar or column; they are applied below. */
@@ -407,9 +406,6 @@
 [data-theme="liquid"] .hub-bar.is-g3 { background:var(--lq-g3); }
 [data-theme="liquid"] .hub-bar.is-g4 { background:var(--lq-g4); }
 
-/* coverage bar is the real segmented whole: a 24px capsule of 2px-gapped parts with the share written inside */
-[data-theme="liquid"] .coverage-bar { height:24px; gap:var(--s-0-5); border-radius:999px; background:none; overflow:hidden; }
-[data-theme="liquid"] .coverage-seg { display:flex; align-items:center; justify-content:center; min-width:0; overflow:hidden; font-size:var(--fs-footnote); font-weight:600; color:#fff; white-space:nowrap; }
 [data-theme="liquid"] .coverage-counts { gap:var(--s-1) var(--s-4); font-size:var(--fs-footnote); color:var(--fg-dim); }
 [data-theme="liquid"] .coverage-names { font-size:var(--fs-footnote); line-height:1.4; color:var(--fg-dim); }
 [data-theme="liquid"] .coverage-gap { font-size:var(--fs-footnote); }
@@ -831,7 +827,6 @@
 [data-theme="liquid"] .topbar::before { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; border-radius:inherit; corner-shape:round; background:var(--lg-thick-fill); -webkit-backdrop-filter:blur(24px) saturate(200%); backdrop-filter:blur(var(--lg-thick-blur)) saturate(var(--lg-thick-sat)); box-shadow:var(--lg-thick-rim), 0 0 0 .5px var(--lg-edge), var(--lq-bar-shade);
   opacity:0; transition:opacity 640ms ease-in-out; }
 [data-theme="liquid"] .topbar[data-scrolled]::before { opacity:1; transition:opacity 180ms ease-out; }
-[data-theme="liquid"] .topbar:has(.hub-back) { padding-left:var(--s-2-5); }
 [data-theme="liquid"] .topbar-l { gap:var(--s-4); }
 [data-theme="liquid"] .topbar-r { gap:var(--s-2); }
 @media (min-width:641px) { [data-theme="liquid"] .topbar { --bar-py:8px; padding-right:var(--mod-g); } }   /* modules button gap, theme-switch.js */
@@ -840,15 +835,11 @@
 [data-theme="liquid"] .crumb { font:600 var(--fs-body)/1.2 var(--font); letter-spacing:0; text-transform:none; }
 [data-theme="liquid"] .crumb-meta { font:400 var(--fs-footnote)/1.2 var(--font); font-style:normal; letter-spacing:0; }
 
-/* back: a 40px vibrant circle, not the edge tab */
-[data-theme="liquid"] .hub-back { align-self:center; width:40px; height:40px; margin:0; border:0; border-radius:50%; corner-shape:round; background:var(--lg-vib); color:var(--fg); font:600 var(--fs-body)/1 var(--font); }
-[data-theme="liquid"] .hub-back:hover { border:0; background:var(--lg-row-on); color:var(--fg); }
-[data-theme="liquid"] .topbar-l .hub-back + .brand-stack { margin-left:0; }
 
 /* controls: one vibrant capsule each, sentence case, 36px */
-[data-theme="liquid"] .topbar :is(.surface-toggle, .theme-picker-btn, .launcher) { --ctl-h:36px; height:36px; gap:var(--s-2); padding:0 var(--s-3); border:0; border-radius:999px; corner-shape:round; background:var(--lg-vib); color:var(--fg); font:600 var(--fs-subhead)/1 var(--font); letter-spacing:0; text-transform:none; }
-[data-theme="liquid"] .topbar :is(.surface-toggle, .theme-picker-btn, .launcher):hover { border:0; background:var(--lg-row-on); color:var(--fg); }
-[data-theme="liquid"] .topbar :is(.surface-toggle-icon, .launcher-icon, .module-launcher) { width:36px; padding:0; }
+[data-theme="liquid"] .topbar :is(.theme-picker-btn, .launcher) { --ctl-h:36px; height:36px; gap:var(--s-2); padding:0 var(--s-3); border:0; border-radius:999px; corner-shape:round; background:var(--lg-vib); color:var(--fg); font:600 var(--fs-subhead)/1 var(--font); letter-spacing:0; text-transform:none; }
+[data-theme="liquid"] .topbar :is(.theme-picker-btn, .launcher):hover { border:0; background:var(--lg-row-on); color:var(--fg); }
+[data-theme="liquid"] .topbar :is(.launcher-icon, .module-launcher) { width:36px; padding:0; }
 [data-theme="liquid"] .topbar .module-launcher { background:color-mix(in srgb, var(--accent) 82%, transparent); color:#fff; box-shadow:0 4px 16px color-mix(in srgb, var(--accent) 35%, transparent); }
 [data-theme="liquid"] .topbar .module-launcher:hover { background:var(--accent); color:#fff; }
 /* light: white on #007aff is 4.0:1, under AA at 14px; an opaque deeper blue clears 4.5 */
@@ -892,7 +883,6 @@
 @media (min-width:901px) {
   [data-theme="liquid"] .topbar { height:76px; min-height:76px; padding:var(--s-2-5) var(--s-5) var(--s-2-5) var(--s-6); }
   [data-theme="liquid"] .topbar { --bar-py:10px; padding-right:var(--mod-g); }   /* modules button gap, theme-switch.js */
-  [data-theme="liquid"] .topbar:has(.hub-back) { padding-left:var(--s-4); }
   [data-theme="liquid"] .topbar-l { gap:var(--s-4); }
   [data-theme="liquid"] .topbar-r { gap:var(--s-2-5); }
   [data-theme="liquid"] .brand-wordmark { font-size:var(--fs-title); }
@@ -901,10 +891,8 @@
   [data-theme="liquid"] .crumb-meta { font-size:var(--fs-subhead); }
   [data-theme="liquid"] .brand-stack.brand-link { padding-left:calc(48px + var(--s-3)); min-height:48px; }
   [data-theme="liquid"] .brand-stack.brand-link::before { width:48px; height:48px; border-radius:var(--r-3, 12px); }
-  [data-theme="liquid"] .hub-back { width:48px; height:48px; font-size:var(--fs-title); }
-  [data-theme="liquid"] .topbar :is(.surface-toggle, .theme-picker-btn, .launcher) { --ctl-h:44px; height:44px; padding:0 var(--s-4); font-size:var(--fs-body); }
-  [data-theme="liquid"] .topbar :is(.surface-toggle-icon, .launcher-icon, .module-launcher) { width:44px; padding:0; }
-  [data-theme="liquid"] .topbar .surface-ico { font-size:var(--fs-body); }
+  [data-theme="liquid"] .topbar :is(.theme-picker-btn, .launcher) { --ctl-h:44px; height:44px; padding:0 var(--s-4); font-size:var(--fs-body); }
+  [data-theme="liquid"] .topbar :is(.launcher-icon, .module-launcher) { width:44px; padding:0; }
 }
 
 /* phone: identity row up top, controls in one glass capsule at the thumb */
@@ -928,8 +916,8 @@
   [data-theme="liquid"] .topbar[data-scrolled] .topbar-l::before { opacity:1; border-radius:var(--r-4, 16px); transition:opacity 180ms ease-out, border-radius 260ms cubic-bezier(.2,.8,.2,1); }   /* concentric with the logo: its 8px corner + the 8px inset on every side (mark 050058 #4, "when it turns into island"); 24 with a 4px left inset pushed the logo's corner into the curve */
   [data-theme="liquid"] .crumb-block { padding-left:0; border-left:0; }
   [data-theme="liquid"] .topbar-r { --ctl-h:44px; left:14px; right:14px; bottom:var(--dock-gap); height:60px; padding:0 var(--s-2); gap:var(--s-1); border:0; border-radius:999px; corner-shape:round; background:var(--lg-thick-fill); -webkit-backdrop-filter:blur(24px) saturate(200%); backdrop-filter:blur(var(--lg-thick-blur)) saturate(var(--lg-thick-sat)); box-shadow:var(--lg-thick-rim), 0 0 0 .5px var(--lg-edge), var(--lq-bar-shade); }
-  [data-theme="liquid"] .topbar-r :is(.surface-toggle, .theme-picker-btn, .launcher) { height:44px; min-width:44px; padding:0 var(--s-3); }
-  [data-theme="liquid"] .topbar-r :is(.surface-toggle-icon, .launcher-icon, .module-launcher) { width:44px; padding:0; }
+  [data-theme="liquid"] .topbar-r :is(.theme-picker-btn, .launcher) { height:44px; min-width:44px; padding:0 var(--s-3); }
+  [data-theme="liquid"] .topbar-r :is(.launcher-icon, .module-launcher) { width:44px; padding:0; }
   [data-theme="liquid"] .topbar-r .theme-picker-menu { top:auto; bottom:calc(100% + 16px); right:-8px; }
   /* view-as: "exit · Aria" in the dock; the full sentence ran over the bell and the wheel chip */
   [data-theme="liquid"] .topbar-r #previewOut { flex-shrink:0; min-width:0; max-width:140px; }
@@ -1031,9 +1019,6 @@
 [data-theme="liquid"] .launch-tile .tile-row { gap:var(--s-2-5); }
 [data-theme="liquid"] .launch-tile .tile-glyph { color:var(--fg-dim); }
 [data-theme="liquid"] .launch-tile .tile-name { font:600 var(--fs-body)/1.2 var(--font); letter-spacing:0; text-transform:none; color:var(--fg); overflow-wrap:normal; word-break:normal; }
-[data-theme="liquid"] .launch-tile .tile-desc { font:400 var(--fs-footnote)/1.35 var(--font); font-style:normal; letter-spacing:0; color:var(--fg-dim); }
-[data-theme="liquid"] .launch-tile .tile-meta { margin-top:var(--s-0-5); font:500 var(--fs-footnote)/1.2 var(--font); font-style:normal; letter-spacing:0; text-transform:none; color:var(--fg-dim); }
-[data-theme="liquid"] .launch-tile.is-current .tile-meta { color:var(--fg); font-weight:600; }
 [data-theme="liquid"] .launch-tile.tile-home { min-height:0; gap:var(--s-3); }
 [data-theme="liquid"] .launch-tile.tile-home .tile-name { font-size:var(--fs-title); }
 [data-theme="liquid"] .launch-tile.tile-home .tile-arrow { font:400 var(--fs-title)/1 var(--font); color:var(--fg-dim); }

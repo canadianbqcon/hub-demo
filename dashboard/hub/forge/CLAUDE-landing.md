@@ -58,16 +58,20 @@ Step two saves the items onto that same `(name, patch)` row.
 **Past that first save, the set keeps itself current.** Every edit — an item into a
 block, a keystone swapped, a shard, the title — writes itself back to the same
 `(name, patch)` row about a second later, and the Save button flashes `Saved` so a
-silent write is still an observable one. The autosave rides `persist()` for the
-item half and `renderRunes()` for the rune half (rune state lives in `R`, which
-`persist()` never touched), rather than being wired onto each handler.
+silent write is still an observable one. The autosave rides `persist()`, which every
+item and rune edit calls. It writes only when the page differs from what was last
+loaded or saved (`st.unsaved()`), so opening a set to look at it writes nothing, and
+an edit made while a save is out is saved right after it. Another set comes onto the
+page only through `st.openSet()`, so a late save answer cannot hand it the old row.
 
 Two conditions gate it, both deliberate: the set must already have a **name** and
 already own a **row**. Before that a save would have to prompt for a title, and a
 prompt on a timer is worse than no autosave — so the first save stays the manual
-one. An autosave also never takes a row it does not own: a name clash with someone
-else's earlier save is skipped silently instead of raising the replace prompt on a
-timer. Failures are silent by design; the manual Save still reports.
+one. No page takes a row it does not have open: `POST /api/sets` answers 409 with
+`exists`, and `ForgeUI.postSet` (builder, Copy to patch, Draft's Save as set) asks him
+and sends it again with `replace`. An autosave takes the 409 as a no. After a failed
+save the button reads `Not saved`; the manual Save says why.
+Rules checked by `tests/forgebuilder.selftest.js`.
 
 The champion and role live in the URL, not in a dropdown: the page is linkable and
 bookmarkable, and it paints with the statistics already on screen. Changing either

@@ -9,12 +9,12 @@ const { esc, setHTML, toast, state, $, errMsg, T, isGuest, money, rowCost, sumCo
 const API = U.api;
 const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, amenityGroups, lines, logiForm,
   gapList, stayBlock, stayFacts, wifiCell, doorCell, stayList, housingTags, stayCtx, tagsHTML, renderDayMap,
-  perPersonNight, allIn, picked, fitsParty, bindRows, bindDeletes, delBtn, addExpense, logiModal, unbool,
+  perPersonNight, allIn, picked, fitsParty, bindRows, bindDeletes, delBtn, addExpense, logiModal,
   searchFares, editLogistics, addFields, showQR, copyText, renderFocus, renderContext, loadPrefs, reload,
   closeModal, addMember, logiTitle } = U.fwd("photoItems", "trim1", "nightsOf", "daysAway", "stampShort",
   "countdown", "dayShort", "amenityGroups", "lines", "logiForm", "gapList", "stayBlock", "stayFacts", "wifiCell",
   "doorCell", "stayList", "housingTags", "stayCtx", "tagsHTML", "renderDayMap", "perPersonNight", "allIn",
-  "picked", "fitsParty", "bindRows", "bindDeletes", "delBtn", "addExpense", "logiModal", "unbool", "searchFares",
+  "picked", "fitsParty", "bindRows", "bindDeletes", "delBtn", "addExpense", "logiModal", "searchFares",
   "editLogistics", "addFields", "showQR", "copyText", "renderFocus", "renderContext", "loadPrefs", "reload",
   "closeModal", "addMember", "logiTitle");
   // ── THE STAY, IN PICTURES ───────────────────────────────────────────────────
@@ -503,7 +503,7 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
         // to draw and which `type` that board's rows are filed under
         const seed = b.dataset.addtype ? { type: b.dataset.addtype } : {};
         logiModal(`add ${(b.dataset.addtype || k).replace("_", " ")}`, k, seed,
-          (form, d) => API.post(`/trips/${t.id}/${k}`, unbool(form, d)));
+          (d) => U.addRow(k, d));
       };
     });
     const fs = $("fareSearch");
@@ -725,6 +725,8 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
     // on two different grids sitting one above the other. Flights always have
     // the same seven columns, so pin them and the groups read as one board.
     let w = LOGI_W[shape];
+    const full = U.LOGI_COLS[shape];
+    if (w && cols !== full) w = w.filter((_x, i) => i >= full.length || cols.includes(full[i]));   // a dropped column takes its width along
     if (slim && w) {
       // number columns 13% each ("$480.00" plus the lane's inset), status keeps
       // its 17%, the link and delete pair sits side by side in 14% (two 28px
@@ -837,7 +839,7 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
       <a class="hub-card-fact cfact fform${x.done ? " done" : ""}" href="/trips/preferences${q}"
          title="${x.done ? "open to change the answers" : "open to answer"}">
         <span class="hub-card-fact-k cfact-k">${esc(x.kind)} prefs</span>
-        <span class="hub-card-fact-v cfact-v">${x.done ? `answered ${esc(dayShort((x.submitted_at || "").slice(0, 10)))}` : "not answered"}<span class="fform-go" aria-hidden="true">›</span></span></a>`).join("");
+        <span class="hub-card-fact-v cfact-v">${x.done ? `answered ${esc(dayShort(CC.localDay(x.submitted_at)))}` : "not answered"}<span class="fform-go" aria-hidden="true">›</span></span></a>`).join("");
     return `<div class="hub-detail-body fbody"><div class="hub-detail-body-main fbody-main"><div>
       <div class="hub-block-label fblk-l">preference forms</div>
       <div class="hub-card-facts ccard-facts fforms">${rows}</div></div></div></div>`;
@@ -883,7 +885,7 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
     }).join("")}</div>`);
     bindRows(list, (id) => { state.selId = id; renderFocus(); renderContext(); }, ".ccard");
     bindDeletes(list);
-    if (!state.prefs) loadPrefs();
+    if (!state.prefs && !state.prefsErr) loadPrefs();
   }
 
   // Re-read both Google Forms and pull anything new into the board. Hub only -
@@ -941,16 +943,24 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
       if (!picked.length) { toast("nobody selected"); return; }
       // ponytail: one POST per person against the endpoint that already exists,
       // rather than a bulk route for a list that is never more than a dozen long.
-      let chain = Promise.resolve();
-      picked.forEach((p) => {
-        chain = chain.then(() => API.post(`/trips/${state.trip.id}/members`, { name: p.name, email: p.email, contact_slug: p.contact_slug }));
-      });
-      return chain.then(() => {
+      if (U.onHub()) {
         closeModal();
-        return reload();
-      }).then(() => loadPrefs())   // the new crew's prefs are not in the cached payload
-        .then(() => { toast(`added ${picked.length}`); })
-        .catch((e) => { toast(`add failed — ${errMsg(e)}`); });
+        picked.forEach((p) => U.addRow("members", { name: p.name, email: p.email, contact_slug: p.contact_slug }));
+        return loadPrefs();   // waits for the saves, then brings the new crew's prefs
+      }
+      const go = $("mSave"), tid = state.trip.id;
+      go.disabled = true;
+      let chain = Promise.resolve(), n = 0;
+      picked.forEach((p) => {
+        chain = chain.then(() => API.post(`/trips/${tid}/members`, { name: p.name, email: p.email, contact_slug: p.contact_slug })).then(() => {
+          n += 1;
+          const box = m.querySelector(`.rosteritem input[data-i="${people.indexOf(p)}"]`);
+          if (box) { box.checked = false; box.disabled = true; }   // on the trip now, so a retry cannot add them again
+        });
+      });
+      return chain.then(() => { closeModal(); return ""; }, (e) => { go.disabled = false; return errMsg(e); })
+        .then((err) => reload().then(() => loadPrefs())   // the new crew's prefs are not in the cached payload
+          .then(() => { toast(err ? `added ${n} of ${picked.length}, then it failed — ${err}` : `added ${n}`); }));
     };
     }
   }

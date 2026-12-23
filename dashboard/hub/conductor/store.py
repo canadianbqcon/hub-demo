@@ -4,12 +4,6 @@ Schema comes from db/migrations/conductor/; connect() self-heals a missing file
 through news.db._ensure_schema, the way notify/db.py does. Timestamps are UTC,
 YYYY-MM-DDTHH:MM:SSZ.
 
-Highwater: ingest() takes `(source, value)` and stores it in settings under
-`highwater:<source>`, in the same transaction as the items. A source scanner
-reads it with get_setting() to know where its last scan stopped (a decision
-`decided_at`, a file mtime); an ingest that fails leaves it unmoved, so the next
-scan re-reads the same span. Pass None for a source with nothing to remember.
-
 Items are keyed: re-ingesting a key never touches its row, so a cancelled,
 parked or delivered key keeps its state.
 """
@@ -24,7 +18,7 @@ from news.db import _ensure_schema
 from sqlite_helpers import apply_pragmas
 
 STATES = ("queued", "sending", "delivered", "uncertain", "parked", "cancelled", "done")
-_SETTABLE = {"owner_session", "tries", "attempt_token", "reason", "pane_id", "prompt"}
+_SETTABLE = {"tries", "attempt_token", "reason", "pane_id", "prompt"}
 _CLAIM_BLOCKED = ("delivered", "done", "cancelled")
 
 
@@ -49,11 +43,10 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def ingest(conn, items, highwater=None) -> int:
-    """Insert new items and advance `highwater` ((source, value) or None) in one
-    transaction. Items are dicts (or namedtuples) with source, key, kind and
-    optional prompt, owner_session. Existing keys are left alone. Returns rows
-    inserted; any failure rolls everything back and re-raises."""
+def ingest(conn, items) -> int:
+    """Insert new items in one transaction. Items are dicts (or namedtuples) with source,
+    key, kind and optional prompt. Existing keys are left alone. Returns rows inserted;
+    any failure rolls everything back and re-raises."""
     now = _now()
     added = 0
     try:
@@ -61,14 +54,11 @@ def ingest(conn, items, highwater=None) -> int:
         for it in items:
             it = it._asdict() if hasattr(it, "_asdict") else it
             cur = conn.execute(
-                "INSERT OR IGNORE INTO items (source, key, kind, prompt, owner_session, created, updated) "
-                "VALUES (?,?,?,?,?,?,?)",
-                (it["source"], it["key"], it["kind"], it.get("prompt") or "", it.get("owner_session"), now, now),
+                "INSERT OR IGNORE INTO items (source, key, kind, prompt, created, updated) "
+                "VALUES (?,?,?,?,?,?)",
+                (it["source"], it["key"], it["kind"], it.get("prompt") or "", now, now),
             )
             added += cur.rowcount
-        if highwater is not None:
-            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?,?)",
-                         (f"highwater:{highwater[0]}", str(highwater[1])))
         conn.commit()
     except BaseException:
         conn.rollback()
@@ -78,7 +68,7 @@ def ingest(conn, items, highwater=None) -> int:
 
 def set_state(conn, key, state, **fields) -> bool:
     """Set an item's state plus any of tries, reason, pane_id, attempt_token,
-    owner_session, prompt. True when the key changed. Unknown fields raise ValueError.
+    prompt. True when the key changed. Unknown fields raise ValueError.
     Only `cancelled` overwrites `cancelled`: a slow herdr call that returns after he cancelled
     from the page must not revive the row."""
     if state not in STATES:

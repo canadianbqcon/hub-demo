@@ -33,6 +33,7 @@ from . import db, db_research
 from .api_intake import _cross_site
 from .api_items import _FARE_TIMEOUT, _run_fare_search
 from .api_trips import _create_trip
+from .follow_up import follow_up
 
 _spec = importlib.util.spec_from_file_location(
     "flight_search", Path(__file__).resolve().parents[3] / "bin" / "flight-search.py")
@@ -474,11 +475,7 @@ def api_route_trip(route_id):
         except Exception:  # the DB is likely down for both: keep the event, say what is left
             _api.logger.exception("make-trip undo failed")
             return jsonify({"error": f"fares not saved · trip {trip['id']} left on Trips page"}), 500  # causes in the log
-        if trip.get("cal_event_id") and _api._cal_ready():  # row first, so a failure here leaves no dangling row
-            try:
-                _api.gcal.delete_event(trip["cal_event_id"])
-            except Exception:
-                _api.logger.exception("make-trip undo: delete_event failed")
+        follow_up("trips", trip, None)  # row first, so a failure here leaves no dangling row
         return jsonify({"error": "fares not saved · no trip made"}), 500
     return jsonify({"trip": trip}), 201
 

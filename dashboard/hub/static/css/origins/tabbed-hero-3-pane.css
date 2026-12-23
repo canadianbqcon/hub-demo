@@ -39,8 +39,6 @@
 /* ===== ONE SURFACE -- hero, focus cards and side cards ===== */
 .hub-th3p-surface { min-width: 0; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--bg-elev); }
 :root[data-theme="liquid"] body .hub-th3p-in .hub-th3p-surface { background: var(--lq-card); box-shadow: var(--lq-card-sh); border: 0; border-radius: var(--hub-th3p-r); clip-path: var(--lg-corner-20); }
-/* cobalt's card is a 2px frame on a hard offset shadow; side cards wore a 1px line beside it */
-:root[data-theme="cobalt"] body .hub-th3p-in .hub-th3p-surface { border: 2px solid var(--line-strong); box-shadow: 4px 4px 0 0 var(--fg); }
 .hub-th3p-hero { display: grid; gap: var(--s-3); padding: var(--s-4) var(--card-pad); min-width: 0; }
 
 /* ===== FOCUS | SIDE on the one gutter grid ===== */

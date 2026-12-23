@@ -86,7 +86,7 @@ window.ForgeUI = window.ForgeUI || {};
               </div>
             </React.Fragment>) : null}
           {act}
-          <a className="fs-tilecta" href="edit"><b aria-hidden="true">+</b><div><strong>Set with no champion</strong>
+          <a className="fs-tilecta" href="edit?new=1"><b aria-hidden="true">+</b><div><strong>Set with no champion</strong>
             {total != null ? <span>{`${total} build${total === 1 ? '' : 's'} saved so far`}</span> : null}</div></a>
         </aside>
 
@@ -119,6 +119,99 @@ window.ForgeUI = window.ForgeUI || {};
       </svg>);
   }
 
+  /* Every write goes through this: a read asked for before a press must not put the old answer back (hub-read.js). */
+  const write = (u, init) => {
+    window.hubRead?.saving(true);
+    return fetch(u, init).finally(() => { window.hubRead?.saving(false); });
+  };
+
+  /* What the head started (forge-read.js), drawn again on every change. */
+  const useReads = () => React.useSyncExternalStore(window.__FORGE.on, window.__FORGE.get);
+
+  /* His sets sit in two reads: the library (sets) and the stubs on the landing cards. A press
+     changes both at once; `before` gets the new library first, so the builder's own list matches. */
+  const stub = s => {
+    const blocks = (s.blocks || []).filter(b => b.items?.length);
+    return { id: s.id, name: s.name, patch: s.patch, role: s.role, keystone: s.runes?.keystone, blocks: blocks.length,
+      items: blocks.reduce((n, b) => n + b.items.reduce((x, i) => x + (i.count ?? 1), 0), 0),
+      forkedFrom: s.forkedFrom, auto: s.auto === true, autoKey: s.autoKey, updated: s.updated };
+  };
+  // takes out the rows named in `gone`, puts `rows` where the first one was, and returns what left
+  const swapSets = (gone, rows, before, to = 0) => {
+    const F = window.__FORGE, { sets, landing } = F.get();
+    const list = sets?.sets || [], at = list.findIndex(s => gone.includes(s.id));
+    const out = list.filter(s => gone.includes(s.id)), next = list.filter(s => !gone.includes(s.id));
+    next.splice(at < 0 ? to : at, 0, ...rows);
+    before?.(next);
+    if (sets) F.put('sets', { ...sets, sets: next });
+    if (landing?.champions) F.put('landing', { ...landing, champions: landing.champions.map(c => {
+      const kept = c.sets.filter(s => !gone.includes(s.id));
+      const mine = rows.filter(r => (r.champion || '').toLowerCase() === c.name.toLowerCase()).map(stub);
+      return kept.length === c.sets.length && !mine.length ? c : { ...c, sets: [...mine, ...kept] };
+    }) });
+    return { out, at };
+  };
+  const rereadSets = () => ['sets', 'landing'].forEach(n => window.__FORGE.read(n));
+
+  // the server's row key (api._set_id): a set is its name on a patch
+  const slugId = (n, p) => `${n.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'set'}@${p}`;
+
+  /* The one way a page saves a set. The server refuses a save onto a row the page does not
+     have open (409 with `exists`); with `ask` he is asked before it is sent.
+     on: { rows (the page's own library), apply(row, list), undo(list), done(data) }. */
+  const postSet = (body, ask = true, on = {}) => {
+    const rows = on.rows || window.__FORGE.get().sets?.sets;
+    const question = `"${body.name}" already has a patch ${body.patch} version. Replace it?`;
+    // the Draft page holds no library, so only the Hub can say the name is taken: it waits
+    if (!rows) return write('api/sets', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }).then(r => r.json().catch(() => ({})).then(out => {
+      if (r.status !== 409 || !out.exists) return { ok: r.ok, out };
+      return ask && confirm(question) ? postSet({ ...body, replace: true }, false) : { ok: false, declined: true, out };
+    }));
+    const id = slugId(body.name, body.patch), mine = rows.find(s => s.id === id);
+    const open = rows.find(s => s.id === body.id);
+    if (mine?.auto || open?.auto) return Promise.resolve({ ok: false, local: true, out: { error: 'auto sets are read-only, copy it to your builds to edit' } });
+    if (mine && body.id !== id && !body.replace) {
+      if (!(ask && confirm(question))) return Promise.resolve({ ok: false, declined: true, out: {} });
+      body = { ...body, replace: true };
+    }
+    // as api._resolve_rename and _place_set will do it
+    const renamed = open && open !== mine && open.patch === body.patch ? open : null;
+    const was = mine || renamed;
+    const prior = was ? null : rows.filter(s => !s.auto && (s.name || '').toLowerCase() === body.name.toLowerCase())
+      .sort((a, b) => (b.updated || '').localeCompare(a.updated || ''))[0];
+    const row = { id, name: body.name, patch: body.patch, champion: body.champion || null, role: body.role || null,
+      champions: body.champions || [], runes: body.runes || null, plan: body.plan || null, blocks: structuredClone(body.blocks),
+      auto: false, updated: new Date().toISOString(), forkedFrom: was ? was.forkedFrom : prior?.id };
+    let left = null;
+    return hubSave({
+      item: 'forge-sets', label: `Save ${body.name}`, url: 'api/sets', method: 'POST', body,
+      apply: () => { left = swapSets([id, renamed?.id], [row], list => on.apply?.(row, list)); },
+      undo: () => { swapSets([id], left.out, on.undo, Math.max(left.at, 0)); rereadSets(); },
+      done: d => { on.done?.(d); rereadSets(); },
+    }).then(r => ({ ok: r.ok, out: r.data || {} }));
+  };
+
+  const dropSet = (s, before) => {
+    let left = null;
+    return hubSave({
+      item: 'forge-sets', label: `Delete ${s.name}`, url: `api/sets/${encodeURIComponent(s.id)}`, method: 'DELETE',
+      apply: () => { left = swapSets([s.id], [], before); },
+      undo: () => { swapSets([], left.out, before, Math.max(left.at, 0)); rereadSets(); },
+      done: rereadSets,
+    });
+  };
+
+  /* A read that failed is not an empty answer: this rejects on an error status, and on a kept copy, too. */
+  const getJSON = u => fetch(u).then(r => { if (!r.ok || r.headers?.get('X-Hub-Kept')) throw new Error(`request failed (${r.status})`); return r.json(); });
+
+  window.ForgeUI.postSet = postSet;
+  window.ForgeUI.dropSet = dropSet;
+  window.ForgeUI.slugId = slugId;
+  window.ForgeUI.getJSON = getJSON;
+  window.ForgeUI.write = write;
+  window.ForgeUI.useReads = useReads;
   window.ForgeUI.Bar = Bar;
   window.ForgeUI.RoleGlyph = RoleGlyph;
   window.ForgeUI.ROLES = Object.keys(LANE);

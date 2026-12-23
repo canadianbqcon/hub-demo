@@ -124,9 +124,6 @@ def _runs(since: str) -> list[dict]:
 @functools.lru_cache(maxsize=1)
 def _labels_live() -> tuple:
     # ponytail: cached for the Hub's lifetime; a label added in Gmail shows after a restart
-    import os
-    import sys
-    sys.path.insert(0, os.path.expanduser("~/.config/vault-api"))
     import services
     got = services.gmail_readonly().users().labels().list(userId="me").execute().get("labels", [])
     return tuple(sorted(lb["name"] for lb in got if lb.get("type") == "user"))
@@ -141,8 +138,6 @@ def _labels() -> tuple:
 
 @functools.lru_cache(maxsize=1)
 def _label_ids_live() -> dict:
-    import os
-    sys.path.insert(0, os.path.expanduser("~/.config/vault-api"))
     import services
     got = services.gmail_readonly().users().labels().list(userId="me").execute().get("labels", [])
     return {lb["id"]: lb["name"] for lb in got}
@@ -567,6 +562,22 @@ def _fill(uid, sets, args, where, wargs=()):
     return True if n else None
 
 
+def _side_value(side, v):
+    """The event or place in a request body as txn_context stores it; None for "" (clear). ValueError on bad input."""
+    if v == "":
+        return None
+    from finances import book
+    keys = [k for k in book._SIDE[side] if k != "gone"]
+    if not isinstance(v, dict) or any(not isinstance(v.get(k), str | None) for k in keys):
+        raise ValueError(f'{side} must be an object of text fields, or ""')
+    out = {k: (v.get(k) or "").strip() or None for k in keys}
+    if side == "event" and not (out["calendar_id"] and out["event_id"]):
+        raise ValueError("event needs calendar_id and event_id")
+    if side == "place" and not (out["name"] or out["address"]):
+        raise ValueError("place needs a name or an address")
+    return out
+
+
 def finance_apply(data, *, made_by="sam", reason="", fill_only=False) -> tuple[dict, int]:
     """A finance write plus one decision per changed field. Shared by the page, decisions.fix()
     and the /finance skill, which passes made_by='auto' for its own confident calls so rule
@@ -575,6 +586,9 @@ def finance_apply(data, *, made_by="sam", reason="", fill_only=False) -> tuple[d
     Keys are read by presence: category_id "" clears, approve False un-approves, absent leaves alone.
     fill_only=True makes each field one conditional UPDATE that only fills a still-empty field or
     approves the category he saw; a lost race reports "changed" and leaves no decision row.
+    event and place take an object, or "" to clear. An event carries where it was (place_name, place_address),
+    so that comes, goes and is undone with it; place is only his own word over it, and one that matches what the
+    charge will show anyway is no change. payee takes a name and teaches it to the bank text.
     made_by='auto' never changes the category of a payee whose rule is blocked ("blocked").
     The result's "fields" maps each attempted field to applied, changed, blocked or failed."""
     if made_by not in ("sam", "auto"):
@@ -593,6 +607,21 @@ def finance_apply(data, *, made_by="sam", reason="", fill_only=False) -> tuple[d
                 book._check_category(c, cat)
             except (ValueError, TypeError) as e:
                 return {"error": str(e)}, 400
+        ctx = book.get_context(c, data["uid"]) or {"event": None, "event_by": None, "place": None, "place_by": None}
+        want = {}  # side -> its new value, None to clear
+        try:
+            for side in ("event", "place"):
+                if data.get(side) is not None:
+                    want[side] = _side_value(side, data[side])
+        except ValueError as e:
+            return {"error": str(e)}, 400
+        if want and not book.has_context(c):
+            return {"error": "the book has no table for events and places yet"}, 409
+        payee = data.get("payee")
+        if payee is not None:
+            if not isinstance(payee, str) or not payee.strip():
+                return {"error": "payee must be a name"}, 400
+            payee = book.payee_change(c, data["uid"], payee.strip())  # None when it already has that name
     memo = data.get("memo")
     if memo is not None and not isinstance(memo, str):
         return {"error": "memo must be text"}, 400
@@ -627,6 +656,13 @@ def finance_apply(data, *, made_by="sam", reason="", fill_only=False) -> tuple[d
         if new_memo is not None and (before["memo"] or "") != "":
             fields["memo"] = "changed"
             new_memo = None
+        for side in list(want):
+            if want[side] is None or ctx[f"{side}_by"] is not None:
+                fields[side] = "changed"
+                del want[side]
+        if payee and before["payee_id"] is not None:
+            fields["payee"] = "changed"
+            payee = None
     conn = db.connect()
     try:
         if made_by == "auto" and (new_cat is not None or app is not None) and autocat._payee_blocked(conn, before["payee_id"]):
@@ -657,6 +693,23 @@ def finance_apply(data, *, made_by="sam", reason="", fill_only=False) -> tuple[d
                     return _fill(uid, "memo=?, updated_at=?", (new_memo, decisions._now()), "COALESCE(memo,'')=''")
                 return book.update_transaction_memo(uid, new_memo)
             steps.append(("finance-memo", "memo", {"memo": [before["memo"] or "", new_memo]}, set_memo, ("memo",)))
+        after = ctx  # the charge once this call's event is on it
+        for side, value in want.items():  # the event first
+            if decisions.same_side(side, value, ctx["event"] if side == "event" else book.shown_place(after)):
+                continue
+            if side == "event":
+                after = {**ctx, "event": value}
+            by = made_by
+            if side == "place" and value is None and not book.shown_place({**after, "place": None, "place_by": None}):
+                by = None  # no event's place to hold back, so the next event he picks shows its own
+            ch = {side: [{"value": ctx[side], "by": ctx[f"{side}_by"]}, {"value": value, "by": by}]}
+            def set_side(side=side, value=value, by=by):
+                with book._conn() as c:
+                    return book.set_context(c, uid, side, value, by, only_empty=fill_only) or None
+            steps.append((f"finance-{side}", "tie" if value else "clear", ch, set_side, (side,)))
+        if payee:
+            steps.append(("finance-payee", "name", {"payee": payee},
+                          lambda: book.set_payee(uid, payee[1], only_empty=fill_only) or None, ("payee",)))
         bad = None
         for lane, action, changed, write, names in steps:
             did = decisions.begin(conn, lane, uid, action, changed, made_by=made_by, undo="reversible",

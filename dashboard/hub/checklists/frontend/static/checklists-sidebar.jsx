@@ -1,11 +1,10 @@
-/* Checklists · 2 of 4 (React): boot, sidebar and section state persistence, and the sidebar.
-   Ported from app-sidebar.js: same DOM and classes, same requests. The localStorage
+/* Checklists · 2 of 4 (React): start, sidebar and section state kept in the browser, and the sidebar. The localStorage
    keys (cl_sidebar_state, cl_section_state, cl_active_id) and their shapes are unchanged.
-   Drop-target highlights are classList toggles on the dragged-over node, as before. */
+   Drop-target highlights are classList toggles on the dragged-over node. */
 (() => {
   const { useState, useRef } = React;
   const U = window.ChecklistsUI;
-  const { API, BASE, S, D, InlineEdit, bump, toast, confirmDialog, errMsg, slugifyGroup, prettifyKey } = U;
+  const { S, D, InlineEdit, bump, confirmDialog, slugifyGroup, prettifyKey, real, keyOf, entryOf, save } = U;
   const sb = S.sidebar;
 
   // ── Sidebar state (localStorage) ──────────────────────────────────────────────
@@ -108,8 +107,8 @@
     }
     if (!S.sections[cid]) S.sections[cid] = {};
     const stored = S.sections[cid].order || [];
-    const merged = [...stored];
-    const mergedSet = new Set(merged);
+    const mergedSet = new Set(stored); // a section renamed onto another's name leaves that name twice
+    const merged = [...mergedSet];
     for (const sec of fromItems) {
       if (!mergedSet.has(sec)) { merged.push(sec); mergedSet.add(sec); }
     }
@@ -144,22 +143,48 @@
     loadSidebarState();
     migrateLegacyGroupKeys();
     loadSectionState();
-    API.get(`${BASE}/checklists`).then(all => {
-      S.all = all;
-      S.boot = "ready";
-      bump();
-      if (S.all.length) {
-        // ?id=N (the Today card's "open checklist" link) beats the remembered one
-        const storedId = +(new URLSearchParams(location.search).get("id") || localStorage.getItem(U.ACTIVE_KEY) || 0);
-        const startId  = (storedId && S.all.find(c => c.id === storedId))
-          ? storedId
-          : firstSidebarId();
-        if (startId) U.selectChecklist(startId);
-      }
-    }, e => {
-      S.boot = "failed";
-      S.bootErr = errMsg(e);
-      bump();
+    U.readAll();
+  }
+
+  // ?id=N (the Today card's "open checklist" link) beats the remembered one
+  function pickStart() {
+    const asked = S.activeId === null ? +(new URLSearchParams(location.search).get("id") || localStorage.getItem(U.ACTIVE_KEY) || 0) : 0;
+    if (entryOf(asked)) U.selectChecklist(asked);
+    else if (S.all.length) U.selectChecklist(firstSidebarId());
+    else S.activeId = null;
+  }
+  // after the open list was deleted
+  function pickFirst() {
+    if (S.all.length) { U.selectChecklist(S.all[0].id); return; }
+    S.activeId = null;
+    S.main = "empty";
+    S.emptyMsg = "No checklists yet. Create one below.";
+  }
+
+  function addList(name, category, description) {
+    const id = hubSave.newId(), before = S.activeId;
+    save(id, {
+      label: `New checklist ${name}`, method: "POST", body: { name, category, description }, makes: id,
+      apply: () => {
+        S.all.push({ id, name, category, description, total: 0, checked: 0 });
+        S.lists[id] = { id, name, category, description, items: [] };
+        U.selectChecklist(id);
+      },
+      undo: () => {
+        S.all = S.all.filter(c => c.id !== id);
+        delete S.lists[id];
+        if (S.activeId === id) { if (entryOf(before)) U.selectChecklist(before); else pickFirst(); }
+      },
+      done: d => {
+        const entry = S.all.find(c => c.id === id), cl = S.lists[id];
+        U.numbered(id, d.id);
+        if (entry) entry.id = d.id;
+        if (cl) { cl.id = d.id; S.lists[d.id] = cl; delete S.lists[id]; }
+        if (S.activeId === id) { S.activeId = d.id; localStorage.setItem(U.ACTIVE_KEY, String(d.id)); }
+        if (S.sections[id]) { S.sections[d.id] = S.sections[id]; delete S.sections[id]; saveSectionState(); }
+        for (const key of Object.keys(sb.itemOrder)) sb.itemOrder[key] = sb.itemOrder[key].map(x => (x === id ? d.id : x));
+        saveSidebarState();
+      },
     });
   }
 
@@ -173,46 +198,35 @@
       .forEach(n => { n.classList.remove("cl-drop-before", "cl-drop-after"); });
   };
 
-  // Move a list to another group server-side; resolves false when the PATCH failed (already toasted).
-  function moveToGroup(cl, targetKey) {
-    return API.patch(`${BASE}/checklists/${cl.id}`, { category: targetKey }).then(() => {
-      cl.category = targetKey;
-      return true;
-    }, e => {
-      toast(`couldn't move list — ${errMsg(e)}`);
-      return false;
+  // Moves a list into a group; place (optional) puts it where it was dropped in the kept order.
+  function moveToGroup(cl, key, place) {
+    const from = cl.category || "general", cid = cl.id;
+    if (from === key) { place?.(); return; }
+    let was;
+    const set = v => { [entryOf(cid), S.lists[real(cid)]].forEach(c => { if (c) c.category = v; }); };
+    save(cid, {
+      label: `Move ${cl.name}`, body: { category: key }, again: true,
+      apply: () => { was = JSON.stringify(sb.itemOrder); set(key); place?.(); },
+      undo: () => { set(from); sb.itemOrder = JSON.parse(was); saveSidebarState(); },
     });
   }
 
   function SidebarItem({ cl, groupKey }) {
     const [editing, setEditing] = useState(false);
     const timer = useRef(null);
-    const select = () => U.selectChecklist(cl.id);
     const complete = cl.total > 0 && cl.checked === cl.total;
 
+    // the list opens at once; on the phone the drawer waits a moment after a press on a name, which may be the first
+    // half of the double press that renames it
     const onClick = e => {
       if (e.target.closest(".cl-drag-handle")) return;
-      if (e.target.closest(".cl-item-name")) {
-        clearTimeout(timer.current);
-        timer.current = setTimeout(select, 220);
-        return;
-      }
       clearTimeout(timer.current);
-      select();
+      U.selectChecklist(cl.id);
+      if (e.target.closest(".cl-item-name")) timer.current = setTimeout(U.closeDrawer, 220);
+      else U.closeDrawer();
     };
 
-    // rename: PATCH {name}; empty or unchanged sends nothing
-    const commit = name => {
-      const finish = () => { setEditing(false); bump(); };
-      if (!name || name === cl.name) { finish(); return; }
-      API.patch(`${BASE}/checklists/${cl.id}`, { name })
-        .then(() => {
-          cl.name = name;
-          if (S.active?.id === cl.id) S.active.name = name;
-        })
-        .catch(e => toast(`couldn't rename — ${errMsg(e)}`))
-        .then(finish);
-    };
+    const commit = name => { setEditing(false); U.renameList(cl.id, name); };
 
     const onDragStart = e => {
       const el = e.currentTarget;
@@ -229,7 +243,7 @@
       dragLast.cur = null;
     };
     const onDragOver = e => {
-      if (D.clId === null || D.clId === cl.id) return;
+      if (D.clId === null || real(D.clId) === cl.id) return;
       e.preventDefault();
       e.stopPropagation();
       const el = e.currentTarget;
@@ -255,8 +269,8 @@
       el.classList.remove("cl-drop-before", "cl-drop-after");
       dragLast.cur = null;
 
-      if (D.clId === null || D.clId === cl.id) return;
-      const dragId = D.clId;
+      if (D.clId === null || real(D.clId) === cl.id) return;
+      const dragId = real(D.clId);
       D.clId = null; // the move below remounts the row, so its dragend would never reach this root
       const dragged = S.all.find(c => c.id === dragId);
       if (!dragged) return;
@@ -276,8 +290,7 @@
         saveSidebarState();
         bump();
       };
-      if (sourceKey === targetKey) place();
-      else moveToGroup(dragged, targetKey).then(ok => { if (ok) place(); });
+      moveToGroup(dragged, targetKey, place);
     };
 
     return (
@@ -300,6 +313,7 @@
 
     const delGroup = () => {
       const listsInGroup = S.all.filter(c => (c.category || "general") === gkey);
+      const at = sb.groupOrder.indexOf(gkey);
       const finish = () => {
         sb.groupOrder = sb.groupOrder.filter(k => k !== gkey);
         delete sb.groupLabels[gkey];
@@ -309,15 +323,21 @@
       if (listsInGroup.length === 0) { finish(); return; }
       confirmDialog("delete group", `Move ${listsInGroup.length} list(s) to "General" and delete this group?`, { danger: true, confirmLabel: "delete" }).then(ok => {
         if (!ok) return;
-        // one PATCH per list, in order; the first failure stops the rest
-        listsInGroup.reduce((p, cl) => p.then(() =>
-          API.patch(`${BASE}/checklists/${cl.id}`, { category: "general" }).then(() => { cl.category = "general"; })
-        ), Promise.resolve()).then(() => {
-          if (!sb.groupOrder.includes("general")) {
-            sb.groupOrder.push("general");
-          }
-          finish();
-        }, e => { toast(`couldn't move lists — ${errMsg(e)}`); bump(); });
+        for (const { id, name } of listsInGroup) {
+          const set = v => { [entryOf(id), S.lists[real(id)]].forEach(c => { if (c) c.category = v; }); };
+          save(id, {
+            label: `Move ${name} to General`, body: { category: "general" }, again: true,
+            apply: () => set("general"),
+            undo: () => {               // the group comes back with the first list that could not leave it
+              set(gkey);
+              if (!sb.groupOrder.includes(gkey)) sb.groupOrder.splice(at, 0, gkey);
+              sb.groupLabels[gkey] = label;
+              saveSidebarState();
+            },
+          });
+        }
+        if (!sb.groupOrder.includes("general")) sb.groupOrder.push("general");
+        finish();
       });
     };
 
@@ -369,7 +389,7 @@
 
       // Checklist item dropped on group header → move to this group
       if (D.clId !== null) {
-        const dragId = D.clId;
+        const dragId = real(D.clId);
         D.clId = null; // see SidebarItem's onDrop
         const cl = S.all.find(c => c.id === dragId);
         if (!cl) return;
@@ -383,8 +403,7 @@
           saveSidebarState();
           bump();
         };
-        if (sourceKey === gkey) place();
-        else moveToGroup(cl, gkey).then(ok => { if (ok) place(); });
+        moveToGroup(cl, gkey, place);
         return;
       }
 
@@ -414,13 +433,11 @@
       e.preventDefault();
       e.currentTarget.classList.remove("cl-drop-target");
       if (D.clId === null) return;
-      const dragId = D.clId;
+      const dragId = real(D.clId);
       D.clId = null; // see SidebarItem's onDrop
       const cl = S.all.find(c => c.id === dragId);
       if (!cl) return;
-      if ((cl.category || "general") !== gkey) {
-        moveToGroup(cl, gkey).then(ok => { if (ok) bump(); });
-      }
+      moveToGroup(cl, gkey);
     };
 
     return (
@@ -438,7 +455,7 @@
         </div>
         <div className="cl-group-body" data-key={gkey} ref={bodyRef}
              onDragOver={onBodyDragOver} onDragLeave={onBodyDragLeave} onDrop={onBodyDrop}>
-          {lists.map(cl => <SidebarItem key={cl.id} cl={cl} groupKey={gkey} />)}
+          {lists.map(cl => <SidebarItem key={keyOf(cl.id)} cl={cl} groupKey={gkey} />)}
           {lists.length === 0 && <div className="cl-group-empty">Drop lists here</div>}
         </div>
       </div>
@@ -473,7 +490,7 @@
     if (S.boot === "loading") return <div className="cl-loading">Loading…</div>;
     if (S.boot === "failed") {
       return (
-        <div className="hub-error">Couldn't load checklists — {S.bootErr}<button type="button" className="hub-btn hub-error-retry" id="cl-boot-retry" onClick={boot}>retry</button></div>
+        <div className="hub-error">Couldn't load checklists: the Hub did not answer.<button type="button" className="hub-btn hub-error-retry" id="cl-boot-retry" onClick={boot}>retry</button></div>
       );
     }
     syncGroupOrder();
@@ -491,5 +508,5 @@
     );
   }
 
-  Object.assign(U, { boot, syncGroupOrder, saveSectionState, isSectionCollapsed, getSectionOrder, SidebarBody });
+  Object.assign(U, { boot, pickStart, pickFirst, addList, syncGroupOrder, saveSectionState, isSectionCollapsed, getSectionOrder, SidebarBody });
 })();

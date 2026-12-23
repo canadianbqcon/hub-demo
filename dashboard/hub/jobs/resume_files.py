@@ -12,6 +12,7 @@ service layer, between the routes and the disk.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
@@ -78,6 +79,16 @@ def unlink_resume_artifacts(stored: str | None) -> None:
                 f.unlink()
         except OSError:
             pass
+
+
+def unlink_screenshots(app_id: int) -> None:
+    """Delete the pictures the submitter took of this application's form."""
+    for f in RESUME_ROOT.rglob(f"{int(app_id)}-*.png"):
+        if re.fullmatch(r"\d+-(?:prefill|filled|postsubmit|dryrun)-[\d-]+\.png", f.name):
+            try:
+                f.unlink()
+            except OSError:
+                pass
 
 
 def _windows_short_path(winpath: str) -> str | None:

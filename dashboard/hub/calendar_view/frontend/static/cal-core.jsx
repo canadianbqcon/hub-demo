@@ -93,6 +93,18 @@ function rangeLabel(view, anchor, weekFrom) {
   if (!sameY) return `${md.format(a)}, ${a.getUTCFullYear()} - ${md.format(b)}, ${b.getUTCFullYear()}`;
   return `${md.format(a)} - ${sameM ? b.getUTCDate() : md.format(b)}, ${b.getUTCFullYear()}`;
 }
+/* The date sits after the "#", and only when it is not today: a pin keeps the query and drops the "#", so a pinned
+   calendar opens on today (2026-12-22: a pin saved ?date=2026-12-07 and opened there for two weeks).
+   ?date= is still read, for links that name a day. ?event= and ?cal= open one event once (openLinked) and leave. */
+const DAY_RE = /^\d{4}-\d\d-\d\d$/;
+function urlDay(search, hash, today) {
+  return [hash.slice(1), new URLSearchParams(search).get("date") || ""].find((d) => DAY_RE.test(d)) || today;
+}
+function dayUrl(path, search, view, anchor, today) {
+  const p = new URLSearchParams(search);
+  p.delete("date"); p.delete("event"); p.delete("cal"); p.set("view", view);
+  return `${path}?${p.toString()}${anchor === today ? "" : `#${anchor}`}`;
+}
 function stepAnchor(view, anchor, dir) {
   if (view === "month") return ny.addMonths(anchor, dir);
   return ny.addDays(anchor, dir * (view === "day" ? 1 : view === "week" ? 7 : 30));
@@ -191,66 +203,104 @@ function usePhone() {
   return p;
 }
 
+/* what the charges tied to an event keep about it: { title, start, color }, or { gone: true }. A background correction,
+   nothing he pressed: on the machine without the wheel it is refused and nothing shows; the next open sends it again. */
+const eventSeen = (cal, id, said) => fetch("/finances/api/book/event-seen", { method: "POST", headers: { "Content-Type": "application/json", "X-Hub-Background": "1" },
+  body: JSON.stringify({ calendar_id: cal, event_id: id, ...said }) }).catch(() => {});
+
+/* a charge's link to its event. Only Google saying the event is not there marks it gone. */
+async function openLinked(id, cal, setAnchor) {
+  try {
+    const r = await fetch(`/calendar/api/events/${encodeURIComponent(id)}?calendar_id=${encodeURIComponent(cal)}&anywhere=1`), e = await r.json();
+    if (r.status === 404) {                            // on none of his calendars; an outage is another number
+      toast("That event is no longer on the calendar");
+      return eventSeen(cal, id, { gone: true });
+    }
+    if (!r.ok || !e._row) throw new Error(e.error);
+    if (U.layers.st.main) return;                      // he has opened something else meanwhile
+    setAnchor(e._row.ny_start.slice(0, 10));
+    U.openCard(e._row);                                // on the calendar it is on now: he may have moved it since the charge was tied
+  } catch { toast("That event could not be opened"); }
+}
+
+const evUrl = (r) => `/calendar/api/events?start=${r.start}&end=${r.end}`;
+const META = "/calendar/api/meta?refresh=1";
+
 function useCalendar() {
   const q = new URLSearchParams(location.search);
   const phone = usePhone();
   const [viewS, setViewS] = useState(() => (VIEWS.includes(q.get("view")) ? q.get("view") : "week"));
   const view = phone && (viewS === "week" || viewS === "month") ? "day" : viewS;
-  const [anchor, setAnchor] = useState(() => (/^\d{4}-\d\d-\d\d$/.test(q.get("date") || "") ? q.get("date") : ny.today()));
+  const [anchor, setAnchor] = useState(() => urlDay(location.search, location.hash, ny.today()));
+  const [day, setDay] = useState(ny.today);   // today, as this page last saw it
   // week start: "sunday" (Sun to Sat) or "today" (the seven days from the anchor); kept across visits
   const [weekFrom, setWeekFromS] = useState(() => (store("cal.weekFrom") === "today" ? "today" : "sunday"));
-  const [events, setEvents] = useState([]);
-  const [meta, setMeta] = useState(null);
+  const [first] = useState(() => { const r = viewRange(view, anchor, weekFrom), c = hubRead.last(evUrl(r)); return c && { k: `${r.start}/${r.end}`, events: c.data.events || [] }; });
+  const [events, setEvents] = useState(() => first?.events || []);
+  const [meta, setMeta] = useState(() => hubRead.last(META)?.data || null);
   const [hidden, setHidden] = useState(() => new Set(store("cal.hidden") || []));
   const [evError, setEvError] = useState("");
   const [metaError, setMetaError] = useState("");
   const [pending, setPending] = useState(true);
-  const gen = useRef(0), writes = useRef(0), dirty = useRef(false), rng = useRef(null), flying = useRef("");
+  const link = useRef(q.get("event") && { id: q.get("event"), cal: q.get("cal") });
+  const gen = useRef(0), rng = useRef(null), flying = useRef(""), stop = useRef(null);
+  const drawn = useRef(first?.k);             // the range whose events are on screen
   const { start, end } = viewRange(view, anchor, weekFrom);
   rng.current = { start, end };
 
   // soft = a focus or timer refresh: it never supersedes a fetch already flying for the same range, or a slow
   // server restarts the wait on every click back into the window and the grid stays blank (2026-12-14, ~1 min)
+  // while a save is on its way hubRead waits, so a read never undoes a press (R13)
   const load = useCallback((soft) => {
-    if (writes.current > 0) { dirty.current = true; return; }   // R13: nothing starts while a write is in flight
     const r = rng.current, k = `${r.start}/${r.end}`;
     if (soft === true && flying.current === k) return;
     const mine = ++gen.current;
     flying.current = k;
     setPending(true);
-    get(`/calendar/api/events?start=${r.start}&end=${r.end}&gen=${mine}`).then((j) => {
+    stop.current?.();
+    stop.current = hubRead(evUrl(r), (j, { kept, failed, error }) => {
       if (mine !== gen.current) return;                         // a newer request owns the screen
-      setEvents(j.events || []); setEvError("");
-    }).catch((e) => {
-      if (mine !== gen.current) return;
-      setEvents([]); setEvError(e.message);                     // an error shows no stale grid
-    }).finally(() => { if (mine === gen.current) { setPending(false); flying.current = ""; } });
+      if (j && !(kept && drawn.current === k)) { setEvents(j.events || []); drawn.current = k; }   // a last copy never replaces what is here
+      if (kept && !failed) return;
+      if (failed && drawn.current !== k) setEvents([]);         // nothing for these days: never another range's events
+      setEvError(failed ? error : ""); setPending(false); flying.current = "";
+    });
   }, []);
 
   useEffect(() => { load(); }, [start, end]);
   useEffect(() => {
-    get("/calendar/api/meta?refresh=1").then((j) => { setMeta(j); setMetaError(""); }).catch((e) => setMetaError(e.message));
+    const readMeta = () => hubRead(META, (j, { kept, failed, error }) => {
+      if (j) setMeta((was) => (kept && was ? was : j));
+      if (!kept || failed) setMetaError(failed ? error : "");
+    });
+    readMeta();
+    const offBack = hubRead.back(() => { load(true); readMeta(); });
     const onFocus = () => load(true);
     const tick = setInterval(() => { if (document.visibilityState === "visible") load(true); }, 5 * 60 * 1000);
     window.addEventListener("focus", onFocus);
-    return () => { window.removeEventListener("focus", onFocus); clearInterval(tick); };
+    return () => { offBack(); window.removeEventListener("focus", onFocus); clearInterval(tick); };
   }, []);
   useEffect(() => {
-    const p = new URLSearchParams(location.search);
-    p.set("view", view); p.set("date", anchor);
-    history.replaceState(null, "", `${location.pathname}?${p.toString()}`);
-  }, [view, anchor]);
-
-  // a writer calls beginWrite() before its request and the returned function when it settles; a refetch missed meanwhile runs then
-  const beginWrite = useCallback(() => {
-    writes.current++;
-    let done = false;
-    return () => {
-      if (done) return;
-      done = true; writes.current--;
-      if (writes.current === 0 && dirty.current) { dirty.current = false; load(); }
+    history.replaceState(null, "", dayUrl(location.pathname, location.search, view, anchor, day));
+  }, [view, anchor, day]);
+  useEffect(() => {
+    const l = link.current;
+    if (!meta || !l) return;
+    link.current = null;
+    openLinked(l.id, l.cal || meta.calendars.find((c) => c.primary)?.id, setAnchor);
+  }, [meta]);
+  // a page left open past midnight, still on what was today, moves to the new today when he comes back to it
+  useEffect(() => {
+    const roll = () => {
+      const t = ny.today();
+      if (t === day) return;
+      setAnchor((a) => (a === day ? t : a)); setDay(t);
     };
-  }, [load]);
+    const tick = setInterval(roll, 60 * 1000);
+    window.addEventListener("focus", roll);
+    document.addEventListener("visibilitychange", roll);
+    return () => { clearInterval(tick); window.removeEventListener("focus", roll); document.removeEventListener("visibilitychange", roll); };
+  }, [day]);
 
   const toggleCal = useCallback((id) => setHidden((h) => {
     const n = new Set(h);
@@ -263,10 +313,10 @@ function useCalendar() {
   const setWeekFrom = useCallback((w) => { store("cal.weekFrom", w); setWeekFromS(w); if (w === "today") setAnchor(ny.today()); }, []);
 
   return {
-    view, phone, views: phone ? ["day", "schedule"] : VIEWS, anchor, events: shown, meta, hidden, pending, range: { start, end },
+    view, phone, views: phone ? ["day", "schedule"] : VIEWS, anchor, events: shown, read: events, meta, hidden, pending, range: { start, end },
     weekFrom, setWeekFrom,
-    error: evError || metaError,
-    setView: setViewS, setAnchor, toggleCal, beginWrite, refetch: load,
+    error: evError || metaError, drawn: drawn.current === `${start}/${end}`,
+    setView: setViewS, setAnchor, toggleCal, refetch: load,
     today: () => setAnchor(ny.today()),
     step: (dir) => setAnchor((a) => stepAnchor(view, a, dir))
   };
@@ -299,7 +349,7 @@ function useKeys(cal, extra) {
 }
 
 Object.assign(window.CalUI, {
-  appleHex, eventColor, useLight, ny, viewRange, rangeLabel, stepAnchor, packColumns, snap15,
-  useCalendar, useKeys, VIEWS, store, pad, key, fine, dayNum, clk, fmtDay, get, dedupe, gesture, sup, toast
+  appleHex, eventColor, useLight, ny, viewRange, urlDay, dayUrl, rangeLabel, stepAnchor, packColumns, snap15,
+  useCalendar, useKeys, VIEWS, store, pad, key, fine, dayNum, clk, fmtDay, get, dedupe, gesture, sup, toast, eventSeen
 });
 })();

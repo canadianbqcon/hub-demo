@@ -11,7 +11,6 @@
 .pp .pp-f { display: flex; flex-direction: column; gap: var(--s-0-5); min-width: 0; }
 .pp .pp-f b { font-family: var(--font-display); font-size: var(--fs-headline, 17px); font-weight: 800; letter-spacing: .02em; overflow-wrap: anywhere; }
 .pp .pp-visas { display: flex; align-items: flex-end; gap: var(--s-4); margin-top: var(--s-5); padding-top: var(--s-4); border-top: 1px solid var(--rule); }
-.pp .pp-vl { align-self: center; margin-right: var(--s-1); }
 .pp .pp-seal { display: grid; grid-template-columns: 36px auto; grid-template-rows: auto auto; column-gap: var(--s-2); align-items: center; color: var(--ink); }
 .pp .pp-seal svg { width: 36px; height: 36px; grid-row: 1 / 3; color: #0f766e; }
 .pp .pp-seal.is-owe svg { color: #b42318; }
@@ -19,10 +18,6 @@
 .pp .pp-sv { white-space: nowrap; font-size: var(--fs-caption); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-dim); line-height: 1.2; }
 .pp .pp-seal.is-owe .pp-sv { color: #b42318; }
 .pp .pp-st { display: block; width: 100%; height: auto; mix-blend-mode: multiply; opacity: .9; }
-.pp .pp-cell { position: relative; }
-.pp .pp-cap { margin: var(--s-2) 0 0; display: flex; flex-direction: column; gap: var(--s-0-5); text-align: center; }
-.pp .pp-cap b { font-size: var(--fs-subhead); font-weight: 700; }
-.pp .pp-cap span { font-size: var(--fs-caption); color: var(--ink-dim); }
 .pp .pp-act { display: flex; align-items: center; justify-content: space-between; gap: var(--s-5); margin-top: var(--s-5); padding-top: var(--s-5); border-top: 1px solid var(--rule); }
 .pp .pp-say { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
 .pp .pp-say b { font-family: var(--font-display); font-size: 24px; font-weight: 800; line-height: 1.15; letter-spacing: -.01em; }

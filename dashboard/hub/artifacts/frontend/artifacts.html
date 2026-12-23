@@ -9,30 +9,9 @@
 <title>HUB · artifacts</title>
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
 
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<!-- fonts: only the ACTIVE theme's families download. data-theme is already set by
-     the no-flash snippet above; theme-switch.js loads the other set on a live switch. -->
-<script>
-  window.HUB_FONTS = {
-    cobalt: "https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;600;700&display=swap"
-  };
-  (function () {
-    var href = window.HUB_FONTS[document.documentElement.getAttribute("data-theme")];
-    if (!href) return;
-    var l = document.createElement("link");
-    l.rel = "stylesheet"; l.href = href; l.setAttribute("data-hub-font", "1");
-    document.head.appendChild(l);
-  })();
-</script>
-
-<!-- order per DESIGN.md: chrome -> base -> themes -> module. The page used to
-     hand-roll its own .topbar instead of linking chrome.css, which is the one
-     thing PRODUCT.md principle 3 says a module never does. -->
-<link rel="stylesheet" href="/static/css/chrome.css?v=9">
+<!-- order per DESIGN.md: base -> themes -> module -->
 <link rel="stylesheet" href="/static/css/base.css?v=4">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
-<link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
 <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/static/vendor/react.production.min.js"></script><script defer src="/static/vendor/react-dom.production.min.js"></script><script defer src="/jsx/static/js/topbar.jsx"></script><script defer src="/jsx/artifacts/frontend/static/artifacts.jsx?v=3"></script>
 
@@ -191,13 +170,6 @@
   @keyframes list-in { from { opacity:0; } to { opacity:1; } }
   .index-list { animation:list-in 160ms ease-out; }
 
-  /* ---------------- cobalt brand pass ----------------
-     Page-owned override; the frozen theme file is untouched. */
-  [data-theme="cobalt"] .tab[aria-selected="true"] {
-    border-width:2px; border-color:var(--accent); padding:var(--s-1-5) var(--s-2-5);
-  }
-  [data-theme="cobalt"] .group { color:var(--violet-label); }
-  [data-theme="cobalt"] .row { border-bottom-color:var(--line); }
 
   /* ---------------- liquid pass ----------------
      Workbench pick "Glass rail, tiles in a grid" (artifacts-liquid-look,

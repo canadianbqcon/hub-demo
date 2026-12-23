@@ -67,12 +67,18 @@ def _get(url, body=None, headers=None):
 
 
 def _row_day(stamp, today):
-    """'Dec 16, 5:50 AM' -> date, year picked as the one nearest today."""
-    m = re.match(r"\s*([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})", str(stamp or ""))
+    """'2026-12-16 05:50' or 'Dec 16, 2026' -> that date; 'Dec 16, 5:50 AM' -> the year nearest today."""
+    iso = re.match(r"\s*(\d{4}-\d{2}-\d{2})", str(stamp or ""))
+    if iso:
+        try:
+            return date.fromisoformat(iso.group(1))
+        except ValueError:
+            return None
+    m = re.match(r"\s*([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})\b(?:,?\s+(\d{4})\b)?", str(stamp or ""))
     if not m:
         return None
     best = None
-    for y in (today.year - 1, today.year, today.year + 1):
+    for y in (int(m.group(3)),) if m.group(3) else (today.year - 1, today.year, today.year + 1):
         try:
             d = datetime.strptime(f"{m.group(1)} {m.group(2)} {y}", "%b %d %Y").date()
         except ValueError:

@@ -444,8 +444,11 @@ def touch_guest_code(code_id: int, stale_after_minutes: int = 0) -> None:
 
 
 def _stats_row(conn) -> dict:
-    conn.execute("INSERT OR IGNORE INTO guest_gate_stats (id) VALUES (1)")
+    # Read first: the crew page reads this on the machine whose trips.db is read-only.
     row = conn.execute("SELECT * FROM guest_gate_stats WHERE id=1").fetchone()
+    if row is None:
+        conn.execute("INSERT OR IGNORE INTO guest_gate_stats (id) VALUES (1)")
+        row = conn.execute("SELECT * FROM guest_gate_stats WHERE id=1").fetchone()
     return db._row_strict(row)
 
 

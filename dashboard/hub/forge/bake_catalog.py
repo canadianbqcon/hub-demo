@@ -169,11 +169,9 @@ tags = sorted(({"t": t, "n": sum(1 for i in items if t in i["t"])}
                for t in {t for i in items for t in i["t"]}),
               key=lambda x: (-x["n"], x["t"]))
 
-blob = {"ver": ver, "tags": tags, "items": items, "champs": champs}
-with open(OUT, "w") as f:
-    json.dump(blob, f, separators=(",", ":"))
-
-size = os.path.getsize(OUT)
+text = json.dumps({"ver": ver, "tags": tags, "items": items, "champs": champs}, separators=(",", ":"))
+size = len(text)   # json.dumps is plain ASCII, so characters are bytes
+# every check runs before the write: a thin item.json must not replace a good catalog
 assert len({i["n"] for i in items}) == len(items), "a duplicate name survived"
 assert all(re.fullmatch(r"\d{4}", i["id"]) for i in items), "a non-four-digit id survived"
 assert not (BLOCKED.keys() & {i["id"] for i in items}), "a blocked item survived"
@@ -184,6 +182,9 @@ ids = {i["id"] for i in items}
 assert all(set(i["f"]) <= ids and set(i["to"]) <= ids for i in items), "build path points outside the shop"
 assert sum(1 for i in items if i["f"]) > 80, "most legendaries and epics should have components"
 assert size < 12_000_000, f"payload {size} near the 16MB artifact ceiling"
+with open(OUT + ".tmp", "w") as f:
+    f.write(text)
+os.replace(OUT + ".tmp", OUT)
 print(f"patch {ver}: {len(items)} ranked-SR items, {len(champs)} champions -> {size/1e6:.2f} MB")
 print("culled dupes:", ", ".join(culled) or "none")
 print("blocked:", ", ".join(BLOCKED.values()))

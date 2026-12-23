@@ -7,6 +7,7 @@
   const host = document.getElementById("login-root");  // div.card
   // Signed out: drop what the offline worker kept from the signed-in pages.
   if (window.caches) caches.keys().then(ks => ks.forEach(k => { caches.delete(k); }));
+  try { Object.keys(localStorage).filter((k) => k.startsWith("hub-copy:")).forEach((k) => { delete localStorage[k]; }); } catch {}
 
   function Card() {
     useEffect(() => { host.setAttribute("data-react-mounted", "login"); }, []);

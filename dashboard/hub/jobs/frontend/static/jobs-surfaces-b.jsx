@@ -5,7 +5,7 @@
    record share one list of rows and one decide(): approving from either side changes the same row,
    so they can never disagree. A row stays in the deck after it is decided (the left arrow steps back
    to it); only a `ready` row gets buttons. Approve only changes status; the submit worker sends, one
-   row at a time. The deck redraws from S.review the way the plain renderReview() rebuilt its DOM. */
+   row at a time. The deck draws from S.review; the open job is keyed on its id, so typing survives a reload. */
 (() => {
   const { useState, useEffect, useLayoutEffect, useRef } = React;
   const U = window.JobsUI;
@@ -81,7 +81,8 @@
                   onChange={(e) => {
                     const v = e.target.value;
                     setReason(v);
-                    U.patchApp({ closed_reason: v }).then(() => renderClosed());
+                    U.patchApp({ closed_reason: v });
+                    renderClosed();
                   }}>
             {U.CLOSED_REASONS.map(([v, label]) => <option value={v} key={v}>{label}</option>)}
           </select>
@@ -97,18 +98,14 @@
             <button type="button" className="hub-btn hub-btn--lg" id="btnReopenApp"
                     onClick={() => {
                       if (!confirm("reopen this application?")) return;
-                      return U.patchApp({ status: "applying", closed_reason: "", closed_date: "" })
-                        .then(() => U.switchSurface("application", false));
+                      U.patchApp({ status: "applying", closed_reason: "", closed_date: "" });
+                      U.switchSurface("application", false);
                     }}>re-open application</button>
             <button type="button" className="hub-btn hub-btn--lg hub-btn--danger" id="btnDeleteRecord"
                     onClick={() => {
                       if (!S.current) return;
                       if (!confirm(`permanently delete ${S.current.company} · ${S.current.role}?`)) return;
-                      return U.apiDelete(`/jobs/api/applications/${S.current.id}`).then(() => {
-                        S.current = null;
-                        location.hash = "";
-                        return U.loadApplications();
-                      }).then(() => U.renderFocusEmpty());
+                      U.deleteApp();
                     }}>delete record</button>
           </div>
         </div>
@@ -119,7 +116,8 @@
   // ── ready to send: data ────────────────────────────────────────────────────────
 
   const SUBMIT_HOSTS = ["greenhouse", "lever", "ashby"];
-  const DECIDED_LABEL = { approved: "approved · queued to send", cut: "skipped", applied: "sent", moved: "moved on elsewhere" };
+  const DECIDED_LABEL = { approved: "approved · queued to send", submitting: "sending now", cut: "skipped", applied: "sent",
+    manual: "finish by hand", manual_only: "you submit", unconfirmed: "may be sent", moved: "moved on elsewhere" };
 
   const waitingRows = () => S.review.ready.filter((a) => a.status === "ready");
   const firstWaiting = (after) => {
@@ -128,29 +126,34 @@
   };
   const curIndex = () => S.review.ready.findIndex((a) => a.id === S.review.curId);
 
-  function renderReview() {
-    S.ep.review += 1;
-    U.bump();
-  }
-
+  // through hubRead: it waits for saves on their way, so an answer never undoes a press
   function loadReady() {
-    return U.apiGet("/jobs/api/ready").then((data) => {
-      const review = S.review;
-      review.needs = data.needs_you || [];
-      // keep rows decided this session (so the left arrow still reaches them); refresh the rest from the server
-      const server = data.ready || [];
-      const byId = new Map(server.map((a) => [a.id, a]));
-      const list = review.ready.map((a) => byId.get(a.id) || (a.status === "ready" ? Object.assign({}, a, { status: "moved" }) : a));
-      for (const a of server) if (!review.ready.some((x) => x.id === a.id)) list.push(a);
-      review.ready = list;
-      if (!review.ready.some((a) => a.id === review.curId)) {
-        const pick = firstWaiting() || review.ready[0];
-        review.curId = pick ? pick.id : null;
-      }
-      paintReadyCounts();
-      if (S.reviewOpen) renderReview();
-      U.bump();
-    }, () => {});
+    const held = S.review.ready.map((a) => a.id).join(",");
+    hubRead(`/jobs/api/ready?ids=${held}`, (data, { kept, failed }) => { if (data && !kept && !failed) takeReady(data); });
+  }
+  // the page's first read: the last copy, then the live rows in its place
+  function openReady() {
+    return new Promise((done) => {
+      hubRead("/jobs/api/ready?ids=", (data) => {
+        if (data) { if (S.review.ready.every((a) => a.status === "ready")) S.review.ready = []; takeReady(data); }
+        done();
+      });
+    });
+  }
+  function takeReady(data) {
+    const review = S.review;
+    review.needs = data.needs_you || [];
+    // keep rows decided this session (so the left arrow still reaches them); refresh the rest from the server
+    const server = data.ready || [];
+    const byId = new Map(server.map((a) => [a.id, a]));
+    const list = review.ready.map((a) => byId.get(a.id) || Object.assign({}, a, { status: (data.statuses || {})[a.id] || "moved" }));
+    for (const a of server) if (!review.ready.some((x) => x.id === a.id)) list.push(a);
+    review.ready = list;
+    if (!review.ready.some((a) => a.id === review.curId)) {
+      const pick = firstWaiting() || review.ready[0];
+      review.curId = pick ? pick.id : null;
+    }
+    paintReadyCounts();
   }
 
   function paintReadyCounts() {
@@ -160,17 +163,7 @@
 
   function setReviewOpen(open) {
     S.reviewOpen = open;
-    if (open) renderReview();
     U.bump();
-  }
-
-  // any status change on a deck row, from anywhere on the page, lands on the shared row
-  function syncReadyRow(app) {
-    if (!app) return;
-    const row = S.review.ready.find((x) => x.id === app.id);
-    if (row) row.status = app.status;
-    if (S.current && S.current.id === app.id) S.current.status = app.status;
-    paintReadyCounts();
   }
 
   // ── reading a form field the way a person would ────────────────────────────────
@@ -180,6 +173,8 @@
 
   function questionText(f) {
     const t = (f.label || "").trim();
+    const eeoc = /_eeoc_(\w+)$/.exec(t); // Ashby's survey: <uuid>__systemfield_eeoc_veteran_status
+    if (eeoc) return eeoc[1].replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
     if (!t || RAW_ID.test(t)) return "(the form hid this question's text: open the posting to read it)";
     // communicationConsent -> Communication consent
     if (/^[A-Za-z]+$/.test(t) && /[a-z][A-Z]/.test(t)) return t.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/^./, (c) => c.toUpperCase());
@@ -203,7 +198,8 @@
     return v;
   }
 
-  const needsAnswer = (f) => f.required && f.field_type !== "input_file" && !f.is_demographic && !f.answer;
+  const needsAnswer = (f) => f.required && f.field_type !== "input_file" && !f.answer
+    && !(f.is_demographic && (f.options?.length || f.field_type === "input_checkbox"));
   const unanswered = (a) => (a.form || []).filter(needsAnswer);
 
   // statuses where he can still change an answer before it goes: waiting for his
@@ -212,16 +208,27 @@
 
   function cancelEdit(f) {
     S.editing.delete(f.id);
-    renderReview();
+    delete S.drafts[f.id];
+    U.bump();
   }
 
-  function saveAnswer(a, f, value, onSaved) {
-    return U.api("POST", `/jobs/api/applications/${a.id}/answers`, { [f.id]: value }).then((res) => {
-      for (const r of [a, S.current, S.review.ready.find((x) => x.id === a.id)]) if (r && r.id === a.id) r.form = res.form;
-      if (onSaved) onSaved();
-      U.toast("answer saved");
-      renderReview();
-    }, () => {});
+  // the same job's lane as approve, so an approve never overtakes an answer, and a refused answer stops it
+  function saveAnswer(a, f, value) {
+    const stored = Array.isArray(value) ? (value.length ? JSON.stringify(value) : "") : String(value);
+    const was = f.answer;
+    const set = (answer) => {
+      for (const r of [a, S.current].concat(S.review.ready, S.review.needs)) {
+        if (r?.form && U.same(r.id, a.id)) r.form = r.form.map((x) => (x.id === f.id ? Object.assign({}, x, { answer }) : x));
+      }
+      U.bump();
+    };
+    U.save(a.id, {
+      item: `job:${U.keyOf(a.id)}`, label: `Answer for ${a.company || "job"}`, method: "POST",
+      url: `/jobs/api/applications/${a.id}/answers`, body: { [f.id]: value }, again: true,
+      apply: () => { delete S.drafts[f.id]; S.editing.delete(f.id); set(stored); },
+      undo: () => { S.drafts[f.id] = stored; S.editing.add(f.id); set(was); },
+      done: () => loadReady(),
+    });
   }
 
   // live length against the form's cap; red once over (the form cuts the paste there)
@@ -233,17 +240,17 @@
   // { showCancel } is false for a still-blank required field: there's nothing to
   // restore, so a cancel button there would just reopen the same empty editor
   function AnswerControl({ a, f, showCancel }) {
-    const done = () => S.editing.delete(f.id);
+    const start = S.drafts[f.id] ?? f.answer;
     const cancelBtn = showCancel ? <button type="button" className="hub-btn" onClick={() => cancelEdit(f)}>cancel</button> : null;
     const opts = f.options?.length ? f.options
       : f.field_type === "input_checkbox" ? [{ label: "Yes", value: "true" }, { label: "No", value: "false" }] : null;
     const multi = !!opts && (/multi/.test(f.field_type) || f.field_type === "checkbox_group");
     let current = [];
     if (multi) {
-      try { current = [].concat(JSON.parse(f.answer || "[]")); } catch { current = f.answer ? [f.answer] : []; }
+      try { current = [].concat(JSON.parse(start || "[]")); } catch { current = start ? [start] : []; }
     }
     const [selected, setSelected] = useState(() => new Set(current.map(String)));
-    const [text, setText] = useState(f.answer || "");
+    const [text, setText] = useState(start || "");
     if (opts) {
       if (multi) {
         return (
@@ -256,7 +263,7 @@
               );
             })}
             <button type="button" className="hub-btn hub-btn--accent"
-                    onClick={() => saveAnswer(a, f, Array.from(selected), done)}>save</button>
+                    onClick={() => { if (selected.size || !f.required) saveAnswer(a, f, Array.from(selected)); }}>save</button>
             {cancelBtn}
           </div>
         );
@@ -265,7 +272,7 @@
         <div className="rts-choices">
           {opts.map((o) => (
             <button type="button" className="hub-btn" key={String(o.value)}
-                    onClick={() => saveAnswer(a, f, String(o.value), done)}>{o.label}</button>
+                    onClick={() => saveAnswer(a, f, String(o.value))}>{o.label}</button>
           ))}
           {cancelBtn}
         </div>
@@ -279,7 +286,7 @@
         <button type="button" className="hub-btn hub-btn--accent"
                 onClick={() => {
                   const v = text.trim();
-                  if (v || !f.required) saveAnswer(a, f, v, done);
+                  if (v || !f.required) saveAnswer(a, f, v);
                 }}>save</button>
         {cancelBtn}
       </div>
@@ -417,7 +424,7 @@
       const el = host.current;
       el.innerHTML = "";
       let on = true;
-      pdfjsLib.getDocument(url).promise.then(async (pdf) => {
+      U.pdfjs().then((lib) => lib.getDocument(url).promise).then(async (pdf) => {
         for (let i = 1; i <= pdf.numPages && on; i++) {
           const page = await pdf.getPage(i);
           const scale = el.clientWidth / page.getViewport({ scale: 1 }).width;
@@ -482,7 +489,8 @@
     const contact = [], demo = [], questions = [];
     for (const f of form) {
       if (f.field_type === "input_file") continue;
-      if (f.is_demographic) demo.push(f);
+      // a self-ID text box has no standing answer to pick, so it stays an editable question
+      if (f.is_demographic && (f.options?.length || f.field_type === "input_checkbox")) demo.push(f);
       else if (CONTACT_RE.test((f.label || "").trim())) contact.push(f);
       else questions.push(f);
     }
@@ -526,7 +534,7 @@
             {/* edit sits at the question's right end, so the answer flows as plain text (mark 2026-11-03-181041:5) */}
             {editable && !missing && !S.editing.has(f.id) ? (
               <button type="button" className="hub-btn sm rts-edit" title="edit answer" aria-label="edit answer"
-                      onClick={() => { S.editing.add(f.id); renderReview(); }}>
+                      onClick={() => { S.editing.add(f.id); U.bump(); }}>
                 <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M10.5 2.5l3 3L5 14H2v-3z" />
                 </svg>
@@ -541,7 +549,7 @@
       rows.push(
         <div className="rts-qa is-compact" key="demo">
           <div className="rts-q">Voluntary self-ID</div>
-          <div className="rts-a is-muted">{`declined to answer: ${demo.map((f) => questionText(f).replace(/status$/i, " status").toLowerCase()).join(", ")}`}</div>
+          <div className="rts-a is-muted">{demo.map((f) => `${questionText(f)}: ${answerText(f) || "declined"}`).join(" · ")}</div>
         </div>
       );
     }
@@ -578,7 +586,7 @@
     return (
       <button type="button"
               className={`rts-qi${a.id === S.review.curId ? " active" : ""}${done ? " is-done" : ""}${!done && gaps ? " is-gap" : ""}`}
-              onClick={() => { S.review.curId = a.id; renderReview(); }}>
+              onClick={() => { S.review.curId = a.id; U.bump(); }}>
         <span className="rts-qi-t">{a.company || "(no company)"}</span>
         <span className="rts-qi-s">{a.role || ""}</span>
         <span className="rts-qi-tag">{tag}</span>
@@ -586,8 +594,15 @@
     );
   }
 
-  function reviewAct(url, body) {
-    return U.api("POST", url, body).then(() => {}, () => { /* api() already toasted */ }).then(() => loadReady());
+  // a needs-you card he settles by hand leaves the list at once
+  function reviewAct(a, action, status, label, body) {
+    const was = a.status, i = S.review.needs.findIndex((x) => x.id === a.id);
+    U.save(a.id, {
+      item: `job:${a.id}`, label: `${label} ${a.company || "job"}`, method: "POST", url: `/jobs/api/applications/${a.id}/${action}`, body,
+      apply: () => { S.review.needs = S.review.needs.filter((x) => x.id !== a.id); U.put(a.id, { status }); },
+      undo: () => { if (!S.review.needs.some((x) => x.id === a.id)) S.review.needs.splice(i, 0, a); U.put(a.id, { status: was }); },
+      done: () => { loadReady(); U.openApplications(); },
+    });
   }
 
   function NeedsCard({ a }) {
@@ -596,12 +611,12 @@
     if (a.status === "unconfirmed") {
       // no finish-by-hand action here: a second submit could double-apply
       pill = <span className="hub-pill is-alert">may be sent</span>;
-      note = <div className="hub-callout-warn">Submit was clicked but no confirmation showed. Check your email before doing anything.</div>;
+      note = <div className="hub-callout-warn">This may have been sent, but no confirmation showed. Check your email before doing anything.</div>;
       acts = (
         <div className="hub-btn-row">
-          {[["mark applied", "applied"], ["mark closed", "closed"]].map(([label, outcome]) => (
+          {[["mark applied", "applied", "applied"], ["mark closed", "closed", "ignored"]].map(([label, outcome, status]) => (
             <button type="button" className="hub-btn" key={outcome}
-                    onClick={() => reviewAct(`/jobs/api/applications/${a.id}/resolve`, { outcome })}>{label}</button>
+                    onClick={() => reviewAct(a, "resolve", status, `Mark ${outcome}`, { outcome })}>{label}</button>
           ))}
         </div>
       );
@@ -622,7 +637,7 @@
             <button type="button" className="hub-btn hub-btn--accent"
                     onClick={() => {
                       if (!confirm("mark this application as sent?")) return;
-                      reviewAct(`/jobs/api/applications/${a.id}/mark-sent`);
+                      reviewAct(a, "mark-sent", "applied", "Mark sent");
                     }}>mark sent</button>
           ) : null}
         </div>
@@ -719,7 +734,8 @@
           <div className="rts-main">
             {a ? (
               <React.Fragment>
-                <JobCard a={a} />
+                {/* keyed on the job, so a reload never rebuilds it and an answer being typed survives */}
+                <JobCard a={a} key={a.id} />
                 <div className="rts-foot">
                   <button type="button" className="hub-btn" disabled={i <= 0} onClick={() => step(-1)}>‹ prev</button>
                   <button type="button" className="hub-btn" disabled={i >= n - 1} onClick={() => step(1)}>next ›</button>
@@ -747,7 +763,7 @@
   // the deck is only drawn while the page is open; closed, it stays as it was last drawn
   function ReviewView() {
     const last = useRef(null);
-    if (S.reviewOpen && S.ep.review > 0) last.current = <Deck key={S.ep.review} />;
+    if (S.reviewOpen) last.current = <Deck />;
     return (
       <div className="review-view" id="reviewView" hidden={!S.reviewOpen}>
         <div className="review-needs" id="reviewNeeds"></div>
@@ -760,28 +776,32 @@
     const i = curIndex() + d;
     if (i < 0 || i >= S.review.ready.length) return;
     S.review.curId = S.review.ready[i].id;
-    renderReview();
+    U.bump();
   }
 
   // the one approve / skip path, used by the deck and by the full record's bar
   function decide(id, action, where) {
     const a = S.review.ready.find((x) => x.id === id);
-    if (a?.status !== "ready") return Promise.resolve();
-    return U.api("POST", `/jobs/api/applications/${id}/${action}`).then((res) => {
-      syncReadyRow(res);
-      const nx = firstWaiting(S.review.ready.indexOf(a));
-      S.review.curId = nx ? nx.id : id;
-      paintReadyCounts();
-      if (where === "record") {
-        // back to the deck on the next job, so the two views never drift apart
-        history.pushState(null, "", "#ready");
-        U.hashSelect();
-      } else {
-        renderReview();
-      }
-    }, () => {
-      return loadReady(); // 409: it moved elsewhere (another tab); show the server's view
-    });
+    if (a?.status !== "ready") return;
+    const approve = action === "approve";
+    // approve queues it for the sender, so it leaves the Hub: never sent a second time by itself
+    U.save(id, {
+      item: `job:${id}`, label: `${approve ? "Approve" : "Skip"} ${a.company || "job"}`, method: "POST",
+      url: `/jobs/api/applications/${id}/${action}`, leaves: approve,
+      apply: () => {
+        U.put(id, { status: approve ? "approved" : "cut" });
+        const nx = firstWaiting(S.review.ready.findIndex((x) => x.id === id));
+        S.review.curId = nx ? nx.id : id;
+        paintReadyCounts();
+      },
+      undo: () => { U.put(id, { status: "ready" }); S.review.curId = id; paintReadyCounts(); },
+      done: () => { loadReady(); U.openApplications(); },
+    }).then((r) => { if (!r.ok) loadReady(); });   // moved elsewhere (another tab): show the server's view
+    if (where === "record") {
+      // back to the deck on the next job, so the two views never drift apart
+      history.pushState(null, "", "#ready");
+      U.hashSelect();
+    }
   }
 
   // the full record of a deck job carries the same approve / skip as its card
@@ -819,7 +839,7 @@
 
   Object.assign(U, {
     ClosedSurface, ReviewView, ReviewBar,
-    renderClosed, renderReview, loadReady, setReviewOpen, syncReadyRow, reviewKey,
+    renderClosed, loadReady, openReady, setReviewOpen, reviewKey,
     waitingRows, firstWaiting, QaBlock, answerLines, DocMarkBtn,
   });
 })();

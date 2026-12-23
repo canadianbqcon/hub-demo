@@ -1,6 +1,6 @@
 """Read the shared CSS layer off disk: which classes exist, and what each rule says.
 
-Everything here is derived from `static/css/base.css` + `chrome.css` at call time.
+Everything here is derived from the files in SHARED at call time.
 Nothing is cached to disk and nothing is copied into blueprints.json — a blueprint
 names classes, and the CSS behind them is read fresh on every request. Copied CSS
 text goes stale in silence; extracted CSS cannot.
@@ -10,14 +10,14 @@ look like harmless simplifications if you don't know the history:
 
 1. `classes_in()` captures EVERY class in a selector, not the first one. Taking
    only the first is the obvious reading of "what class is this rule about", and
-   it dropped 23 of chrome.css's 48 classes — `.status .clock` recorded `status`
+   it dropped 23 of the bar sheet's 48 classes — `.status .clock` recorded `status`
    and lost `clock`. The catalog's undocumented-tray check runs on this function,
    so a first-class-only scan would have been permanently blind to exactly the
    descendants most likely to get copied.
 
 2. `rules_for()` returns each rule WITH its enclosing at-rule. The innermost-rule
    regex already finds rules nested in @media without parsing brace depth (the
-   wrapper simply fails to match as a rule) — chrome.css declares .launch-panel
+   wrapper simply fails to match as a rule) — theme-switch.js declares .launch-panel
    twice and both come back. What is lost without `at_rule` is which is which:
    two contradictory bodies, nothing saying one is max-width 640px.
 """
@@ -34,26 +34,26 @@ from typing import NamedTuple
 _HUB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # theme-switch.js is a CSS source, not a script we happen to ship: it injects
 # #hub-universal-css at runtime and that stylesheet is where the real chrome
-# lives. Scanning only the two .css files left .hub-back, .module-launcher,
+# lives. Scanning only the .css files left .module-launcher,
 # .theme-picker-*, the is-* state classes and the whole --ctl-h control-height
 # system invisible to the catalog, so the blueprints were structurally
 # incomplete and nothing said so.
 SHARED = (
     "static/css/base.css",
-    "static/css/chrome.css",
     "static/css/components.css",
     "static/css/origins/tabbed-3-pane.css",
     "static/css/origins/entry-3-pane.css",
     "static/css/origins/tabbed-reader.css",
     "static/css/origins/tabbed-hero-3-pane.css",
     "static/js/theme-switch.js",
+    "static/js/topbar.jsx",  # the bell and the pinned pages: `const NB_CSS` and `PIN_CSS`
+    "static/js/out-of-sync.jsx",  # the out-of-sync notice: `const OOS_CSS`
     "static/css/wb-drawer.css",  # the Workbench drawer, loaded on every page by topbar.jsx
 )
 
 # one scoped file per theme (THEMING-SPEC Rule 1); a blueprint's own version under a
 # theme is that file's rules naming its classes.
 THEMES = {
-    "cobalt": "static/css/themes/cobalt.css",
     "liquid": "static/css/themes/liquid.css",
 }
 
@@ -62,6 +62,8 @@ _LINE_COMMENT = re.compile(r"//[^\n]*")
 # `var css = <string literals joined with +>;` ending at the <style> element build.
 _INJECTED = re.compile(r"var css\s*=(.*?);\s*var el = document\.createElement", re.S)
 _STR = re.compile(r'"([^"\\]*)"' + r"|'([^'\\]*)'")
+# topbar.jsx's bell and pin sheets and out-of-sync.jsx's own, one template literal each
+_TEMPLATE_CSS = re.compile(r"const (?:NB|PIN|OOS)_CSS\s*=\s*`([^`]*)`")
 # innermost rule: a selector with no braces in it, then a body with no braces in it.
 _RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 _CLASS = re.compile(r"\.([A-Za-z][\w-]*)")
@@ -95,6 +97,8 @@ def _injected_css(js: str) -> str:
 def _read(rel: str) -> str:
     with open(os.path.join(_HUB, rel), encoding="utf-8") as fh:
         raw = fh.read()
+    if rel.endswith(".jsx"):
+        return _COMMENT.sub("", "\n".join(_TEMPLATE_CSS.findall(raw)))
     if rel.endswith(".js"):
         return _injected_css(raw)
     return _COMMENT.sub("", raw)
@@ -327,8 +331,8 @@ if __name__ == "__main__":
     assert "--bg-elev" in tokens_in(lp), "token derivation broken"
     # the runtime-injected half: invisible until 2026-08-31, which is why every
     # blueprint written before that date was missing the real chrome vocabulary.
-    assert {"hub-back", "module-launcher", "theme-picker-btn", "is-active"} <= cls, \
-        "theme-switch.js's injected stylesheet is not being scanned"
+    assert {"nb-pane", "pin-tab", "module-launcher", "theme-picker-btn", "is-active"} <= cls, \
+        "the injected stylesheets are not being scanned"
     assert "--ctl-h" in _read("static/js/theme-switch.js"), "injected CSS extraction returned nothing useful"
     # the scoping rule: reuse and drift look almost identical and the difference is
     # which end of the selector the module owns.

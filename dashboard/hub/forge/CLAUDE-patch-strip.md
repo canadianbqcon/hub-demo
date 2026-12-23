@@ -9,8 +9,9 @@ reworded.
 
 The strip above the shop (`patchstrip.js`, `.patchstrip`/`.change` in
 `forge-base.css`) answers exactly one question — **did anything under my figures
-move** — because the statistics are a patch behind the live game. It is a caveat
-on the numbers, not a feature of its own, so it renders small.
+move** — when the statistics are behind the live game. It is a caveat on the numbers,
+not a feature of its own, so it renders small, and it is hidden once the statistics
+are from the live patch.
 
 **It shows every item in the shop's catalog, not only the ones somebody bought.**
 `build_diff.py` used to key its diff off the coachless bake, which hid a change to

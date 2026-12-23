@@ -59,12 +59,12 @@ function TimeDropdown({ value, onChange, placeholder }) {
     return () => document.removeEventListener('mousedown', handler);
   }, [open]);
 
-  // Escape key closes
+  // Escape closes the list only: captured and stopped, or the dialog's own Escape closes the editor too
   scheduleUseEffect(() => {
     if (!open) return;
-    const handler = (e) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
+    const handler = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); } };
+    document.addEventListener('keydown', handler, true);
+    return () => document.removeEventListener('keydown', handler, true);
   }, [open]);
 
   // Scroll so the current time is the first visible item
@@ -109,28 +109,72 @@ function TimeDropdown({ value, onChange, placeholder }) {
   );
 }
 
-function Schedule({ schedule, selectedIso, onSelectDay, view }) {
-  // Optimistic done-state overrides keyed by task_key; the server `done` on each
-  // event is the base truth. Completing/reopening writes through to the canonical
-  // task store, which also updates the planner mirror and any linked calendar
-  // event or wiki node. (Replaces the old localStorage-only schedule done-state.)
-  const [overrides, setOverrides] = scheduleUseState({});
+/* ---- saves on Home ----
+   A press is drawn at once in every panel that shows it: draw = { days, tasks, counts, completed }, each a function from
+   the list the Hub last sent to the list as it is now. It goes once the read made after the save is on screen. */
+let homeOps = [], homeTurn = 0;
+const homeSubs = new Set(), homeFrom = {}, homeMade = {};
+const homeTell = () => { homeTurn++; homeSubs.forEach((f) => { f(homeTurn); }); };
+const homeReal = (id) => homeMade[id] ?? id;      // an event added here is "new-..." until Google has numbered it
+function homeSave({ draw, onRefresh, done, apply, undo, ...send }) {
+  const o = { draw };
+  const out = () => { homeOps = homeOps.filter((x) => x !== o); };
+  const again = () => { if (homeOps.every((x) => x.over)) onRefresh?.(); };    // one read when the last of them has landed
+  hubSave({ ...send,
+    apply: () => { out(); o.over = false; o.seen = {}; homeOps.push(o); apply?.(); homeTell(); },
+    // refused or not confirmed: show what is there. After undo, not in it: one refusal undoes the item's later presses too.
+    undo: () => { out(); undo?.(); homeTell(); queueMicrotask(again); },
+    unclear: () => { o.over = true; homeTell(); again(); },
+    done: (d) => { o.over = true; done?.(d); homeTell(); again(); } });
+}
+// one of those lists as it is drawn; the same array as given when no press is waiting
+function useHomeList(list, from) {
+  const [turn, setTurn] = scheduleUseState(homeTurn);
+  homeFrom[list] = from;
+  scheduleUseEffect(() => { homeSubs.add(setTurn); setTurn(homeTurn); return () => homeSubs.delete(setTurn); }, []);
+  scheduleUseEffect(() => { homeOps = homeOps.filter((o) => { const k = Object.keys(o.seen); return !o.over || !k.length || k.some((n) => o.seen[n] === homeFrom[n]); }); }, [from]);
+  return React.useMemo(() => (from ? homeOps.reduce((now, o) => {
+    if (o.over) { o.seen[list] ||= from; if (o.seen[list] !== from) return now; }
+    return o.draw[list] ? o.draw[list](now) : now;
+  }, from) : from), [from, turn]);
+}
+// the waiting presses laid over some other rows of tasks, as long as the page still stands on the answer that holds these days
+const homeOver = (tasks, days) => homeOps.reduce((now, o) => (o.draw.tasks && (!o.over || !o.seen.days || o.seen.days === days) ? o.draw.tasks(now) : now), tasks);
+// a task beside the ones of its own section and group, so a group stays in one piece
+function homePut(tasks, t) {
+  const at = tasks.findLastIndex((x) => x.section === t.section && (x.group_label || "") === (t.group_label || ""));
+  return at < 0 && !t.group_label ? [t, ...tasks] : tasks.toSpliced(at < 0 ? tasks.length : at + 1, 0, t);
+}
+// tick or untick a task, from the planner, the week or the hero. task is its row where the caller has it.
+function homeTick(id, isDone, { task, name, ...more }) {
+  const t = task || (homeFrom.tasks || []).find((x) => x.id === id);
+  const to = (rows) => { const rest = rows.filter((x) => x.id !== id); return t ? homePut(rest, { ...t, done: isDone }) : rest; };
+  const off = (rows) => rows.filter((x) => x.id !== id);
+  const count = (c) => (t ? [t.section, ...(t.group_label ? [`${t.section}::${t.group_label}`] : [])].reduce((n, k) => ({ ...n, [k]: Math.max(0, (n[k] || 0) + (isDone ? 1 : -1)) }), c) : c);
+  homeSave({
+    item: `task:${id}`, label: `${isDone ? "Finish" : "Reopen"} ${name || t?.name || "a task"}`, url: `/api/tasks/${isDone ? "complete" : "reopen"}`, body: { id }, again: true, ...more,
+    draw: { tasks: isDone ? off : to, completed: isDone ? to : off, counts: count,
+      days: (days) => days.map((d) => (d.events.some((e) => e.taskId === id) ? { ...d, events: d.events.map((e) => (e.taskId === id ? { ...e, done: isDone } : e)) } : d)) },
+  });
+}
+// an event on the days it covers, in the order home_data.py sorts them. ponytail: one after midnight is drawn on its own date
+// until the Hub says which night it belongs to.
+function homeEvent(days, id, e) {
+  const { addDays } = window.BriefingLogic, same = (x) => x.id && homeReal(x.id) === homeReal(id);
+  const first = e?.startDt.slice(0, 10), last = e?.allDay ? addDays(e.endDt.slice(0, 10), -1) : first;
+  const rank = (x) => (x.allDay || x.time === "all day" ? -1 : dayEvMin(x)?.start ?? 0);
+  return days.map((d) => {
+    const on = e && d.isoDate >= first && d.isoDate <= last;
+    if (!on && !d.events.some(same)) return d;
+    const rest = d.events.filter((x) => !same(x));
+    return { ...d, events: on ? [...rest, { ...e, rolled: false, cont: d.isoDate !== first }].sort((a, b) => rank(a) - rank(b)) : rest };
+  });
+}
 
-  const toggle = async (taskId, currentlyDone) => {
-    if (!taskId) return;
-    setOverrides((prev) => ({ ...prev, [taskId]: !currentlyDone }));
-    const url = currentlyDone ? "/api/tasks/reopen" : "/api/tasks/complete";
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: taskId }),
-      });
-      if (!res.ok) throw new Error("toggle failed");
-    } catch {
-      setOverrides((prev) => ({ ...prev, [taskId]: currentlyDone }));  // revert on failure
-    }
-  };
+function Schedule({ schedule: sent, selectedIso, onSelectDay, onRefresh, view }) {
+  const schedule = useHomeList("days", sent);
+  // Ticking writes through to the task store, which also updates the planner and the linked calendar event or wiki node.
+  const toggle = (e, done) => homeTick(e.taskId, !done, { name: e.name, onRefresh });
 
   const [modal, setModal] = scheduleUseState(null);
 
@@ -178,19 +222,19 @@ function Schedule({ schedule, selectedIso, onSelectDay, view }) {
         )}
         <div className={forward ? "panel-body" : "panel-body scroll"}>
           {band.map((d, di) => (
-            <DayBlock key={d.isoDate || di} day={d} dayIdx={di} overrides={overrides} toggle={toggle} openModal={openModal} selectedIso={selectedIso} onSelectDay={onSelectDay} />
+            <DayBlock key={d.isoDate || di} day={d} dayIdx={di} toggle={toggle} openModal={openModal} selectedIso={selectedIso} onSelectDay={onSelectDay} />
           ))}
         </div>
       </div>
 
       {modal && (
-        <EventModal modalState={modal} onClose={closeModal} onSaved={() => window.location.reload()} />
+        <EventModal modalState={modal} onClose={closeModal} onRefresh={onRefresh} />
       )}
     </>
   );
 }
 
-function DayBlock({ day, overrides, toggle, openModal, selectedIso, onSelectDay }) {
+function DayBlock({ day, toggle, openModal, selectedIso, onSelectDay }) {
   // Yesterday is the one past day: it renders as a collapsed strip (header only)
   // and expands on click. Today stays the first full block.
   const isPast = day.label === "yesterday";
@@ -236,14 +280,14 @@ function DayBlock({ day, overrides, toggle, openModal, selectedIso, onSelectDay 
       </div>
       <HubCollapse open={!collapsed}>
       {day.events.map((e, ei) => {
-        const done = e.taskId && (e.taskId in overrides) ? overrides[e.taskId] : !!e.done;
+        const done = !!e.done;
         return (
           <EventRow
             key={ei}
             event={e}
             done={done}
             completable={!!e.taskId}
-            onToggle={() => toggle(e.taskId, done)}
+            onToggle={() => toggle(e, done)}
             onEdit={() => e.sub === 'cal' && openModal(e)}
           />
         );
@@ -356,7 +400,7 @@ function EventRow({ event, done, completable, onToggle, onEdit }) {
   );
 }
 
-function EventModal({ modalState, onClose, onSaved }) {
+function EventModal({ modalState, onClose, onRefresh }) {
   const isEdit = modalState.mode === 'edit';
   const ev = modalState.event || {};
 
@@ -372,18 +416,13 @@ function EventModal({ modalState, onClose, onSaved }) {
       return `${String((h + 1) % 24).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
     } catch { return ''; }
   };
-  const addOneDay = (d) => {
-    if (!d) return '';
-    try {
-      const dt = new Date(`${d}T00:00:00`);
-      dt.setDate(dt.getDate() + 1);
-      return dt.toISOString().slice(0, 10);
-    } catch { return d; }
-  };
+  const { addDays, dayOffset, localDayString } = window.BriefingLogic;
 
-  const initStartDate = isEdit ? (parseDate(ev.startDt) || ev.date || '') : (modalState.date || new Date().toISOString().slice(0, 10));
+  const initStartDate = isEdit ? (parseDate(ev.startDt) || ev.date || '') : (modalState.date || localDayString(new Date()));
   const initStartTime = isEdit ? parseTime(ev.startDt) : '';
-  const initEndDate   = isEdit ? (parseDate(ev.endDt) || ev.date || '') : (modalState.date || new Date().toISOString().slice(0, 10));
+  // Google's all-day end is the day after the last one; the field holds the last day
+  const evEndDate     = parseDate(ev.endDt) && ev.allDay ? addDays(parseDate(ev.endDt), -1) : parseDate(ev.endDt);
+  const initEndDate   = isEdit ? (evEndDate || ev.date || '') : initStartDate;
   const initEndTime   = isEdit ? parseTime(ev.endDt) : '';
 
   const [title, setTitle]             = scheduleUseState(isEdit ? (ev.name || '') : '');
@@ -395,26 +434,26 @@ function EventModal({ modalState, onClose, onSaved }) {
   const [description, setDescription] = scheduleUseState(isEdit ? (ev.description || '') : '');
   const [calendarId, setCalendarId]   = scheduleUseState(isEdit ? (ev.calendarId || 'primary') : 'primary');
   const [calendars, setCalendars]     = scheduleUseState([]);
-  const [saving, setSaving]           = scheduleUseState(false);
-  const [saved, setSaved]             = scheduleUseState(false);
-  const [error, setError]             = scheduleUseState('');
 
   // ── date/time helpers: auto-fill so the end never lags the start ──
-  // setting the start date pulls a stale/empty end forward to match
+  // setting the start date pulls a stale/empty end forward to match, keeping the
+  // days between them (an event past midnight still ends the day after)
   const applyStartDate = (d) => {
     setStartDate(d);
-    setEndDate(prev => (!prev || prev < d) ? d : prev);
+    if (!endDate) setEndDate(d);
+    else if (d && endDate < d) setEndDate(addDays(d, startDate ? Math.max(0, dayOffset(startDate, endDate)) : 0));
   };
-  // setting the start time seeds an empty end time with start + 1h, and on the
-  // same day pulls a now-too-early end up to at least the start ("HH:MM" 24h
+  // setting the start time seeds an empty end time with start + 1h (from 11p on
+  // that is the next day), and on the same day pulls a now-too-early end up to at least the start ("HH:MM" 24h
   // strings sort lexicographically, so a string compare is the time compare)
   const applyStartTime = (t) => {
     setStartTime(t);
-    setEndTime(prev => {
-      if (!prev) return addOneHour(t);
-      const sameDay = !endDate || endDate === startDate;
-      return (sameDay && t && prev < t) ? t : prev;
-    });
+    const sameDay = !endDate || endDate === startDate;
+    if (!endTime) {
+      const end = addOneHour(t);
+      setEndTime(end);
+      if (sameDay && startDate && end < t) setEndDate(addDays(startDate, 1));
+    } else if (sameDay && t && endTime < t) setEndTime(t);
   };
 
   scheduleUseEffect(() => {
@@ -428,85 +467,63 @@ function EventModal({ modalState, onClose, onSaved }) {
   // the panel and scrim fade back out the way they came in before the parent unmounts them
   function close() { hubCloseMirror(dref.current && dref.current.parentElement).then((ok) => ok && onClose()); }
 
+  // editing patches the event, so the other form's fields are cleared: Google refuses
+  // a start or end that holds both a date and a time
   const buildEventBody = () => {
+    const off = isEdit ? null : undefined;
     if (allDay) {
       return {
         summary: title.trim(),
-        start: { date: startDate },
-        end: { date: addOneDay(endDate || startDate) },
+        start: { date: startDate, dateTime: off, timeZone: off },
+        end: { date: addDays(endDate || startDate, 1), dateTime: off, timeZone: off },
         description,
       };
     }
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     return {
       summary: title.trim(),
-      start: { dateTime: `${startDate}T${startTime || '09:00'}:00`, timeZone: tz },
-      end:   { dateTime: `${endDate || startDate}T${endTime || addOneHour(startTime) || '10:00'}:00`, timeZone: tz },
+      start: { date: off, dateTime: `${startDate}T${startTime || '09:00'}:00`, timeZone: tz },
+      end:   { date: off, dateTime: `${endDate || startDate}T${endTime || addOneHour(startTime) || '10:00'}:00`, timeZone: tz },
       description,
     };
   };
 
-  // pull a human message out of a failed response; fall back to the status
-  const errorFrom = async (res, fallback) => {
-    try {
-      const d = await res.json();
-      if (d?.error) return d.error;
-    } catch { /* non-JSON body */ }
-    return `${fallback} (HTTP ${res.status})`;
+  // the event is drawn and the dialog leaves at once; Google answers behind
+  const clock = (t) => { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')}${h < 12 ? 'a' : 'p'}`; };
+  const handleSave = () => {
+    const name = title.trim();
+    if (!name) return;
+    const body = buildEventBody(), tmp = isEdit ? null : hubSave.newId(), id = isEdit ? ev.id : tmp;
+    const startDt = body.start.date || body.start.dateTime, endDt = body.end.date || body.end.dateTime;
+    const said = { name, description, calendarId };
+    const sameTime = isEdit && allDay === !!ev.allDay && startDt.slice(0, 16) === (ev.startDt || '').slice(0, 16) && endDt.slice(0, 16) === (ev.endDt || '').slice(0, 16);
+    const now = { sub: 'cal', task: false, taskId: null, done: false, color: '', location: '', link: '', ...ev, ...said, id, allDay, startDt, endDt,
+      time: allDay ? 'all day' : clock(startDt.slice(11, 16)), timeEnd: allDay ? '' : clock(endDt.slice(11, 16)) };
+    homeSave({
+      item: `calendar:${id}`, label: `${isEdit ? 'Edit' : 'Add'} ${name}`, leaves: true, onRefresh,
+      ...(isEdit
+        ? { url: `/api/calendar/events/${ev.id}`, method: 'PUT', body: { calendar_id: calendarId, from_calendar_id: ev.calendarId, event: body } }
+        : { url: '/api/calendar/events', body: { calendar_id: calendarId, event: body }, makes: tmp, done: (d) => { homeMade[tmp] = d.id; } }),
+      draw: { days: (days) => (sameTime
+        ? days.map((d) => ({ ...d, events: d.events.map((x) => (x.id && homeReal(x.id) === homeReal(id) ? { ...x, ...said } : x)) }))
+        : homeEvent(days, id, now)) },
+    });
+    close();
   };
 
-  const handleSave = async () => {
-    if (!title.trim()) return;
-    setSaving(true);
-    setError('');
-    try {
-      const eventBody = buildEventBody();
-      const res = isEdit
-        ? await fetch(`/api/calendar/events/${ev.id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ calendar_id: calendarId, event: eventBody }),
-          })
-        : await fetch('/api/calendar/events', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ calendar_id: calendarId, event: eventBody }),
-          });
-      if (!res.ok) {
-        setError(await errorFrom(res, 'could not save event'));
-        setSaving(false);
-        return;
-      }
-      // flip to the faded "✓ saved" confirmation, then reload so the new/edited
-      // event shows up in the schedule
-      setSaved(true);
-      setTimeout(onSaved, 900);
-    } catch {
-      setError('network error — could not reach the calendar');
-      setSaving(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    setSaving(true);
-    setError('');
-    try {
-      const res = await fetch(`/api/calendar/events/${ev.id}`, { method: 'DELETE' });
-      if (!res.ok) {
-        setError(await errorFrom(res, 'could not delete event'));
-        setSaving(false);
-        return;
-      }
-      onSaved();
-    } catch {
-      setError('network error — could not reach the calendar');
-      setSaving(false);
-    }
+  const handleDelete = () => {
+    homeSave({
+      item: `calendar:${ev.id}`, label: `Delete ${ev.name}`, leaves: true, onRefresh, method: 'DELETE',
+      url: `/api/calendar/events/${ev.id}?calendar_id=${encodeURIComponent(ev.calendarId || 'primary')}`,
+      draw: { days: (days) => homeEvent(days, ev.id, null) },
+    });
+    close();
   };
 
   const calName = calendars.find(c => c.id === calendarId)?.summary || '';
 
-  return (
+  // on <body>: a parent's CSS must not move it (hero.css's .hx > * beat position: fixed, 2026-12-22)
+  return ReactDOM.createPortal(
     <div className="hub-modal-scrim event-scrim" onClick={(e) => e.target === e.currentTarget && close()}>
       <div className="event-panel" ref={dref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={isEdit ? 'edit event' : 'new event'}>
         <div className="ep-head">
@@ -577,26 +594,25 @@ function EventModal({ modalState, onClose, onSaved }) {
           </div>
         </div>
 
-        {error && <div className="ep-error">{error}</div>}
-
         <div className="ep-foot">
           <div>
             {isEdit && (
-              <button type="button" className="ep-btn-delete" onClick={handleDelete} disabled={saving}>delete</button>
+              <button type="button" className="ep-btn-delete" onClick={handleDelete}>delete</button>
             )}
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
-            <button type="button" className="ep-btn-cancel" onClick={close} disabled={saving || saved}>cancel</button>
+            <button type="button" className="ep-btn-cancel" onClick={close}>cancel</button>
             <button type="button"
-              className={`ep-btn-save${saved ? ' is-saved' : ''}`}
+              className="ep-btn-save"
               onClick={handleSave}
-              disabled={saving || saved || !title.trim()}
-            >{saved ? '✓ saved' : 'save'}</button>
+              disabled={!title.trim()}
+            >save</button>
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
-Object.assign(window, { Schedule, EventModal, eventInk, hexLuminance });
+Object.assign(window, { Schedule, EventModal, homeSave, useHomeList, homeOver, homeTick, homePut, eventInk, hexLuminance });

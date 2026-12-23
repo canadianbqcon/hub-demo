@@ -327,6 +327,15 @@ def _mark(conn: sqlite3.Connection, key: str, now: datetime) -> None:
     conn.commit()
 
 
+# A sentence ends at . ! or ? before a capital, but not after a one-word abbreviation
+# (the U.S. case needs no list: a capital before the period is never a sentence end here).
+_SENTENCE = re.compile(
+    r"(?:(?<=[a-z0-9)%][.!?])|(?<=[a-z0-9)%][.!?][\"'\u2019\u201d]))"
+    + "".join(rf"(?<!\b{a}\.)" for a in ("St", "Gov", "Sen", "Rep", "Mr", "Mrs", "Ms", "Dr", "Jr", "Sr",
+                                          "Inc", "Co", "Corp", "Ltd", "Lt", "Gen", "Sgt", "vs", "No"))
+    + r"\s+(?=[A-Z\"'\u2018\u201c])")
+
+
 def brief_lines(markdown: str, n: int = BRIEF_HEADLINES) -> list[str]:
     """First sentence of the digest's first n bullets, citations stripped."""
     out = []
@@ -334,20 +343,19 @@ def brief_lines(markdown: str, n: int = BRIEF_HEADLINES) -> list[str]:
         line = line.strip()
         if line.startswith(("- ", "* ")):
             text = _CITE.sub("", line[2:]).strip()
-            out.append(re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0])
+            out.append(_SENTENCE.split(text, maxsplit=1)[0])
             if len(out) == n:
                 break
     return out
 
 
 def _wrap_cluster_ids(conn: sqlite3.Connection, since: datetime) -> list[int]:
-    """Today's most-covered stories: distinct outlets per cluster born since `since`."""
-    rows = conn.execute(
-        "SELECT c.id, COUNT(DISTINCT i.source_id) AS n FROM clusters c JOIN items i ON i.cluster_id = c.id "
-        "WHERE c.first_seen >= ? GROUP BY c.id ORDER BY n DESC, c.id DESC LIMIT ?",
-        (since.isoformat(), WRAP_STORIES),
-    ).fetchall()
-    return [r["id"] for r in rows]
+    """Today's most-covered reporting stories, of those born since `since`."""
+    ids = [r["id"] for r in conn.execute("SELECT id FROM clusters WHERE first_seen >= ?", (since.isoformat(),))]
+    members = cluster.members_by_cluster(conn, ids, {s["id"]: s for s in db.list_sources()})
+    ranked = sorted(((cluster.coverage(m), cid) for cid, m in members.items()
+                     if cluster.cluster_lane(m) == "reporting"), reverse=True)
+    return [cid for n, cid in ranked[:WRAP_STORIES] if n]
 
 
 def scheduled_pushes(conn: sqlite3.Connection, now: datetime, send=_post, digest=None) -> list[str]:

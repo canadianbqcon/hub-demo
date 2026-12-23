@@ -8,7 +8,6 @@ import functools
 import json
 import re
 import urllib.error
-from datetime import datetime, timezone
 from pathlib import Path
 
 import chess
@@ -99,7 +98,7 @@ def _games(c, uuids: set[str]) -> dict:
             w = "no single deciding move"
         else:
             w = why.get(u, "no motif tag")
-        out[u] = {"d": datetime.fromtimestamp(g["end_epoch"], timezone.utc).date().isoformat(), "op": g["opp_rating"],
+        out[u] = {"d": rank._day(g["end_epoch"]), "op": g["opp_rating"],
                   "c": "W" if g["colour"] == "white" else "B", "f": g["family"], "tc": g["time_class"],
                   "ply": ply, "san": san, "why": w}
     return out
@@ -126,16 +125,13 @@ def summary():
         st = {r[0]: r[1] for r in c.execute("SELECT status, count(*) FROM game GROUP BY status")}
         rt = c.execute("SELECT rating FROM game WHERE time_class = 'rapid' AND rating IS NOT NULL "
                        "ORDER BY end_epoch DESC LIMIT 1").fetchone()
-        pulled = c.execute("SELECT max(pulled_at) FROM game").fetchone()[0]
-        # an analysis change = a full relabel (relabel --apply by hand, or calibrate's refit); the old
-        # daily-refresh rows are not changes (commit_sha can't tell them apart while the judge edit is uncommitted)
-        changes = c.execute("SELECT count(*) FROM judge_run WHERE note != 'chess-refresh'").fetchone()[0]
+        pulled = c.execute("SELECT max(fetched_at) FROM archive").fetchone()[0]
         games = _games(c, {u for r in out["decided"] + out["where"] for u in r["games"]})
     first, last = out.pop("range")
     out.update({"N": sum(res.values()), "W": res.get("win", 0), "L": res.get("loss", 0), "D": res.get("draw", 0),
                 "first": first, "last": last, "rating": rt[0] if rt else None,
                 "pulled_at": pulled, "status": {"analyzed": st.get("analyzed", 0), "failed": st.get("failed", 0),
-                                                "pending": st.get("pulled", 0)}, "games": games, "changes": changes})
+                                                "pending": st.get("pulled", 0)}, "games": games})
     if stamp is not None:
         _sum_memo = (key, copy.deepcopy(out))
     return jsonify(out)

@@ -16,21 +16,11 @@ If a stay ever wants more than MAX photos, raise it; Google returns at most 10.
 from __future__ import annotations
 
 import json
-import os
-import sys
 import time
 import urllib.error
 import urllib.request
 
-sys.path.insert(0, os.path.expanduser("~/.config/vault-api"))
-try:
-    # pyright resolves `services` against dashboard/services.py (an unrelated,
-    # same-named module reachable via pyrightconfig's dashboard extraPath) rather
-    # than the ~/.config/vault-api/services.py this sys.path.insert actually
-    # targets at runtime -- a per-machine symlink pyright cannot see statically.
-    from services import PLACES_API_KEY  # pyright: ignore[reportAttributeAccessIssue]
-except Exception:                                    # credentials absent on this box
-    PLACES_API_KEY = ""
+from services import PLACES_API_KEY
 
 MAX = 10
 TTL = 3600
@@ -69,6 +59,7 @@ def resolve(pid: str) -> tuple[list[str], str]:
                 urls.append(m["photoUri"])
         maps_uri = d.get("googleMapsUri", "")
     except (urllib.error.URLError, OSError, KeyError, ValueError):
+        _cache[pid] = (time.time() - TTL + 120, [], "")  # ask again in two minutes, not on every page load
         return [], ""
     _cache[pid] = (time.time(), urls, maps_uri)
     return urls, maps_uri

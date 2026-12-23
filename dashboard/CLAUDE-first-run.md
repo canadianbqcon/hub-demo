@@ -6,6 +6,8 @@ one task (standing a machine up), not a rule every session needs in context.
 
 ## First-run setup on a new machine
 
+**The port:** run `<vault-code>/bin/install-hub-socket.sh` once. It writes `hub-dashboard.socket`, so systemd holds port 5002 and a Hub restart drops no request. It is for a machine that runs the Hub under systemd (the PC); on the Mac it stops and says so, and a restart there still drops requests for a moment.
+
 Three files are gitignored and must be created manually on each machine. If the connector dots in the Hub status strip are grey, this is why.
 
 **`dashboard/credentials.json`** — Google OAuth client secret. One-time download, shared by all Google connectors.
@@ -35,7 +37,7 @@ All OAuth round-trips through Hub (5002) — the only registered redirect URIs a
 
 | Module | Service | Key functions |
 |---|---|---|
-| `gcal.py` | Google Calendar | `fetch_events`, `fetch_events_window`, `create_event`, `update_event`, `patch_event`, `delete_event`, `push_trip`, `push_activity` |
+| `gcal.py` | Google Calendar | `fetch_week_events`, `fetch_events_window`, `create_event`, `update_event`, `patch_event`, `delete_event`, `push_trip`, `push_activity` |
 | `gmail.py` | Gmail | auth + OAuth helpers (skill drives all reads/writes via Bash) |
 | `gdrive.py` | Google Drive | `list_files`, `search_files`, `read_file`, `create_file`, `update_file`, `copy_file`, `delete_file`, `move_file` |
 | `gdocs.py` | Google Docs | `read_doc`, `create_doc`, `append_text`, `insert_text`, `replace_text`, `overwrite_document`, `batch_update` |
@@ -44,4 +46,4 @@ All OAuth round-trips through Hub (5002) — the only registered redirect URIs a
 Note: Google Docs and Sheets content editing uses `gdocs.py`/`gsheets.py` directly via their respective APIs. `gdrive.py` handles file management (listing, searching, moving, permissions) and can read exported content, but does not write into existing Docs/Sheets content — use the dedicated modules for that.
 
 **`dashboard/.env`** — copy from `dashboard/.env.example` and fill in values:
-- `YNAB_TOKEN` — from ynab.com → Profile → Developer Settings → New Token
+- `DASHBOARD_EXPOSED`, `DASHBOARD_PASSWORD`, `DASHBOARD_SECRET_KEY`: see the comments in the example file

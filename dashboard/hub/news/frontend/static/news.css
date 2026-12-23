@@ -1,5 +1,5 @@
-/* news: page mods only. The chassis is tabbed-3-pane; the coverage bar, counts,
-   gap and names line are the shared coverage-bar blueprint (components.css).
+/* news: page mods only. The chassis is tabbed-3-pane; the coverage counts,
+   gap and names line are the shared coverage-counts blueprint (components.css).
    Everything here is the news-only reading: card frame, title/meta type, the
    digest block and the small tab notes. Token-only, no literal hex. Cards wrap
    as plain block text (headlines are ordinary sentences), so no phone-specific
@@ -95,7 +95,7 @@ button, input, textarea, select { font: inherit; color: inherit; background: non
 }
 .news-reader-p { margin: 0; font-size: var(--fs-footnote); line-height: 1.6; color: var(--fg-mute); }
 
-.news-member-move { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.news-member-move { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); min-width: 0; }
 .news-member-move .news-select { flex: 1; min-width: 0; max-width: 100%; font-size: var(--fs-footnote); padding: var(--s-0-5) var(--s-1-5); }
 .news-move-label { font-size: var(--fs-caption); color: var(--fg-faint); }
 
@@ -107,7 +107,8 @@ button, input, textarea, select { font: inherit; color: inherit; background: non
 }
 .news-coverage-line { margin: 0; font-size: var(--fs-footnote); color: var(--fg-dim); }
 
-.news-topic-row { flex-direction: row; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-3); }
+.news-save-error { order: 1; flex: 0 0 100%; box-sizing: border-box; }  /* its own line under the control */
+.news-topic-row { flex-flow: row wrap; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-3); }
 .news-topic-row .hub-btn { min-height: 0; height: auto; padding: var(--s-0-5) var(--s-2-5); font-size: var(--fs-footnote); }
 /* sources and topics carry a toggle on every row: footnote-size, sat at the end of the head line */
 :is(.news-source-row, .news-topic-row) .hub-chip-toggle {

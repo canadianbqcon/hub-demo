@@ -141,6 +141,7 @@ def api_grocery_add():
             entries.append({
                 "raw": scale.scale_line(line, factor)["text"],
                 "qty": p["qty"] * factor if p["qty"] is not None else None,
+                "qty2": p["qty2"] * factor if p["qty2"] is not None else None,
                 "unit": p["unit"],
                 "name": p["name"],
                 "has_unscaled": p["has_unscaled"],

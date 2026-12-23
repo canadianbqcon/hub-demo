@@ -82,18 +82,45 @@ def queue_key(qid) -> str:
     return f"clash:q:{qid}"
 
 
-def queued(item) -> bool:
+def _settled(item) -> bool:
+    """The posted reminder still fits: moved under 5 minutes (notify/db.py MOVE_SECONDS ignores that), or free then
+    and free now. An idle lane's items start at `now`, so an exact match rewrote every one on every page poll."""
+    was = _posted.get(item["id"])
+    if was is None:
+        return False
+    a, b = (datetime.fromisoformat(str(t).replace("Z", "+00:00")) for t in (was, item["start"]))
+    return abs((b - a).total_seconds()) < 300 or max(a, b) <= datetime.now(timezone.utc)
+
+
+def queued_all(items) -> None:
+    """queued() for a whole queue on one notify.db connection: opening it costs about 21 ms on /mnt/c."""
+    todo = [q for q in items if not _settled(q)]
+    if not todo:
+        return
+    try:
+        conn = _notify().db.connect()  # type: ignore[union-attr]
+    except Exception:  # no notify package, or its store is unavailable: each post tries (and fails quietly) alone
+        conn = None
+    try:
+        for q in todo:
+            queued(q, conn)
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def queued(item, conn=None) -> bool:
     """Remind him to start a queued upgrade when its lane frees. Posting the same key again moves
     the reminder while it is not yet due; a fired one keeps its time. Never assumes he started it."""
-    if _posted.get(item["id"]) == item["start"]:
-        return True  # unchanged since the last post: the page polls every minute, skip the write
     try:
+        if _settled(item):
+            return True
         n = _notify()
         if n is None:
             return False
         due = datetime.fromisoformat(str(item["start"]).replace("Z", "+00:00"))
         n.post("clash", f"{_FREE.get(item['facility'], 'Free')}: start {_name(item['data_id'])} level {item['from_level'] + 1}", _acct(item["tag"]),
-               url="/clash/?tag=" + quote(item["tag"], safe=""), push=True, due_at=due, key=queue_key(item["id"]))
+               url="/clash/?tag=" + quote(item["tag"], safe=""), push=True, due_at=due, key=queue_key(item["id"]), **({"conn": conn} if conn is not None else {}))
         _posted[item["id"]] = item["start"]
         return True
     except Exception:
@@ -196,12 +223,17 @@ def helper_recur(tag, data_id, plan) -> bool:
 
 
 def helper_unrecur(tag, data_id) -> bool:
-    _posted.pop(("hr", tag, data_id), None)
+    """The helper repeats on nothing now: cancel its pending warnings. The village page calls it for every such helper,
+    which covers each way a repeat ends (stopped, undone, finished, pasted away). A None memo means already cancelled."""
+    mk = ("hr", tag, data_id)
+    if _posted.get(mk, "unknown") is None:
+        return True
     try:
         n = _notify()
         if n is None:
             return False
         _cancel_plans(n, tag, data_id)
+        _posted[mk] = None
         return True
     except Exception:
         return False

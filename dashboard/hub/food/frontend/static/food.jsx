@@ -19,6 +19,18 @@
     });
   }
 
+  // Runs read() now, again when he comes back to the page, and when the Hub asks for it. read returns its own stop.
+  function useReads(read, deps) {
+    useEffect(() => {
+      let stop = read();
+      const again = () => { stop(); stop = read(); };
+      const back = hubRead.back(again);
+      window.addEventListener("hub-reread", again);
+      return () => { stop(); back(); window.removeEventListener("hub-reread", again); };
+    }, deps);
+  }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
   const Failed = ({ err, what }) =>
     <div className="hub-error">could not load {what}. {String(err.message || err)}</div>;
 
@@ -252,15 +264,16 @@
   }
 
   function Areas() {
-    const [areas, setAreas] = useState(null);
+    const [areas, setAreas] = useState(() => hubRead.last("/food/api/areas")?.data || null);
     const [err, setErr] = useState(null);
     const globe = useRef(null);
     const globeEl = useRef(null);
     const homeT = useRef(null);
 
-    useEffect(() => {
-      json("/food/api/areas").then(setAreas).catch((e) => { console.error(e); setErr(e); });
-    }, []);
+    useReads(() => hubRead("/food/api/areas", (got, { kept, error }) => {
+      if (got) setErr(null); else setErr(error);
+      if (got) setAreas((old) => (old && (kept || same(old, got)) ? old : got));  // the same object keeps the globe as it stands
+    }), []);
 
     const hasGlobe = !!(areas?.length && window.maplibregl);
     useEffect(() => {
@@ -269,9 +282,9 @@
       if (!pts.length) return undefined;
       globe.current = drawGlobe(globeEl.current, pts);
       return () => { globe.current.stop(); globe.current = null; };
-    }, [hasGlobe]);
+    }, [hasGlobe && areas]);
 
-    if (err) return <Failed err={err} what="the area list" />;
+    if (err && !areas) return <Failed err={err} what="the area list" />;
     if (!areas) return null;
     if (!areas.length) {
       return (
@@ -340,30 +353,52 @@
 
   const placeApi = { place: (s) => json(`/food/api/place/${encodeURIComponent(s)}`) };
 
+  const placesUrl = (payload) => `/food/api/places?${memberQuery(payload.area.member)}`;
+
   function AreaPage({ slug, setCrumb }) {
-    const [res, setRes] = useState(null);   // {payload, places} | {missing} | {err}
+    const url = `/food/api/area/${slug.split("/").map(encodeURIComponent).join("/")}`;
+    // {payload, places, n} | {missing} | {err}. n counts new answers: FoodView is one view of one answer.
+    const [res, setRes] = useState(() => {
+      const payload = hubRead.last(url)?.data, places = payload && hubRead.last(placesUrl(payload))?.data;
+      return places ? { payload, places, n: 0 } : null;
+    });
     const refs = { rail: useRef(), head: useRef(), list: useRef(), map: useRef(), detail: useRef(), sidePane: useRef() };
     const [els, setEls] = useState(null);
 
-    useEffect(() => {
-      // One call carries the area, what it sits inside, and what sits inside it.
-      json(`/food/api/area/${slug.split("/").map(encodeURIComponent).join("/")}`).then((payload) =>
-        json(`/food/api/places?${memberQuery(payload.area.member)}`).then((places) => {
-          setCrumb(<React.Fragment>
-            {/* "food / New York / Brooklyn", every step of it a link back up the doll. */}
-            {payload.ancestors.map((a) => (
-              <React.Fragment key={a.slug}>
-                <a href={`/food/${encodeURIComponent(a.slug)}`}>{a.name}</a><span className="crumb-sep">/</span>
-              </React.Fragment>))}
-            {payload.area.name}
-          </React.Fragment>);
-          setRes({ payload, places });
-        })
-      ).catch((e) => {
-        if (String(e.message || e).startsWith("404")) setRes({ missing: true });
-        else { console.error(e); setRes({ err: e }); }
+    // One call carries the area, what it sits inside, and what sits inside it. The places in it are a second.
+    useReads(() => {
+      let payload = null, at = "", stopPlaces = () => {};
+      const fail = (r) => { setRes((old) => (old?.payload ? old : r)); };
+      const stop = hubRead(url, (got, { error }) => {
+        if (!got) { fail(/\b404\b/.test(error) ? { missing: true } : { err: error }); return; }
+        payload = got;
+        if (placesUrl(got) === at) {
+          setRes((old) => (old?.payload && !same(old.payload, got) ? { ...old, payload: got, n: old.n + 1 } : old));
+          return;
+        }
+        at = placesUrl(got);
+        stopPlaces();
+        stopPlaces = hubRead(at, (places, m) => {
+          if (!places) { fail({ err: m.error }); return; }
+          setRes((old) => (old?.payload && (m.kept || same([old.payload, old.places], [payload, places])) ? old
+            : { payload, places, n: (old?.n ?? -1) + 1 }));
+        });
       });
+      return () => { stop(); stopPlaces(); };
     }, [slug]);
+
+    const area = res?.payload;
+    useEffect(() => {
+      if (!area) return;
+      setCrumb(<React.Fragment>
+        {/* "food / New York / Brooklyn", every step of it a link back up the doll. */}
+        {area.ancestors.map((a) => (
+          <React.Fragment key={a.slug}>
+            <a href={`/food/${encodeURIComponent(a.slug)}`}>{a.name}</a><span className="crumb-sep">/</span>
+          </React.Fragment>))}
+        {area.area.name}
+      </React.Fragment>);
+    }, [area]);
 
     const ready = !!(res?.payload);
     useLayoutEffect(() => {
@@ -395,7 +430,7 @@
           </div>
         </div>
         {/* No navigate hook: a child area has its own page here, so its rows are links. */}
-        {els ? <HubUI.FoodView els={els} data={{ area: res.payload.area, children: res.payload.children, places: res.places }} api={placeApi} /> : null}
+        {els ? <HubUI.FoodView key={res.n} els={els} data={{ area: res.payload.area, children: res.payload.children, places: res.places }} api={placeApi} /> : null}
       </div>
     );
   }

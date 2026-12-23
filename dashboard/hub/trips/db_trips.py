@@ -143,6 +143,12 @@ def create_trip(data: dict) -> dict:
     return db._row_strict(row)
 
 
+def briefing_retry(trip_id: int) -> None:
+    """Clear the briefing job's failures: they were about the trip's old destination (follow_up.py)."""
+    with db._conn() as conn:
+        conn.execute("UPDATE trip_briefing SET attempts=0, gave_up_at=NULL WHERE trip_id=?", (trip_id,))
+
+
 def update_trip(trip_id: int, data: dict) -> dict | None:
     allowed = {"name", "destination", "start_date", "end_date", "notes", "trip_interests",
                "grocery_extras"}
@@ -474,8 +480,3 @@ def set_activity_cal_event_id(activity_id: int, cal_event_id: str | None) -> Non
         conn.execute(
             "UPDATE activities SET cal_event_id=? WHERE id=?", (cal_event_id, activity_id)
         )
-
-
-def trip_count() -> int:
-    with db._conn() as conn:
-        return conn.execute("SELECT COUNT(*) FROM trips").fetchone()[0]

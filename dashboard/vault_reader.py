@@ -1,11 +1,8 @@
 from __future__ import annotations
 
 import logging
-import os
-import re
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -143,107 +140,6 @@ class VaultReader:
             nodes = [n for n in nodes if all(t in n.tags for t in tags_all)]
 
         return sorted(nodes, key=lambda n: n.updated or n.created, reverse=True)
-
-    def update_frontmatter(self, path: str, updates: dict) -> bool:
-        abs_path = self.wiki_path.parent / path
-        if not abs_path.exists():
-            return False
-        try:
-            post = frontmatter.load(str(abs_path))
-            post.metadata.update(updates)
-            tmp = abs_path.with_suffix(".tmp")
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(frontmatter.dumps(post))
-            os.replace(tmp, abs_path)
-            return True
-        except Exception:
-            logger.exception("update_frontmatter failed for %s", path)
-            return False
-
-    def append_to_body(self, path: str, text: str) -> bool:
-        abs_path = self.wiki_path.parent / path
-        if not abs_path.exists():
-            return False
-        try:
-            post = frontmatter.load(str(abs_path))
-            body = post.content
-            marker = "\n## See also"
-            if marker in body:
-                idx = body.index(marker)
-                post.content = body[:idx] + f"\n\n{text}" + body[idx:]
-            else:
-                post.content = body + f"\n\n{text}"
-            tmp = abs_path.with_suffix(".tmp")
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(frontmatter.dumps(post))
-            os.replace(tmp, abs_path)
-            return True
-        except Exception:
-            logger.exception("append_to_body failed for %s", path)
-            return False
-
-    def get_active_trip(self) -> Optional[Node]:
-        with self._lock:
-            nodes = list(self._index.values())
-        active = [n for n in nodes if n.status == "active" and "travel" in n.tags]
-        if active:
-            return sorted(active, key=lambda n: n.updated or n.created, reverse=True)[0]
-        travel_notes = [n for n in nodes if n.type == "note" and "travel" in n.tags]
-        if travel_notes:
-            return sorted(
-                travel_notes, key=lambda n: n.updated or n.created, reverse=True
-            )[0]
-        return None
-
-    def create_node(
-        self,
-        type: str,
-        title: str,
-        tags: list,
-        summary: str,
-        body: str,
-        confidence: str = "medium",
-    ) -> Optional[str]:
-        folder_map = {
-            "fact": "facts",
-            "note": "notes",
-            "decision": "decisions",
-            "concept": "concepts",
-            "pattern": "patterns",
-            "source": "sources",
-            "task": "tasks",
-            "question": "questions",
-            "contact": "contacts",
-        }
-        folder = folder_map.get(type, "notes")
-        slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60]
-        target_dir = self.wiki_path / folder
-        target_dir.mkdir(parents=True, exist_ok=True)
-        abs_path = target_dir / f"{slug}.md"
-        counter = 1
-        while abs_path.exists():
-            abs_path = target_dir / f"{slug}-{counter}.md"
-            counter += 1
-        today = datetime.now().strftime("%Y-%m-%d")
-        post = frontmatter.Post(body)
-        post.metadata = {
-            "type": type,
-            "created": today,
-            "updated": today,
-            "summary": summary,
-            "tags": tags,
-            "confidence": confidence,
-            "relationships": [],
-        }
-        try:
-            with open(abs_path, "w", encoding="utf-8") as f:
-                f.write(frontmatter.dumps(post))
-            rel_path = str(abs_path.relative_to(self.wiki_path.parent))
-            self._parse_and_index(abs_path)
-            return rel_path
-        except Exception:
-            logger.exception("create_node failed for title=%r type=%r", title, type)
-            return None
 
     def count(self) -> int:
         with self._lock:

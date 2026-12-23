@@ -29,6 +29,7 @@ No I/O, no Google client. Unit-tested standalone:
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from itertools import accumulate
 
 # An idle gap this long or longer is treated as the day break (sleep).
 SLEEP_GAP = timedelta(hours=3)
@@ -60,13 +61,14 @@ def _title_is_new_day(summary: str) -> bool:
 
 
 def _backward_block_start(
-    i: int, start: datetime, starts: list[datetime], ends: list[datetime]
+    i: int, start: datetime, starts: list[datetime], reach: list[datetime]
 ) -> datetime:
-    """Earliest start reachable walking backward from timed[i] without crossing SLEEP_GAP."""
+    """Earliest start reachable walking backward from timed[i] without crossing SLEEP_GAP.
+    `reach[j]` is the latest end among events 0..j, so a dinner inside a party does not end the party."""
     cur_block_start = start
     j = i - 1
     while j >= 0:
-        gap = cur_block_start - ends[j]
+        gap = cur_block_start - reach[j]
         if gap < timedelta(0):
             gap = timedelta(0)  # overlapping / concurrent -> connected
         if gap >= SLEEP_GAP:
@@ -117,7 +119,7 @@ def assign_logical_days(events: list[dict], earliest_day: str | None = None):
 
     timed.sort(key=lambda t: t[0])
     starts = [t[0] for t in timed]
-    ends = [t[1] for t in timed]
+    reach = list(accumulate((t[1] for t in timed), max))
 
     for i, (start, _, ev) in enumerate(timed):
         cal_day = start.date()
@@ -127,7 +129,7 @@ def assign_logical_days(events: list[dict], earliest_day: str | None = None):
             continue
 
         midnight = start.replace(hour=0, minute=0, second=0, microsecond=0)
-        cur_block_start = _backward_block_start(i, start, starts, ends)
+        cur_block_start = _backward_block_start(i, start, starts, reach)
         logical = _classify_logical_day(ev, start, cal_day, midnight, cur_block_start)
 
         logical_str = logical.isoformat()

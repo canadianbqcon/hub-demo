@@ -47,7 +47,7 @@ def _ll_slim_trip() -> dict | None:
 
 
 def _ll_ok(key: str) -> bool:
-    return hmac.compare_digest(key, _pa._LL_KEY)
+    return hmac.compare_digest(key.encode(), _pa._LL_KEY.encode())
 
 
 def lostlands_open(key: str):

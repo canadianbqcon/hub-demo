@@ -4,7 +4,8 @@
    the pointer: after the bar whose middle it passed (or first on the row), and whatever followed that bar now
    follows it, so a row's chain grows without limit. At the far right of a row with items past the view it goes last.
    The server keeps the row (queue_item pins, clash migration 008). Each option sets window.cxDragLook = {start, move, end} for how the drag looks.
-   window.cxDragDry (Workbench previews): drops are planned on the server and drawn, never saved. */
+   window.cxDragDry (Workbench previews): drops are planned on the server and drawn, never saved.
+   Kept with aim() and the bar ghost: the old clash-timeline-drag previews are live frames of this page and set it. */
 (() => {
   if (window.cxDragOn) return;
   window.cxDragOn = true;
@@ -15,8 +16,6 @@
   document.head.appendChild(css);
   const C = () => window.cxClash;
   const look = () => window.cxDragLook || {};
-  const api = (m, u, b) => fetch(u, { method: m, headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) })
-    .then((r) => r.json().then((j) => (r.ok ? j : Promise.reject(new Error(j.error || r.status)))));
   const dur = (s) => { s = Math.max(0, Math.round(s)); const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
   const when = (t) => new Date(t).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" });
   let d = null, seq = 0;
@@ -31,7 +30,7 @@
     if (!bar && !tile || e.target.closest("button:not(.cx-qx), select, input")) return;  // a tile's level picker is a tap too (mark 223241 #4)
     const v = C().v, src = bar || tile;
     let item;
-    if (bar) item = (v.queue || []).find((x) => x.id === +bar.dataset.qid);
+    if (bar) item = (v.queue || []).find((x) => String(x.id) === bar.dataset.qid);
     else {
       const t = JSON.parse(tile.dataset.tile), w = (v.wall || []).find((x) => x.data_id === t.data_id && x.level === t.level);
       if (!w?.next) return;
@@ -54,7 +53,7 @@
   });
   window.addEventListener("pointerup", (e) => { if (d && e.pointerId === d.pid) drop(); });
   window.addEventListener("pointercancel", (e) => { if (d && e.pointerId === d.pid) { if (d.live) finish(false); else quit(); } });
-  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && d && d.live) finish(false); });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && d && d.live) finish(false, true); });
 
   function quit() { clearTimeout(d?.hold); d = null; }
 
@@ -113,15 +112,18 @@
     finish(!!d.ids);
   }
 
-  async function finish(ok) {
+  async function finish(ok, held) { // held: Escape, the button is still down
     const s = d; d = null;
     cancelAnimationFrame(s.raf);
     document.body.classList.remove("cxd-on");
-    addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true });
+    // the click a mouse release makes is not a tap; a touch makes none, so the block comes off right after the release
+    const eat = (e) => { e.stopPropagation(); e.preventDefault(); }, free = () => setTimeout(() => removeEventListener("click", eat, true), 50);
+    addEventListener("click", eat, true);
+    if (held) addEventListener("pointerup", free, { once: true }); else free();
     setTimeout(() => s.src.classList.remove("cxd-src"), ok ? 400 : 0);
     let final = null;
     if (ok && s.changed) {
-      try { final = await commit(s); } catch (e) { ok = false; console.error(e); }
+      try { final = await commit(s); } catch (e) { ok = false; C().fail(e); } // only a preview's plan can fail here; a refused save puts itself back
     }
     s.final = final;
     if (look().end) look().end(s, kit, ok, final); else kit.land(s.ghost, ok ? s.item.id : null, s);
@@ -135,23 +137,15 @@
   };
 
   async function commit(s) {
-    const c = C(), tag = c.tag;
+    const c = C();
     if (window.cxDragDry) {
       const r = await api("POST", "/clash/api/queue/plan", body(s, c));
       dry.pins.push(s.pin);
       c.setQueue(r.queue);
       return r.queue;
     }
-    let ids = s.ids, pin = s.pin;
-    if (s.item.add) {
-      const r = await api("POST", "/clash/api/queue", { tag, data_id: s.item.data_id, from_level: s.item.from_level });
-      ids = ids.map((i) => (i === s.item.id ? r.id : i));
-      s.item.id = r.id; pin = { ...pin, id: r.id };
-    }
-    const r = await api("PUT", "/clash/api/queue/order", { tag, ids, pin });
-    c.setQueue(r.queue);
-    c.reload();
-    return r.queue;
+    s.item.id = c.drop(s.item, s.ids, s.pin);
+    return [{ id: s.item.id, facility: s.item.facility, lane: s.lane }];
   }
 
   // what an option needs to draw with
@@ -159,7 +153,10 @@
     dur, when,
     plan: (s) => { // the queue as this drop would make it, from the server's own scheduler (latest wins)
       const n = ++seq;
-      return api("POST", "/clash/api/queue/plan", body(s, C())).then((r) => (n === seq ? r.queue : null));
+      const b = body(s, C()), id = (i) => real(i);
+      b.ids = b.ids.map(id); b.pins = b.pins.map((p) => ({ ...p, id: id(p.id), ...(p.after != null && { after: id(p.after) }) }));
+      if (b.ids.some((i) => typeof i === "string")) return Promise.resolve(null); // a row the Hub has not numbered yet: no start time in the label
+      return api("POST", "/clash/api/queue/plan", b).then((r) => (n === seq ? r.queue.map((x) => (x.id === id(s.item.id) ? { ...x, id: s.item.id } : x)) : null));
     },
     rowOf: (fac, lane) => document.querySelector(`.cx-track[data-fac="${fac}"][data-lane="${lane || 0}"]`),
     // where on screen the item would start on the row under the pointer: right after the bar it follows, or
@@ -182,7 +179,7 @@
       let g;
       if (s.bar && !chip) { // the bar's own left:% would push a fixed ghost off the pointer
         const w = Math.min(s.rect.width, 280); // a 13-day bar lifts as a card, not a slab across the week
-        g = s.src.cloneNode(true); g.style.left = "0"; g.style.width = `${w}px`; g.style.height = `${s.rect.height}px`; g.classList.remove("sel", "over", "cxd-src");
+        g = s.src.cloneNode(true); g.style.left = "0"; g.style.width = `${w}px`; g.style.height = `${s.rect.height}px`; g.classList.remove("cxd-src");
         s.grab.x = Math.min(s.grab.x, w - 20);
       }
       else {
@@ -212,8 +209,8 @@
         if (!el && me && performance.now() - t0 < 400) return requestAnimationFrame(go); // let the row redraw
         let to = el ? el.getBoundingClientRect() : null;
         if (!to && me) { // it starts past the view: land on the row's end
-          const row = kit.rowOf(me.facility, me.lane), more = row?.querySelector(".cx-qmore");
-          if (row) { const r = (more || row).getBoundingClientRect(), rr = row.getBoundingClientRect(); to = { left: r.right - 44, top: rr.top, width: 44, height: rr.height }; }
+          const row = kit.rowOf(me.facility, me.lane);
+          if (row) { const r = row.getBoundingClientRect(); to = { left: r.right - 44, top: r.top, width: 44, height: r.height }; }
         }
         if (!to && s.bar) to = s.src.getBoundingClientRect();
         const ms = (opts?.ms) || 260, w0 = g.offsetWidth, h0 = g.offsetHeight;
@@ -258,7 +255,8 @@ window.cxDragLook = (() => {
         key = kk;
         lab.textContent = label;
         k.plan(s).then((q) => { const me = q && key === kk && q.find((x) => x.id === s.item.id);
-          if (me) lab.textContent = `${label} · starts ${k.when(Date.parse(me.start))}`; });
+          if (me) lab.textContent = `${label} · starts ${k.when(Date.parse(me.start))}`; })
+          .catch((x) => { if (key === kk) lab.textContent = x.message; });
       }
     },
     end(s, k, ok) {

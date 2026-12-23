@@ -357,7 +357,7 @@ def ungrouped_songs():
         ts = con.execute(
             "SELECT uri, name, artists FROM tracks WHERE uri NOT IN ("  # noqa: S608  identifiers from fixed whitelist/placeholders, values bound
             "SELECT pt.track_uri FROM playlist_tracks pt JOIN playlists p ON p.id=pt.playlist_id "
-            f"WHERE p.grp IN ({ph})) ORDER BY name, uri", GENRE_GROUPS).fetchall()
+            f"WHERE p.status!='gone' AND p.grp IN ({ph})) ORDER BY name, uri", GENRE_GROUPS).fetchall()
         return _with_playlists(con, ts)
 
 
@@ -381,13 +381,14 @@ def song_history(query):
 def sorting_progress():
     """How far the sort into New Genres has got.
 
-    unsorted: songs in no New Genres list. temp: per Temp list, its songs, how many already
-    have a New Genres home (safe to clear from Temp) and how many are left.
+    unsorted: songs in a playlist he still has but in no New Genres list. temp: per Temp list,
+    its songs, how many already have a New Genres home (safe to clear from Temp) and how many are left.
     """
     with _tx() as con:
         homed = ("SELECT pt.track_uri FROM playlist_tracks pt JOIN playlists p ON p.id=pt.playlist_id "
                  "WHERE p.grp='New Genres' AND p.status!='gone'")
-        unsorted = con.execute(f"SELECT count(*) FROM tracks WHERE uri NOT IN ({homed})").fetchone()[0]  # noqa: S608  identifiers from fixed whitelist/placeholders, values bound
+        unsorted = con.execute("SELECT count(DISTINCT pt.track_uri) FROM playlist_tracks pt JOIN playlists p "  # noqa: S608  identifiers from fixed whitelist/placeholders, values bound
+                               f"ON p.id=pt.playlist_id WHERE p.status!='gone' AND pt.track_uri NOT IN ({homed})").fetchone()[0]
         temp = con.execute(
             f"SELECT p.name, count(*) songs, sum(pt.track_uri IN ({homed})) homed FROM playlists p "  # noqa: S608  identifiers from fixed whitelist/placeholders, values bound
             "JOIN playlist_tracks pt ON pt.playlist_id=p.id WHERE p.grp='Temp Genres' AND p.status!='gone' "
@@ -587,9 +588,7 @@ def grade_sort(placements):
     "fail": {(playlist, song): [reasons]}, "warn": check_sort's number flags for entries with a uri}."""
     ok, fail, uris = [], {}, {}
     with _tx() as con:
-        settled = [f"{a.replace(';', ', ')} - {n}" for a, n in con.execute(
-            "SELECT DISTINCT t.artists, t.name FROM tracks t JOIN playlist_tracks pt ON pt.track_uri=t.uri "
-            "JOIN playlists p ON p.id=pt.playlist_id WHERE p.grp='New Genres' AND p.status!='gone'")]
+        settled = [f"{t['artists'].replace(';', ', ')} - {t['name']}" for t in settled_tracks(con)]
         for pl, entries in placements.items():
             if not isinstance(entries, list) or any(not isinstance(e, dict) for e in entries):
                 raise ValueError(f"{pl}: each song must be an evidence entry, not a bare uri")
@@ -733,6 +732,8 @@ def pull():
             snap_src["liked"] = {t["uri"] for t in liked}
         con.executemany("UPDATE playlists SET snapshot_id=? WHERE spotify_id=?",
                         [(o["snapshot_id"], o["id"]) for o in read])
+        con.executemany("UPDATE playlists SET name=?, updated=datetime('now') WHERE spotify_id=? AND name!=?",
+                        [(o["name"], o["id"], o["name"]) for o in want])  # renamed in Spotify
         snapshot = {}
         for sid, uris in snap_src.items():
             pid = con.execute("SELECT id FROM playlists WHERE spotify_id=?", (sid,)).fetchone()[0]

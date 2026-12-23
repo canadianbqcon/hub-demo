@@ -80,11 +80,6 @@ def _wait_s(created, now):
         return None
 
 
-def _owner_file(vault, pid):
-    hits = owners.owner_files(vault, pid)
-    return f"{hits[0][0]}/{hits[0][1].name}" if hits else None
-
-
 _CHAIN_MEMO = {}  # {path: (stamp, parsed)}; the stamp is (mtime_ns, size, ino), exact because relay.py writes via os.replace
 
 
@@ -123,7 +118,7 @@ def _chains(vault):
 
 
 def _owner_index(vault):
-    """{pid text: ".pending/x.md"} in the order _owner_file walks: .pending then .handoff, sorted, first wins."""
+    """{pid text: ".pending/x.md"} in the order owners.owner_files walks: .pending then .handoff, sorted, first wins."""
     idx = {}
     for d in (".pending", ".handoff"):
         for f in sorted((Path(vault) / d).glob("*.md")):

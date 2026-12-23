@@ -72,13 +72,7 @@
 .gate.ox-tearing .tk-pass { transform: rotate(-1.5deg); }
 .gate.ox-tearing .gate-alt { visibility: hidden; }
 
-/* forms page (Will call): smaller box values and its action line */
-.acct-ticket .tk-v { font-size: 26px; }
-.acct-ticket .tk-say b { font-size: 24px; }
-
 @media (max-width: 700px) {
-  .acct-ticket .tk-v { font-size: 20px; }
-  .acct-ticket .tk-say b { font-size: 21px; }
   .tk-pass { grid-template-columns: minmax(0, 1fr) 54px; }
   .tk-main { padding: var(--s-5) var(--s-4) var(--s-5) var(--s-5); }
   .tk-name { font-size: 54px; }

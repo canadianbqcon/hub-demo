@@ -29,6 +29,7 @@ import json
 import os
 import sys
 import time
+from datetime import date
 import urllib.error
 from typing import Any
 import urllib.request
@@ -69,7 +70,8 @@ TIERS = [5, 6, 7]
 # (Shyvana "mid" returns a handful of games). Baking it invites reading a WPA
 # built on 30 games as if it meant something.
 MIN_OCCURRENCE = 500
-_missed: list[tuple[str, int]] = []   # non-200 answers since the roster job started
+_missed: list[tuple[str, int]] = []   # non-200 answers since this champion-role was started
+_asked = [0]   # calls made since bake_roster started
 _retry_after: list[int] = []   # seconds the last rate-limit 429 asked for; the roster waits it out
 
 
@@ -95,8 +97,9 @@ def call(endpoint: str, body: dict | None) -> tuple[int, Any]:
 
 def _ask(endpoint: str, body: dict | None) -> tuple[int, Any]:
     """call() that remembers every answer that was not a 200 (a refusal, a 429 with
-    or without Retry-After, a 5xx, a dead network) so a roster job can tell a failed
-    follow-up from a real absence."""
+    or without Retry-After, a 5xx, a dead network) so both bakes can tell a failed
+    call from a real absence."""
+    _asked[0] += 1
     status, data = call(endpoint, body)
     if status != 200:
         _missed.append((endpoint, status))
@@ -295,7 +298,7 @@ def spells_for(champion_id: int, role: int, patch: dict) -> list[dict]:
     reading, not a gap.
     """
     body = {"commonFilters": filters(champion_id, role, patch), "pairedSpell": None}
-    status, data = call("ChampionWinprob/GetGlobalSummonerSpellStatistics", body)
+    status, data = _ask("ChampionWinprob/GetGlobalSummonerSpellStatistics", body)
     if status != 200 or not isinstance(data, list):
         return []
     return [
@@ -421,6 +424,15 @@ ROSTER_OUT = vault_root() / "data" / "forge-stats-roster.json"
 ROSTER_WORK = vault_root() / "data" / "forge-stats-roster.work.json"
 ROLE_IDS = {v: k for k, v in ROLES.items()}
 MAX_WAIT = 3600   # s; a longer Retry-After is the daily limit
+MAX_WAITS = 3     # a fourth hour would run into the scheduler's 4 h limit
+# The builder page asks coachless live (api_conditioned) out of the same daily allowance,
+# about 2,600 calls. The roster took all of it on 2026-12-22 (59 roles, 44 calls each) and
+# the page was refused until the next day.
+NIGHT_CALLS = 1800
+
+
+def _rows(champions: dict) -> list[dict]:
+    return [row for roles in champions.values() for row in roles.values()]
 
 
 def roster_job(cid: int, role: str, patch: dict) -> dict:
@@ -471,9 +483,10 @@ def bake_roster(jobs: list[tuple[str, str]], ids: dict[str, int], patch: dict,
     write after every job, publish when done. A partial job list (`--champ`) passes
     publish=False and only fills the work file. Another patch's rows are dropped.
     A rate limit holds the run on that job, so a short limit is never recorded as a
-    miss: about 55 roles an hour (Retry-After 3600), about 68 a day (86400). A wait
-    over MAX_WAIT ends the asking: the rest stay api misses, the store publishes, and
-    the next run fills them, so the roster fills over about three days."""
+    miss: about 55 roles an hour (Retry-After 3600). NIGHT_CALLS spent, a wait over
+    MAX_WAIT, or a fourth wait ends the asking: the rest stay api misses, the store
+    publishes, and the next run fills them, so the roster fills over about a week. A new patch does not replace an older one's store while it is mostly misses
+    and holds fewer read roles: None comes back and the work file stays."""
     label = f"{patch['major']}.{patch['patch']}"
     state: dict = {}
     for f in (work, dest):
@@ -485,11 +498,15 @@ def bake_roster(jobs: list[tuple[str, str]], ids: dict[str, int], patch: dict,
     if state.get("patch") != label:
         state = {"patch": label, "champions": {}}
     champs = state["champions"]
-    capped = False
+    capped, waits = False, 0
+    _asked[0] = 0
     for name, role in jobs:
         got = champs.get(name, {}).get(role)
         if got and got.get("miss") != "api":     # api misses are retried, the rest is settled
             continue
+        if not capped and _asked[0] >= NIGHT_CALLS:
+            print(f"  {_asked[0]} calls made, the rest of the day's are the page's", flush=True)
+            capped = True
         if capped:
             champs.setdefault(name, {})[role] = {"miss": "api"}
             continue
@@ -498,11 +515,12 @@ def bake_roster(jobs: list[tuple[str, str]], ids: dict[str, int], patch: dict,
             row = roster_job(ids[name], role, patch)
             if not _retry_after:
                 break
-            if _retry_after[0] > MAX_WAIT:
+            if _retry_after[0] > MAX_WAIT or waits == MAX_WAITS:
                 print(f"  rate limited for {_retry_after[0]} s, stopping here", flush=True)
                 row, capped = {"miss": "api"}, True
                 break
             print(f"  rate limited, waiting {_retry_after[0]} s", flush=True)
+            waits += 1
             time.sleep(_retry_after[0] + 30)
         champs.setdefault(name, {})[role] = row
         _write_atomic(work, state)
@@ -510,7 +528,15 @@ def bake_roster(jobs: list[tuple[str, str]], ids: dict[str, int], patch: dict,
         print(f"  {name} {role}: {'miss ' + miss if miss else 'ok'}")
     if not publish:
         return None
-    # every job above has an entry or a miss by now, so there is no completeness check
+    try:
+        old = json.loads(dest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = {}
+    api = sum(row.get("miss") == "api" for row in _rows(champs))
+    read = sum("miss" not in row for row in _rows(champs))
+    if (old.get("patch") != label and api > len(jobs) * 0.05
+            and read < sum("miss" not in row for row in _rows(old.get("champions") or {}))):
+        return None
     store = {"patch": label, "patchFilter": patch, "tiers": TIERS, "source": "coachless.gg",
              "metric": "wpa", "champions": champs}
     _write_atomic(dest, store)
@@ -540,15 +566,57 @@ def roster_main(only: list[str] | None) -> int:
         jobs = [j for j in jobs if norm(j[0]) in wanted]
         if not jobs:
             raise SystemExit(f"no roster job matched {only}")
+    pool = vault_root() / "data" / "forge-stats.json"
+    if not only and pool.exists() and date.fromtimestamp(pool.stat().st_mtime) == date.today():
+        print("  the pool bake used today's calls, the next run asks")   # its 37 roles cost about 2,000
+        return os.EX_TEMPFAIL
     print("Resolving the newest patch coachless will serve for free...")
-    patch = latest_free_patch()
+    _retry_after.clear()
+    try:
+        patch = latest_free_patch()
+    except SystemExit as exc:
+        if not _retry_after:
+            raise
+        print(f"  {exc}; rate limited for {_retry_after[0]} s, the next run asks again", file=sys.stderr)
+        return os.EX_TEMPFAIL
     print(f"roster: {len(jobs)} champion-roles")
     store = bake_roster(jobs, ids, patch, ROSTER_WORK, ROSTER_OUT, publish=not only)
     if store is None:
-        print(f"{ROSTER_WORK} - work file only; a full --roster run publishes")
-        return 0
+        print(f"{ROSTER_WORK} - work file only; " + ("a full --roster run publishes" if only
+              else "the published store still holds more roles"))
+        return 0 if only else os.EX_TEMPFAIL
     print(f"{ROSTER_OUT} - patch {store['patch']}, {len(store['champions'])} champions")
-    return 0
+    # not a failure: the scheduler runs this again until every role is settled
+    return os.EX_TEMPFAIL if any(r.get("miss") == "api" for r in _rows(store["champions"])) else 0
+
+
+def pool_role(cid: int, role_id: int, patch: dict) -> dict | None:
+    """One pool champion-role, None when it is barely played. `_missed` holds every
+    call that failed on the way, so the caller knows whether to trust the answer."""
+    _missed.clear()
+    role_name = ROLES[role_id]
+    items = items_for(cid, role_id, patch)
+    played = sum(i["n"] or 0 for i in items)
+    if not items or played < MIN_OCCURRENCE:
+        print(f"  {role_name:8} — skipped ({played} purchases)")
+        return None
+    # ponytail: boots (2) and jungle pets (6) are separate classes on
+    # the same endpoint, not slots. Appended after `played` is summed so
+    # the MIN_OCCURRENCE gate still measures legendary purchases only.
+    extra = [row for t in ITEM_CLASSES if t != 1
+             for row in items_for(cid, role_id, patch, item_type=t)]
+    items = items + extra
+    print(f"  {role_name:8} — {len(items)} items "
+          f"({len(extra)} boots/pets), {played} purchases")
+    runes = runes_for(cid, role_id, patch)
+    by_ks = items_by_keystone(cid, role_id, patch, runes)
+    by_slot = items_by_slot(cid, role_id, patch)
+    spells = spells_for(cid, role_id, patch)
+    print(f"  {'':8}   {len(runes.get('keystones', []))} keystones, "
+          f"{len(by_ks)} with their own item rows, "
+          f"{len(by_slot)}/{MAX_SLOT} slots read, {len(spells)} spells")
+    return {"items": items, "itemsByKeystone": by_ks, "itemsBySlot": by_slot,
+            "runes": runes, "spells": spells, "n": played}
 
 
 def main() -> int:
@@ -589,6 +657,7 @@ def main() -> int:
         "champions": seeded_champions(prior, label),
     }
 
+    read, failed = 0, []
     for name, cid in pool.items():
         print(f"\n{name} ({cid})")
         roles: dict[str, dict] = {}
@@ -596,37 +665,29 @@ def main() -> int:
             if role_name not in POOL_LANES.get(name, ROLES.values()):
                 print(f"  {role_name:8} — not in his pool")
                 continue
-            items = items_for(cid, role_id, patch)
-            played = sum(i["n"] or 0 for i in items)
-            if not items or played < MIN_OCCURRENCE:
-                print(f"  {role_name:8} — skipped ({played} purchases)")
-                continue
-            # ponytail: boots (2) and jungle pets (6) are separate classes on
-            # the same endpoint, not slots. Appended after `played` is summed so
-            # the MIN_OCCURRENCE gate still measures legendary purchases only.
-            extra = [row for t in ITEM_CLASSES if t != 1
-                     for row in items_for(cid, role_id, patch, item_type=t)]
-            items = items + extra
-            print(f"  {role_name:8} — {len(items)} items "
-                  f"({len(extra)} boots/pets), {played} purchases")
-            runes = runes_for(cid, role_id, patch)
-            by_ks = items_by_keystone(cid, role_id, patch, runes)
-            by_slot = items_by_slot(cid, role_id, patch)
-            spells = spells_for(cid, role_id, patch)
-            print(f"  {'':8}   {len(runes.get('keystones', []))} keystones, "
-                  f"{len(by_ks)} with their own item rows, "
-                  f"{len(by_slot)}/{MAX_SLOT} slots read, {len(spells)} spells")
-            roles[role_name] = {"items": items, "itemsByKeystone": by_ks,
-                                "itemsBySlot": by_slot,
-                                "runes": runes, "spells": spells, "n": played}
+            row = pool_role(cid, role_id, patch)
+            if _missed:
+                # a half-read role would show the missing half as "nothing there"
+                failed.append(f"{name} {role_name}")
+                print(f"  {role_name:8} — {len(_missed)} calls failed, last good row kept", file=sys.stderr)
+                row = ((out["champions"].get(name) or {}).get("roles") or {}).get(role_name)
+            else:
+                read += 1
+            if row:
+                roles[role_name] = row
         if roles:
             out["champions"][name] = {"id": cid, "roles": roles}
 
-    store.write_text(json.dumps(out, separators=(",", ":")) + "\n", encoding="utf-8")
+    # On a new patch there are no same-patch rows to fall back on, so the older
+    # patch's whole file beats a new one with holes in it.
+    if not read or (failed and prior.get("champions") and prior.get("patch") != label):
+        print(f"\n{len(failed)} roles failed; {store.name} left as it was", file=sys.stderr)
+        return 1
+    _write_atomic(store, out)
     size = store.stat().st_size / 1024
     print(f"\nWrote {store} ({size:.0f} KB) — patch {label}, "
-          f"{len(out['champions'])} champions")
-    return 0
+          f"{len(out['champions'])} champions" + (f", {len(failed)} roles failed" if failed else ""))
+    return 1 if failed else 0
 
 
 def demo() -> None:

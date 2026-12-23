@@ -78,16 +78,10 @@ def _level_arg(name: str):
 
 @bp.route("/api/places")
 def api_places():
-    min_depth = request.args.get("min_depth", type=float)
     return jsonify(db.get_places(
         city=request.args.get("city"),
         borough=_level_arg("borough"),
         neighborhood=_level_arg("neighborhood"),
-        cuisine_broad=request.args.get("cuisine_broad"),
-        cuisine_specific=request.args.get("cuisine_specific"),
-        discovery=request.args.get("discovery"),
-        price_band=request.args.get("price_band"),
-        min_depth=min_depth,
     ))
 
 

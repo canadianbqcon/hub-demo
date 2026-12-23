@@ -2,7 +2,7 @@
    plus shared evidence rendering. Classic-runtime globals like the rest. */
 (() => {
 const U = window.PurchasesUI;
-const { PRIORITIES, papi, fmtMoney, Editable, EditableSelect } = U;
+const { PRIORITIES, fmtMoney, Editable, EditableSelect, keyOf, patchRow, dropRow, saveDecision } = U;
 
 
 const { useState: plUseState } = React;
@@ -31,21 +31,22 @@ function EvidenceList({ items }) {
    options and their tradeoffs, what you're deciding, the call for you). Every
    field is click-to-edit; options add/edit/delete; the spec itself deletes.
    Evidence collapsed behind the caret. */
-function DimensionRow({ d, dim, refresh, setModal }) {
+function DimensionRow({ d, dim, setModal }) {
   const [open, setOpen] = plUseState(false);
   const evidence = (d.evidence || []).filter(e => e.subject_type === "dimension" && e.subject === dim.name);
   let options = [];
   try { const p = JSON.parse(dim.options || "[]"); if (Array.isArray(p)) options = p; } catch {}
-  const patch = (field, val) =>
-    papi("PATCH", `/api/decisions/${d.id}/dimensions/${dim.id}`, { [field]: val }).then(refresh);
+  const patch = (field, val) => saveDecision(d, x => ({ ...x, dimensions: patchRow(x.dimensions, dim.id, { [field]: val }) }),
+    { label: `Change ${dim.name}`, method: "PATCH", url: `/api/decisions/${d.id}/dimensions/${dim.id}`, body: { [field]: val }, again: true });
   const patchOptions = (arr) => patch("options", JSON.stringify(arr));
-  const setOpt = (i, key, val) => patchOptions(options.map((o, j) => j === i ? { ...o, [key]: (val ?? "") } : o));
+  const setOpt = (i, key, val) => patchOptions(options.map((o, j) => j === i ? { ...o, [key]: val } : o));
   const addOpt = () => patchOptions([...options, { label: "new option", note: "" }]);
   const delOpt = (i) => patchOptions(options.filter((_, j) => j !== i));
   const del = () => {
     setModal({
       type: "confirm", title: `Remove spec "${dim.name}"?`, body: "This deletes the spec and its evidence.",
-      onConfirm: async () => { await papi("DELETE", `/api/decisions/${d.id}/dimensions/${dim.id}`); await refresh(); },
+      onConfirm: () => saveDecision(d, x => ({ ...x, dimensions: dropRow(x.dimensions, dim.id) }),
+        { label: `Delete ${dim.name}`, method: "DELETE", url: `/api/decisions/${d.id}/dimensions/${dim.id}` }),
     });
   };
   return (
@@ -115,7 +116,7 @@ function BrandRow({ d, brand }) {
   );
 }
 
-function LandscapeTab({ d, refresh, setModal }) {
+function LandscapeTab({ d, setModal }) {
   const [brandsOpen, setBrandsOpen] = plUseState(false);
   return (
     <div className="pe-tab pr-sec">
@@ -127,7 +128,7 @@ function LandscapeTab({ d, refresh, setModal }) {
         ? <U.ResearchNull what="landscape" name={d.name} />
         : <div className="hub-plate-card pr-dims"><table className="hub-table specs dim-table">
           <thead><tr><th>Spec</th><th>Target</th><th>Why</th><th><span className="mh-sr">Open</span></th></tr></thead>
-          <tbody>{d.dimensions.map(dim => <DimensionRow key={dim.id} d={d} dim={dim} refresh={refresh} setModal={setModal} />)}</tbody>
+          <tbody>{d.dimensions.map(dim => <DimensionRow key={keyOf(dim.id)} d={d} dim={dim} setModal={setModal} />)}</tbody>
         </table></div>}
       {d.brands.length > 0 && (
         <div className={`hub-band pr-brands${brandsOpen ? " is-open" : ""}`}>
@@ -149,13 +150,18 @@ function LandscapeTab({ d, refresh, setModal }) {
 
 /* PrioritiesTab: proposed weights, inline-editable; the confirm button is THE
    checkpoint and stays disabled (with the reason) until awaiting-you. */
-function PrioritiesTab({ d, refresh, setModal }) {
+function PrioritiesTab({ d, setModal }) {
   const status = d.section_state?.priorities || "pending";
   const dimName = (id) => d.dimensions.find(x => x.id === id)?.name || null;
-  const confirm = async () => {
-    await papi("POST", `/api/decisions/${d.id}/confirm-priorities`);
-    await refresh();
+  // the stage only ever moves forward, to price steps
+  const confirm = () => {
+    const to = (x) => ({ section_state: { ...x.section_state, priorities: "done" },
+      ...(U.STAGES.indexOf(x.stage) < U.STAGES.indexOf("market") ? { stage: "market" } : {}) });
+    saveDecision(d, x => ({ ...x, ...to(x) }),
+      { label: `Confirm priorities for ${d.name}`, method: "POST", url: `/api/decisions/${d.id}/confirm-priorities` }, to);
   };
+  const patchCriterion = (c, field, nv) => saveDecision(d, x => ({ ...x, criteria: patchRow(x.criteria, c.id, { [field]: nv }) }),
+    { label: `Change ${c.name}`, method: "PATCH", url: `/api/decisions/${d.id}/criteria/${c.id}`, body: { [field]: nv }, again: true });
   return (
     <div className="pe-tab pr-sec">
       <div className="pe-section-head">
@@ -166,13 +172,13 @@ function PrioritiesTab({ d, refresh, setModal }) {
       <table className="hub-table specs prio-table">
         <thead><tr><th>Criterion</th><th>Dimension</th><th>Priority</th><th>Weight</th><th>Notes</th></tr></thead>
         <tbody>{d.criteria.map(c => (
-          <tr key={c.id}>
+          <tr key={keyOf(c.id)}>
             <td>{c.name}</td>
             <td className="dim">{dimName(c.dimension_id) || "Need-derived"}</td>
             <td><EditableSelect value={c.priority} options={PRIORITIES}
-              onSave={async nv => { await papi("PATCH", `/api/decisions/${d.id}/criteria/${c.id}`, { priority: nv }); await refresh(); }} /></td>
+              onSave={nv => patchCriterion(c, "priority", nv)} /></td>
             <td className="numeric"><Editable value={c.weight} number
-              onSave={async nv => { await papi("PATCH", `/api/decisions/${d.id}/criteria/${c.id}`, { weight: nv }); await refresh(); }} /></td>
+              onSave={nv => patchCriterion(c, "weight", nv)} /></td>
             <td className="dim">{c.notes || ""}</td>
           </tr>
         ))}</tbody>

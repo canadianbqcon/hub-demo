@@ -43,13 +43,18 @@ async function papi(method, path, body) {
   const isWrite = method !== "GET";
   pToast("pending", isWrite ? "saving…" : "loading…");
   let r;
+  if (isWrite) hubRead.saving(true);
   try { r = await fetch(PAPI_BASE + path, opts); }
-  catch (netErr) { pToast("err", friendlyError(0)); throw netErr; }
+  catch (netErr) { pToast("err", friendlyError(0)); netErr.status = 0; throw netErr; }
+  finally { if (isWrite) hubRead.saving(false); }
   if (r.status === 204) { pToast(isWrite ? "ok" : null, "saved"); return null; }
   if (!r.ok) {
     const err = await r.text();
     pToast("err", friendlyError(r.status));
-    throw new Error(`${method} ${path}: ${r.status} ${err}`);
+    const e = new Error(`${method} ${path}: ${r.status} ${err}`);
+    e.status = r.status;
+    try { e.reply = JSON.parse(err).error; } catch { /* not a JSON answer */ }
+    throw e;
   }
   const data = await r.json();
   pToast(isWrite ? "ok" : null, "saved");
@@ -58,6 +63,7 @@ async function papi(method, path, body) {
 
 const fmtMoney = (v, ccy = "USD") => {
   if (v == null || v === "") return ""; // callers label the empty case
+  if (v === Infinity) return <window.HubMoney v={null} />; // the server works it out: not in yet
   try { return new Intl.NumberFormat(undefined, { style: "currency", currency: ccy }).format(v); }
   catch { return `${ccy} ${v}`; }
 };
@@ -70,6 +76,44 @@ function bulletList(str) {
     .map(s => s.trim().replace(/\.$/, "")).filter(Boolean);
   if (!items.length) return str;
   return <ul className="bullet-list">{items.map((s, i) => <li key={i}>{s}</li>)}</ul>;
+}
+
+/* Saving. What he pressed and the Hub has not confirmed lies over what the Hub last said, by kind:
+   "decision", "projects", "orders". A save's changes are { kind: data -> data with the press in it }. */
+const edits = [], watchers = new Set(), made = {}, born = {};
+// A row added here is "new-..." until the Hub numbers it. keyOf never changes: React keys and save items.
+const real = (id) => made[id] ?? id;
+const keyOf = (id) => born[id] ?? id;
+const same = (a, b) => real(a) === real(b);
+const edited = (kind, data) => (data == null ? data : edits.reduce((d, x) => (x[kind] ? x[kind](d) : d), data));
+const redraw = () => watchers.forEach((f) => { f(); });
+const watchEdits = (f) => { watchers.add(f); return () => { watchers.delete(f); }; };
+const page = {};   // set by the app: fold(kind, change) keeps a landed change, reread() asks the Hub again
+function save({ changes = {}, url, apply, undo, done, ...o }) {
+  const lift = () => { const i = edits.indexOf(changes); if (i >= 0) edits.splice(i, 1); redraw(); };
+  return hubSave({
+    ...o,
+    url: PAPI_BASE + url,
+    apply: () => { edits.push(changes); apply?.(); redraw(); },
+    undo: () => { lift(); undo?.(); },
+    done: (data) => {
+      if (o.makes) { made[o.makes] = data.id; born[data.id] = o.makes; }
+      lift();
+      for (const kind in changes) page.fold?.(kind, changes[kind]);
+      done?.(data);
+      page.reread?.(changes);
+    },
+    unclear: lift, // the "hub-reread" that follows brings what the Hub holds
+  });
+}
+const patchRow = (list, id, fields) => list.map((r) => (same(r.id, id) ? { ...r, ...fields } : r));
+const dropRow = (list, id) => list.filter((r) => !same(r.id, id));
+const addRow = (list, row, first) => (list.some((r) => same(r.id, row.id)) ? list : first ? [row, ...list] : [...list, row]);
+// One save on a decision; everything in it goes in one line, in press order. rail(row): what its rail row takes.
+function saveDecision(d, change, o, rail) {
+  const changes = { decision: (x) => (same(x.id, d.id) ? change(x) : x) };
+  if (rail) changes.projects = (list) => list.map((p) => (same(p.id, d.project_id) ? { ...p, ...rail(p) } : p));
+  return save({ item: `decision:${keyOf(d.id)}`, ...o, changes });
 }
 
 /* Editable: click-to-edit text/number/multiline. `value` is hydrated from the
@@ -91,9 +135,9 @@ function Editable({ value, number = false, multiline = false, displayFn = null, 
   }
   const commit = (e) => {
     const raw = e.target.value.trim();
-    const nv = number ? (raw !== "" ? parseFloat(raw) : null) : (raw || null);
+    const nv = number && raw === "" ? null : number ? parseFloat(raw) : raw; // a cleared text is "", a cleared number null
     setEditing(false);
-    if (nv !== cur) onSave(nv);
+    if ((nv === "" ? null : nv) !== cur) onSave(nv);
   };
   const onKey = (e) => {
     if (e.key === "Enter" && !e.shiftKey && !multiline) { e.preventDefault(); e.target.blur(); }
@@ -219,26 +263,20 @@ function Modal({ title, children, onClose }) {
 
 /* PromptModal: replaces vanilla openPrompt. Controlled inputs built from a fields
    spec; submits via <form onSubmit> with preventDefault; calls onSave(values). A
-   thrown Error is shown inline (.hub-error) instead of a native alert(), a plain
-   validation message ("Name required") passes through as-is, an underlying papi()
-   failure (shape "METHOD /path: 500 …") is swapped for plain language.
+   thrown Error (a check of what he typed) is shown inline (.hub-error).
    fields: [{name, label, type?:'text'|'number'|'textarea'|'select'|'date', options?, value?, placeholder?, rows?}] */
 function PromptModal({ title, fields, saveLabel = "Save", onSave, onClose }) {
   const init = {};
   fields.forEach(f => { init[f.name] = f.value != null ? String(f.value) : ""; });
   const [vals, setVals] = eUseState(init);
   const [err, setErr] = eUseState(null);
-  const [busy, setBusy] = eUseState(false);
   const set = (k, v) => setVals(s => ({ ...s, [k]: v }));
-  const submit = async (e) => {
+  // onSave puts the change on screen in the press; all it can throw is a check of what he typed
+  const submit = (e) => {
     e.preventDefault();
-    setBusy(true); setErr(null);
-    try { await onSave({ ...vals }); onClose(); }
-    catch (err) {
-      console.error("[purchases] save failed", err);
-      const http = /: (\d{3})\b/.exec(err.message || "");
-      setErr(http ? friendlyError(+http[1]) : (err.message || "Couldn't save. Try again."));
-    } finally { setBusy(false); }
+    setErr(null);
+    try { onSave({ ...vals }); onClose(); }
+    catch (err) { setErr(err.message); }
   };
   return (
     <Modal title={title} onClose={onClose}>
@@ -265,7 +303,7 @@ function PromptModal({ title, fields, saveLabel = "Save", onSave, onClose }) {
         {err && <div className="hub-error">{err}</div>}
         <div className="hub-modal-actions">
           <button type="button" className="hub-modal-btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="hub-modal-btn hub-modal-btn--primary" disabled={busy}>{busy ? "Saving…" : saveLabel}</button>
+          <button type="submit" className="hub-modal-btn hub-modal-btn--primary">{saveLabel}</button>
         </div>
       </form>
     </Modal>
@@ -274,11 +312,8 @@ function PromptModal({ title, fields, saveLabel = "Save", onSave, onClose }) {
 
 /* ConfirmModal: replaces native confirm() for destructive actions. Uses the
    shared hub-modal-* classes (base.css), per the cross-page themed-dialog
-   convention. onConfirm's own failure surfaces
-   inline instead of the caller finding out via a swallowed exception. */
+   convention. */
 function ConfirmModal({ title, body, danger = true, confirmLabel = "Delete", onConfirm, onClose }) {
-  const [err, setErr] = eUseState(null);
-  const [busy, setBusy] = eUseState(false);
   const titleId = eUseId();
   const panelRef = eUseRef(null);
   useDialogKeydown(panelRef, onClose);
@@ -289,22 +324,15 @@ function ConfirmModal({ title, body, danger = true, confirmLabel = "Delete", onC
     if (first) first.focus();
     return () => { if (prevFocused?.focus) prevFocused.focus(); };
   }, []);
-  const confirm = async () => {
-    setBusy(true); setErr(null);
-    try { await onConfirm(); }
-    catch (e) { console.error("[purchases] confirm action failed", e); setErr(friendlyError(0)); }
-    finally { setBusy(false); }
-  };
   return (
     <div className="hub-modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="hub-modal" ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <h3 id={titleId} className="hub-modal-title">{title}</h3>
         {body ? <p className="hub-modal-body">{body}</p> : null}
-        {err && <div className="hub-error">{err}</div>}
         <div className="hub-modal-actions">
           <button type="button" className="hub-modal-btn" onClick={onClose}>Cancel</button>
           <button type="button" className={`hub-modal-btn${danger ? " hub-modal-btn--danger" : ""}`}
-            disabled={busy} onClick={confirm}>{busy ? "Working…" : confirmLabel}</button>
+            onClick={onConfirm}>{confirmLabel}</button>
         </div>
       </div>
     </div>
@@ -332,5 +360,5 @@ Object.assign(window, {
   STAGES, CANDIDATE_STATUSES, PRIORITIES, PIPELINE_STAGES, useListFilter,
 });
 
-Object.assign(U, { keyLabel, fmtMoney, useListFilter, CANDIDATE_STATUSES, PRIORITIES, papi, Editable, EditableSelect, StatusSelect, truncate, bulletList, PIPELINE_STAGES, STAGES, PromptModal, ConfirmModal, PErrorBoundary });
+Object.assign(U, { real, keyOf, same, edited, watchEdits, page, save, patchRow, dropRow, addRow, saveDecision, keyLabel, fmtMoney, useListFilter, CANDIDATE_STATUSES, PRIORITIES, papi, Editable, EditableSelect, StatusSelect, truncate, bulletList, PIPELINE_STAGES, STAGES, PromptModal, ConfirmModal, PErrorBoundary });
 })();

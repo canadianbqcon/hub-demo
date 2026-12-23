@@ -1,5 +1,5 @@
 /* The Hub's one basemap, for every Leaflet map on it.
-   Consumers: trips.js (the liftoff ride map and the day map) and food-view.js.
+   Consumers: trips.js (the liftoff ride map and the day map).
 
    This replaces `L.tileLayer(openstreetmap)` + a CSS filter over the tile pane.
    That pairing had a ceiling no amount of grading got past. OSM's standard raster

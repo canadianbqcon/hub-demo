@@ -57,7 +57,7 @@ body {
 [data-theme] .hub-tabs.cxn .hub-tab:is(.active, .active:hover) { background: var(--ga); color: var(--gon); }
 
 /* bands */
-.gb { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: var(--s-5) var(--s-6); padding: var(--s-5) var(--s-6); border-radius: var(--r-6, 28px); color: #fff; box-shadow: var(--lq-slab-shade); }
+.gb { display: grid; align-items: center; gap: var(--s-5) var(--s-6); padding: var(--s-5) var(--s-6); border-radius: var(--r-6, 28px); color: #fff; box-shadow: var(--lq-slab-shade); }
 .g-league.gb { background: linear-gradient(135deg, #0a2530, #0f4350 60%, #123a4a); }
 .g-tft.gb { background: linear-gradient(135deg, #1a1830, #2d2a5a 55%, #231f45); }
 .g-cs2.gb { background: linear-gradient(90deg, #e38717 0, #e38717 30%, #7d6a58 62%, #3e4e5e); }
@@ -65,12 +65,10 @@ body {
 .g-idleslayer.gb { background: linear-gradient(135deg, #5a3a2a, #7a2f3c 55%, #3e2230); }
 .g-chess.gb { background: linear-gradient(135deg, #262421, #3a4a2a 55%, #2b2925); }
 .gm { display: block; width: auto; max-width: 100%; }
-.gm-league { height: 52px; }
-.gm-tft { height: 52px; }
-.gm-clash { height: 64px; filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
-.gm-cs2 { height: 64px; border-radius: var(--r-2, 8px); }
-.gm-chess { height: 64px; filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
-.gm-idleslayer { height: 40px; filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
+.gm-clash { filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
+.gm-cs2 { border-radius: var(--r-2, 8px); }
+.gm-chess { filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
+.gm-idleslayer { filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
 /* one logo column, so every band title shares a left edge and bands share a height */
 .gb { grid-template-columns: 180px auto 1fr auto; min-height: 104px; }
 .gb .gm { width: 100%; height: 64px; object-fit: contain; object-position: left center; }
@@ -81,8 +79,6 @@ body {
 .gb-n p { font-size: var(--fs-footnote); opacity: .75; }
 .gb-n b { font-size: var(--fs-title); }
 .gb-n .has-img { display: grid; grid-template-columns: auto auto; column-gap: var(--s-2-5); align-items: center; }
-.gb-sp { display: flex; align-items: center; gap: var(--s-1-5); font-size: var(--fs-footnote); opacity: .85; }
-.gb-sp img { width: 26px; height: 26px; image-rendering: pixelated; filter: drop-shadow(1px 0 0 #120610) drop-shadow(-1px 0 0 #120610) drop-shadow(0 1px 0 #120610) drop-shadow(0 -1px 0 #120610); }
 .gb-n .has-img img { grid-row: 1 / 3; width: 52px; height: 52px; object-fit: contain; }
 
 /* list slabs: game-tinted; dark text in light, light text in dark */
@@ -101,7 +97,6 @@ body {
 .gx-l li > a:hover { background: rgb(var(--gh1) / .14); }
 .gx-l li .d { grid-column: 1; color: var(--fg-dim); font-size: var(--fs-footnote); }
 .gx-l li .t { color: var(--fg-faint); font-size: var(--fs-footnote); grid-row: 1; grid-column: 2; }
-.gx-empty { padding: var(--s-2) 0; border-top: 1px solid rgb(var(--gh1) / .22); }
 
 /* ---- phone. Last on purpose: source order is the win over the rules above. ---- */
 @media (max-width: 640px) {

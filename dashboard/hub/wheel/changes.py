@@ -41,7 +41,11 @@ _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 _REV = "(SELECT rev FROM hub_changes WHERE tbl = '_rev' AND pk = '' AND field = '')"
 _BUMP = "UPDATE hub_changes SET rev = rev + 1 WHERE tbl = '_rev' AND pk = '' AND field = '';"
 PREFIX = "hub_chg_"
-EFFECT_TABLES = ("tasks", "trips", "activities")   # rows whose saves reach the calendar, wiki or planner
+STAMPS = frozenset({"updated", "updated_at", "created", "created_at", "ticked_at", "completed_date"})
+#   columns a route writes beside the user's own change: the later one is kept, and nothing is listed
+EFFECTS = {   # which writes call for work outside the row, run by offline.run_after once merged
+    "tasks": ("add", "edit", "delete"), "trips": ("add", "edit", "delete"), "activities": ("add", "edit", "delete"),
+    "housing": ("add", "edit"), "members": ("edit",), "checklists": ("delete",), "checklist_items": ("delete",)}
 
 
 def _q(name: str) -> str:
@@ -80,9 +84,12 @@ def _triggers(tbl, cols, pks) -> dict[str, str]:
         f"{PREFIX}{tbl}_del": f"CREATE TRIGGER {_q(PREFIX + tbl + '_del')} AFTER DELETE ON {qt} BEGIN "
                               f"{mark('-', old)} END",
         f"{PREFIX}{tbl}_upd": f"CREATE TRIGGER {_q(PREFIX + tbl + '_upd')} AFTER UPDATE ON {qt} "
-                              f"WHEN {' OR '.join(differs)} BEGIN {_BUMP} "
+                              f"WHEN {new} IS {old} AND ({' OR '.join(differs)}) BEGIN {_BUMP} "
                               f"DELETE FROM hub_changes WHERE tbl = {t} AND pk = {new} AND field IN ({changed}); "
                               f"INSERT INTO hub_changes SELECT {t}, {new}, f, {_REV}, {_NOW}, NULL FROM ({changed}); END",
+        # a changed key is another row to everyone who names rows by key: the old one went, a new one came
+        f"{PREFIX}{tbl}_key": f"CREATE TRIGGER {_q(PREFIX + tbl + '_key')} AFTER UPDATE ON {qt} "
+                              f"WHEN {new} IS NOT {old} BEGIN {mark('-', old)} {mark('+', new)} END",
     }
 
 
@@ -124,14 +131,19 @@ def max_rev(conn) -> int:
     return r[0] if r else 0
 
 
+def _is(pks, pk) -> tuple[str, list]:
+    """(WHERE text, its values) for the one row a hub_changes pk names."""
+    return " AND ".join(f"{_q(c)} = ?" for c in pks), [pk] if len(pks) == 1 else json.loads(pk)
+
+
 def _fetch(conn, tbl, pk, layouts) -> dict | None:
     if tbl not in layouts:
         layouts[tbl] = _layout(conn, tbl)
     pks = layouts[tbl][1]
     if not pks:
         return None
-    vals = [pk] if len(pks) == 1 else json.loads(pk)
-    cur = conn.execute(f"SELECT * FROM {_q(tbl)} WHERE " + " AND ".join(f"{_q(c)} = ?" for c in pks), vals)
+    where, vals = _is(pks, pk)
+    cur = conn.execute(f"SELECT * FROM {_q(tbl)} WHERE {where}", vals)
     r = cur.fetchone()
     return dict(zip([d[0] for d in cur.description], r)) if r else None
 
@@ -197,24 +209,26 @@ def _parents_first(conn, tables) -> list[str]:
 
 
 def merge(conn, sender: str, part: dict, shift: float = 0.0, send_no: int | None = None,
-          checklists=None, copy: str | None = None) -> dict:
+          checklists=None) -> dict:
     """Merge one file's waiting changes from `sender` into this (holder's) file. conn must be in
     autocommit mode (isolation_level=None).
 
-    part = {"base": the holder rev the sender's copy started from, "rows": changes.since() rows}.
+    part = {"base": the holder rev the sender's copy started from, "rows": changes.since() rows,
+    "copy": the sender's copy id}.
     shift = seconds to add to the sender's times (its clock difference), used only when both sides
     changed the same field. checklists = path of the checklists file, for the trips file's
     host packing ticks, whose items live there. A send_no at or below the last one accepted from
     the sender changes nothing ("stale"). Every other merge raises the file's rev, even an empty one.
-    copy = the sender's copy id: rows at or below the highest rev already merged from that copy are
-    skipped, so a resend after a lost answer lists nothing twice (kept as ('_seen', sender, 'rev@copy')).
+    Rows at or below the highest rev already merged from the same copy id are skipped, so a resend after a lost answer lists nothing twice (kept as ('_seen', sender, 'rev@copy')).
 
     Returns {"accepted": n, "replaced": [...], "refused": [...], "rev": int, "stale": bool}. Written
     in the same transaction: each replaced and refused item as a hub_after row, and one 'effect' row
-    per task, trip or activity the merge wrote (the work outside the file, run by
-    offline.run_after on the row as it stands then; a delete keeps the row it removed).
+    per row the merge wrote that EFFECTS names, with that row as it was here before the merge
+    (offline.run_after compares it with the row as it stands then). An activity a deleted trip
+    took along gets its own.
     """
     base = int(part.get("base") or 0)
+    copy = part.get("copy") if isinstance(part.get("copy"), str) else None
     rows = [r for r in part.get("rows") or [] if isinstance(r, dict)]
     stem = Path(conn.execute("PRAGMA database_list").fetchone()[2]).stem
     out = {"accepted": 0, "replaced": [], "refused": [], "rev": 0, "stale": False}
@@ -251,7 +265,7 @@ def merge(conn, sender: str, part: dict, shift: float = 0.0, send_no: int | None
         m.run(rows)
         for (t, pk), e in m.effects.items():
             conn.execute(f"INSERT INTO hub_after(kind, tbl, pk, payload, created) VALUES('effect', ?, ?, ?, {_NOW})",
-                         (t, pk, json.dumps({**e, "fields": sorted(e["fields"]), "by": sender}, default=str)))
+                         (t, pk, json.dumps({**e, "by": sender}, default=str)))
         for kind in ("replaced", "refused"):
             for item in out[kind]:
                 conn.execute(f"INSERT INTO hub_after(kind, tbl, pk, payload, created) VALUES(?, ?, ?, ?, {_NOW})",
@@ -276,7 +290,7 @@ class _Merge:
         self.has_ck = has_ck
         self.layouts: dict = {}
         self.skip: set = set()     # rows whose other items are settled: refused, kept deleted, kept back
-        self.effects: dict = {}    # (tbl, pk) -> {"op", "fields", "row"} for EFFECT_TABLES
+        self.effects: dict = {}    # (tbl, pk) -> {"op", "before", "edited"} for EFFECTS
 
     # -- reading --
     def lay(self, t):
@@ -304,24 +318,31 @@ class _Merge:
                                     "value": r.get("value"), "why": why})
         self.skip.add((r["tbl"], r["pk"]))
 
-    def write(self, sql, args, at, t, pk, op, field=None):
+    def write(self, sql, args, at, t, pk, op):
         """Run one write; mark the hub_changes rows it produced with the sender's time and name, and
         note the work outside the file it calls for."""
-        if t in EFFECT_TABLES:
-            e = self.effects.setdefault((t, pk), {"op": op, "fields": set(), "row": None})
-            if op == "delete":
-                e.update(op="delete", row=self.row(t, pk))
-            if field:
-                e["fields"].add(field)
+        self.note(t, pk, op)
         r0 = max_rev(self.c)
         self.c.execute(sql, args)
         self.c.execute("UPDATE hub_changes SET at = ?, by = ? WHERE rev > ? AND substr(tbl, 1, 1) <> '_'",
                        (_fmt(self.when(at)), self.sender, r0))
         self.out["accepted"] += 1
 
+    def note(self, t, pk, op):
+        """Called before the write, so the row read here is the one it changes."""
+        if op not in EFFECTS.get(t, ()):
+            return
+        if (t, pk) not in self.effects:
+            self.effects[(t, pk)] = {"op": op, "before": self.row(t, pk), "edited": False}
+        e = self.effects[(t, pk)]
+        if op == "edit":
+            e["edited"] = True
+        elif op == "delete":
+            e["op"] = op
+
     def guarded(self, fn, r):
         self.c.execute("SAVEPOINT item")
-        effects = {k: {**e, "fields": set(e["fields"])} for k, e in self.effects.items()}
+        effects = {k: dict(e) for k, e in self.effects.items()}
         accepted = self.out["accepted"]
         try:
             fn(r)
@@ -365,22 +386,24 @@ class _Merge:
             ent = self.entries(t, pk)
             return self.refuse(r, "deleted on the machine with the wheel" if "-" in ent else "not found")
         if cur[f] == v:
+            if (t, pk) in self.effects:   # a row added in this merge came whole, later edits included
+                self.effects[(t, pk)]["edited"] = True
             return
         ent = self.entries(t, pk)
         e = ent.get(f) or ent.get("+")
         if self.theirs(e):
             mine = self.when(r["at"])
-            if mine <= _ts(e[1]):   # a tie keeps the holder's
-                self.out["replaced"].append({"tbl": t, "pk": pk, "field": f, "kept": cur[f], "dropped": v,
-                                             "kept_by": e[2], "dropped_by": self.sender,
-                                             "kept_at": e[1], "dropped_at": _fmt(mine)})
+            lost = mine <= _ts(e[1])   # a tie keeps the holder's
+            ours, sent = (cur[f], e[2], e[1]), (v, self.sender, _fmt(mine))
+            (kept, kept_by, kept_at), (dropped, dropped_by, dropped_at) = (ours, sent) if lost else (sent, ours)
+            if f not in STAMPS:
+                self.out["replaced"].append({"tbl": t, "pk": pk, "field": f, "kept": kept, "dropped": dropped,
+                                             "kept_by": kept_by, "dropped_by": dropped_by,
+                                             "kept_at": kept_at, "dropped_at": dropped_at})
+            if lost:
                 return
-            self.out["replaced"].append({"tbl": t, "pk": pk, "field": f, "kept": v, "dropped": cur[f],
-                                         "kept_by": self.sender, "dropped_by": e[2],
-                                         "kept_at": _fmt(mine), "dropped_at": e[1]})
-        vals = [pk] if len(pks) == 1 else json.loads(pk)
-        self.write(f"UPDATE {_q(t)} SET {_q(f)} = ? WHERE " + " AND ".join(f"{_q(c)} = ?" for c in pks),
-                   [v, *vals], r["at"], t, pk, "edit", f)
+        where, vals = _is(pks, pk)
+        self.write(f"UPDATE {_q(t)} SET {_q(f)} = ? WHERE {where}", [v, *vals], r["at"], t, pk, "edit")
 
     def add(self, r):
         t, pk, v = r["tbl"], r["pk"], r.get("value")
@@ -445,10 +468,11 @@ class _Merge:
             self.refuse(r, "changed on the machine with the wheel since, so it was kept")
             self.skip.update(members)
             return
-        pks = self.lay(t)[1]
-        vals = [pk] if len(pks) == 1 else json.loads(pk)
-        self.write(f"DELETE FROM {_q(t)} WHERE " + " AND ".join(f"{_q(c)} = ?" for c in pks), vals, r["at"],
-                   t, pk, "delete")
+        for gt, gk in members[1:]:
+            if gt == "activities":   # the only rows taken along with work of their own: their calendar events
+                self.note(gt, gk, "delete")
+        where, vals = _is(self.lay(t)[1], pk)
+        self.write(f"DELETE FROM {_q(t)} WHERE {where}", vals, r["at"], t, pk, "delete")
 
 
 def receive(data_dir, sender: str, body: dict, shift: float = 0.0) -> dict:
@@ -465,8 +489,7 @@ def receive(data_dir, sender: str, body: dict, shift: float = 0.0) -> dict:
         try:
             if part.get("rows"):   # a file sent only for its base is not merged, so its rev stays put
                 results[stem] = merge(conn, sender, part, shift, body.get("send_no"),
-                                      Path(data_dir) / "checklists.db" if stem == "trips" else None,
-                                      body.get("copy") if isinstance(body.get("copy"), str) else None)
+                                      Path(data_dir) / "checklists.db" if stem == "trips" else None)
             copies[stem] = (base64.b64encode(conn.serialize()).decode()
                             if max_rev(conn) > int(part.get("base") or 0) else None)
         finally:

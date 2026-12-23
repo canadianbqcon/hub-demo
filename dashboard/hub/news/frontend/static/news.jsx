@@ -9,8 +9,7 @@ window.NewsUI = window.NewsUI || {};
   const API = "/news/api";
   const CLUSTER_TABS = ["today", "economy", "politics", "world", "nyc", "tech", "opinion", "audience", "community"];
   const TOPIC_KINDS = ["keyword", "ticker", "repo", "pypi", "subreddit"];
-  const JSON_HEADERS = { "Content-Type": "application/json" };
-  const TAB_PAGE = 150; // api.py _TAB_LIMIT: a page this long may have older stories behind it
+  const TAB_PAGE = 150; // api.py _TAB_LIMIT: an older page shorter than this is the last one
   const $ = (id) => document.getElementById(id);
 
   // The API hands back a python isoformat() string, which already carries an
@@ -107,22 +106,12 @@ window.NewsUI = window.NewsUI || {};
   // active tab, not a dedicated per-section query -- the visible card list IS
   // the plausible move target. Upgrade to a section-scoped fetch if a move
   // across tabs turns out to be common.
-  function MoveControl({ item, clusterId, candidates, onMoved }) {
-    const [val, setVal] = useState("");
-    const change = (e) => {
-      const v = e.target.value;
-      setVal(v);
-      if (!v) return;
-      fetch(`${API}/items/${item.item_id}/move`, {
-        method: "POST",
-        headers: JSON_HEADERS,
-        body: JSON.stringify({ cluster_id: v === "new" ? null : Number(v) }),
-      }).then(onMoved);
-    };
+  // always shows "choose": the pick takes the row out of this story at the press
+  function MoveControl({ item, clusterId, candidates, onMove }) {
     return (
       <div className="news-member-move">
         <span className="news-move-label">Move to</span>
-        <select className="news-select" value={val} onChange={change}>
+        <select className="news-select" value="" onChange={(e) => { if (e.target.value) onMove(item, e.target.value); }}>
           <option value="">choose</option>
           {candidates.filter((c) => c.id !== clusterId).map((c) => <option key={c.id} value={String(c.id)}>{c.title}</option>)}
           <option value="new">New cluster</option>
@@ -131,7 +120,7 @@ window.NewsUI = window.NewsUI || {};
     );
   }
 
-  function Member({ m, clusterId, candidates, onMoved }) {
+  function Member({ m, clusterId, candidates, onMove }) {
     const metaParts = [m.factual, m.owner, m.state_affiliation].filter(Boolean);
     return (
       <div className="news-member">
@@ -142,12 +131,12 @@ window.NewsUI = window.NewsUI || {};
         </div>
         {metaParts.length ? <div className="news-member-meta">{metaParts.join(" · ")}</div> : null}
         <MemberBody item={m} />
-        <MoveControl item={m} clusterId={clusterId} candidates={candidates} onMoved={onMoved} />
+        <MoveControl item={m} clusterId={clusterId} candidates={candidates} onMove={onMove} />
       </div>
     );
   }
 
-  function Context({ ctx, onMoved }) {
+  function Context({ ctx, onMove }) {
     if (!ctx) return <div className="hub-empty-state">Select a story.</div>;
     const c = ctx.c;
     if (!c || c.error) return <EmptyRow text="Story not found." />;
@@ -158,7 +147,7 @@ window.NewsUI = window.NewsUI || {};
         {!c.members?.length
           ? <EmptyRow text="No members left in this story." />
           : c.members.slice().sort((a, b) => (b.published_at || "").localeCompare(a.published_at || ""))
-            .map((m) => <Member key={m.item_id} m={m} clusterId={c.id} candidates={ctx.candidates} onMoved={() => onMoved(c.id)} />)}
+            .map((m) => <Member key={m.item_id} m={m} clusterId={c.id} candidates={ctx.candidates} onMove={onMove} />)}
       </React.Fragment>
     );
   }
@@ -189,8 +178,17 @@ window.NewsUI = window.NewsUI || {};
   }
 
   function Digest({ onCite }) {
-    const [d, setD] = useState({ done: false, data: null });
-    useEffect(() => { getJSON(`${API}/digest?date=`).then((data) => setD({ done: true, data })); }, []);
+    const url = `${API}/digest?date=`;
+    const today = (x) => !x?.date || x.date === new Date().toLocaleDateString("en-CA");   // the copy may hold yesterday's summary
+    const [d, setD] = useState(() => { const c = hubRead.last(url)?.data; return c && today(c) ? { done: true, data: c } : { done: false, data: null }; });
+    useEffect(() => {
+      const read = () => hubRead(url, (data, { kept }) => {
+        if (!kept) setD((was) => (data || !was.data ? { done: true, data } : was));
+        else if (today(data)) setD((was) => (was.done ? was : { done: true, data }));
+      });
+      read();
+      return hubRead.back(read);
+    }, []);
     let body = null;
     if (d.done) {
       body = !d.data?.markdown
@@ -217,23 +215,25 @@ window.NewsUI = window.NewsUI || {};
     "economy left: none",
   ];
 
-  // enabled/disabled (or on/off) checkbox; the label flips after the PATCH resolves.
-  function Toggle({ enabled, onText, offText, url }) {
-    const cb = useRef(null);
-    const [label, setLabel] = useState(enabled ? onText : offText);
-    const change = () => {
-      fetch(url, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ enabled: cb.current.checked ? 1 : 0 }) })
-        .then(() => setLabel(cb.current.checked ? onText : offText));
+  // enabled/disabled (or on/off) checkbox
+  function Toggle({ enabled, onText, offText, url, item, name, onSet }) {
+    const change = (e) => {
+      const on = e.target.checked;
+      hubSave({ item, label: `${on ? "Turn on" : "Turn off"} ${name}`, url, method: "PATCH", body: { enabled: on ? 1 : 0 }, again: true,
+        apply: () => onSet(on ? 1 : 0), undo: () => onSet(on ? 0 : 1) });
     };
     return (
       <label className="hub-chip-toggle">
-        <input type="checkbox" defaultChecked={!!enabled} ref={cb} onChange={change} />
-        <span>{label}</span>
+        <input type="checkbox" checked={!!enabled} onChange={change} />
+        <span>{enabled ? onText : offText}</span>
       </label>
     );
   }
 
-  function SourceRow({ s }) {
+  // a topic added here keeps its "new-..." name as its row key and save lane until the list is read again
+  const keyOf = (r) => r.tmp || r.id;
+
+  function SourceRow({ s, onSet }) {
     const metaParts = [s.section, s.lane !== s.lean && s.lane, s.factual, s.owner, s.state_affiliation].filter(Boolean);
     return (
       <div className="news-source-row">
@@ -242,7 +242,7 @@ window.NewsUI = window.NewsUI || {};
           <Lean lean={s.lean} />
           {s.stale ? <span className="hub-pill is-warn">stale</span> : null}
           {s.paywall ? <span className="hub-pill is-warn">paywall</span> : null}
-          <Toggle enabled={s.enabled} onText="enabled" offText="disabled" url={`${API}/sources/${s.id}`} />
+          <Toggle enabled={s.enabled} onText="enabled" offText="disabled" url={`${API}/sources/${s.id}`} item={`news-source:${s.id}`} name={s.name} onSet={(v) => onSet(s.id, v)} />
         </div>
         <div className="news-member-meta">{metaParts.join(" · ")}</div>
         {s.rating_note ? <p className="news-source-note">{s.rating_note}</p> : null}
@@ -250,28 +250,22 @@ window.NewsUI = window.NewsUI || {};
     );
   }
 
-  function TopicRow({ t, onRemoved }) {
+  function TopicRow({ t, onSet, onRemove }) {
     return (
       <div className="news-topic-row">
         <span className="news-topic-query">{t.query}</span>
-        <Toggle enabled={t.enabled} onText="on" offText="off" url={`${API}/topics/${t.id}`} />
-        <button type="button" className="hub-btn hub-btn--danger"
-          onClick={() => fetch(`${API}/topics/${t.id}`, { method: "DELETE" }).then(onRemoved)}>remove</button>
+        <Toggle enabled={t.enabled} onText="on" offText="off" url={`${API}/topics/${t.id}`} item={`news-topic:${keyOf(t)}`} name={t.query} onSet={(v) => onSet(keyOf(t), v)} />
+        <button type="button" className="hub-btn hub-btn--danger" onClick={() => onRemove(t)}>remove</button>
       </div>
     );
   }
 
-  function AddTopicForm({ onAdded }) {
+  function AddTopicForm({ onAdd }) {
     const kind = useRef(null), input = useRef(null);
     const submit = (ev) => {
       ev.preventDefault();
       const query = input.current.value.trim();
-      if (!query) return;
-      fetch(`${API}/topics`, {
-        method: "POST",
-        headers: JSON_HEADERS,
-        body: JSON.stringify({ kind: kind.current.value, query: query, enabled: 1 }),
-      }).then(() => { input.current.value = ""; onAdded(); });
+      if (query) onAdd(kind.current.value, query, ev.target);
     };
     return (
       <form className="news-add-topic" onSubmit={submit}>
@@ -321,12 +315,22 @@ window.NewsUI = window.NewsUI || {};
 
   // ── page ───────────────────────────────────────────────────────────────────
 
+  const STATUS = `${API}/status`;
+  const listUrl = (tab) => `${API}/clusters?tab=${encodeURIComponent(tab)}`;
+  const staleOf = (status) => {
+    const old = status?.stale || [];
+    return { hidden: !old.length, text: `${old.length} stale source${old.length === 1 ? "" : "s"}`, names: old.map((s) => s.name || s.id).join(", ") };
+  };
+
   function News() {
-    // the plain page's mutable `state`, kept off React state: handlers read it at call time
-    const st = useRef({ tab: "today", clusters: [], status: null, gen: 0 }).current;
+    // the last copy this browser kept, for the very first draw
+    const [opened] = useState(() => ({ list: hubRead.last(listUrl("today"))?.data, status: hubRead.last(STATUS)?.data }));
+    // the plain page's mutable `state`, kept off React state: handlers read it at call time.
+    // shown: the tab whose own data is on screen. paged: older stories were loaded under the first page.
+    const st = useRef({ tab: "today", shown: opened.list ? "today" : null, paged: false, clusters: opened.list || [], status: opened.status || null, gen: 0, listReq: 0, olderReq: 0, ctxReq: 0 }).current;
     const [tab, setTab] = useState("today");
-    const [view, setView] = useState({ mode: "blank" });
-    const [stale, setStale] = useState({ hidden: true, text: "" });
+    const [view, setView] = useState(() => (opened.list ? { mode: "clusters", gen: 0, tab: "today", clusters: opened.list, more: false } : { mode: "blank" }));
+    const [stale, setStale] = useState(() => staleOf(opened.status));
     const [ctx, setCtx] = useState(null);
     const [selected, setSelected] = useState(null);
     const [open, setOpen] = useState(false);
@@ -335,8 +339,24 @@ window.NewsUI = window.NewsUI || {};
       setStatus(`${st.tab} · ${count} stor${count === 1 ? "y" : "ies"}`, status?.last_run ? `updated ${ago(status.last_run)}` : "");
     }
 
-    function renderContext(id) {
-      getJSON(`${API}/clusters/${id}`).then((c) => setCtx({ gen: ++st.gen, c, candidates: st.clusters }));
+    // Only the newest request may draw: a slow reply for the last tab or story is dropped.
+    const latest = (slot, promise, draw) => {
+      const n = ++st[slot];
+      promise.then((r) => { if (n === st[slot]) draw(r); });
+    };
+    // The same for what a tab opens with: its last copy, then the live answer.
+    const read = (url, draw) => {
+      const n = ++st.listReq;
+      st.stop?.();
+      st.stop = hubRead(url, (d, how) => { if (n === st.listReq) draw(d, how); });
+    };
+
+    // `movedTo`: moving a story's only article deletes the story, so show the one it went to
+    function renderContext(id, movedTo) {
+      st.ctxId = String(id);
+      const story = (i) => getJSON(`${API}/clusters/${i}`);
+      latest("ctxReq", story(id).then((c) => c || (movedTo ? story(movedTo) : c)),
+        (c) => setCtx({ gen: ++st.gen, c, candidates: st.clusters }));
     }
 
     function selectCard(id) {
@@ -347,15 +367,26 @@ window.NewsUI = window.NewsUI || {};
     }
 
     function loadSources() {
-      setView({ mode: "sources", rows: undefined });
-      getJSON(`${API}/sources`).then((rows) => setView(rows === null ? { mode: "error" } : { mode: "sources", rows }));
+      setView((v) => (v.mode === "sources" ? v : { mode: "sources", rows: undefined }));
+      read(`${API}/sources`, (rows, { kept }) => {
+        if (kept && st.shown === "sources") return;
+        st.shown = rows && "sources";
+        setView(rows ? { mode: "sources", rows } : { mode: "error" });
+      });
       setStatus(st.tab, "");
     }
 
     function loadTopics() {
-      const gen = ++st.gen; // a fresh form each load, as the plain page rebuilt it
-      setView({ mode: "topics", gen, rows: undefined });
-      getJSON(`${API}/topics`).then((rows) => setView(rows === null ? { mode: "error" } : { mode: "topics", gen, rows }));
+      const gen = ++st.gen; // a fresh form after each add or remove, as the plain page rebuilt it
+      setView((v) => ({ mode: "topics", gen, rows: v.mode === "topics" ? v.rows : undefined }));
+      readTopics();
+    }
+    function readTopics() {
+      read(`${API}/topics`, (rows, { kept }) => {
+        if (kept && st.shown === "topics") return;
+        st.shown = rows && "topics";
+        setView(rows ? { mode: "topics", gen: st.gen, rows } : { mode: "error" });
+      });
       setStatus(st.tab, "");
     }
 
@@ -363,15 +394,25 @@ window.NewsUI = window.NewsUI || {};
       $("crumbSection").textContent = st.tab;
       if (st.tab === "sources") { loadSources(); return; }
       if (st.tab === "topics") { loadTopics(); return; }
-      getJSON(`${API}/clusters?tab=${encodeURIComponent(st.tab)}`).then((clusters) => {
-        if (clusters === null) { setView({ mode: "error" }); return; }
-        st.clusters = clusters || [];
-        setSelected(null); // the list is rebuilt, so no card is selected any more
-        setView({ mode: "clusters", gen: ++st.gen, tab: st.tab, empty: !!(st.status?.empty), clusters: st.clusters,
-          more: st.tab !== "today" && st.clusters.length >= TAB_PAGE });
+      read(listUrl(st.tab), (clusters, { kept, failed }) => {
+        const up = st.shown === st.tab;
+        if (!clusters) { st.shown = null; setView({ mode: "error" }); return; }
+        if (up && !kept) {
+          // the same tab, newer: the chosen story, the open form and any older stories he loaded stay
+          const ids = new Set(clusters.map((c) => c.id)), edge = clusters.reduce((m, c) => (c.last_seen < m ? c.last_seen : m), "9");
+          st.clusters = st.paged ? clusters.concat(st.clusters.filter((c) => c.last_seen < edge && !ids.has(c.id))) : clusters;
+          setView((v) => ({ ...v, clusters: st.clusters, more: st.paged ? v.more : st.tab !== "today" }));
+        } else if (!up) {
+          st.shown = st.tab;
+          st.paged = false;
+          st.clusters = clusters;
+          setSelected(null); // another list, so no card is selected any more
+          setView({ mode: "clusters", gen: ++st.gen, tab: st.tab, clusters,
+            more: st.tab !== "today" }); // the first page is the last 48 hours; older stories sit behind it
+        }
         renderStatusBar(st.status, st.clusters.length);
-        // A push opens /news/#cluster-<id>: open that story once, on the first load.
-        if (st.deep) {
+        // A push opens /news/#cluster-<id>: open that story once. A last copy may not have it yet; the live list then does.
+        if (st.deep && (!kept || failed || st.clusters.some((c) => String(c.id) === st.deep))) {
           const id = st.deep; st.deep = null;
           selectCard(id);
           setTimeout(() => $(`cluster-${id}`)?.scrollIntoView({ block: "center" }), 50);
@@ -383,13 +424,13 @@ window.NewsUI = window.NewsUI || {};
     // ponytail: last_seen is the whole cursor, so a story sharing the exact second of the
     // oldest shown card can be skipped; add the id to the cursor if that ever shows.
     function loadOlder() {
-      const tabAtClick = st.tab;
-      const oldest = st.clusters.reduce((m, c) => (!m || c.last_seen < m ? c.last_seen : m), "");
+      const oldest = st.clusters.reduce((m, c) => (c.last_seen < m ? c.last_seen : m), new Date().toISOString());
       setView((v) => ({ ...v, loading: true }));
-      getJSON(`${API}/clusters?tab=${encodeURIComponent(tabAtClick)}&before=${encodeURIComponent(oldest)}`).then((page) => {
-        if (st.tab !== tabAtClick) return; // tab changed while the page was in flight
+      latest("olderReq", getJSON(`${API}/clusters?tab=${encodeURIComponent(st.tab)}&before=${encodeURIComponent(oldest)}`), (page) => {
         if (page === null) { setView((v) => ({ ...v, loading: false })); return; }
-        st.clusters = st.clusters.concat(page);
+        const ids = new Set(st.clusters.map((c) => c.id));   // the list may have been read again meanwhile
+        st.paged = true;
+        st.clusters = st.clusters.concat(page.filter((c) => !ids.has(c.id)));
         setView((v) => ({ ...v, clusters: st.clusters, loading: false, more: page.length >= TAB_PAGE }));
         renderStatusBar(st.status, st.clusters.length);
       });
@@ -398,6 +439,8 @@ window.NewsUI = window.NewsUI || {};
     function selectTab(t) {
       if (st.tab === t) return;
       st.tab = t;
+      st.shown = null;
+      st.olderReq++;
       setTab(t);
       setOpen(false); // a phone sheet left open would cover the new tab
       loadTab();
@@ -405,7 +448,9 @@ window.NewsUI = window.NewsUI || {};
 
     useEffect(() => {
       $("pane").setAttribute("data-react-mounted", "news");
-      st.deep = (location.hash.match(/^#cluster-(\d+)$/) || [])[1] || null;
+      const deep = () => { st.deep = (location.hash.match(/^#cluster-(\d+)$/) || [])[1] || null; return st.deep; };
+      deep();
+      const onHash = () => { if (deep()) loadTab(); };   // the page is open already and a link names a story
       const toggle = $("navToggle"), rail = $("newsCol"), scrim = $("newsScrim");
       const flip = () => {
         const isOpen = !rail.classList.contains("is-open");
@@ -414,17 +459,63 @@ window.NewsUI = window.NewsUI || {};
         toggle.setAttribute("aria-expanded", String(isOpen));
       };
       if (toggle && rail && scrim) { toggle.addEventListener("click", flip); scrim.addEventListener("click", closeDrawer); }
-      getJSON(`${API}/status`).then((status) => {
+      const readStatus = () => hubRead(STATUS, (status, { kept }) => {
+        if (st.status && (kept || !status)) return;
         st.status = status;
-        if (!status?.stale?.length) setStale((s) => ({ hidden: true, text: s.text }));
-        else setStale({ hidden: false, text: `${status.stale.length} stale source${status.stale.length === 1 ? "" : "s"}`, names: status.stale.map((s) => s.name || s.id).join(", ") });
+        setStale(staleOf(status));
         if (CLUSTER_TABS.indexOf(st.tab) >= 0) renderStatusBar(status, st.clusters.length);
       });
+      readStatus();
       loadTab();
-      return () => { if (toggle) toggle.removeEventListener("click", flip); if (scrim) scrim.removeEventListener("click", closeDrawer); };
+      addEventListener("hashchange", onHash);
+      const offBack = hubRead.back(() => { readStatus(); if (st.tab === "topics") readTopics(); else loadTab(); });
+      return () => {
+        offBack();
+        removeEventListener("hashchange", onHash); if (toggle) toggle.removeEventListener("click", flip); if (scrim) scrim.removeEventListener("click", closeDrawer); };
     }, []);
 
-    const onMoved = (clusterId) => { loadTab(); renderContext(clusterId); };
+    // ── saves ────────────────────────────────────────────────────────────────
+    const setRows = (mode, fn) => setView((v) => (v.mode === mode ? { ...v, rows: fn(v.rows || []) } : v));
+    const setEnabled = (mode) => (key, enabled) => setRows(mode, (rows) => rows.map((r) => (keyOf(r) === key ? { ...r, enabled } : r)));
+    const rereadTopics = () => { if (st.tab === "topics") readTopics(); };
+
+    function addTopic(kind, query, form) {
+      const tmp = hubSave.newId(), body = { kind, query, enabled: 1 };
+      hubSave({ item: `news-topic:${tmp}`, label: `Add topic ${query}`, url: `${API}/topics`, method: "POST", body, makes: tmp,
+        apply: () => { form.reset(); setRows("topics", (rows) => [...rows, { ...body, id: tmp, tmp }]); },
+        undo: () => setRows("topics", (rows) => rows.filter((r) => r.tmp !== tmp)),
+        done: (d) => { setRows("topics", (rows) => rows.map((r) => (r.tmp === tmp ? { ...r, id: d.id } : r))); rereadTopics(); } });
+    }
+
+    function removeTopic(t) {
+      let at = 0;
+      hubSave({ item: `news-topic:${keyOf(t)}`, label: `Remove ${t.query}`, url: `${API}/topics/${t.id}`, method: "DELETE",
+        apply: () => setRows("topics", (rows) => { at = rows.findIndex((r) => keyOf(r) === keyOf(t)); return rows.filter((r) => keyOf(r) !== keyOf(t)); }),
+        undo: () => setRows("topics", (rows) => (rows.some((r) => keyOf(r) === keyOf(t)) ? rows : rows.toSpliced(Math.max(at, 0), 0, t))),
+        done: rereadTopics });
+    }
+
+    // the story he picked loses the article at the press; a story with no other article leaves the list
+    function moveMember(item, value) {
+      const c = ctx.c, id = item.item_id, card = c.members.length === 1 && st.clusters.find((x) => x.id === c.id);
+      const members = (fn) => setCtx((x) => (x?.c?.id === c.id ? { ...x, c: { ...x.c, members: fn(x.c.members) } } : x));
+      const cards = (next) => { st.clusters = next; setView((v) => (v.mode === "clusters" ? { ...v, clusters: next } : v)); };
+      hubSave({ item: `news-item:${id}`, label: `Move ${item.title}`, url: `${API}/items/${id}/move`, method: "POST",
+        body: { cluster_id: value === "new" ? null : Number(value) },
+        apply: () => {
+          members((list) => list.filter((m) => m.item_id !== id));
+          setSelected(null);
+          if (card) cards(st.clusters.filter((x) => x.id !== c.id));
+        },
+        undo: () => {
+          members((list) => (list.some((m) => m.item_id === id) ? list : [...list, item]));
+          if (card && !st.clusters.some((x) => x.id === c.id)) cards([...st.clusters, card]);
+        },
+        done: (d) => {
+          if (CLUSTER_TABS.includes(st.tab)) loadTab();
+          if (st.ctxId === String(c.id)) renderContext(c.id, d.cluster_id);
+        } });
+    }
 
     let list = null;
     if (view.mode === "error") {
@@ -436,8 +527,8 @@ window.NewsUI = window.NewsUI || {};
       );
     } else if (view.mode === "clusters") {
       const note = view.tab === "audience" ? <p className="news-audience-note">audience view · not a fact source</p> : null;
-      if (view.empty) {
-        list = <React.Fragment>{note}<EmptyRow text="polling runs on demo-desktop" /></React.Fragment>;
+      if (st.status?.empty) {
+        list = <React.Fragment>{note}<EmptyRow text={`polling runs on ${st.status.polling_machine || "the other machine"}`} /></React.Fragment>;
       } else {
         const cards = view.clusters.slice().sort((a, b) => (b.last_seen || "").localeCompare(a.last_seen || ""));
         list = (
@@ -461,19 +552,19 @@ window.NewsUI = window.NewsUI || {};
             {COVERAGE_NOTES.map((line) => <p key={line} className="news-coverage-line">{line}</p>)}
           </div>
           {view.rows && !view.rows.length ? <EmptyRow text="no sources" /> : null}
-          {(view.rows || []).map((s) => <SourceRow key={s.id} s={s} />)}
+          {(view.rows || []).map((s) => <SourceRow key={s.id} s={s} onSet={setEnabled("sources")} />)}
         </React.Fragment>
       );
     } else if (view.mode === "topics") {
       list = (
         <React.Fragment>
-          <AddTopicForm key={view.gen} onAdded={loadTopics} />
+          <AddTopicForm key={view.gen} onAdd={addTopic} />
           {view.rows && !view.rows.length ? <EmptyRow text="no topics" /> : null}
           {/* one kind header per group, not a caption on every row */}
           {Object.entries(Object.groupBy(view.rows || [], (t) => t.kind)).map(([kind, rows]) => (
             <React.Fragment key={kind}>
               <div className="news-topic-kind">{`${kind} · ${rows.length}`}</div>
-              {rows.map((t) => <TopicRow key={t.id} t={t} onRemoved={loadTopics} />)}
+              {rows.map((t) => <TopicRow key={keyOf(t)} t={t} onSet={setEnabled("topics")} onRemove={removeTopic} />)}
             </React.Fragment>))}
         </React.Fragment>
       );
@@ -496,7 +587,7 @@ window.NewsUI = window.NewsUI || {};
             <section className={`hub-detail-rail hub-slide-over context${open ? " is-open" : ""}`} id="contextCol">
               <button type="button" className="hub-slide-over-close" id="contextMobileClose" aria-label="back to list" onClick={() => setOpen(false)}>← back</button>
               <div className="hub-detail-rail-inner context-inner hub-t3p-context" id="contextDetail">
-                <Context ctx={ctx} onMoved={onMoved} />
+                <Context ctx={ctx} onMove={moveMember} />
               </div>
             </section>
           </div>

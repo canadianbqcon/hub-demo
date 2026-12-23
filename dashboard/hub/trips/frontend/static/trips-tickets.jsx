@@ -344,9 +344,10 @@ const { stampMins, picked, fitsParty, legsOf, flightLegs, dayShort, stampShort,
     if (note) note += " · ";
     if (door == null) { tone = tone || "warn"; pill = pill || `${dur(gap)} to kill`; }
     else if (door < sc.in) { tone = "warn"; pill = `${dur(sc.in - door)} early`; note += `${dur(sc.in - door)} before check-in at ${clockOf(cl(sc.in))}`; }
+    // door is counted from the landing day's midnight, so 1am after a 12:30am landing is 60, not 1500
+    else if (cl(door) >= 24 * 60 || cl(door) < 5 * 60) { tone = "bad"; pill = "after midnight"; note += `in around ${clockOf(cl(door))} · confirm late check-in`; }
     else if (cl(door) <= 20 * 60) { tone = "good"; pill = "lands well"; note += "straight in"; }
-    else if (cl(door) < 24 * 60) { tone = "warn"; pill = "night gone"; note += `in at ${clockOf(cl(door))}`; }
-    else { tone = "bad"; pill = "after midnight"; note += `in around ${clockOf(cl(door))} · confirm late check-in`; }
+    else { tone = "warn"; pill = "night gone"; note += `in at ${clockOf(cl(door))}`; }
     return { title: window.TripCost.say("your arrival", "Sam's arrival"), who: `${stampShort(f.departure_time)} · ${f.airline || ""}`.trim(),
       steps, tone, pill, note: note.trim(), opts };
   }
@@ -367,7 +368,7 @@ const { stampMins, picked, fitsParty, legsOf, flightLegs, dayShort, stampShort,
     // the car return, the terminal if you are making your own way.
     const toLot = driveMin(ptOf(stay), carPt(car));
     const toPort = driveMin(ptOf(stay), airportPt(port));
-    const leave = back != null ? back - toLot : dep - airportLead(f);
+    const leave = back != null ? back - toLot : dep - airportLead(f) - toPort;
     const spare = leave - sc.out;
     const steps = [{ c: cl(sc.out), w: "Checkout" }];
     if (back != null) {

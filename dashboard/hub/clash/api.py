@@ -181,11 +181,11 @@ def _helpers(c, tag):
 
 
 def _new_windows(c, since):
-    return [r[0] for r in c.execute("SELECT rowid FROM speedup WHERE rowid > ?", (since,))]
+    return [r[0] for r in c.execute("SELECT id FROM speedup WHERE id > ?", (since,))]
 
 
 def _last_window(c):
-    return c.execute("SELECT COALESCE(MAX(rowid), 0) FROM speedup").fetchone()[0]
+    return c.execute("SELECT COALESCE(MAX(id), 0) FROM speedup").fetchone()[0]
 
 
 # kind -> (facility, speed multiplier) for one hour; sources in the clash CLAUDE.md
@@ -228,10 +228,10 @@ def boost_undo():
         acct = _acct(c, b["tag"])
         if not acct:
             return _err("Unknown account", 404)
-        mine = {r[0] for r in c.execute("SELECT s.rowid FROM speedup s JOIN upgrade u ON u.id = s.upgrade_id WHERE u.tag=?", (acct["tag"],))}
+        mine = {r[0] for r in c.execute("SELECT s.id FROM speedup s JOIN upgrade u ON u.id = s.upgrade_id WHERE u.tag=?", (acct["tag"],))}
         n = sum(db.unboost(c, i, now) for i in b["ids"] if i in mine)
         if ok_id(b.get("win")):  # the potion's runtime on the facility goes too, so later starts stop inheriting it
-            c.execute("DELETE FROM boost_window WHERE rowid=? AND tag=?", (b["win"], acct["tag"]))
+            c.execute("DELETE FROM boost_window WHERE id=? AND tag=?", (b["win"], acct["tag"]))
         if h:
             prev = h.get("recur") if ok_id(h.get("recur")) else None  # a recurring use undone stops the recurrence it started
             c.execute("UPDATE helper SET ready_at=?, recur_upgrade_id=(SELECT id FROM upgrade WHERE id=?) WHERE tag=? AND data_id=?",
@@ -275,7 +275,7 @@ def helper_working():
         h = next((x for x in _helpers(c, acct["tag"]) if x["data_id"] == b["data_id"]), None)
         if not h or not h["facility"] or not h["work_rate"]:
             return _err("No such helper", 404)
-        w = c.execute("SELECT s.rowid AS rid, s.upgrade_id, s.starts_at FROM speedup s JOIN upgrade u ON u.id = s.upgrade_id "
+        w = c.execute("SELECT s.id AS rid, s.upgrade_id, s.starts_at FROM speedup s JOIN upgrade u ON u.id = s.upgrade_id "
                       "WHERE u.tag=? AND u.facility=? AND s.kind='helper' AND s.until > ? ORDER BY s.until DESC LIMIT 1",
                       (acct["tag"], h["facility"], now)).fetchone()
         if not w:
@@ -474,6 +474,8 @@ def village():
     for h in out["helpers"]:
         if h["recur"]:
             notify_glue.helper_recur(acct["tag"], h["data_id"], h["recur"])
+        else:
+            notify_glue.helper_unrecur(acct["tag"], h["data_id"])
     return jsonify(out)
 
 
@@ -733,7 +735,9 @@ def _eff(c, tag, th, data_id, from_level, facility, step, at):
 
 def _queue(c, acct, upgrades=None):
     """The village's queue placed on lanes, reminders re-posted at each item's planned start.
-    An item whose level no longer has a copy (a paste or a finished timer moved it) is dropped."""
+    An item whose level no longer has a copy (a paste or a finished timer moved it) is dropped. One whose level the
+    loaded game data does not know (old data, a level lost from the wiki overlay) is only left out, never deleted: it
+    comes back with the data. So is everything, on the machine that may not write the store."""
     if upgrades is None:
         upgrades = _projected(c, acct["tag"])
     for u in upgrades:
@@ -756,16 +760,24 @@ def _queue(c, acct, upgrades=None):
                 steps[r["id"]] = (gamedata.entity(r["data_id"]), _step(r["data_id"], r["from_level"]))
             except KeyError:
                 steps[r["id"]] = (None, None)
-        bad = [r for r in rows if not (((r["data_id"], r["from_level"]) in have or (r["data_id"], r["from_level"]) in made)
-                                       and _th_gate(r["data_id"], r["from_level"], cap_) is None and steps[r["id"]][1])]
+        bad = [r for r in rows if steps[r["id"]][1] and not (
+            ((r["data_id"], r["from_level"]) in have or (r["data_id"], r["from_level"]) in made)
+            and _th_gate(r["data_id"], r["from_level"], cap_) is None)]
         if not bad:
             break
-        for r in bad:  # fresh read inside _unpin, so a successor already rewired onto a row dropped later is rewired again
+        for r in bad if wheel.holds() else ():  # fresh read inside _unpin, so a successor already rewired onto a row dropped later is rewired again
             _unpin(c, acct["tag"], r["id"])
             c.execute("DELETE FROM queue_item WHERE id=?", (r["id"],))
             notify_glue.unqueued(r["id"])
         gone = {r["id"] for r in bad}
         rows = [r for r in rows if r["id"] not in gone]
+    rows = [r for r in rows if steps[r["id"]][1]]
+    while True:  # a level only an unknown row would make goes undrawn with it
+        made = made_by(rows)
+        kept = [r for r in rows if (r["data_id"], r["from_level"]) in have or (r["data_id"], r["from_level"]) in made]
+        if len(kept) == len(rows):
+            break
+        rows = kept
     need, _ = _prereqs(stored, acct["th_level"], recs)
     run0 = {}
     for u in upgrades:
@@ -898,8 +910,7 @@ def _pin(c, acct, ids, pin, real=None):
 def _remind(queue):
     """Post reminders after the clash transaction commits: notify.db writes are slow on /mnt/c, and holding
     clash.db's write lock through them made concurrent page polls fail with "database is locked" (2026-11-10)."""
-    for q in queue:
-        notify_glue.queued(q)
+    notify_glue.queued_all(queue)
 
 
 def _body_ints(b: Any, *keys: str) -> TypeGuard[dict[str, Any]]:
@@ -935,6 +946,22 @@ def _materialize(c, tag, data_id, frm):
             if r:  # ponytail: a source already gone (a paste moved it) is skipped, not an error
                 c.execute("DELETE FROM structure WHERE tag=? AND data_id=? AND level=? AND cnt=1", (tag, b, r[0]))
                 c.execute("UPDATE structure SET cnt = cnt - 1 WHERE tag=? AND data_id=? AND level=?", (tag, b, r[0]))
+
+
+def _unmerge(c, tag, data_id):
+    """Undo of a merged building's first level: the copy Start wrote goes and its MERGES sources come back. A copy read
+    off a paste (predicted 0) stays: the game made that merge."""
+    parts = gamedata.MERGES.get(gamedata._index().get(data_id, {}).get("id"))
+    if not parts:
+        return
+    at0 = (tag, data_id)
+    if not c.execute("UPDATE structure SET cnt = cnt - 1 WHERE tag=? AND data_id=? AND level=0 AND predicted=1 AND cnt>1", at0).rowcount \
+            and not c.execute("DELETE FROM structure WHERE tag=? AND data_id=? AND level=0 AND predicted=1", at0).rowcount:
+        return
+    for base, lvl, n in parts:  # ponytail: they return at the level the merge asks for, a higher one needs the next paste
+        c.execute("INSERT INTO structure (tag, data_id, level, cnt, predicted) VALUES (?,?,?,?,1) "
+                  "ON CONFLICT(tag, data_id, level) DO UPDATE SET cnt = cnt + excluded.cnt, predicted = 1, "
+                  "observed_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')", (tag, gamedata._slug(base)["dataId"], lvl, n))
 
 
 class Refused(Exception):
@@ -1074,7 +1101,7 @@ def queue_multi():
     except Refused as r:  # db.conn rolled the whole run back
         return _err(r.msg, r.status)
     _remind(q)
-    return jsonify({"ids": ids, "queue": q})
+    return jsonify({"id": ids[0], "ids": ids, "queue": q})  # id: the page names a row it queues one level at a time by it
 
 
 @bp.route("/api/queue/remove", methods=["POST"])
@@ -1131,7 +1158,7 @@ def queue_complete():
         have, running = _idle(c, r["tag"], r["data_id"], r["from_level"])
         if have <= running and (acct := _acct(c, r["tag"])) and _virtual_at(c, acct, r["data_id"], r["from_level"]):
             _materialize(c, r["tag"], r["data_id"], r["from_level"])  # every stored copy is busy: the missing one is the one done
-        elif not have:
+        elif have <= running:
             return _err("No copy at that level yet: an earlier level is still upgrading", 409)
         _unpin(c, r["tag"], b["id"], r)
         db._move_count(c, r["tag"], r["data_id"], r["from_level"], r["from_level"] + 1, 1)
@@ -1154,8 +1181,12 @@ def queue_order():
         acct = _acct(c, b["tag"])
         if acct is None:
             return _err("Unknown account", 404)
-        if set(ids) != {r["id"] for r in c.execute("SELECT id FROM queue_item WHERE tag=?", (acct["tag"],))}:
+        every = [r["id"] for r in c.execute("SELECT id FROM queue_item WHERE tag=? ORDER BY position, id", (acct["tag"],))]
+        left = [i for i in every if i not in ids]
+        shown = {x["id"] for x in _queue(c, acct)} if left else set()
+        if not set(ids) <= set(every) or shown & set(left):
             return _err("ids must list every queued item exactly once", 409)
+        ids = ids + left  # rows _queue leaves out (level unknown to the loaded data) keep their place at the end
         pins = p if isinstance(p := b.get("pins"), list) else [b["pin"]] if b.get("pin") is not None else []
         if pins:
             _freeze(c, acct)
@@ -1300,11 +1331,9 @@ def finish():
         return _err("id and finishes_at are required", 400)
     with db.conn() as c:
         try:
-            db.edit_finish(c, b["id"], fin)
+            fin = db.edit_finish(c, b["id"], fin)
         except LookupError:
             return _err("No such upgrade", 404)
-        except sqlite3.IntegrityError:
-            return _err("An identical upgrade already exists", 409)
     return jsonify({"id": b["id"], "finishes_at": fin})
 
 
@@ -1314,7 +1343,11 @@ def undo():
     if not _body_ints(b, "id"):
         return _err("id is required", 400)
     with db.conn() as c:
+        db._begin(c)
+        u = c.execute("SELECT tag, data_id, from_level FROM upgrade WHERE id=?", (b["id"],)).fetchone()
         db.undo_upgrade(c, b["id"])
+        if u and u["from_level"] == 0:
+            _unmerge(c, u["tag"], u["data_id"])
     return jsonify({"id": b["id"]})
 
 
@@ -1391,21 +1424,6 @@ def builders():
         if cur.rowcount == 0:
             return _err("Unknown account", 404)
     return jsonify({"builders": n})
-
-
-@bp.route("/api/order", methods=["PUT"])
-def order():
-    """Reorder the village tabs: {tags: [every tracked tag, in the new order]}."""
-    b = request.get_json(silent=True)
-    tags = b.get("tags") if isinstance(b, dict) else None
-    if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags) or len(set(tags)) != len(tags):
-        return _err("tags must be a list of distinct village tags", 400)
-    with db.conn() as c:
-        db._begin(c)
-        if set(tags) != {r["tag"] for r in c.execute("SELECT tag FROM account")}:
-            return _err("tags must list every village exactly once", 409)
-        c.executemany("UPDATE account SET position=? WHERE tag=?", [(i + 1, t) for i, t in enumerate(tags)])
-    return jsonify({"tags": tags})
 
 
 @bp.route("/api/paste", methods=["POST"])

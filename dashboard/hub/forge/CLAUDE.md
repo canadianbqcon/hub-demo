@@ -59,8 +59,10 @@ Three rules hold that, and all three are easy to undo by accident.
 
 - **The data preflight lives in the `<head>`, above the stylesheets.** Each page opens
   with `<link rel="modulepreload">` for its imports and an inline `<script>` that
-  starts every fetch into `window.__FORGE`; the module at the bottom awaits those
-  promises instead of calling `fetch` itself. Two reasons it sits where it sits. An
+  starts every read into `window.__FORGE` through `forgeReads` (`static/forge-read.js`):
+  this browser's last copy is there for the first draw and the live answer replaces it.
+  The page draws from `ForgeUI.useReads()` and never calls `fetch` for them itself; every
+  write goes through `ForgeUI.write`. Two reasons it sits where it sits. An
   inline `<script type="module">` does not fetch its imports until the whole document
   has parsed and does not run its body until they land, so a fetch written at the
   bottom leaves on the third serial round trip. And a *classic* inline script is
@@ -184,8 +186,9 @@ its `naturalWidth`. Adding art larger than its source will fail the harness.
   stamping the statistics patch filed a set saved today under 16.15 while the game
   was on 16.16. `shortPatch()` in `static/itemset.js` does the trim.
 - **The two-step pipeline saves the same `(name, patch)` twice by design**, so the
-  builder tracks `OWNED` — the row this session is writing — and skips the
-  "already has a patch X version, replace it?" confirm for it. Without that, every
+  builder tracks `OWNED` — the row this session is writing — and sends it as `id`, so
+  the server does not answer with the 409 behind "already has a patch X version,
+  replace it?". Without that, every
   build asks you to confirm overwriting your own step-one save.
 - **Switching keystones leaves the three primary rows exactly as they are.** Every
   figure on them is re-read under the new keystone, which is the reading you

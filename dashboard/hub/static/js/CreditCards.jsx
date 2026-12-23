@@ -5,7 +5,7 @@ function daysLabel(n) {
   return n === 0 ? "today" : n === 1 ? "1 day" : n < 0 ? `${-n}d late` : `${n} days`;
 }
 
-function CreditCards({ cards, now, syncedAt }) {
+function CreditCards({ cards, now, syncedAt, failed }) {
   return (
     <div className="panel fixed">
       <div className="panel-head">
@@ -23,7 +23,7 @@ function CreditCards({ cards, now, syncedAt }) {
                 {c.name}{c.last4 ? <span className="last4">··{c.last4}</span> : null}
               </span>
               <span className="cc-due">{c.due_in_days == null ? c.due : daysLabel(c.due_in_days)}</span>
-              <span className="cc-amt">{c.amt}</span>
+              <window.HubMoney className="cc-amt" v={c.amt} failed={failed} />
               {/* "due" is every card with a balance, which the day count already says: chip only for paid / overdue */}
               {c.status !== "ok" && c.status !== "due" && <span className={`cc-status ${c.status}`}>{c.status}</span>}
             </div>

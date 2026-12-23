@@ -92,7 +92,7 @@ summary:focus-visible {
 
 /* ---------------- themed modal ----------------
    Replacement for native alert/confirm/prompt. Mirrors the existing
-   .launch-scrim/.launch-panel pattern in chrome.css (same tokens),
+   .launch-scrim/.launch-panel pattern in theme-switch.js (same tokens),
    generalized under a hub- prefix so any page can use it. */
 .hub-modal-scrim {
   position: fixed;
@@ -156,9 +156,9 @@ summary:focus-visible {
 }
 /* 16px is the floor iOS Safari will not zoom on focus. Lived in trips.css until
    2026-09-09, which meant every other module's modal zoomed on an iPhone and
-   nothing said so. It belongs here rather than in chrome.css because base.css is
+   nothing said so. It belongs here rather than in a page sheet because base.css is
    the sheet every module links and the one .hub-modal itself is declared in —
-   trips, jobs and finances never load chrome.css at all. Kept inside the phone
+   every page loads it. Kept inside the phone
    breakpoint: on a desktop this would grow every modal field to 16px. */
 @media (max-width: 900px) {
   .hub-modal input, .hub-modal textarea, .hub-modal select { font-size: var(--fs-body); }
@@ -226,7 +226,7 @@ details[open]::details-content {
 
 /* ---------------- status strip ----------------
    Every page's bottom bar is topbar.jsx's StatusStrip, so its base lives here
-   (moved from chrome.css 2026-10-17, which most pages never load). Columns
+   (here since 2026-10-17). Columns
    follow the item count: clock, a stretching ambient date, then whatever the
    page and the connectors add. */
 .status {
@@ -267,19 +267,3 @@ details[open]::details-content {
 .status-ctx { display: contents; }   /* a plain page's own spans, moved in by topbar.jsx */
 .status .status-l { color: var(--fg-dim); }   /* a page's message slot (what just happened) */
 .status .status-r { color: var(--fg-faint); }
-
-/* ponytail: phone width. The 6-track status grid is nowrap end to end, so its
-   min-content (~417px) was wider than a 390px viewport — and because .status
-   sits in the same grid column as the topbar and the page body, it stretched
-   BOTH of them past the screen (that was the /work clipping). One track, auto
-   height, and the whole shell fits again. Desktop is untouched above 640px. */
-@media (max-width: 640px) {
-  .status {
-    grid-auto-flow: row;
-    grid-template-columns: minmax(0, 1fr);
-    height: auto;
-    gap: var(--s-1);
-    padding: var(--s-2) var(--s-4);
-  }
-  .status > * { min-width: 0; }
-}

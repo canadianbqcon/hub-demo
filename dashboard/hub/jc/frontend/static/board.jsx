@@ -76,7 +76,7 @@ window.JcUI = window.JcUI || {};
     prepView: "recipes",      // recipes | plan
     picker: false, pickerSel: new Set(),
     fillOpen: false,
-    shifts: {}, shiftWeek: null, // date -> [start, end] for the week bar
+    shifts: {}, shiftWeek: null, shiftErr: false, // date -> [start, end] for the week bar
     who: "BQ",                // personal Hub copy: no initials gate, every write is his
   };
   const isToday = () => state.day === state.today;
@@ -124,6 +124,9 @@ window.JcUI = window.JcUI || {};
     state.prep = { sel: [], checks: {}, by: {} };
     if (!state.db) {
       const r = LS.get(`runs/${day}`) || {}; state.run = { open: thaw(r.open), fill: thaw(r.fill), close: thaw(r.close), wk: thaw(r.wk), by: thaw(r.by) };
+      // the nights the weekly prep carries over from; the shared board gets these from its own listener
+      state.days = [];
+      for (let i = 0; i < 14; i++) { const id = isoShift(state.today, -i), rec = LS.get(`runs/${id}`); if (rec) state.days.push(Object.assign({}, rec, { id })); }
       const p = LS.get(`prep/${day}`) || {}; state.prep = { sel: Array.isArray(p.sel) ? p.sel.slice() : [], checks: thaw(p.checks), by: thaw(p.by) };
       render(); return;
     }
@@ -183,8 +186,10 @@ window.JcUI = window.JcUI || {};
     write("stock/current", patch); logEvent("stock", key, next); render();
   }
   function setPrep(patch) {
-    Object.assign(state.prep, patch);
-    const p = {}; if (patch.sel) p.sel = patch.sel; if (patch.checks) p.checks = patch.checks; p.day = state.day;
+    const p = {}; if (patch.sel) p.sel = patch.sel;
+    // a save only merges, so a check that is gone has to be sent as 0
+    if (patch.checks) { p.checks = {}; for (const k in state.prep.checks) p.checks[k] = 0; Object.assign(p.checks, patch.checks); }
+    Object.assign(state.prep, patch); p.day = state.day;
     write(`prep/${state.day}`, p); if (patch.sel) logEvent("prep-plan", "selection", patch.sel); render();
   }
   function togglePrepCheck(k) {
@@ -214,7 +219,7 @@ window.JcUI = window.JcUI || {};
   function plan(selIds) {
     const raws = new Map();   // name -> {name, g, extra:{unit: qty}, tier}
     const subs = new Map();   // rid -> depth
-    const seen = new Set();
+    const seen = new Set(selIds); // a picked prep is walked once, as itself, not again under its drink
     function addRaw(ing, mult) {
       const key = ing.n.toLowerCase();
       let row = raws.get(key); if (!row) { row = { name: ing.n, g: 0, extra: {}, tier: tierOf(ing.n) }; raws.set(key, row); }
@@ -281,22 +286,39 @@ window.JcUI = window.JcUI || {};
     }
   }
 
-  // scheduled J&Co shifts (calendar sync -> earnings.db), fetched once per week shown
+  // scheduled J&Co shifts (calendar sync -> earnings.db), the last copy first, read again when he comes back to the page
   function loadShifts(from, to) {
     state.shiftWeek = from;
     if (window.JC_SHIFTS) { state.shifts = window.JC_SHIFTS; return; } // Artifact export: embedded week, nothing fetched
-    fetch(`/jc/api/shifts?from=${from}&to=${to}`).then((r) => (r.ok ? r.json() : {})).then((j) => { state.shifts = j || {}; render(); }).catch(() => { });
+    const url = `/jc/api/shifts?from=${from}&to=${to}`;
+    const last = window.hubRead.last(url);
+    if (last) state.shifts = last.data || {};
+    if (state.unsub.shifts) state.unsub.shifts();
+    state.unsub.shifts = window.hubRead(url, (j, { kept, failed }) => {
+      const was = JSON.stringify([state.shifts, state.shiftErr]);
+      if (j && !(kept && last)) state.shifts = j;
+      state.shiftErr = failed;
+      if (failed) setTimeout(() => { if (state.shiftWeek === from) loadShifts(from, to); }, 15000);
+      if (JSON.stringify([state.shifts, state.shiftErr]) !== was) render();
+    });
+  }
+  // hour grid: each day a column running 2pm (top) to 4am (bottom), shifts as brass blocks
+  const W0 = 14, SPAN = 14;
+  // a shift that starts before the grid is drawn from its top; one that ends past it stops at the bottom
+  function shiftBox(sh) {
+    const hr = (s) => { let [h, m] = s.split(":").map(Number); if (h < 8) h += 24; return h + m / 60; };
+    const start = hr(sh[0]) - W0, len = (hr(sh[1]) - hr(sh[0]) + 24) % 24 || 24;
+    const top = Math.min(Math.max(start, 0), SPAN - 2);
+    return { top: top / SPAN * 100, height: Math.max(Math.min(start + len, SPAN) - top, 2) / SPAN * 100 };
   }
   function dayStrip() {
     const wrap = el("div", { class: "daystrip" });
     const label = isToday() ? `Tonight · ${prettyDay(state.day)}` : `${prettyDay(state.day)} · read only`;
-    wrap.append(el("span", { class: "daylabel", text: label }));
+    wrap.append(el("span", { class: "daylabel", text: state.shiftErr ? `${label} · shifts did not load` : label }));
     // ponytail: Mon-Sun of the week holding today; earlier weeks' run days are not reachable
     const dow = (() => { const [y, m, d] = state.today.split("-").map(Number); return (new Date(y, m - 1, d).getDay() + 6) % 7; })();
     const mon = isoShift(state.today, -dow), sun = isoShift(mon, 6);
     if (state.shiftWeek !== mon) loadShifts(mon, sun);
-    // hour grid: each day a column running 2pm (top) to 4am (bottom), shifts as brass blocks
-    const W0 = 14, SPAN = 14, hr = (s) => { let [h, m] = s.split(":").map(Number); if (h < 12) h += 24; return h + m / 60; };
     const ampm = (s) => { const [h, m] = s.split(":").map(Number); return ((h % 12) || 12) + (m ? `:${pad(m)}` : "") + (h >= 12 ? "p" : "a"); };
     const week = el("div", { class: "weekbar", role: "group", "aria-label": "Bar day" });
     const days = [...Array(7)].map((_, i) => isoShift(mon, i));
@@ -306,10 +328,10 @@ window.JcUI = window.JcUI || {};
     week.append(el("div", { class: "wk-axis", "aria-hidden": "true" }, ...["2p", "6p", "10p", "2a"].map((t, i) => el("span", { text: t, style: `top:${i * 4 / SPAN * 100}%` }))));
     days.forEach((d) => {
       const on = d === state.day, sh = state.shifts[d];
-      let blk = el("span", { class: "wk-off", text: "off" });
-      if (sh) { const s0 = hr(sh[0]), len = (hr(sh[1]) - s0 + 24) % 24 || 24;
-        blk = el("span", { class: "wk-blk", style: `top:${(s0 - W0) / SPAN * 100}%;height:${len / SPAN * 100}%` }, el("span", { text: ampm(sh[0]) }), el("span", { text: ampm(sh[1]) })); }
-      week.append(el("button", { type: "button", class: `wk-col${on ? " is-on" : ""}${d < state.today ? " is-past" : ""}`, "aria-pressed": on ? "true" : "false", "aria-label": prettyDay(d) + (sh ? `, shift ${ampm(sh[0])} to ${ampm(sh[1])}` : ", off"), onclick: () => { state.day = d; subscribeDay(d); render(); } }, blk));
+      let blk = el("span", { class: "wk-off", text: state.shiftErr ? "?" : "off" });
+      if (sh) { const box = shiftBox(sh);
+        blk = el("span", { class: "wk-blk", style: `top:${box.top}%;height:${box.height}%` }, el("span", { text: ampm(sh[0]) }), el("span", { text: ampm(sh[1]) })); }
+      week.append(el("button", { type: "button", class: `wk-col${on ? " is-on" : ""}${d < state.today ? " is-past" : ""}`, "aria-pressed": on ? "true" : "false", "aria-label": prettyDay(d) + (sh ? `, shift ${ampm(sh[0])} to ${ampm(sh[1])}` : state.shiftErr ? ", shifts did not load" : ", off"), onclick: () => { state.day = d; subscribeDay(d); render(); } }, blk));
     });
     wrap.append(week);
     return wrap;
@@ -353,7 +375,7 @@ window.JcUI = window.JcUI || {};
     const secs = restock ? JC.restock : JC.fill, openKey = restock ? "restockOpen" : "fillOpen";
     const tally = secs.reduce((a, s) => { s.items.forEach((i) => { const n = +state.run.fill[i.k] || 0; if (n) { a.rows++; a.units += n; } }); return a; }, { rows: 0, units: 0 });
     const det = el("details", { class: "fill", open: state[openKey] ? true : null, ontoggle: (e) => (state[openKey] = e.target.open) });
-    det.append(el("summary", {}, el("span", { class: "fill-title", text: restock ? "Other restocks" : "Low boy fill" }), el("span", { class: "fill-tally", text: tally.units ? `${tally.units} to grab · ${tally.rows}${tally.rows === 1 ? " product" : " products"}` : restock ? "0 to grab" : "0 to grab" })));
+    det.append(el("summary", {}, el("span", { class: "fill-title", text: restock ? "Other restocks" : "Low boy fill" }), el("span", { class: "fill-tally", text: tally.units ? `${tally.units} to grab · ${tally.rows}${tally.rows === 1 ? " product" : " products"}` : "0 to grab" })));
     const body = el("div", { class: "fill-body" });
     secs.forEach((sec) => {
       body.append(el("h4", { class: "shelf-head" }, el("span", { text: sec.name }), sec.tag ? el("span", { class: "shelf-tag", text: sec.tag }) : null));
@@ -427,7 +449,7 @@ window.JcUI = window.JcUI || {};
     if (ing.q == null || ing.ns) return ing.a || "";
     const q = ing.q * factor;
     if (ing.u === "g") return state.oz ? `${fmtNum(q / OZ)} oz` : `${fmtNum(q)} g`;
-    return `${fmtNum(q)} ${ing.u}${factor !== 1 || !ing.a ? "" : ""}`;
+    return `${fmtNum(q)} ${ing.u}`;
   }
   function recipeCard(r, opts) {
     opts = opts || {};
@@ -773,6 +795,7 @@ window.JcUI = window.JcUI || {};
     state.today = barDate(); state.day = state.today;
     render();
     connect();
+    if (window.hubRead && !window.JC_SHIFTS) window.hubRead.back(() => { if (state.shiftWeek) loadShifts(state.shiftWeek, isoShift(state.shiftWeek, 6)); });
     // roll the day over at 05:00 if the page is left open
     setInterval(() => { const t = barDate(); if (t !== state.today) { const wasToday = isToday(); state.today = t; if (wasToday) { state.day = t; subscribeDay(t); } render(); } }, 60 * 1000);
   }

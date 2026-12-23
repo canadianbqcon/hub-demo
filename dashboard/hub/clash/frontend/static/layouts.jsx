@@ -3,7 +3,6 @@
    village's layouts, grouped by Town Hall; each card opens the layout in the game or copies its link.
    2026-11-17: layouts belong to no village, and carry tags (shape, anti-star, spell towers, anti army, use, his own). */
 
-const lyThIcon = (n) => `/clash/static/icons/i-town-hall${n >= 1 && n <= 19 ? `-${n}` : ""}.png`;
 const LY_KIND = { HV: "Home village", WB: "War base", BB: "Builder base" };
 
 // 2026-11-17 tags. Stored as "group:value"; anything without a known group prefix is his own free tag.
@@ -57,7 +56,9 @@ function lyCopy(text) {
   return ok ? Promise.resolve() : Promise.reject(new Error("copy blocked"));
 }
 
-function Form({ th, init, onDone, onCancel }) {
+// init: the layout he edits. draft: an add the Hub refused, with what he had typed.
+function Form({ th, init: old, draft, save: send, onDone, onCancel }) {
+  const init = old || draft;
   const [lv, setLv] = React.useState(init ? init.th_level : th || 10);
   const [link, setLink] = React.useState(init ? init.link : "");
   const [notes, setNotes] = React.useState(init ? init.notes : "");
@@ -77,17 +78,18 @@ function Form({ th, init, onDone, onCancel }) {
     const f = new FormData();
     f.append("th_level", lv); f.append("link", link.trim()); f.append("notes", notes);
     f.append("guardian", guardian); f.append("hero", hero); f.append("cc", cc.trim());
-    if (init) f.append("id", init.id);
-    if (file) f.append("image", file);
+    if (old) f.append("id", old.id);
     const sp = spells.filter(Boolean).sort((a, b) => LY_SPELLS.indexOf(a) - LY_SPELLS.indexOf(b));
-    f.append("tags", JSON.stringify([...picked, ...(sp.length ? [`spell:${sp.join(" + ")}`] : []),
-      ...own.split(",").map((x) => x.trim()).filter(Boolean)]));
-    api(init ? "PUT" : "POST", "/clash/api/layouts", f).then(onDone).catch((x) => setErr(String(x.message || x)));
+    const tags = [...new Set([...picked, ...(sp.length ? [`spell:${sp.join(" + ")}`] : []),
+      ...own.split(",").map((x) => x.trim()).filter(Boolean)])];
+    if (!file) return send({ ...Object.fromEntries(f), th_level: +lv, notes: notes.trim(), tags }, old);
+    f.append("tags", JSON.stringify(tags)); f.append("image", file); // a picture goes up as a file: the form stays until it is there
+    api(old ? "PUT" : "POST", "/clash/api/layouts", f).then(onDone).catch((x) => setErr(String(x.message || x)));
   };
   const got = lyParse(link);
   return (
     <form className="cx-slab ly-form" onSubmit={save}>
-      <h3>{init ? `Edit Town Hall ${init.th_level} layout` : "Add a layout"}</h3>
+      <h3>{old ? `Edit Town Hall ${init.th_level} layout` : "Add a layout"}</h3>
       <label className="ly-th">Town Hall <input type="number" min="1" max="30" value={lv} onChange={(e) => setLv(e.target.value)} required /></label>
       <label className="ly-link">Layout link
         <input type="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://link.clashofclans.com/en?action=OpenLayout&id=..." />
@@ -128,7 +130,7 @@ function Form({ th, init, onDone, onCancel }) {
       </div>
       <label className="ly-notes">Notes <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anti-3 star, war only, from ..." /></label>
       {err && <p className="err">{err}</p>}
-      <div className="row"><button className="hub-btn hub-btn--accent pri" type="submit">{init ? "Save changes" : "Save layout"}</button>
+      <div className="row"><button className="hub-btn hub-btn--accent pri" type="submit">{old ? "Save changes" : "Save layout"}</button>
         {onCancel && <button type="button" className="hub-btn" onClick={onCancel}>Cancel</button>}</div>
     </form>
   );
@@ -146,7 +148,7 @@ function Card({ l, onEdit, onDelete, filter, onTag }) {
       {l.image_file
         ? <a className="ly-pic" href={`/clash/layouts/img/${l.image_file}`} target="_blank" rel="noopener">
             <img src={`/clash/layouts/img/${l.image_file}`} alt={`Town Hall ${l.th_level} layout`} /></a>
-        : <div className="ly-pic ly-none"><img src={lyThIcon(l.th_level)} alt="" /><span>No image</span></div>}
+        : <div className="ly-pic ly-none"><img src={wpTh(l.th_level)} alt="" /><span>No image</span></div>}
       {setup.length > 0 && <ul className="ly-setup-list">{setup.map((it) => (
         <li key={it.k}><span className="ic">{it.img.map((s) => <img key={s} src={s} alt="" />)}</span>
           <span><small>{it.k}</small><b>{it.v}</b></span></li>))}</ul>}
@@ -172,18 +174,26 @@ function Card({ l, onEdit, onDelete, filter, onTag }) {
 }
 
 function LayoutsApp() {
-  const [d, setD] = React.useState(null);
+  const { d, err: loadErr, load, save } = useKept(() => `/clash/api/layouts?tag=${encodeURIComponent(tag0)}`);
   const [edit, setEdit] = React.useState(null);
-  const [adding, setAdding] = React.useState(false);
-  const [err, setErr] = React.useState("");
+  const [adding, setAdding] = React.useState(false); // or the add that was refused, as typed
   const [filter, setFilter] = React.useState([]);
   const onTag = (t) => setFilter((f) => f.includes(t) ? f.filter((x) => x !== t) : [...f, t]);
-  const load = () => api("GET", `/clash/api/layouts?tag=${encodeURIComponent(tag0)}`)
-    .then(setD).catch((e) => setErr(String(e.message || e)));
-  React.useEffect(() => { load(); }, []);
   const del = (l) => {
     if (!confirm(`Delete the Town Hall ${l.th_level} layout and its image?`)) return;
-    api("DELETE", `/clash/api/layouts?id=${l.id}`).then(load, (e) => setErr(String(e.message)));
+    save({ item: "clash-layouts", label: `Delete Town Hall ${l.th_level} Layout`, method: "DELETE", url: `/clash/api/layouts?id=${l.id}`,
+      change: (o) => ({ ...o, layouts: o.layouts.filter((x) => x.id !== real(l.id)) }) });
+  };
+  // a layout with no new picture, added or edited: on the page at once, the form back as typed if it is refused
+  const keep = (f, old) => {
+    const id = old ? old.id : hubSave.newId();
+    save({ item: "clash-layouts", label: `${old ? "Edit" : "Add"} Town Hall ${f.th_level} Layout`, method: old ? "PUT" : "POST", url: "/clash/api/layouts", body: f, makes: old ? undefined : id,
+      change: (o) => { const was = o.layouts.find((x) => x.id === real(id));
+        if (old && !was) return o;
+        const row = { image_file: "", ...was, ...f, id: real(id) };
+        return { ...o, layouts: (was ? o.layouts.map((x) => (x === was ? row : x)) : [row, ...o.layouts]).sort((a, b) => b.th_level - a.th_level) }; },
+      apply: () => { setEdit(null); setAdding(false); },
+      undo: () => (old ? setEdit({ ...old, ...f }) : setAdding(f)) });
   };
   const done = () => { setEdit(null); setAdding(false); load(); };
   const groups = [];
@@ -200,17 +210,17 @@ function LayoutsApp() {
         <div className="gx cx cp g-clash">
         <header className="gx-page ly-head"><div><h1>Layouts</h1><p>saved bases by Town Hall</p></div>
           {d && !showForm && <button className="hub-btn hub-btn--accent ly-btn pri" type="button" onClick={() => setAdding(true)}>Add layout</button>}</header>
-        {err && <p className="err">Could not load layouts ({err})</p>}
+        {loadErr && <p className="err">{`Could not load layouts (${loadErr})`}</p>}
         {filter.length > 0 && <div className="ly-filter"><span>Showing layouts tagged</span>
           {filter.map((t) => <button type="button" key={t} data-g={lyShow(t).g} className="hub-pill ly-chip tag on" onClick={() => onTag(t)}>{lyShow(t).v} ×</button>)}
           <button type="button" className="hub-btn ly-clear" onClick={() => setFilter([])}>Clear</button></div>}
-        {showForm && <Form th={d.th} onDone={done} onCancel={d.layouts.length ? () => setAdding(false) : null} />}
+        {showForm && <Form key={adding.th_level ? "again" : "new"} th={d.th} draft={adding.th_level ? adding : null} save={keep} onDone={done} onCancel={d.layouts.length ? () => setAdding(false) : null} />}
         {groups.map((g) => (
           <section key={g.th} className="ly-group">
-            <h2><img src={lyThIcon(g.th)} alt="" />Town Hall {g.th}<span>{g.items.length}</span></h2>
+            <h2><img src={wpTh(g.th)} alt="" />Town Hall {g.th}<span>{g.items.length}</span></h2>
             <div className="ly-grid">
               {g.items.map((l) => edit && edit.id === l.id
-                ? <Form key={l.id} init={l} onDone={done} onCancel={() => setEdit(null)} />
+                ? <Form key={l.id} init={edit} save={keep} onDone={done} onCancel={() => setEdit(null)} />
                 : <Card key={l.id} l={l} onEdit={setEdit} onDelete={del} filter={filter} onTag={onTag} />)}
             </div>
           </section>

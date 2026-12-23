@@ -5,7 +5,7 @@ const gd = {
   items: { BFD: { r: ["BF", "BF"] }, GA: { r: ["BF", "VEST"] }, RB: { r: ["BOW", "BOW"] } },
   components: {},
 };
-const row = (o) => Object.assign({ tier: null, top4: null, avg: null, my: null, early: [], mid: [], core: [], board: [], final: [], carryItems: [] }, o);
+const row = (o) => Object.assign({ tier: null, top4: null, avg: null, my: null, early: [], core: [], board: [], final: [], carryItems: [] }, o);
 const rows = [
   row({ id: "b", title: "Beta", tier: "B", top4: 0.5 }),
   row({ id: "a", title: "Alpha", tier: "S", top4: 0.4 }),
@@ -52,4 +52,6 @@ assert.strictEqual(ids(L.rank(tie, empty, gd, "avg", 1)), "t2,t1,t3");
 assert.strictEqual(ids(L.rank(tie, empty, gd, "avg", -1)), "t1,t2,t3");
 assert.strictEqual(ids(L.rank(rows, empty, gd, "bogus", -1)).split(",").pop(), "n");
 assert.strictEqual(L.name(null, gd), "");
+assert.deepStrictEqual(["DA_19_Ahri", "DA_Seraphine19_Indie", "TFT19_Ukelele", "DA_KeepingTempo", "DA_KnowledgeDownloadII"].map((k) => L.name(k, gd)),
+  ["Ahri", "Seraphine", "Ukelele", "Keeping Tempo", "Knowledge Download II"]);
 console.log("ok");

@@ -17,7 +17,7 @@ the order inside each column.
 
 ``icon`` is the body of a ``<svg viewBox="0 0 24 24">`` drawn per module, so the
 launcher tile reads as a shape before it reads as text. Both launchers render it
-the same way; the styling contract lives in chrome.css ``.tile-glyph``:
+the same way; the styling contract lives in theme-switch.js ``.tile-glyph``:
 
 * Stroke-only, no fill, ``currentColor`` — every theme and surface paints it free.
 * **Every straight stroke center sits on the sequence 1.2n + 0.6**
@@ -222,7 +222,6 @@ MODULES = [
             '<path d="M4.2 13.8 H21"/>'
         ),
     },
-    # (standalone "barback" tile removed — barback lives inside /work/)
     {
         # renamed apply → jobs (2026-09-28), reversing the earlier jobs → apply
         # rename. /apply/* still 308-redirects (app.py) so old bookmarks and
@@ -259,7 +258,7 @@ MODULES = [
         "tier": "system",
         # three stacked bars of decreasing width: a component sheet. Drawn on the
         # same 1.2n+0.6 stroke grid as the other marks so it lands on whole pixels
-        # at 20px (see chrome.css .tile-glyph).
+        # at 20px (see theme-switch.js .tile-glyph).
         "icon": (
             '<rect x="3" y="4.2" width="18" height="4.8" rx="1.2"/>'
             '<rect x="3" y="12" width="12" height="4.8" rx="1.2"/>'

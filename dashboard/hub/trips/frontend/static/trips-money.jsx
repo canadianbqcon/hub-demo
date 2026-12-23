@@ -531,12 +531,16 @@ const myFares = U.myFares;
       <button class="funnel-add is-primary" id="iadd">+ add</button>
     </div>`);
     $("iadd").onclick = addActivity;
+    // a redraw of the calendar already open (a click on an event) stays where he had scrolled to
+    const at = list.querySelector(`.hub-timeline-body[data-cal="${state.trip.id}"]`)?.scrollTop;
     setHTML(list, timelineHTML(model));
 
     const body = list.querySelector(".hub-timeline-body");
+    if (body) body.dataset.cal = state.trip.id;
     // Open on the first thing that happens. The axis runs midnight to midnight, so
     // earliest position IS the earliest event, so no special-casing needed.
-    if (body && model.some((d) => d.blocks.length)) {
+    if (body && at != null) body.scrollTop = at;
+    else if (body && model.some((d) => d.blocks.length)) {
       const first = model.reduce((m, d) => d.blocks.reduce((n, b) => Math.min(n, b.pos), m), 1440);
       body.scrollTop = Math.max(0, (first / 1440) * body.scrollHeight - 56);
     }
@@ -607,13 +611,15 @@ const myFares = U.myFares;
       U.mut.dayMapKey = mapKey;
       setHTML($("dayMapHost"), `<div class="dayv-map" id="dayMap"><div class="dayv-map-note">loading map…</div></div>`);
     }
-    setHTML(list, `<div class="dayv"><div class="dayv-tl">${timelineHTML([d])}</div></div>`);
+    const dayId = `${state.trip.id}|${day}`, same = list.querySelector(".dayv")?.dataset.day === dayId;
+    setHTML(list, `<div class="dayv" data-day="${dayId}"><div class="dayv-tl">${timelineHTML([d])}</div></div>`);
     bindSel(list);
     // open on the first thing that happens, not on the overnight dead air —
     // measured off the block's own box rather than computed from the axis,
-    // because the tray row between the two drifts with its content
+    // because the tray row between the two drifts with its content. Only on a day just
+    // opened: a click on an event redraws this view and must not move it
     const blk = list.querySelector(".dayv-tl .hub-timeline-block");   // blocks render in time order
-    if (blk) list.scrollTop += blk.getBoundingClientRect().top - list.getBoundingClientRect().top - 20;
+    if (blk && !same) list.scrollTop += blk.getBoundingClientRect().top - list.getBoundingClientRect().top - 20;
     if (remap) renderDayMap(stops, { bookend });
   }
 
@@ -761,7 +767,7 @@ const myFares = U.myFares;
   function geocodeTrip() {
     status("geocoding…");
     return API.post(`/trips/${state.trip.id}/geocode`).then((r) => {
-      state.trip = r.trip;
+      if (U.onHub()) U.reload(); else state.trip = r.trip;   // a press made meanwhile is not in this answer
       toast(`geocoded ${r.updated}${r.failed ? ` · ${r.failed} failed` : ""}`);
       renderAll();
     }).catch((e) => { toast(`geocode failed — ${errMsg(e)}`); status("ready"); });

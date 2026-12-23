@@ -98,12 +98,6 @@ tmp_path_retention_policy = "failed"
 # false positives while keeping genuine dead code (90% + 100%, currently 6 items) —
 # 2026-06-12 code-audit triage.
 min_confidence = 80
-# test_barback.py's `seeded_db` pytest fixture is consumed by every test purely for
-# its setup side effect (seeding the sqlite file the module-level path points at) —
-# never referenced by name in the test body, which is normal pytest fixture usage,
-# not dead code. Vulture has no concept of fixture injection and flags all 26 uses
-# at 100% confidence regardless of min_confidence. 2026-07-08 code-audit fix pass.
-exclude = ["dashboard/hub/barback/test_barback.py"]
 
 [tool.djlint]
 # H030/H031 are SEO meta-description/keywords prompts; these dashboards are

@@ -30,7 +30,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
   // trip so switching trips can never paint the last city's hours under this
   // one's name — the same guard the fetch callback already makes, kept here
   // because renderContext runs on its own and has no callback to check.
-  let wxData = null;
+  let wxData = null, wxSeq = 0;
   // Where a React chart goes in the string board; wxMount (trips-context.jsx) renders into it.
   const wxHost = (k) => `<div data-wx="${k}" style="display:contents"></div>`;
 
@@ -67,7 +67,8 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     // Already read for this trip and this range — repaint from memory rather than
     // going back out. Clicking a day re-enters through here, and a spinner between
     // a click and a chart that is already in hand is the board pretending to work.
-    const key = `${t.id}|${win.shown[0]}|${win.shown[win.shown.length - 1]}`;
+    const seq = (wxSeq += 1);   // only the newest look at this tab may paint or clear it
+    const key = `${t.id}|${a.lat},${a.lng}|${win.shown[0]}|${win.shown[win.shown.length - 1]}`;
     if (wxData && wxData.key === key) return paintWeather(head, list, wxData, a, win, say);
 
     say("…", "reading", `${esc(a.name)}`);
@@ -78,12 +79,12 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
       .then((d) => {
         // moved on before the read landed, or switched trips — the payload is for
         // one place and one date range, so a stale one paints the wrong city.
-        if (state.mode !== "weather" || !state.trip || state.trip.id !== t.id) return;
+        if (seq !== wxSeq || state.mode !== "weather" || !state.trip || state.trip.id !== t.id) return;
         wxData = { key, tripId: t.id, rows: wxRows(d), hours: wxHours(d) };
         paintWeather(head, list, wxData, a, win, say);
       })
       .catch((e) => {
-        if (state.mode !== "weather") return;
+        if (seq !== wxSeq || state.mode !== "weather" || !state.trip || state.trip.id !== t.id) return;
         say("—", "no forecast", `couldn't reach the weather service — ${esc(errMsg(e))}`);
         dead("couldn't read the forecast");
       });
@@ -224,7 +225,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     // window when there is one, because "60% chance" over a whole day and "60%
     // between 2 and 5" are different days and only one of them cancels a hike.
     const verdict = [
-      wetRun.length
+      wetRun.length === hrs.length && hrs.length ? "wet all day" : wetRun.length
         ? `wet between ${wxHourLabel(wetRun[0].hour)} and ${wxHourLabel(wetRun[wetRun.length - 1].hour + 1)}`
         : (day.pop || 0) >= 20 ? "a small chance of rain, nothing settled" : "dry all day",
       wxHas(day.gust) && day.gust >= 25 ? `gusting to ${wxNum(day.gust, "")} mph` : "",
@@ -294,7 +295,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
               const up = wxSunHour(day.sunrise), down = wxSunHour(day.sunset);
               const dark = up != null && down != null && (h.hour < up || h.hour >= down);
               return `
-              <tr${day.date === today && h.hour === new Date().getHours() ? ` class="is-now"` : ""}>
+              <tr${day.date === today && h.hour === new Date().getHours() - new Date().getHours() % 2 ? ` class="is-now"` : ""}>
                 <td>${wxHourLabel(h.hour)}</td>
                 <td>${wxArt(h.code, "wxhr-i", dark)}</td>
                 <td>${wxNum(h.temp, "°")}</td>
@@ -322,14 +323,32 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
   // the reply of a refused write is {"error": msg}: show msg as is
   const pkErr = (e) => { const m = errMsg(e); try { return JSON.parse(m).error || m; } catch { return m; } };
 
+  // The lists as they stand now, presses included: { tid, data, draw(), grid() }. A press and its undo look their
+  // list and item up in here, so a newer answer from the server can replace it in between.
+  let PK = null;
+  const pkLists = () => PK?.data.lists || [];
+  const pkList = (id) => pkLists().find((l) => String(l.id) === String(id));
+  const pkItem = (lid, iid) => (pkList(lid)?.items || []).find((i) => i.id === U.nowId(iid));
+
   function listPacking(head, list) {
-    setHTML(head, "");
-    setHTML(list, `<div class="hub-empty-state focus-empty">reading your lists…</div>`);
     const tid = state.trip.id, trip = state.trip;
     const stale = () => state.mode !== "packing" || !state.trip || state.trip.id !== tid;
-    const paint = (p) => { if (!stale()) paintPacking(head, list, p, { open: false, reply: "" }); };
-    const fail = (e) => setHTML(list, `<div class="hub-empty-state focus-empty">couldn't read the lists: ${esc(pkErr(e))}</div>`);
-    API.get(pkBase(tid)).then((p) => {
+    let have = U.onHub() && PK?.tid === tid ? PK.data : U.last(pkBase(tid));
+    const ui = { open: false, reply: "" };
+    if (have) paintPacking(head, list, have, ui);
+    else {
+      setHTML(head, "");
+      setHTML(list, `<div class="hub-empty-state focus-empty">reading your lists…</div>`);
+    }
+    const paint = (p) => {
+      if (stale()) return;
+      if (!have) return paintPacking(head, list, p, ui);
+      if (JSON.stringify(p) === JSON.stringify(PK.data)) return;
+      PK.data = p;
+      if (!U.held()) paintPacking(head, list, p, head.pkUi);   // typing keeps its box: the next press draws the rest
+    };
+    const fail = (e) => { if (!stale() && !have) setHTML(list, `<div class="hub-empty-state focus-empty">couldn't read the lists: ${esc(pkErr(e))}</div>`); };
+    API.get(pkBase(tid), (c) => { if (!have && !stale()) paintPacking(head, list, have = c, ui); }).then((p) => {
       // moved on, or switched trips, before the read landed: the payload is
       // scoped to one trip, so a stale one would paint the wrong ticks.
       if (stale()) return;
@@ -347,25 +366,30 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
 
   function paintPacking(head, list, payload, ui) {
     head.pkUi = ui;   // entering the tab again makes a new ui: a file read or reply begun under the old one is stale
-    const lists = payload.lists || [], writable = !!payload.writable, host = !!payload.host;
+    const writable = !!payload.writable, host = !!payload.host;
     const tid = state.trip.id, base = pkBase(tid);
+    PK = { tid, data: payload, draw: () => { paintHead(); drawGrid(); }, grid: () => drawGrid() };
     // the optional lists (host only) are opt-in: most trips are not a rave
-    const optional = lists.filter((l) => l.optional);
-    const shown    = lists.filter((l) => !l.optional || l.on);
-    const all = shown.flatMap((l) => l.items || []);
-    const packedN = () => all.filter((i) => Number(i.checked)).length;
+    const shownNow = () => pkLists().filter((l) => !l.optional || l.on);
+    const allNow = () => shownNow().flatMap((l) => l.items || []);
+    const packedN = (all) => all.filter((i) => Number(i.checked)).length;
+    // the saves of one list go in the order he pressed them, so "clear ticks" never overtakes a tick
+    const lane = (l) => `trips-packing:${tid}:${l.id}`;
     let renaming = null;   // the list id whose name is being edited
-    const repaint = () => paintPacking(head, list, payload, ui);
-    // re-read after a write that changes which lists exist (import)
     const here = () => state.mode === "packing" && state.trip && state.trip.id === tid;
+    // #focusHead and #focusList belong to whichever tab is open, so a reply that lands late draws nothing
+    const live = () => here() && head.pkUi === ui;
+    // re-read after a write that changes which lists exist (import)
     const reread = () => API.get(base).then((p) => {
-      if (here()) paintPacking(head, list, p, ui);
+      if (live()) paintPacking(head, list, p, ui);
     }, (e) => toast(`couldn't re-read: ${pkErr(e)}`));
     const paintHead = () => {
+      if (!live()) return;
+      const shown = shownNow(), all = allNow(), n = packedN(all), optional = pkLists().filter((l) => l.optional);
       setHTML(head, `
       <div class="hub-figure">
         <div class="hub-figure-fig">
-          <span class="hub-figure-n${packedN() === all.length && all.length ? " docount-all" : ""}">${packedN()} of ${all.length}</span>
+          <span class="hub-figure-n${n === all.length && all.length ? " docount-all" : ""}">${n} of ${all.length}</span>
           <span class="hub-figure-l">packed</span>
         </div>
         <div class="hub-figure-split pkrows">
@@ -390,13 +414,14 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
       const q = (s) => head.querySelector(s);
       head.querySelectorAll("[data-pkopt]").forEach((b) => {
         b.onclick = () => {
-          const l = lists.find((x) => String(x.id) === b.dataset.pkopt);
+          const l = pkList(b.dataset.pkopt);
           if (!l) return;
-          const want = !l.on;
-          (want ? U.req("PUT", `${base}/optional/${l.id}`, {}) : API.del(`${base}/optional/${l.id}`)).then(() => {
-            l.on = want;
-            repaint();
-          }, (e) => toast(`couldn't save: ${pkErr(e)}`));
+          const want = !l.on, set = (v) => { const x = pkList(l.id); if (x) x.on = v; PK?.draw(); };
+          U.save({
+            item: lane(l), label: `${want ? "Bring" : "Leave Out"} ${l.name}`, url: `${base}/optional/${l.id}`,
+            method: want ? "PUT" : "DELETE", body: want ? {} : undefined, again: true,
+            apply: () => set(want), undo: () => set(!want),
+          });
         };
       });
       const imp = q("[data-pkimport]");
@@ -494,7 +519,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
           </li>`;
     const recount = () => {
       const cnt = head.querySelector(".hub-figure-n");
-      const n = packedN();
+      const all = allNow(), n = packedN(all);
       if (cnt) { cnt.textContent = `${n} of ${all.length}`; cnt.classList.toggle("docount-all", n === all.length && all.length > 0); }
     };
     // Each list runs the full width, head across the top, and ITS items flow into
@@ -504,7 +529,8 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     // bottom, so the board above always reads as what is still left to do — which
     // means a tick redraws the grid rather than only restyling the row in place.
     const drawGrid = () => {
-      const top = list.scrollTop;   // setHTML on the scroller drops you back to Travel
+      if (!live()) return;
+      const top = list.scrollTop, shown = shownNow();   // setHTML on the scroller drops you back to Travel
       const done = shown.flatMap((l) => (l.items || []).filter((i) => Number(i.checked)).map((i) => [l, i]));
       setHTML(list, shown.length ? `<div class="pkgrid">` + shown.map((l) => {
         const items = l.items || [];
@@ -523,7 +549,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
               + `<ul class="hub-checklist dolist glist">${rows.map((g) => row(l, g)).join("")}</ul></div>`).join("") + `</div>`
             : `<div class="hub-section-empty">${items.length ? "all of it is packed" : "nothing on it"}</div>`)
           + (writable ? `<div class="cl-item cl-add-item-row pkadd" data-pkadd="${lid}">
-              <input type="text" class="cl-add-item-input" placeholder="add item…" maxlength="200">
+              <input type="text" class="cl-add-item-input" placeholder="add item…" maxlength="200" value="${esc((ui.add || {})[l.id] || "")}">
               <button type="button" class="hub-btn hub-btn--accent">add</button></div>` : "")
           + `</div>`;
       }).join("")
@@ -543,60 +569,76 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
       const ri = list.querySelector("[data-pkrename-in]");
       if (ri) { ri.focus(); ri.select(); }
     };
-    const listOf = (id) => shown.find((x) => String(x.id) === String(id));
     const bind = () => {
       list.querySelectorAll("[data-pk]").forEach((b) => {
         b.onchange = () => {
           const [cid, iid] = b.dataset.pk.split(":");
-          const l = listOf(cid);
-          const g = l && (l.items || []).find((x) => String(x.id) === iid);
-          const was = g ? g.checked : 0;
-          const now = b.checked ? 1 : 0;
-          if (g) g.checked = now;
-          drawGrid();
-          API.patch(`${base}/items/${iid}`, { checked: now }).catch((e) => {
+          const l = pkList(cid), now = b.checked ? 1 : 0;
+          if (!l) return;
+          const set = (v) => { const g = pkItem(cid, iid); if (g) g.checked = v; PK?.grid(); };
+          U.save({
+            item: lane(l), label: `${now ? "Pack" : "Unpack"} ${pkItem(cid, iid)?.text || "Item"}`,
+            url: `${base}/items/${U.idName(iid)}`, method: "PATCH", body: { checked: now }, again: true, now: true,
             // The tick did not land, so it must not stay drawn — and the row has to
             // travel back to the card it just left.
-            if (g) g.checked = was;
-            drawGrid();
-            toast(`tick didn't save: ${pkErr(e)}`);
+            apply: () => set(now), undo: () => set(now ? 0 : 1),
           });
         };
       });
       list.querySelectorAll("[data-pkreset]").forEach((btn) => {
         btn.onclick = () => {
-          const l = listOf(btn.dataset.pkreset);
+          const l = pkList(btn.dataset.pkreset);
           if (!l) return;
-          API.post(`${base}/lists/${l.id}/reset`).then(() => {
-            (l.items || []).forEach((i) => { i.checked = 0; });
-            drawGrid();
-          }, (e) => { toast(`couldn't clear: ${pkErr(e)}`); });
+          let had = [];
+          U.save({
+            item: lane(l), label: `Clear Ticks on ${l.name}`, url: `${base}/lists/${l.id}/reset`, body: {}, again: true,
+            apply() {
+              const items = pkList(l.id)?.items || [];
+              had = items.filter((i) => Number(i.checked)).map((i) => i.id);
+              items.forEach((i) => { i.checked = 0; });
+              PK?.grid();
+            },
+            undo() { had.forEach((id) => { const g = pkItem(l.id, id); if (g) g.checked = 1; }); PK?.grid(); },
+          });
         };
       });
       if (!writable) return;
       list.querySelectorAll("[data-pkdel]").forEach((btn) => {
         btn.onclick = () => {
           const [cid, iid] = btn.dataset.pkdel.split(":");
-          const l = listOf(cid);
-          API.del(`${base}/items/${iid}`).then(() => {
-            if (l) l.items = (l.items || []).filter((x) => String(x.id) !== iid);
-            const i = all.findIndex((x) => String(x.id) === iid); if (i >= 0) all.splice(i, 1);
-            paintHead(); drawGrid();
-          }, (e) => toast(`couldn't remove: ${pkErr(e)}`));
+          const l = pkList(cid), g = pkItem(cid, iid);
+          if (!l || !g) return;
+          let at = 0;
+          U.save({
+            item: lane(l), label: `Remove ${g.text || "Item"}`, url: `${base}/items/${U.idName(iid)}`, method: "DELETE",
+            apply() { const items = pkList(cid)?.items || []; at = items.indexOf(pkItem(cid, iid)); if (at >= 0) items.splice(at, 1); PK?.draw(); },
+            undo() { if (at >= 0) pkList(cid)?.items.splice(at, 0, g); PK?.draw(); },
+          });
         };
       });
       list.querySelectorAll("[data-pkadd]").forEach((rowEl) => {
-        const inp = rowEl.querySelector("input");
+        const inp = rowEl.querySelector("input"), add = (ui.add = ui.add || {}), key = rowEl.dataset.pkadd;
+        inp.oninput = () => { add[key] = inp.value; };   // lives in ui, so a tick elsewhere keeps it
         const submit = () => {
           const text = inp.value.trim();
-          const l = listOf(rowEl.dataset.pkadd);
+          const l = pkList(rowEl.dataset.pkadd);
           if (!text || !l) return;
-          API.post(`${base}/lists/${l.id}/items`, { text }).then((item) => {
-            (l.items = l.items || []).push(item); all.push(item);
-            paintHead(); drawGrid();
-            const again = list.querySelector(`[data-pkadd="${l.id}"] input`);
-            if (again) again.focus();
-          }, (e) => toast(`couldn't add: ${pkErr(e)}`));
+          add[key] = inp.value = "";   // gone at the send, so a second Enter has nothing to add twice
+          const n = U.newRow();
+          U.save({
+            item: lane(l), label: `Add ${text}`, url: `${base}/lists/${l.id}/items`, body: { text }, makes: U.idName(n),
+            apply() {
+              const x = pkList(l.id);
+              if (!x) return;
+              (x.items = x.items || []).push({ id: n, text, checked: 0 });
+              PK?.draw();
+              const again = live() && list.querySelector(`[data-pkadd="${l.id}"] input`);
+              if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+            },
+            undo() { const x = pkList(l.id); if (x) x.items = x.items.filter((i) => i.id !== n); PK?.draw(); },
+            // the number goes into the row where it stands: a redraw here would take the box he types the next one in
+            done(item) { const g = pkItem(l.id, n); U.numbered("packing", n, item.id); if (g) Object.assign(g, item, { checked: g.checked }); },
+          }).then((r) => { if (!r.ok && !add[key]) { add[key] = text; PK?.grid(); } });
         };
         inp.onkeydown = (e) => { if (e.key === "Enter") submit(); };
         rowEl.querySelector("button").onclick = submit;
@@ -605,12 +647,11 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
         btn.onclick = () => { renaming = Number(btn.dataset.pkrename); drawGrid(); };
       });
       list.querySelectorAll("[data-pkrename-in]").forEach((inp) => {
-        const l = listOf(inp.dataset.pkrenameIn);
+        const l = pkList(inp.dataset.pkrenameIn);
         // Swap the input back to a title in place: a full redraw on blur would pull
         // the next button out from under the click that caused the blur.
         const done = () => {
-          renaming = null;
-          const t = document.createElement("span");
+          renaming = null;          const t = document.createElement("span");
           t.className = "hub-section-head-t lgroup-l"; t.textContent = l ? l.name : "";
           inp.replaceWith(t);
         };
@@ -619,25 +660,30 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
           if (fin) return; fin = true;
           const name = inp.value.trim();
           if (!l || !name || name === l.name) return done();
-          const was = l.name;
-          l.name = name; done();   // shown at once, so a second rename starts from it
-          API.patch(`${base}/lists/${l.id}`, { name }).then(drawGrid,
-            (e) => { l.name = was; toast(`couldn't rename: ${pkErr(e)}`); drawGrid(); });
+          const was = l.name, set = (v) => { const x = pkList(l.id); if (x) x.name = v; };
+          U.save({
+            item: lane(l), label: `Rename ${was}`, url: `${base}/lists/${l.id}`, method: "PATCH", body: { name }, again: true, now: true,
+            apply: () => set(name), undo: () => { set(was); PK?.grid(); },
+            done: () => { if (!U.held()) PK?.grid(); },      // the packed card names the list too
+          });
+          done();   // shown at once, so a second rename starts from it
         };
         inp.onkeydown = (e) => { if (e.key === "Enter") commit(); else if (e.key === "Escape") { fin = true; done(); } };
         inp.onblur = commit;
       });
       list.querySelectorAll("[data-pkdellist]").forEach((btn) => {
         btn.onclick = () => {
-          const l = listOf(btn.dataset.pkdellist);
+          const l = pkList(btn.dataset.pkdellist);
           if (!l) return;
           confirmDialog("delete list", `Delete "${l.name}" and its ${(l.items || []).length} items? This can't be undone.`,
             { danger: true, confirmLabel: "delete" }).then((ok) => {
             if (!ok) return;
-            API.del(`${base}/lists/${l.id}`).then(() => {
-              payload.lists = lists.filter((x) => x !== l);
-              repaint();
-            }, (e) => toast(pkErr(e)));
+            let at = 0, gone = null;
+            U.save({
+              item: lane(l), label: `Delete ${l.name}`, url: `${base}/lists/${l.id}`, method: "DELETE",
+              apply() { at = pkLists().indexOf(pkList(l.id)); if (at >= 0) [gone] = pkLists().splice(at, 1); PK?.draw(); },
+              undo() { if (gone) pkLists().splice(at, 0, gone); PK?.draw(); },
+            });
           });
         };
       });
@@ -646,16 +692,25 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     drawGrid();
   }
 
+  // He is back on the page with this tab open: read again behind the lists on screen.
+  function rereadPacking() {
+    const t = state.trip, tid = t.id, head = $("focusHead"), list = $("focusList");
+    if (PK?.tid !== tid) return;
+    API.get(pkBase(tid)).then((p) => {
+      if (state.mode !== "packing" || state.trip?.id !== tid || JSON.stringify(p) === JSON.stringify(PK.data)) return;
+      PK.data = p;
+      if (!U.held()) paintPacking(head, list, p, head.pkUi);
+    }, () => {});
+  }
+
   function renderContext() {
     const c = $("context"), rail = $("contextCol");
     // mobile (<900px): a selection takes over the context rail as a full-viewport
     // slide-over instead of the old display:none-forever dead end (see trips.css)
     rail.classList.toggle("is-open", state.selId != null);
-    if (!state.trip) { setHTML(c, ""); rail.classList.remove("context--summary"); return; }
-    // a selected item takes over the context rail with its full detail — never fade
-    // this state, it can be tall/scrollable and the dot-grid mask must not hide content
+    if (!state.trip) { setHTML(c, ""); return; }
+    // a selected item takes over the context rail with its full detail
     if (state.selId != null) {
-      rail.classList.remove("context--summary");
       // the itinerary mixes both id shapes in one view — a bare number is an
       // activity, "kind:id" is a logistics row — so route by shape, not by mode
       if (state.mode === "itinerary") {
@@ -672,45 +727,40 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     // Food's rail belongs to FoodView: the map above it and the place read inside it
     // are both drawn there, and anything written here would land on top of them.
     if (state.mode === "food" && U.mut.foodMounted) return;
-    // The bottom fade (cobalt only) exists to kill the empty dot-grid under short
-    // summary cards — so it can only be decided AFTER the content lands, from
-    // whether there is actually slack to fade. Adding it up front was fine while
-    // every summary was three fixed-height cards; the crew read is a card per
-    // axis and tall enough to have its last rows masked away. See trips.css.
-    if (state.mode === "crew") { setHTML(c, crewContext()); return fadeIfSlack(rail, c); }
+    if (state.mode === "crew") { setHTML(c, crewContext()); return; }
     // Transportation asks one question — does the day actually work — and the
     // arrival/departure read is the answer, so it owns the rail here instead of
     // sitting three screens down the board. Budget, activities and where-you're-
     // staying belong to the tabs that own those decisions; on this one they were
     // four cards of someone else's business next to the thing you came to read.
-    if (state.mode === "flights") { setHTML(c, groundContext(state.trip)); return fadeIfSlack(rail, c); }
+    if (state.mode === "flights") { setHTML(c, groundContext(state.trip)); return; }
     // Housing owns its rail the same way transportation does. The map above it
     // shows where the house is; the only question that raises is what is within
     // reach of it, and nothing on the page answered that. The four generic cards
     // that used to sit here were three other tabs' business.
-    if (state.mode === "housing") { return nearbyContext(c, rail); }
+    if (state.mode === "housing") { return nearbyContext(c); }
     // Cost owns its rail the same way. The body is entirely his share, so the
     // rail carries the half it drops — what the trip costs everyone together,
     // which is the figure on the invoice and what he collects against. The four
     // generic cards would have been three other tabs' business here too.
-    if (state.mode === "cost") { setHTML(c, costContext()); return fadeIfSlack(rail, c); }
+    if (state.mode === "cost") { setHTML(c, costContext()); return; }
     // Day-of has no rail at all — the tab is full width (trips.css). Clear it so
     // the previous tab's cards don't survive the switch in the hidden column.
     // ponytail: dayOfContext/crewTodayCard/farEndCard are now unwired; left in
     // place because the dayof body is still being reworked and they are the
     // built read of the crew's morning and the far end if either is re-homed.
-    if (state.mode === "dayof") { setHTML(c, ""); rail.classList.remove("context--summary"); return; }
+    if (state.mode === "dayof") { setHTML(c, ""); return; }
     // Grocery is full width too (trips.css). The run card is already the head of
     // the tab; a rail repeating the check-in it was derived from, next to four
     // cards of other tabs' business, is two reads competing with a shopping list.
-    if (state.mode === "grocery") { setHTML(c, ""); rail.classList.remove("context--summary"); return; }
+    if (state.mode === "grocery") { setHTML(c, ""); return; }
     // Weather is full width too (trips.css) — the day it opens is drawn under the
     // day list in the same column, not beside it. Clear the hidden rail so the
     // previous tab's cards don't survive the switch inside it.
-    if (state.mode === "weather") { setHTML(c, ""); rail.classList.remove("context--summary"); return; }
+    if (state.mode === "weather") { setHTML(c, ""); return; }
     // Packing likewise: the lists ARE the read, nothing belongs beside them.
-    if (state.mode === "packing") { setHTML(c, ""); rail.classList.remove("context--summary"); return; }
-    if (state.mode === "briefing") { setHTML(c, ""); rail.classList.remove("context--summary"); return; }
+    if (state.mode === "packing") { setHTML(c, ""); return; }
+    if (state.mode === "briefing") { setHTML(c, ""); return; }
     const t = state.trip;
     const next = nextScheduled();
     const anc = chosenStay();   // the row you booked or picked, never just the first one
@@ -720,7 +770,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     const over = !!t.end_date && t.end_date < todayISO();
     setHTML(c, `
       ${over ? "" : `<div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">up next</div>
-        ${next ? `<div class="hub-kv-row ctx-row"><b>${esc(next.name)}</b></div><div class="ctx-sub">${esc(stampShort(next.scheduled_date))}${next.scheduled_time ? ` · ${esc(T.fmtClockText(next.scheduled_time))}` : ""}</div>` : `<div class="ctx-sub">nothing scheduled yet</div>`}</div>`}
+        ${next ? `<div class="hub-kv-row ctx-row"><b>${esc(next.name)}</b></div><div class="ctx-sub">${esc(stampShort(next.scheduled_date))}${next.scheduled_time ? ` · ${esc(T.fmtClockText(next.scheduled_time))}` : ""}</div>` : `<div class="ctx-sub">${acts.some((a) => a.status === "scheduled" && a.scheduled_date) ? "nothing left to come" : "nothing scheduled yet"}</div>`}</div>`}
       ${state.mode === "activities" ? "" : `<div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">activities</div>
         <div class="hub-kv-row ctx-row"><span>considering</span><b>${acts.filter((a) => a.status === "considering").length}</b></div>
         <div class="hub-kv-row ctx-row"><span>queue</span><b>${acts.filter((a) => a.status === "deciding").length}</b></div>
@@ -732,7 +782,6 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
         <div class="ctx-big">${priceText(total.committed)}</div>
         <div class="ctx-sub">committed · ${priceText(total.projected)} projected${total.party > 1 ? ` · split ${total.party}\u00a0ways` : ""}</div>
         ${costChart(total)}</div>`);
-    fadeIfSlack(rail, c);
   }
 
   // ── WHAT'S AROUND THE STAY ──────────────────────────────────────────────────
@@ -787,8 +836,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
         ? `<a class="hub-link-chip llink" href="${esc(href)}" target="_blank" rel="noopener">map ↗</a>` : ""}</div>` : ""}</div>`;
   }
 
-  function nearbyContext(c, rail) {
-    rail.classList.remove("context--summary");
+  function nearbyContext(c) {
     const h = chosenStay();
     if (!h) {
       setHTML(c, `<div class="hub-detail-card"><div class="hub-detail-card-head ctx-card-head">what's around it</div>
@@ -799,19 +847,19 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
       setHTML(c, `${nearHead(h)}<div class="hub-detail-card"><div class="ctx-sub">this row has no coordinates yet — geocode it and what's around it lands here</div></div>`);
       return;
     }
-    const n = state.near;
-    if (n && n.hid === h.id) {
+    const n = state.near, spot = `${h.id}|${h.lat},${h.lng}`;   // a corrected address is a new spot
+    if (n && n.spot === spot && !(n.error && Date.now() - n.at > 30000)) {
       setHTML(c, nearHead(h) + (n.error
         ? `<div class="hub-detail-card"><div class="ctx-sub">couldn't read what's nearby — ${esc(n.error)}</div></div>`
         : nearCard(n.data)));
-      return fadeIfSlack(rail, c);
+      return;
     }
     setHTML(c, `${nearHead(h)}<div class="hub-detail-card"><div class="ctx-sub">reading what's within a walk…</div></div>`);
     // Fire once per stay and keep the answer on state: flipping tabs shouldn't
     // re-hit Overpass, and the server caches for a month on top of that.
     API.get(`/trips/${state.trip.id}/housing/${h.id}/nearby`)
-      .then((data) => { state.near = { hid: h.id, data }; })
-      .catch((e) => { state.near = { hid: h.id, error: String(e.message || e).slice(0, 120) }; })
+      .then((data) => { state.near = { spot, data }; })
+      .catch((e) => { state.near = { spot, at: Date.now(), error: String(e.message || e).slice(0, 120) }; })
       .then(() => { if (state.mode === "housing" && state.selId == null) renderContext(); });
   }
 
@@ -1129,21 +1177,6 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
       + carCard(t) + arrivalsCard(t) + fixedCard(t);
   }
 
-  // The mask is a cosmetic fix for empty space, so it only earns its place when
-  // there IS empty space. Measured, not assumed: content that fills the rail keeps
-  // its last rows at full opacity.
-  function fadeIfSlack(rail, c) {
-    const slack = c.scrollHeight < rail.clientHeight - 24;
-    rail.classList.toggle("context--summary", slack);
-    // Start the fade where the CONTENT ends, not at a fixed 55% of the column.
-    // The stop was tuned against two short cards; a rail carrying three tall
-    // ones reaches past it and real rows get masked into the void the fade
-    // exists to hide. Every caller gets this — it was never a cost-tab problem.
-    if (slack) rail.style.setProperty("--ctx-fade",
-      `${Math.min(100, (c.scrollHeight / Math.max(1, rail.clientHeight)) * 100 + 4).toFixed(1)}%`);
-    else rail.style.removeProperty("--ctx-fade");
-  }
-
   // The group read: what the crew agrees on, where they split, and what would
   // sink the trip. Every field here comes straight off /preferences — the spreads
   // and alignment scoring are computed server-side in preferences.py.
@@ -1289,19 +1322,33 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
   // Ordered by parsed time, not raw string — sorting "1:00 PM" against
   // "11:00 AM" as text is what used to put the wrong item here.
   function nextScheduled() {
+    const today = todayISO(), d = new Date(), now = d.getHours() * 60 + d.getMinutes();
+    const ahead = (a) => a.scheduled_date > today
+      || (a.scheduled_date === today && (T.parseClock(a.scheduled_time) ?? 1440) >= now);
     const list = (state.trip.activities || [])
-      .filter((a) => a.status === "scheduled" && a.scheduled_date)
+      .filter((a) => a.status === "scheduled" && a.scheduled_date && ahead(a))
       .sort(T.byDateTime);
     return list[0] || null;
   }
 
   // ── writes: activities ───────────────────────────────────────────────────────
-  function reload() { const id = state.trip.id; return API.get(`/trips/${id}`).then((trip) => { state.trip = trip; statusCounts("loaded"); renderAll(); }); }
+  // Runs after a write that already landed, so a failed read says so and never fails the write.
+  // Only the newest read draws: an older one landing late would undo the change after it.
+  let reloadSeq = 0;
+  function reload() {
+    if (U.onHub()) { U.rereadTrip(); return Promise.resolve(); }
+    const id = state.trip.id, seq = (reloadSeq += 1), mine = () => seq === reloadSeq && state.trip?.id === id;
+    return API.get(`/trips/${id}`).then((trip) => {
+      if (!mine()) return;
+      state.trip = trip; statusCounts("loaded"); renderAll();
+    }, (e) => { if (mine()) U.status("couldn't refresh the page", errMsg(e)); });
+  }
   function patchActivity(id, body, msg) {
-    return API.patch(`/trips/${state.trip.id}/activities/${id}`, body).then(() => reload()).then(() => { if (msg) toast(msg); })
+    if (U.onHub()) return U.saveRow("activities", id, body);
+    return U.saveRow("activities", id, body).then(() => reload()).then(() => { if (msg) toast(msg); })
       .catch((e) => { toast(`update failed — ${errMsg(e)}`); });
   }
-  function delActivity(a) { return confirmDelete(a.name, () => API.del(`/trips/${state.trip.id}/activities/${a.id}`)); }
+  function delActivity(a) { return confirmDelete(a.name, () => U.delRow("activities", a.id, a.name)); }
 
   // ── deletes ──────────────────────────────────────────────────────────────────
   // Every detail pane had a delete button calling this, and it was never defined —
@@ -1311,6 +1358,7 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     return confirmDialog("delete", `Delete "${name}"? This can't be undone.`,
       { danger: true, confirmLabel: "delete" }).then((ok) => {
       if (!ok) return false;
+      if (U.onHub()) { run(); return true; }
       return Promise.resolve().then(() => run()).then(() => {
         state.selId = null;               // the detail rail was showing the row that just went
         return reload();
@@ -1328,11 +1376,12 @@ const { label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL } = CC;
     root.querySelectorAll("[data-del]").forEach((b) => {
       b.onclick = (e) => {
         e.stopPropagation();            // a delete is not a row selection
-        confirmDelete(b.dataset.dellabel, () => API.del(`/trips/${state.trip.id}/${b.dataset.del}`));
+        const name = b.dataset.dellabel;
+        confirmDelete(name, () => { const [kind, id] = b.dataset.del.split("/"); return U.delRow(kind, id, name); });
       };
     });
   }
 
-Object.assign(U, { listWeather, listPacking, renderContext, ctxLink, groundContext, tripDays, reload,
+Object.assign(U, { listWeather, listPacking, rereadPacking, renderContext, ctxLink, groundContext, tripDays, reload,
   patchActivity, delActivity, confirmDelete, delBtn, bindDeletes });
 })();

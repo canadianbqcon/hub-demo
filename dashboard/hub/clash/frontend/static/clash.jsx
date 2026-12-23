@@ -19,8 +19,6 @@ const HIDDEN_IDS = new Set([1000093, 1000064]); // Helper Hut, B.O.B's Hut
 const ALIAS = { "siege-machine": "troop", research: "army", "crafted-module": "crafted", guardian: "defense" };
 // supercharge tiers sit above the normal max on one level line: 16 then "16 +SC1"
 const lvl = (n, b) => (b && n > b ? `${b} +SC${n - b}` : n);
-// 2026-11-11 mark: each Town Hall level gets its own art (package images/home/town-hall/normal/level-N.png)
-const thIcon = (n) => `/clash/static/icons/i-town-hall${n >= 1 && n <= 19 ? `-${n}` : ""}.png`;
 const FLAT = new Set(["hero", "troop", "spell", "pet"]);
 const WEEK = 7 * 86400;
 
@@ -31,6 +29,7 @@ function Ico({ f, cls }) {
 }
 
 function dur(s) {
+  if (s == null) return ""; // only the server knows it: blank until it answers
   s = Math.max(0, Math.round(s));
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
   return `${(d ? `${d}d ` : "") + (d || h ? `${h}h ` : "") + m}m`; // mark 075723 #1: always to the minute
@@ -53,36 +52,36 @@ function resetsOn(now) {
   const d = new Date(Date.parse(now) - 8 * 3600e3);
   return `resets ${new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`;
 }
-function PassRow({ v, tag, ev, reload }) {
-  const [err, setErr] = React.useState("");
+function PassRow({ v, tag, ev, reload, act }) {
   const p = v.pass || {};
-  const put = (f, tier) => api("PUT", "/clash/api/modifiers", { tag, facility: f, tier });
-  const set = (f, t) => {
+  const set = (f, nm, t) => {
     const tier = t === p[f] ? null : t; // mark 081650 #2: one tier lit, tapping it again clears it
-    put(f, tier).then(() => f === "lab" && put("pet_house", tier)).then(() => { setErr(""); reload(); }).catch((e) => setErr(String(e.message)));
+    (f === "lab" ? ["lab", "pet_house"] : [f]).forEach((facility) => act(`Gold Pass ${nm} ${tier ? `${tier}%` : "Off"}`, "modifiers", { facility, tier }, (o) => {
+      const pass = { ...o.pass, [facility]: tier }, gold = Object.values(pass).some(Boolean);
+      return { ...o, pass, helpers: o.helpers.map((h) => (h.name === "Prospector" ? { ...h, locked: !gold } : h)) };
+    }, { method: "PUT", again: true }));
   };
   // a village set before this: bring the Pet House tier in line with Research once
-  React.useEffect(() => {
-    if (v.pass && (p.lab || null) !== (p.pet_house || null)) put("pet_house", p.lab || null).then(reload).catch(() => {});
-  }, [tag, p.lab, p.pet_house]);
+  React.useEffect(() => { // never from a kept copy: its tiers may be old. Not a press, so it is no save of his
+    if (!v._kept && v.pass && (p.lab || null) !== (p.pet_house || null)) api("PUT", "/clash/api/modifiers", { tag, facility: "pet_house", tier: p.lab || null }).then(reload).catch(() => {});
+  }, [tag, p.lab, p.pet_house, v._kept]);
   return (
     <div className="cx-gold">
       <span className="cx-gp"><b>Gold Pass</b><i>{resetsOn(v.now)}</i></span>
       {PERKS.map(([f, nm]) => (
         <span key={f} className="cx-pk"><em>{nm}</em>
           <span className="cx-pips">{TIERS.map((t) => (
-            <button key={t} type="button" className={`cx-pip${p[f] === t ? " on" : ""}`} aria-label={`${nm} tier ${t} percent`} aria-pressed={p[f] === t} onClick={() => set(f, t)}>{t}</button>
+            <button key={t} type="button" className={`cx-pip${p[f] === t ? " on" : ""}`} aria-label={`${nm} tier ${t} percent`} aria-pressed={p[f] === t} onClick={() => set(f, nm, t)}>{t}</button>
           ))}</span>
         </span>
       ))}
-      {err && <span className="cx-pass-err" role="alert">{err}</span>}
       <span className="cx-fx">{effectLine(p.builder, ev, Date.parse(v.now))}</span>
     </div>
   );
 }
 
-function Band({ v, tag, ev, reload }) {
-  const a = v.account, now = Date.parse(v.now);
+function Band({ v, tag, ev, reload, act }) {
+  const a = v.account, now = vNow(v);
   const left = v.structures.reduce((n, s) => (s.facility && s.level < s.max ? n + (s.max - s.level) * s.cnt : n), 0);
   const done = (u) => Date.parse(u.proj || u.finishes_at); // a recurring helper's projected finish, every use counted (2026-11-23)
   const next = v.upgrades.reduce((a, u) => (!a || done(u) < done(a) ? u : a), null);
@@ -90,14 +89,14 @@ function Band({ v, tag, ev, reload }) {
   const th = v.structures.find((s) => s.category === "town-hall");
   return (
     <section className="cx-band">
-      <img className="cx-th" src={thIcon(a.th_level)} alt={`Town Hall ${a.th_level}`} />
+      <img className="cx-th" src={wpTh(a.th_level)} alt={`Town Hall ${a.th_level}`} />
       <div className="cx-id"><p className="k">Clash of Clans</p><h2>Town Hall {a.th_level}</h2>{th && <p className="cx-thn">{th.level >= th.max ? "maxed" : th.next ? `next ${num(th.next.cost)}${th.next.secs ? ` · ${dur(th.next.secs)}` : ""}` : `to ${th.max}`}</p>}<p>{a.name || a.tag}</p></div>
       <div className="cx-n">
         <div><p>Builders</p><b>{busy} / {v.builders}</b><span>busy</span></div>
         <div><p>Next done</p><b>{next ? dur((done(next) - now) / 1000) : "None"}</b><span>{next ? next.name : "nothing running"}</span></div>
         <div><p>Left to max</p><b>{left}</b><span>levels</span></div>
       </div>
-      <PassRow v={v} tag={tag} ev={ev} reload={reload} />
+      <PassRow v={v} tag={tag} ev={ev} reload={reload} act={act} />
     </section>
   );
 }
@@ -149,6 +148,7 @@ const SPAN_MIN = 2 * H, SPAN_MAX = 60 * D;
 const STEPS = [H, 3 * H, 6 * H, 12 * H, D, 2 * D, 7 * D, 14 * D];
 
 function num(n) {
+  if (n == null) return "";
   // one decimal under 100M (2026-11-16: a 19.2M Gold Pass cost read as 19M); + drops a trailing .0
   return n >= 1e6 ? `${+(n / 1e6).toFixed(n >= 1e8 ? 0 : 1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n);
 }
@@ -274,40 +274,174 @@ function Lane({ name, ico, u, qs = [], now, t0 = now, span, sel, onPick, q, fac,
 // shows only on a chip whose lane is free now (an item still waiting on a builder or an earlier level has none)
 // mark 080238 #1: the page clock between 60 s refreshes. v.now is the server's time at the last load; add the time
 // since then and re-render every 5 s, so a chip whose lane frees up gets its Start button without a reload.
+let vClock = {};
+function vNow(v) {
+  if (vClock.v !== v.now) vClock = { v: v.now, at: Date.now() };
+  return Date.parse(v.now) + (Date.now() - vClock.at);
+}
 function useNow(v) {
-  const base = React.useRef({ v: v.now, at: Date.now() });
-  if (base.current.v !== v.now) base.current = { v: v.now, at: Date.now() };
   const [, tick] = React.useState(0);
   React.useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 5000); return () => clearInterval(t); }, []);
-  return Date.parse(v.now) + (Date.now() - base.current.at);
+  return vNow(v);
 }
+
+// ---- the village after a press, as clash/api.py will answer it. Each takes a village and gives a changed copy.
+const isoS = (ms) => `${new Date(ms).toISOString().slice(0, 19)}Z`;
+const endOf = (u) => Date.parse(u.proj || u.finishes_at);
+const rowOf = (list, id) => list.find((y) => y.id === real(id));
+const nmOf = (x) => `${x.name} ${lvl(x.from_level + 1, x.sc_base)}`;
+const tileAt = (list, id, level) => list.find((t) => t.data_id === id && t.level === level && t.ahead) || list.find((t) => t.data_id === id && t.level === level);
+
+// one copy of a building from one level to another, in structures or on the wall; next: what its new tile buys
+function moveCopy(list, id, from, to, next) {
+  const a = tileAt(list, id, from), b = tileAt(list, id, to);
+  if (!a) return list;
+  const out = list.flatMap((t) => (t === a ? (a.cnt > 1 ? [{ ...a, cnt: a.cnt - 1 }] : []) : t === b ? [{ ...b, cnt: b.cnt + 1 }] : [t]));
+  return b ? out : [...out, { ...a, level: to, cnt: 1, ahead: to > from, virtual: false, locks: null, lock: null, next }];
+}
+
+// The queue placed on its lanes again (db.schedule) and the village cards' counts, after a press at `at`. gone: what
+// left the timeline undone; its copy goes back a level on the wall, with every queued level only it would have made.
+// ponytail: potions, events, unlocks and Town Hall gates keep the times they had; the read after the save has them right
+function settle(v, at, gone = []) {
+  const key = (x, up = 0) => `${x.data_id}:${x.from_level + up}`, off = [...gone], ups = v.upgrades;
+  let queue = v.queue, n = gone.length ? 0 : queue.length;
+  while (n !== queue.length) {
+    n = queue.length;
+    const kept = new Set([...ups, ...queue].map((x) => key(x, 1)).concat(v.structures.map((s) => `${s.data_id}:${s.level}`)));
+    queue = queue.filter((x) => x.from_level < 2 || kept.has(key(x)) || !off.push(x)); // below 2 it may be a copy he does not have yet
+  }
+  const wall = off.sort((a, b) => b.from_level - a.from_level).reduce((w, x) => moveCopy(w, x.data_id, x.from_level + 1, x.from_level,
+    { cost: x.base_cost ?? x.cost, secs: x.plan_secs ?? x.secs ?? x.total_secs, resource: x.resource }), v.wall);
+
+  const pool = {}, free = {}, on = {}; // level -> when a copy of it is free; lane -> when it is free; level -> the lane that makes it
+  v.structures.forEach((s) => { pool[`${s.data_id}:${s.level}`] = Array(Math.max(0, s.cnt - ups.filter((u) => key(u) === `${s.data_id}:${s.level}`).length)).fill(at); });
+  ups.forEach((u) => { (pool[key(u, 1)] ||= []).push(Math.max(at, endOf(u))); });
+  ["builder", "lab", "pet_house"].forEach((f) => {
+    const rows = bySlot(ups.filter((u) => u.facility === f && !u.extra)), q = queue.filter((x) => x.facility === f && !x.goblin);
+    free[f] = Array.from({ length: Math.max(f === "builder" ? v.builders : 1, rows.length, ...q.map((x) => (x.lane ?? 0) + 1)) }, (_, i) => (rows[i] ? Math.max(at, endOf(rows[i])) : at));
+    rows.forEach((u, i) => { on[key(u, 1)] = i; });
+    free[`${f}g`] = [Math.max(at, ...ups.filter((u) => u.facility === f && u.extra).map(endOf))];
+  });
+  const todo = [...queue].sort((a, b) => a.seq - b.seq), placed = new Map();
+  for (let seq = 0; todo.length; seq++) {
+    const heads = todo.filter((x, i) => todo.findIndex((y) => y.facility === x.facility && y.lane === x.lane) === i);
+    const x = heads.find((h) => pool[key(h)]?.length || !todo.some((y) => key(y, 1) === key(h))) || heads[0]; // a level waits for the one below it
+    todo.splice(todo.indexOf(x), 1);
+    const p = pool[key(x)] || [], copy = p.length ? p.splice(p.indexOf(Math.min(...p)), 1)[0] : at;
+    const from = Math.max(copy, x.not_before ? Date.parse(x.not_before) : 0, x.gates?.length && x.start ? Date.parse(x.start) : 0);
+    const lanes = free[x.facility + (x.goblin ? "g" : "")], when = (i) => Math.max(lanes[i], from);
+    const lane = x.lane ?? lanes.map((_, i) => i).sort((a, b) => when(a) - when(b) || (on[key(x)] !== a) - (on[key(x)] !== b) || a - b)[0];
+    const i = x.goblin ? 0 : lane, start = when(i);
+    lanes[i] = start + (x.instant ? 0 : x.start ? Date.parse(x.end) - Date.parse(x.start) : (x.secs || 0) * 1000);
+    (pool[key(x, 1)] ||= []).push(lanes[i]);
+    if (!x.goblin) on[key(x, 1)] = lane;
+    placed.set(x, { ...x, lane, seq, start: isoS(start), end: isoS(lanes[i]) });
+  }
+  const mine = ups.filter((u) => u.facility === "builder" && !u.extra).length;
+  return { ...v, wall, queue: queue.map((x) => placed.get(x)), accounts: v.accounts.map((a) => (a.tag !== v.account.tag ? a
+    : { ...a, builders: v.builders, busy: mine, next_at: ups.map((u) => u.finishes_at).sort()[0] || null })) };
+}
+
+// A row he added keeps its first name on screen once the Hub has numbered it, so an open menu, a selection or a box he
+// types in stays with it; the save queue sends the number. Queue and upgrade numbers can be equal, so each has its own list.
+const added = { q: [], u: [] };
+const newRow = (k) => { const id = hubSave.newId(); added[k].push(id); return id; };
+const named = (k, list) => list.map((x) => { const id = added[k].find((t) => made[t] === x.id); return id ? { ...x, id } : x; });
+
+const unqueue = (v, x) => ({ ...v, queue: v.queue.filter((y) => y !== x) });
+
+// one level more on the queue: on the lane that frees first, or last on the column he named
+function addTo(v, at, id, it, level, lane) {
+  const t = tileAt(v.wall, it.data_id, level) || { ...it, next: null }, q = v.queue;
+  const x = { id: real(id), data_id: it.data_id, from_level: level, facility: it.facility, goblin: lane === "g" ? 1 : 0, instant: null, start_at: null,
+    name: it.name, category: it.category, icon: t.icon, secs: t.next?.secs, cost: t.next?.cost, resource: t.next?.resource, group: it.group, sc_base: it.sc_base,
+    base_secs: t.next?.base_secs ?? t.next?.secs, base_cost: t.next?.base_cost ?? t.next?.cost, lane, seq: Math.max(-1, ...q.map((y) => y.seq)) + 1 };
+  const next = level + 1 < it.max ? { cost: null, secs: null, resource: x.resource, th: t.next?.th } : null; // its price is the server's to say
+  return settle({ ...v, queue: [...q, x], wall: moveCopy(v.wall, it.data_id, level, level + 1, next) }, at);
+}
+
+// the copy an upgrade was on is at its new level now
+function levelUp(v, x) {
+  const up = v.structures.find((s) => s.data_id === x.data_id)?.category === "town-hall" ? { th_level: Math.max(v.account.th_level, x.from_level + 1) } : {};
+  return { ...v, structures: moveCopy(v.structures, x.data_id, x.from_level, x.from_level + 1, null), account: { ...v.account, ...up },
+    accounts: v.accounts.map((a) => (a.tag === v.account.tag ? { ...a, ...up } : a)) };
+}
+
+// a queued item starts now, on the row it is drawn on when that is free. A Book ends it at once.
+function startNow(v, at, uid, qid) {
+  const x = rowOf(v.queue, qid);
+  if (!x) return v;
+  if (x.instant === "book") return settle(levelUp(unqueue(v, x), x), at);
+  const held = v.upgrades.filter((u) => u.facility === x.facility && !u.extra).map((u) => u.slot);
+  let slot = x.goblin ? null : x.lane;
+  if (held.includes(slot)) { slot = 0; while (held.includes(slot)) slot++; }
+  const u = { id: real(uid), data_id: x.data_id, from_level: x.from_level, facility: x.facility, extra: x.goblin ? 1 : 0, slot, proj: null,
+    finishes_at: isoS(at + (Date.parse(x.end) - Date.parse(x.start) || (x.secs || 0) * 1000)), name: x.name, category: x.category, icon: x.icon,
+    total_secs: x.base_secs, resource: x.resource, group: x.group, sc_base: x.sc_base };
+  return settle({ ...unqueue(v, x), upgrades: [...v.upgrades, u] }, at);
+}
+
+// a drop: each pinned item right after another, or first on a row (api.py _pin)
+function reorder(v, at, pins) {
+  const queue = pins.reduce((q, p) => {
+    const x = rowOf(q, p.id), a = p.after != null && rowOf(q, p.after);
+    if (!x || (p.after != null && !a)) return q;
+    const rest = q.filter((y) => y !== x).sort((m, n) => m.seq - n.seq);
+    rest.splice(a ? rest.indexOf(a) + 1 : 0, 0, { ...x, lane: a ? a.lane : p.lane });
+    return rest.map((y, i) => ({ ...y, seq: i }));
+  }, v.queue);
+  return settle({ ...v, queue }, at);
+}
+
+// one timer at `rate`x for the hour from `from` (db.speed_up)
+function faster(u, rate, from) {
+  const end = Date.parse(u.finishes_at), left = end - from;
+  if (left <= 0) return u;
+  const cut = left <= rate * 36e5 ? left - left / rate : (rate - 1) * 36e5;
+  return { ...u, finishes_at: isoS(end - cut), proj: u.proj && isoS(Date.parse(u.proj) - cut) };
+}
+
+const setHelper = (v, id, x) => ({ ...v, helpers: v.helpers.map((h) => (h.data_id === id ? { ...h, ...x } : h)) });
+// when a helper used now is ready again: they share one 23 h day, from the first use (api.py _workday)
+const restTill = (v, id, at) => isoS(Math.max(0, ...v.helpers.filter((h) => h.data_id !== id && h.ready_at && Date.parse(h.ready_at) > at).map((h) => Date.parse(h.ready_at))) || at + 23 * 36e5);
 
 const TICK = <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 const XMARK = <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg>;
 
-function UpNext({ v, tag, reload, fail }) {
+// what a queued item can do, for the queue strip, the Planner overview and the Timeline
+function queueActions(act) {
+  return {
+    start: (x) => { const id = newRow("u"); act(`Start ${nmOf(x)}`, "start", { data_id: x.data_id, from_level: x.from_level, queue_id: x.id }, (v, at) => startNow(v, at, id, x.id), { makes: id }); },
+    remove: (x) => act(`Remove ${nmOf(x)} From the Queue`, "queue/remove", { id: x.id }, (v, at) => { const y = rowOf(v.queue, x.id); return y ? settle(unqueue(v, y), at, [y]) : v; }),
+    done: (x) => act(`Complete ${nmOf(x)}`, "queue/complete", { id: x.id }, (v, at) => { const y = rowOf(v.queue, x.id); return y ? settle(levelUp(unqueue(v, y), y), at) : v; },
+      { done: () => hammerSpent(x) }), // mark 082806 #1; a Hammer plan: done in game, level it up. The reminder waits for the yes: it can be too early
+  };
+}
+const patchRow = (v, at, id, x) => settle({ ...v, queue: v.queue.map((y) => (y.id === real(id) ? { ...y, ...x(y) } : y)) }, at);
+
+function UpNext({ v, act: send }) {
   const now = useNow(v);
   // mark 082806 #1 pick C + note: one yellow tick per chip; a tap grows it into Complete and Remove side by side, a confirm
   const [act, setAct] = React.useState(null);
   React.useEffect(() => { if (!act) return; const off = () => setAct(null), k = (e) => e.key === "Escape" && off();
     const t = setTimeout(() => { document.addEventListener("click", off); document.addEventListener("keydown", k); }); // after the opening click
     return () => { clearTimeout(t); document.removeEventListener("click", off); document.removeEventListener("keydown", k); }; }, [act]);
+  const [edit, setEdit] = React.useState(null); // above the early return: an empty queue that got its first row crashed the page (React #310)
   // the time on a chip is how long until it must start, not its build length (mark 031749 #1); 2 days ahead, one line of 8 equal chips (builders, lab and pets together, soonest first), his send-back
   const xs = (v.queue || []).filter((x) => Date.parse(x.start) < now + 2 * 864e5).sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).slice(0, 8);
   if (!xs.length) return null;
-  const start = (x) => api("POST", "/clash/api/start", { tag, data_id: x.data_id, from_level: x.from_level, queue_id: x.id }).then(reload).catch(fail);
-  const remove = (x) => api("POST", "/clash/api/queue/remove", { id: x.id }).then(reload).catch(fail);
-  const done = (x) => api("POST", "/clash/api/queue/complete", { id: x.id }).then(() => { hammerSpent(x); return reload(); }).catch(fail); // mark 082806 #1
+  const { start, remove, done } = queueActions(send);
   const view = (x) => window.dispatchEvent(new CustomEvent("cx-view", { detail: x }));
   // mark 223241 #3: the start time is a box he types into ("start it when my last CWL attack is done"); it holds the
   // item until then even with its lane free, and clearing the box drops the plan
-  const [edit, setEdit] = React.useState(null);
   const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
   const setAt = (x, val) => {
     setEdit(null);
-    if (val === local(Date.parse(x.start)) && x.start_at) return;  // unchanged
+    if (val === local(Date.parse(x.start))) return;  // unchanged; the box opens on the projected time, which is not a plan
     if (!val && !x.start_at) return;
-    api("POST", "/clash/api/queue/start_at", { tag, id: x.id, at: val ? new Date(val).toISOString() : null }).then(reload).catch(fail);
+    const start_at = val ? new Date(val).toISOString() : null;
+    send(`Plan the Start of ${nmOf(x)}`, "queue/start_at", { id: x.id, at: start_at }, (o, at) => patchRow(o, at, x.id, (y) => ({ start_at, not_before: start_at || (y.category === "town-hall" ? y.not_before : null) })), { again: true });
   };
   return (
     <section className="cx-slab cx-upn">
@@ -361,7 +495,18 @@ const vqArt = (cat, k) => `/clash/static/icons/i-${k}-${VQ_ART[cat] || "building
 const VQ_TABS = [["b", "Builders", (c) => c.fac === "builder" && !c.goblin], ["l", "Lab", (c) => c.fac === "lab" && !c.goblin],
   ["p", "Pets", (c) => c.fac === "pet_house"], ["g", "Goblins", (c) => c.goblin]];
 
-function VQAdd({ col, v, tag, reload, fail }) {
+// every level its own save, each after the last; a refusal part way keeps the levels before it
+function queueLevels(act, it, from, to, lane) {
+  let id;
+  for (let lv = from; lv < to; lv++) {
+    const me = id = newRow("q");
+    act(`Queue ${it.name} ${lvl(lv + 1, it.sc_base)}`, lane == null ? "queue" : "queue/multi", { data_id: it.data_id, from_level: lv, ...(lane != null && { to_level: lv + 1, lane }) },
+      (v, at) => addTo(v, at, me, it, lv, lane), { makes: me });
+  }
+  return id;
+}
+
+function VQAdd({ col, v, act }) {
   const [open, setOpen] = React.useState(false);
   const [f, setF] = React.useState({ id: 0, from: null, to: null }); // null: follow the item's current level
   // what this facility can still upgrade: one entry per item at its lowest level (the wall already counts queued levels ahead), heroes first
@@ -376,8 +521,7 @@ function VQAdd({ col, v, tag, reload, fail }) {
   const from = mine && f.from !== null ? f.from : it.level, to = mine && f.to !== null ? f.to : Math.min(it.max, it.level + 2);
   const pick = (id) => setF({ id, from: null, to: null });
   const ok = to > from && to - from <= 20 && to <= it.max;
-  const go = () => api("POST", "/clash/api/queue/multi", { tag, data_id: it.data_id, from_level: from, to_level: to, lane: col.lane })
-    .then(() => { setOpen(false); setF({ id: it.data_id, from: null, to: null }); return reload(); }).catch(fail);
+  const go = () => { queueLevels(act, it, from, to, col.lane); setOpen(false); setF({ id: it.data_id, from: null, to: null }); };
   return (
     <div className="vq-form">
       <select aria-label="Item" value={it.data_id} onChange={(e) => pick(+e.target.value)}>{pool.map((t) => <option key={t.data_id} value={t.data_id}>{t.name}</option>)}</select>
@@ -391,16 +535,16 @@ function VQAdd({ col, v, tag, reload, fail }) {
   );
 }
 
-function VQueue({ v, tag, reload, fail }) {
+function VQueue({ v, act }) {
   const now = useNow(v);
   const [open, setOpen] = React.useState(() => vqLS("cx-vq-open", "0") === "1");
   const [tab, setTab] = React.useState(() => vqLS("cx-vq-tab", "b"));
   const fold = () => { vqSet("cx-vq-open", open ? "0" : "1"); setOpen(!open); };
   const pickTab = (k) => { vqSet("cx-vq-tab", k); setTab(k); };
-  const mark = (x, kind) => api("POST", "/clash/api/queue/instant", { tag, id: x.id, kind: x.instant === kind ? null : kind }).then(reload).catch(fail);
-  const start = (x) => api("POST", "/clash/api/start", { tag, data_id: x.data_id, from_level: x.from_level, queue_id: x.id }).then(reload).catch(fail);
-  const remove = (x) => api("POST", "/clash/api/queue/remove", { id: x.id }).then(reload).catch(fail);
-  const done = (x) => api("POST", "/clash/api/queue/complete", { id: x.id }).then(() => { hammerSpent(x); return reload(); }).catch(fail);
+  const mark = (x, k) => { const kind = x.instant === k ? null : k;
+    act(`${kind ? `Plan a ${kind === "hammer" ? "Hammer" : "Book"} on` : "Take the Plan Off"} ${nmOf(x)}`, "queue/instant", { id: x.id, kind }, (o, at) => patchRow(o, at, x.id, (y) => ({ instant: kind,
+      ...(kind && !y.instant ? { plan_secs: y.secs, secs: 0 } : !kind && y.instant ? { secs: y.plan_secs, start: null } : {}) })), { again: true }); };
+  const { start, remove, done } = queueActions(act);
   const q = v.queue || [];
   // columns are the lanes the schedule draws; a running timer sits on its stored row, as the Timeline rows do
   const ends = (u) => Date.parse(u.proj || u.finishes_at);
@@ -446,8 +590,7 @@ function VQueue({ v, tag, reload, fail }) {
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, [picked]);
-  const dropRemove = () => Promise.all(chosen.map((x) => api("POST", "/clash/api/queue/remove", { id: x.id })))
-    .then(() => { setPicked(new Set()); return reload(); }).catch(fail);
+  const dropRemove = () => { chosen.forEach(remove); setPicked(new Set()); };
   const canDrop = (c) => drag && !c.goblin && c.fac === drag.facility;
   const drop = (c, before) => {
     const x = drag; setDrag(null); setOver(null);
@@ -458,7 +601,7 @@ function VQueue({ v, tag, reload, fail }) {
     const prev = rest[at - 1];
     const pins = g.map((y, i) => i ? { id: y.id, after: g[i - 1].id } : prev ? { id: y.id, after: prev.id } : { id: y.id, lane: c.lane });
     const ids = q.map((y) => y.id).filter((i) => !gid.has(i)).concat(g.map((y) => y.id));
-    api("PUT", "/clash/api/queue/order", { tag, ids, pins }).then(reload).catch(fail);
+    act(g.length > 1 ? `Move ${g.length} Upgrades` : `Move ${nmOf(x)}`, "queue/order", { ids, pins }, (o, t) => reorder(o, t, pins), { method: "PUT" });
   };
   const dz = (c, before) => ({ // drop-target props
     onDragOver: (e) => { if (!canDrop(c)) return; e.preventDefault(); e.stopPropagation(); setOver(before ? before.id : c.key); },
@@ -516,7 +659,7 @@ function VQueue({ v, tag, reload, fail }) {
 </div>{/* mark 071223 #2: header Book removed, his "remove" */}
             {c.cards.length > 0 && <div className="d-cap" aria-hidden="true"><span>Cost</span><span>Length</span><span>Ends</span></div>}
             {c.cards.length ? c.cards.map(row(c)) :<p className="vq-faint d-empty">Nothing queued</p>}
-            <VQAdd col={c} v={v} tag={tag} reload={reload} fail={fail} />
+            <VQAdd col={c} v={v} act={act} />
           </div>))}</div>
       </>}
     </section>
@@ -527,7 +670,7 @@ const LOCK = <svg className="cx-lk" viewBox="0 0 12 12" width="11" height="11" a
 const EV_CLS = { event: "cx-ev-j", "clan-games": "cx-ev-cg", cwl: "cx-ev-cwl" };
 const evDate = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 // Events are global and automatic (no toggle): spans clip to the visible range, later ones become right-edge text
-function EventLane({ ev, t0, span }) {
+function EventLane({ ev, bad, t0, span }) {
   const a = t0, z = t0 + span * 1000, bars = [], later = []; let crowd = false;
   ev.forEach((e, i) => {
     if (!e.starts_at || !e.ends_at) { later.push(`${e.name} date unknown`); return; }
@@ -547,12 +690,12 @@ function EventLane({ ev, t0, span }) {
   return (
     <div className="cx-lane cx-evlane">
       <span className="cx-ln" title={crowd && later.length ? `Later: ${later.join(" · ")}` : undefined}>Events</span>
-      <div className="cx-track">{bars}{later.length > 0 && !crowd && <span className="cx-evlater">{later.join(" · ")} ›</span>}</div>
+      <div className="cx-track">{bad && <span className="cx-evlater is-bad">events did not load</span>}{bars}{later.length > 0 && !crowd && <span className="cx-evlater">{later.join(" · ")} ›</span>}</div>
     </div>
   );
 }
 
-function Timeline({ v, tag, reload, fail, ev = [] }) {
+function Timeline({ v, act, ev = [], evBad }) {
   const now = useNow(v);
   const [pick, setPick] = React.useState(null);
   const [when, setWhen] = React.useState({ d: 0, h: 0, m: 0 }); // time left, mark 072952 #1
@@ -571,7 +714,10 @@ function Timeline({ v, tag, reload, fail, ev = [] }) {
       setOff(Math.max(0, Math.min(SPAN_MAX, o0 - ((m.clientX - x0) / w) * span)));
     };
     const up = () => { el.classList.remove("panning"); el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up);
-      if (moved) el.addEventListener("click", (c) => c.stopPropagation(), { capture: true, once: true }); };
+      if (moved) { // swallow the click a mouse release makes; a touch makes none, so it comes off at once
+        const eat = (c) => c.stopPropagation();
+        el.addEventListener("click", eat, true); setTimeout(() => el.removeEventListener("click", eat, true), 50);
+      } };
     el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
   };
   const zoom = (f) => setSpan((s) => Math.min(SPAN_MAX, Math.max(SPAN_MIN, s * f)));
@@ -649,9 +795,14 @@ function Timeline({ v, tag, reload, fail, ev = [] }) {
     const u = v.upgrades.find((x) => x.id === pick.id);
     if (!u) setPick(null); else if (u.finishes_at !== pick.finishes_at) choose(u);
   }, [v]);
-  const post = (iso) => api("POST", "/clash/api/finish", { id: pick.id, finishes_at: iso }).then(() => { setPick(null); reload(); }).catch(fail);
-  const undo = () => api("POST", "/clash/api/undo", { id: pick.id }).then(() => { setPick(null); reload(); }).catch(fail);
-  const setB = (n) => api("PUT", "/clash/api/builders", { tag, builders: n }).then(reload).catch(fail);
+  const post = (iso) => { setPick(null); act(`Finish Time of ${nmOf(pick)}`, "finish", { id: pick.id, finishes_at: iso }, (o, at) => {
+    const u = rowOf(o.upgrades, pick.id), rest = o.upgrades.filter((y) => y !== u);
+    return !u ? o : Date.parse(iso) <= at + 2000 ? settle(levelUp({ ...o, upgrades: rest }, u), at)
+      : settle({ ...o, upgrades: [...rest, { ...u, finishes_at: isoS(Date.parse(iso)), proj: null }] }, at);
+  }, { again: Date.parse(iso) > Date.now() + 6e4 }); };
+  const clear = (u) => act(`Undo ${nmOf(u)}`, "undo", { id: u.id }, (o, at) => { const y = rowOf(o.upgrades, u.id); return y ? settle({ ...o, upgrades: o.upgrades.filter((z) => z !== y) }, at, [y]) : o; });
+  const undo = () => { setPick(null); clear(pick); };
+  const setB = (n) => act(`Set Builders to ${n}`, "builders", { builders: n }, (o, at) => settle({ ...o, builders: n }, at), { method: "PUT", again: true });
   const sel = pick ? pick.id : null;
   const queue = v.queue || [];
   const [gobOpen, setGobOpen] = React.useState(false);
@@ -661,10 +812,8 @@ function Timeline({ v, tag, reload, fail, ev = [] }) {
   // mark 061633 #1: the queued-item panel is gone; each bar carries its own remove, and drag moves it
   const q = {
     zoomIn: () => zoom(1 / 1.5), // a cluster chip's tap
-    start: (x) => api("POST", "/clash/api/start", { tag, data_id: x.data_id, from_level: x.from_level, queue_id: x.id }).then(reload).catch(fail),
-    remove: (x) => api("POST", "/clash/api/queue/remove", { id: x.id }).then(reload).catch(fail),
-    done: (x) => api("POST", "/clash/api/queue/complete", { id: x.id }).then(() => { hammerSpent(x); return reload(); }).catch(fail), // a Hammer plan: done in game, level it up
-    clear: (u) => api("POST", "/clash/api/undo", { id: u.id }).then(reload).catch(fail), // mark 085114 #3: free a busy lane
+    ...queueActions(act),
+    clear, // mark 085114 #3: free a busy lane
   };
   const lq = (f, i) => queue.filter((x) => x.facility === f && x.lane === i && !x.goblin);
   const gq = (f) => queue.filter((x) => x.facility === f && x.goblin); // queued goblin items draw on the Goblins rows
@@ -691,7 +840,7 @@ function Timeline({ v, tag, reload, fail, ev = [] }) {
       <div className="cx-ticks">{ticks}</div>
       <div className="cx-lanes" onPointerDown={pan}>
         {lines}
-        <EventLane ev={ev} t0={t0} span={span} />
+        <EventLane ev={ev} bad={evBad} t0={t0} span={span} />
         {Array.from({ length: lanes }, (_, i) => <Lane key={i} name={`Builder ${i + 1}`} ico="i-builder.png" fac="builder" li={i} u={b[i]} qs={lq("builder", i)} now={now} t0={t0} span={span} sel={sel} onPick={choose} q={q} />)}
         <Lane name="Lab" fac="lab" u={lab[0]} qs={lq("lab", 0)} now={now} t0={t0} span={span} sel={sel} onPick={choose} q={q} />
         <Lane name="Pet House" fac="pet_house" u={by("pet_house")[0]} qs={lq("pet_house", 0)} now={now} t0={t0} span={span} sel={sel} onPick={choose} q={q} />
@@ -755,7 +904,7 @@ function HoldBtn({ img, label, disabled, onFire, tip, off }) {
   const stop = () => { live.current = false; cls("is-held", false); if (!busy.current) reset(); };
   // mark 091426 #1 send-back: keep holding and it uses another one each cycle (x2, x3 on the icon); every use
   // thunks (the icon squeezes while the ring fills, then punches out with a shock ring and a buzz on a phone); the
-  // next cycle starts only after the last save landed plus a pause, and a fresh press waits out the same lock
+  // next cycle starts after a pause, and a fresh press waits out the same lock
   const fill = (ms) => {
     const t0 = performance.now();
     const step = (t) => {
@@ -774,10 +923,11 @@ function HoldBtn({ img, label, disabled, onFire, tip, off }) {
     b.setAttribute("aria-busy", "true"); cls("is-done", true);
     b.classList.remove("is-thunk"); void b.offsetWidth; b.classList.add("is-thunk");
     navigator.vibrate?.(35);
-    Promise.resolve(onf.current()).catch(() => {}).then(() => setTimeout(() => {
+    onf.current();
+    setTimeout(() => {
       if (live.current && !dis.current) { busy.current = false; ring(0); fill(900); }  // still held: the next one; letting go mid-fill resets
       else reset();
-    }, 450));
+    }, 450);
   };
   const go = () => {
     if (disabled || live.current || busy.current || performance.now() < cool.current) return;
@@ -800,18 +950,21 @@ function HoldBtn({ img, label, disabled, onFire, tip, off }) {
 }
 
 // mark 062119 #2: every boost and helper use can be taken back, newest first, until the page reloads
-function useUndo(tag, reload, fail) {
+// The server names what to take back, so the arrow comes with its answer. was: the village before the use
+function useUndo(act) {
   const [stack, setStack] = React.useState([]);
-  React.useEffect(() => setStack([]), [tag]);
-  const push = (label, undo, key) => undo && ((undo.ids?.length) || undo.helper || undo.win) && setStack((s) => [...s, { label, undo, key }]);
+  const push = (label, undo, key, fac, was) => undo && ((undo.ids?.length) || undo.helper || undo.win) && setStack((s) => [...s, { label, undo, key, fac, was }]);
   const pop = () => {
     const top = stack[stack.length - 1];
     if (!top) return;
-    setStack((s) => s.slice(0, -1));
-    api("POST", "/clash/api/boost/undo", { tag, ...top.undo }).then(reload).catch(fail);
+    const { key, fac, was } = top, h = was.helpers?.find((x) => x.data_id === key);
+    act(`Undo ${top.label}`, "boost/undo", top.undo, (v, at) => {
+      const ups = v.upgrades.map((u) => { const o = u.facility === fac && was.upgrades.find((y) => real(y.id) === u.id); return o ? { ...u, finishes_at: o.finishes_at, proj: o.proj } : u; });
+      const o = settle({ ...v, upgrades: ups }, at);
+      return h ? setHelper(o, key, { ready_at: h.ready_at, working: h.working, recur: h.recur }) : { ...o, boosts: { ...o.boosts, [key]: was.boosts?.[key] } };
+    }, { apply: () => setStack((s) => s.filter((x) => x !== top)), undo: () => setStack((s) => [...s, top]) }); // a refused one can be tapped again
   };
-  const btn = stack.length > 0 && <button type="button" className="hub-btn cx-undo" onClick={pop} title={`Undo ${stack[stack.length - 1].label}`}>Undo {stack[stack.length - 1].label}</button>;
-  return [push, btn, stack.length ? stack[stack.length - 1] : null, pop];
+  return [push, stack.length ? stack[stack.length - 1] : null, pop];
 }
 
 // one clock for boosts and helpers: HHhMMm, green while it is a runtime (mark 072358 #1)
@@ -820,14 +973,19 @@ function Clk({ secs, run }) {
   return <p className={`cx-hclk${run ? " is-run" : ""}`}>{p(secs / 3600)}<small>h</small>{p((secs % 3600) / 60)}<small>m</small></p>;
 }
 
-function Boosts({ v, tag, reload, fail }) {
+function Boosts({ v, act }) {
   const [msg, setMsg] = React.useState("");
-  const [push, , top, pop] = useUndo(tag, reload, fail);
-  const now = Date.parse(v.now);
+  const [push, top, pop] = useUndo(act);
+  const now = useNow(v);
   const running = (f) => v.upgrades.filter((u) => u.facility === f && Date.parse(u.finishes_at) > now).length;
   // Workbench send-back 2026-11-23: no minutes-left box, the paste carries a running potion's runtime
-  const use = (k, label) => api("POST", "/clash/api/boost", { tag, kind: k })
-    .then((r) => { setMsg(`${label}: ${r.moved} timer${r.moved === 1 ? "" : "s"} moved up.`); push(label, r.undo, k); return reload(); }).catch(fail);
+  const use = (k, label, f, rate) => {
+    const n = running(f);
+    act(`Use ${label}`, "boost", { kind: k }, (o, at) => {
+      const from = Math.max(at, Date.parse(o.boosts?.[k]) || 0); // a second one runs after the first
+      return settle({ ...o, boosts: { ...o.boosts, [k]: isoS(from + 36e5) }, upgrades: o.upgrades.map((u) => (u.facility === f ? faster(u, parseInt(rate, 10), from) : u)) }, at);
+    }, { apply: () => setMsg(`${label}: ${n} timer${n === 1 ? "" : "s"} moved up.`), undo: () => setMsg(""), done: (r) => push(label, r.undo, k, f, v) });
+  };
   return (
     <section className="cx-slab cx-side">
       <div className="cx-hd"><h3>Boosts</h3></div>
@@ -841,12 +999,12 @@ function Boosts({ v, tag, reload, fail }) {
               const rt = v.boosts?.[k] ? Math.max(0, (Date.parse(v.boosts[k]) - now) / 1000) : 0;
               return (
                 <div className="cx-bi" key={k} title={`${rate}, ${eff}${rt ? `, running ${dur(rt)} more; builds started now get it` : ""}`}>
-                  <HoldBtn img={`i-${k.replace("_", "-")}.png`} label={label} disabled={!running(f)} onFire={() => use(k, label)} />
+                  <HoldBtn img={`i-${k.replace("_", "-")}.png`} label={label} disabled={!running(f)} onFire={() => use(k, label, f, rate)} />
                   {/* mark 072358 #1: no multiplier pill (it is in the tooltip); the runtime is the helpers' clock, green */}
                   {/* mark 073445 #1: the clock's slot opens and closes smoothly, so the title glides instead of jumping */}
                   <span><b>{label}</b><span className={`cx-clkw${rt > 0 ? " on" : ""}`}><span>{rt > 0 && <Clk secs={rt} run />}</span></span></span>
                   {/* mark 073221 #1: Undo is one symbol on the potion that was just used */}
-                  {top && top.key === k && <button type="button" className="cx-undoic" onClick={pop} title={`Undo ${top.label}`} aria-label={`Undo ${top.label}`}>↺</button>}
+                  {top && top.key === k && <button type="button" className="cx-undoic" onClick={() => { setMsg(""); pop(); }} title={`Undo ${top.label}`} aria-label={`Undo ${top.label}`}>↺</button>}
                 </div>
               );
             })}
@@ -936,12 +1094,16 @@ function RechargeClock({ name, rest, now, save }) {
 function WorkingLeft({ h, now, save }) {
   const left = Math.max(0, (Date.parse(h.working.until) - now) / 1000), m = Math.round(left / 60);
   const stops = new Date(h.working.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-  const go = (e) => { const n = Math.max(0, Math.min(60, Math.floor(+e.target.value || 0))); if (n !== m) save(n * 60); else e.target.value = m; };
+  const [back, putBack] = React.useState(0); // a new key redraws the box with the minutes left
+  const go = (e) => { // blank puts it back; a typed 0 ends the boost
+    const n = e.target.value === "" ? m : Math.max(0, Math.min(60, Math.floor(+e.target.value)));
+    if (n !== m) save(n * 60); else putBack((k) => k + 1);
+  };
   return (
     <div className="cx-pstat cx-pwork">
       <span>Working on <b>{h.working.name}</b><small>stops {stops} · type what the game shows</small></span>
       <label className="cx-pmin">
-        <input key={m} type="number" inputMode="numeric" min="0" max="60" defaultValue={m} aria-label={`Minutes the ${h.name} has left`}
+        <input key={`${h.working.until}:${back}`} type="number" inputMode="numeric" min="0" max="60" defaultValue={m} aria-label={`Minutes the ${h.name} has left`}
           onFocus={(e) => e.target.select()} onBlur={go}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
             if (e.key === "Escape") { e.stopPropagation(); e.target.value = m; e.target.blur(); } }} />
@@ -956,17 +1118,16 @@ function WorkingLeft({ h, now, save }) {
 // time axis from now, the bright part its new length, the striped tail what the helper cuts. Once or Every reset on top;
 // pick a bar, then Use. It is portalled to body inside .gx.g-clash so the page's colour tokens still apply and the
 // fixed scrim sits above the Hub dock.
-function HelperPick({ h, v, tag, close, used, reload, fail }) {
-  const now = Date.parse(v.now), rest = restOf(h, now), rc = h.recur;
+function HelperPick({ h, v, tag, close, used, act }) {
+  const now = useNow(v), rest = restOf(h, now), rc = h.recur;
   const ups = v.upgrades.filter((u) => u.facility === h.facility && Date.parse(u.finishes_at) > now)
     .sort((a, b) => Date.parse(a.finishes_at) - Date.parse(b.finishes_at));
   const [mode, setMode] = React.useState(rest ? "recur" : "once");
   const [sel, setSel] = React.useState(null);
   const [pv, setPv] = React.useState({}); // upgrade id -> {once, plan} or {err}
-  const [busy, setBusy] = React.useState(false);
   const ids = ups.map((u) => u.id).join(",");
   React.useEffect(() => { // two previews per build (they write nothing); a resting helper has no Once
-    const post = (uid, recur) => api("POST", "/clash/api/helper", { tag, data_id: h.data_id, upgrade_id: uid, recur, preview: true });
+    const post = (uid, recur) => api("POST", "/clash/api/helper", { tag, data_id: h.data_id, upgrade_id: real(uid), recur, preview: true });
     ups.forEach((u) => { Promise.all([rest ? null : post(u.id, false), post(u.id, true)])
       .then(([o, r]) => setPv((p) => ({ ...p, [u.id]: { once: o?.finishes_at, plan: r.plan } })))
       .catch(() => setPv((p) => ({ ...p, [u.id]: { err: true } }))); });
@@ -989,16 +1150,21 @@ function HelperPick({ h, v, tag, close, used, reload, fail }) {
   const span = Math.max(1, ...ups.map((u) => Date.parse(u.finishes_at) - now));
   const pct = (iso) => Math.max(0, Math.min(100, (Date.parse(iso) - now) / span * 100));
   const su = ups.find((u) => u.id === sel), cs = su && calc(su);
-  const can = cs?.fin && !busy && !(cs.plan && !cs.plan.uses) && !(mode === "once" && rest);
+  const can = cs?.fin && !(cs.plan && !cs.plan.uses) && !(mode === "once" && rest);
   const use = () => {
-    setBusy(true);
-    api("POST", "/clash/api/helper", { tag, data_id: h.data_id, upgrade_id: su.id, recur: mode === "recur" })
-      .then((r) => { used(h, r.undo, `${h.name + (mode === "recur" ? " every reset on " : " on ") + su.name}: ${finTxt(cs)}`); close(); reload(); })
-      .catch(fail).finally(() => setBusy(false));
+    const recur = mode === "recur", once = !rest && pv[su.id].once, plan = cs.plan;
+    act(`${h.name} on ${su.name}`, "helper", { data_id: h.data_id, upgrade_id: su.id, recur }, (o, at) => {
+      const upgrades = o.upgrades.map((u) => (u.id === real(su.id) ? { ...u, finishes_at: once || u.finishes_at, proj: plan ? plan.finish : u.proj } : u));
+      return setHelper(settle({ ...o, upgrades }, at), h.data_id, { ...(plan && { recur: plan }), ...(once && { ready_at: restTill(o, h.data_id, at), working: { upgrade_id: real(su.id), name: su.name, until: isoS(at + 36e5) } }) });
+    }, used(h, `${h.name + (recur ? " every reset on " : " on ") + su.name}: ${finTxt(cs)}`));
+    close();
   };
-  const stop = () => api("POST", "/clash/api/helper/recur", { tag, data_id: h.data_id }).then(reload).catch(fail);
-  const setWorking = (secs) => api("POST", "/clash/api/helper/working", { tag, data_id: h.data_id, until: new Date(now + secs * 1000).toISOString() }).then(reload).catch(fail);
-  const setReady = (secs) => api("POST", "/clash/api/helper/ready", { tag, data_id: h.data_id, ready_at: secs > 0 ? new Date(now + secs * 1000).toISOString() : null }).then(reload).catch(fail);
+  const stop = () => act(`Stop ${h.name} Every Reset`, "helper/recur", { data_id: h.data_id }, (o, at) =>
+    setHelper(settle({ ...o, upgrades: o.upgrades.map((u) => (u.id === rc.upgrade_id ? { ...u, proj: null } : u)) }, at), h.data_id, { recur: null }), { again: true });
+  const setWorking = (secs) => { const until = new Date(now + secs * 1000).toISOString();
+    act(`${h.name} Minutes Left`, "helper/working", { data_id: h.data_id, until }, (o) => setHelper(o, h.data_id, { working: secs > 0 ? { ...h.working, until } : null })); };
+  const setReady = (secs) => { const ready_at = secs > 0 ? new Date(now + secs * 1000).toISOString() : null;
+    act(`${h.name} Ready Time`, "helper/ready", { data_id: h.data_id, ready_at }, (o) => setHelper(o, h.data_id, { ready_at }), { again: true }); };
   return ReactDOM.createPortal(
     <div className="gx g-clash cx-scrim" onClick={(e) => e.target === e.currentTarget && close()}>
       <div className="cx-pop" role="dialog" aria-modal="true" aria-label={`${h.name}: pick a build`}>
@@ -1048,21 +1214,22 @@ const Rep = () => <svg className="cx-rep" viewBox="0 0 16 16" aria-hidden="true"
   <path d="M12.4 1.6v3.3H9.1" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
 // mark 2026-11-12-045507 #2: helpers are hold items like the boosts; a full hold opens HelperPick instead of posting
-function Helpers({ v, tag, reload, fail }) {
-  const now = Date.parse(v.now);
+function Helpers({ v, tag, act }) {
+  const now = useNow(v);
   const [open, setOpen] = React.useState(null); // data_id of the helper whose dialog is up
   const [msg, setMsg] = React.useState("");
-  const [push, , top, pop] = useUndo(tag, reload, fail);
+  const [push, top, pop] = useUndo(act);
   const hs = v.helpers || [], cur = hs.find((h) => h.data_id === open);
-  const used = (h, undo, m) => { push(h.name, undo, h.data_id); setMsg(m); };
+  const used = (h, m) => ({ apply: () => setMsg(m), undo: () => setMsg(""), done: (r) => push(h.name, r.undo, h.data_id, h.facility, v) });
   // mark 021108 #1: the Alchemist and Prospector are held like a potion: a use converts at once (no runtime) and
   // starts the same shared rest as the other helpers; the Prospector is locked without the Gold Pass
-  const convert = (h) => api("POST", "/clash/api/helper", { tag, data_id: h.data_id })
-    .then((r) => { used(h, r.undo, `${h.name} used, ready again in ${hrs((Date.parse(r.ready_at) - now) / 1000)}.`); return reload(); }).catch(fail);
+  const convert = (h) => act(`Use ${h.name}`, "helper", { data_id: h.data_id }, (o, at) => setHelper(o, h.data_id, { ready_at: restTill(o, h.data_id, at) }),
+    used(h, `${h.name} used, ready again in ${hrs((Date.parse(restTill(v, h.data_id, now)) - now) / 1000)}.`));
   const [lvEd, setLvEd] = React.useState(null); // data_id whose level is being typed
-  const setLevel = (h, n) => api("POST", "/clash/api/helper/level", { tag, data_id: h.data_id, level: n })
-    .then((r) => { setMsg(`${h.name} set to level ${r.level}${r.gems ? `, ${r.gems.toLocaleString()} gems` : ""}`); reload(); }).catch(fail);
-  const upIco = (id) => ((u) => u?.icon && <Ico f={u.icon} cls="cx-ico-xs" />)((v.upgrades || []).find((u) => u.id === id));
+  const setLevel = (h, n) => { const m = `${h.name} set to level ${n}`; // the next level's price and what this one cost come with the answer
+    act(`Set ${h.name} to Level ${n}`, "helper/level", { data_id: h.data_id, level: n }, (o) => setHelper(o, h.data_id, { level: n, next_gems: null, next_th: null }),
+      { again: true, apply: () => setMsg(m), undo: () => setMsg(""), done: (r) => r.gems && setMsg((x) => (x === m ? `${m}, ${r.gems.toLocaleString()} gems` : x)) }); };
+  const upIco = (id) => ((u) => u?.icon && <Ico f={u.icon} cls="cx-ico-xs" />)((v.upgrades || []).find((u) => real(u.id) === id));
   return (
     <section className="cx-slab cx-side">
       <div className="cx-hd"><h3>Helper Hut</h3></div>
@@ -1098,7 +1265,7 @@ function Helpers({ v, tag, reload, fail }) {
                 {day > 0 && <small className="cx-hrec" title="Helpers share one cooldown: using this one now rests it until the others are ready">
                   rests {hrs((day - now) / 1000)}</small>}
               </span>
-              {top && top.key === h.data_id && <button type="button" className="cx-undoic" onClick={pop} title={`Undo ${top.label}`} aria-label={`Undo ${top.label}`}>↺</button>}
+              {top && top.key === h.data_id && <button type="button" className="cx-undoic" onClick={() => { setMsg(""); pop(); }} title={`Undo ${top.label}`} aria-label={`Undo ${top.label}`}>↺</button>}
               {/* Workbench pick 2026-11-14 (clash-helper-working, mark 072358 #2): "Band across the tile's bottom": the build a
                   working helper is on runs the full tile width under icon and text, so its name fits one line */}
               {/* Workbench pick 2026-11-23 (clash-helper-recur-line, mark 235505 #5): "Gold band across the tile's bottom": an
@@ -1112,7 +1279,7 @@ function Helpers({ v, tag, reload, fail }) {
         })}
       </div>
       {msg && <p className="cx-t cx-note">{msg}</p>}
-      {cur && <HelperPick h={cur} v={v} tag={tag} close={() => setOpen(null)} used={used} reload={reload} fail={fail} />}
+      {cur && <HelperPick h={cur} v={v} tag={tag} close={() => setOpen(null)} used={used} act={act} />}
     </section>
   );
 }
@@ -1140,7 +1307,7 @@ const lockName = (l) => l.name + (l.level == null ? "" : ` ${l.level}`);
 const lockTip = (l) => l.text || (l.at === null || l.at === undefined ? `Queue ${lockName(l)} first` : `Needs ${lockName(l)}${l.at === "untracked" ? "" : `, due ${dueAt(l.at)}`}`);
 const hasLocks = (e) => !!(e.locks?.length);
 
-function Wall({ v, tag, reload, fail }) {
+function Wall({ v, tag, act }) {
   const [showLocked, setShowLocked] = React.useState(() => vqLS("cx-hide-locked", "") !== "1");
   const toggleLocked = (on) => { setShowLocked(on); vqSet("cx-hide-locked", on ? "" : "1"); };
   const [q, setQ] = React.useState("");
@@ -1176,14 +1343,11 @@ function Wall({ v, tag, reload, fail }) {
   // mark 223241 #4: the badge picks how far Queue goes, up to the Town Hall's max; each level queues in order, and a
   // refusal part way keeps the levels already queued
   const [to, setTo] = React.useState({});
-  const tk = (e) => `${e.data_id}:${e.level}`;
+  const tk = (e) => `${tag}:${e.data_id}:${e.level}`;
   const picks = (e) => !e.mx && e.next && e.facility && !hasLocks(e) && !e.virtual && e.category !== "town-hall" && e.max > e.level + 1;
-  const start = async (e) => {
-    const end = picks(e) ? Math.min(to[tk(e)] || e.level + 1, e.max) : e.level + 1;
-    try { for (let lv = e.level; lv < end; lv++) await api("POST", "/clash/api/queue", { tag, data_id: e.data_id, from_level: lv }); }
-    catch (x) { fail(x); }
+  const start = (e) => {
+    queueLevels(act, e, e.level, picks(e) ? Math.min(to[tk(e)] || e.level + 1, e.max) : e.level + 1);
     setTo((m) => { const n = { ...m }; delete n[tk(e)]; return n; });
-    reload();
   };
   const by = { cat: [GROUPS.map(([k, l]) => [k, l]), catOf], th: [[...hallTiers, 0, 1, 2, 3, 99].map((t) => [t, tierName(t)]), tier], res: [RES_GROUPS, resOf], flat: [[[0, ""], [99, "Maxed"]], (e) => (e.mx ? 99 : 0)] };
   const split = (items, g) => by[g][0].map(([k, l]) => [l, items.filter((e) => by[g][1](e) === k)]).filter((x) => x[1].length);
@@ -1273,50 +1437,59 @@ function Wall({ v, tag, reload, fail }) {
 }
 
 function ClashApp() {
-  // mark 084642 #1: remember the chosen village across reloads and tab swaps (the ?tag= link still wins)
-  const [tag, setTagRaw] = React.useState(tag0);
-  const setTag = (t) => { pickTag(t); setTagRaw(t); };
-  const [v, setV] = React.useState(null);
-  const [err, setErr] = React.useState("");
-  const [ev, setEv] = React.useState([]);
-  React.useEffect(() => { api("GET", "/clash/api/events").then(setEv).catch(() => {}); }, []);
-  const load = React.useCallback((t) => api("GET", `/clash/api/village?tag=${encodeURIComponent(t === undefined ? tag : t)}`)
-    .then((j) => { setV(j); setErr(""); if (j.account && j.account.tag !== tag) setTag(j.account.tag); })
-    .catch((e) => setErr(String(e.message))), [tag]);
-  React.useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
-  const fail = (e) => setErr(String(e.message));
-  const pasted = (t) => { if (t) setTag(t); return load(t || tag); };
+  // mark 084642 #1: useWp remembers the chosen village across reloads and tab swaps (the ?tag= link still wins)
+  const { d, setD: setV, err: loadErr, setTag, load, save } = useWp("/clash/api/village");
+  const v = React.useMemo(() => (d?.account ? { ...d, queue: named("q", d.queue), upgrades: named("u", d.upgrades) } : d), [d]);
+  // every write below names the village on screen, never one picked but not loaded yet
+  const tag = v?.account?.tag;
+  const [actErr, setActErr] = React.useState(""); // a refused action; it stays until his next click, a reload does not clear it
+  const events = useKept(() => "/clash/api/events");
+  const ev = events.d || [], evBad = !!events.err; // the Events lane says so; a failed read is asked again each minute
+  React.useEffect(() => { if (!events.failed) return; const t = setInterval(events.load, 60000); return () => clearInterval(t); }, [events.failed, events.load]);
+  React.useEffect(() => { const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
+  // one press on the village. All of them share one item: a Start waits for the Queue before it, a boost for the Start
+  const act = (label, url, body, change, more) => { const at = Math.floor(vNow(v) / 1000) * 1000;
+    save({ item: `clash:${tag}`, label, url: `/clash/api/${url}`, body: { tag, ...body }, change: (o) => change(o, at), ...more }); };
+  const fail = (e) => setActErr(String(e.message));
+  const pasted = (t) => { if (t) setTag(t); return load(); };
+  const err = actErr || loadErr;
   // the drag engine (clash-drag.js) reads the village and draws a drop through these
-  window.cxClash = { v, tag, reload: () => load(), setQueue: (queue) => setV((o) => ({ ...o, queue })) };
+  window.cxClash = { v, tag, fail, setQueue: (queue) => setV((o) => (o.account?.tag === tag ? { ...o, queue } : o)),
+    drop: (item, ids, pin) => { // a card is queued first, then put in its place; returns the id the bar goes by
+      const id = item.add ? queueLevels(act, tileAt(v.wall, item.data_id, item.from_level) || item, item.from_level, item.from_level + 1) : item.id, p = { ...pin, id };
+      act(`Move ${nmOf(item)}`, "queue/order", { ids: ids.map((i) => (i === item.id ? id : i)), pin: p }, (o, at) => reorder(o, at, [p]), { method: "PUT" });
+      return id;
+    } };
   return (
     <div className="hub-shell gaming-shell" data-screen-label="clash">
       <Topbar crumb="clash" />
       <main className="gaming-body">
         <ClashTabs on="village" />
-        <div className="gx cx g-clash">
-          {v?.account && <Band v={v} tag={tag} ev={ev} reload={() => load()} />}
+        <div className="gx cx g-clash" onClickCapture={() => setActErr("")}>
+          {/* key: messages, open dialogs, undo and picks belong to one village; the Wall's filters and the Timeline's zoom carry over. Each key differs: they are siblings, and a shared key leaves a dead copy on the page */}
+          {v?.account && <Band key={`band ${tag}`} v={v} tag={tag} ev={ev} reload={load} act={act} />}
           <div className="cx-acct">
             <div className="cx-acts"><Paste onDone={pasted} /></div>
             <div className="cx-tabs">
               {/* 2026-11-10 mark: reorder arrows removed. 2026-11-11 Workbench pick: each village a status card with its own builders. */}
               {v?.accounts.map((a) => (
                 <button type="button" key={a.tag} className={v.account && v.account.tag === a.tag ? "sel" : ""} onClick={() => setTag(a.tag)}>
-                  <img className="cx-vth" src={thIcon(a.th_level)} alt="" />
+                  <img className="cx-vth" src={wpTh(a.th_level)} alt="" />
                   <span>{`${a.name || a.tag} · TH${a.th_level}`}</span>
                   {a.builders != null && <span className="cx-vs">
                     {a.busy < a.builders ? <b className="idle">{a.builders - a.busy} idle</b> : <b>{`${a.busy}/${a.builders} busy`}</b>}
-                    {a.next_at ? ` · next ${dur((Date.parse(a.next_at) - Date.parse(v.now)) / 1000)}` : ""}
+                    {a.next_at ? ` · next ${dur((Date.parse(a.next_at) - vNow(v)) / 1000)}` : ""}
                   </span>}
                 </button>
               ))}
             </div>
           </div>
           {err && <p className="cx-msg err" role="alert">{err}</p>}
-          {v?.account && <div className="cx-pair"><Boosts v={v} tag={tag} reload={() => load()} fail={fail} /><Helpers v={v} tag={tag} reload={() => load()} fail={fail} /></div>}
-          {v?.account && <Timeline v={v} tag={tag} reload={() => load()} fail={fail} ev={ev} />}
-          {v?.account && <UpNext v={v} tag={tag} reload={() => load()} fail={fail} />}
-          {v?.account && <VQueue v={v} tag={tag} reload={() => load()} fail={fail} />}
-          {v?.account && <Wall v={v} tag={tag} reload={() => load()} fail={fail} />}
+          {v?.account && <div className="cx-pair" key={`pair ${tag}`}><Boosts v={v} act={act} /><Helpers v={v} tag={tag} act={act} /></div>}
+          {v?.account && <Timeline v={v} act={act} ev={ev} evBad={evBad} />}
+          {v?.account && <UpNext key={`next ${tag}`} v={v} act={act} />}
+          {v?.account && <VQueue key={`queue ${tag}`} v={v} act={act} />}
+          {v?.account && <Wall v={v} tag={tag} act={act} />}
           {v && !v.account && <section className="cx-slab"><p className="cx-empty">No village yet. Paste your export above to start tracking.</p></section>}
           {v && <p className="cx-foot">game data {v.data_version}{v.notify_on ? "" : " · notifications off"}</p>}
         </div>

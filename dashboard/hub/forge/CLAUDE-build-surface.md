@@ -21,10 +21,12 @@ silently unbound the rune hover card and the rune click handler while every read
 still passed; the suite caught it. `#step1` is the rune page, `#step2` is the
 shop, forever.
 
-**The reading is the Core block's first legendaries — one or two, whichever it
-holds.** `coreSlot()` takes slots 0 and 1 of the block named Core (falling back to
-the first block with items that is not the starting one, so a block called "Rush"
-still works) and returns its block index alongside those ids, because the set marks
+**The reading is the set's first two finished items, read the way the build engine
+reads a set (`build_engine.set_base`).** `coreSlot()` takes the Root block's item with
+the most lolalytics first-slot games, then Core in order; with no Root, Core's first
+two. Components, boots and pets are passed over. A set with neither block falls back to
+its first block with a finished item that is not the starting one, so a block called
+"Rush" still works. Each comes back with its block and slot, because the set marks
 those slots. It comes off the BUILD, not off a control you have to remember to set:
 a set that rushes a Collector into Lord Dominik's is read out of exactly that pair
 the moment it is imported, and a set with one core item is read out of the one.

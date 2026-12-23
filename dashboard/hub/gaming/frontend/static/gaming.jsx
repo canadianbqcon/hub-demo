@@ -21,7 +21,6 @@ function Band({ g }) {
         {g.headline && <div className={g.headline.img ? "has-img" : ""}>
           {g.headline.img && <img src={g.headline.img} alt="" />}
           <p>{g.headline.label}</p><b>{g.headline.value}</b>
-          {g.headline.sp && <span className="gb-sp"><img src="/gaming/static/idleslayer-sp.png" alt="SP" />{g.headline.sp}</span>}
         </div>}
       </div>
       <Go launch={g.launch} band />
@@ -66,13 +65,15 @@ function GamingPage({ d }) {
 }
 
 function GamingApp() {
-  const [d, setD] = React.useState(null);
+  const [d, setD] = React.useState(() => hubRead.last("/gaming/api/summary")?.data ?? null);
   const [err, setErr] = React.useState("");
   React.useEffect(() => {
-    fetch("/gaming/api/summary")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then(setD)
-      .catch((e) => setErr(String(e.message || e)));
+    const open = () => hubRead("/gaming/api/summary", (got, { kept, error }) => {
+      if (got) setD((old) => (kept && old ? old : got));
+      else setErr(error);
+    });
+    open();
+    return hubRead.back(open);
   }, []);
   return (
     <div className="hub-shell gaming-shell" data-screen-label="gaming">

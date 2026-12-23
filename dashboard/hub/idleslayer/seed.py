@@ -120,8 +120,10 @@ def refresh_tree(db_path, tree_path=TREE):
         c.executemany(f"INSERT INTO node ({', '.join(_COLS)}) VALUES ({ph})", [[r[k] for k in _COLS] for r in new])  # noqa: S608  # column names are a constant tuple, values bound
         for r in rows:
             if r["id"] in have:
-                c.execute("UPDATE node SET name=?, section=?, wiki_cost=?, effect=?, requires_raw=?, reset=?, astral_locked=?, gate=?, gx=?, gy=?, sprite=? WHERE id=?",
-                          (r["name"], r["section"], r["wiki_cost"], r["effect"], r["requires_raw"], r["reset"], r["astral_locked"], r["gate"], r["gx"], r["gy"], r["sprite"], r["id"]))
+                c.execute("UPDATE node SET name=?, section=?, wiki_cost=?, effect=?, reset=?, astral_locked=?, gate=?, gx=?, gy=?, sprite=? WHERE id=?",
+                          (r["name"], r["section"], r["wiki_cost"], r["effect"], r["reset"], r["astral_locked"], r["gate"], r["gx"], r["gy"], r["sprite"], r["id"]))
+                # the two requirement columns are one edit: the text follows the tree only while the list still does
+                c.execute("UPDATE node SET requires_raw=? WHERE id=? AND requires_json=?", (r["requires_raw"], r["id"], r["requires_json"]))
                 c.execute("UPDATE node SET grade=?, why=? WHERE id=? AND grade_edited=0", (r["grade"], r["why"], r["id"]))
     return {"added": len(new), "total": len(rows)}
 

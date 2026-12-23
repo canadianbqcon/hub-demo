@@ -15,6 +15,9 @@
 // so no list drifts out of step with the pages. Ceiling: a URL that changes
 // every load is replayed once for nothing; add an exclusion if one ever does.
 (() => {
+  // True for a page he is looking at in its own right: a browser tab, or a frame of the Hub's outer page
+  // (hub-shell.js). False in a preview, the phone view and a page saving itself for the phone.
+  window.hubTop = () => window.top === window || !!window.hubShell;
   if (!window.fetch || !window.Promise || window.__hubEarly) return;
   window.__hubEarly = true;
   // the hash too: a tabbed page (/finances/#earnings) asks for different data per tab, so a
@@ -29,6 +32,7 @@
   var inflight = {};
   var learned = [];
   var wrote = false;
+  var quiet = !!window.hubShell && document.hidden;   // loaded ahead and maybe thrown away: use the list, leave it as it is
 
   function sameOriginPath(input) {
     var raw = typeof input === "string" ? input : input?.url;
@@ -48,7 +52,7 @@
   }
 
   function remember(path, resp) {
-    if (wrote || Date.now() - t0 > LEARN_MS || learned.length >= MAX || learned.indexOf(path) >= 0) return;
+    if (quiet || wrote || Date.now() - t0 > LEARN_MS || learned.length >= MAX || learned.indexOf(path) >= 0) return;
     var ctype = (resp.headers.get("Content-Type") || "").split(";")[0];
     if (!resp.ok || ctype !== "application/json") return;
     learned.push(path);
@@ -60,7 +64,7 @@
   // page stopped asking for falls out the next time round.
   try {
     list = JSON.parse(localStorage[KEY] || "[]").slice(0, MAX);
-    localStorage.removeItem(KEY);
+    if (!quiet) localStorage.removeItem(KEY);
   } catch {}
   list.filter((p) => typeof p === "string" && p.charAt(0) === "/" && p.charAt(1) !== "/").forEach((path) => {
     inflight[path] = native(path, { credentials: "same-origin" }).catch(() => null);
@@ -102,6 +106,9 @@
       return r;
     });
   }
+
+  // For the save queue (hub-save.js): it sends through the browser's own fetch, so it asks for the notices itself.
+  window.hubFetch = { native: native, wheel: wheelToast, waiting: waitToast, wrote: () => { wrote = true; inflight = {}; } };
 
   window.fetch = (input, init) => {
     var get = plainGet(input, init);

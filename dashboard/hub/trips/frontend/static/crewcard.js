@@ -328,8 +328,13 @@ window.CrewCard = (() => {
   // detail rail renders the same vocabulary one person at a time, and the account
   // page reads its own answers back with it. Two copies of the words is exactly
   // the drift this file exists to stop.
+  // A stored stamp is UTC; the day it names is the reader's own.
+  const localDay = (iso) => {
+    const d = new Date(iso || "");
+    return Number.isNaN(d.getTime()) ? "" : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
   return {
-    esc, humanizeEnum, label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL, cleanSummary,
+    localDay, esc, humanizeEnum, label, INTEREST_VERDICT_LABEL, CUISINE_VERDICT_LABEL, cleanSummary,
     setLabels, setScales, scaleOf, scalePos, rampColor, sbar, strack,
     crewFacts, crewNotes, crewPills, pillClass, foodFacts, foodNotes,
     formStatus, card,

@@ -6,7 +6,7 @@
     if (!window.matchMedia || !matchMedia("(pointer:fine)").matches) return;
     // top-level pages only: inside the mark-mode frame the frame page owns the UI, and
     // previews and warm-up iframes elsewhere are not pages he marks
-    if (location.pathname.indexOf("/marks/frame") === 0 || window.top !== window) return;
+    if (location.pathname.indexOf("/marks/frame") === 0 || !(window.hubTop ? hubTop() : window.top === window)) return;
     if (!document.querySelector('link[href*="marks.css"]')) {
       const l = document.createElement("link");
       l.rel = "stylesheet"; l.href = "/static/css/marks.css";

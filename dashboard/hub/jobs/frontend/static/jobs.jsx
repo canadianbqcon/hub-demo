@@ -15,13 +15,6 @@
 
   // ── funnel: data, sorts, groups ────────────────────────────────────────────────
 
-  // the sweep's autopilot statuses never reach the funnel list at all; dropped
-  // before the list filter ever sees the rows, so they are never shown and never
-  // counted against any stage's number.
-  function filteredInternal(apps) {
-    return apps.filter((a) => !U.PIPELINE_INTERNAL_STATUSES.includes(a.status));
-  }
-
   // pipeline is the fixed order the funnel always used: furthest-along on top,
   // closed sinks to the bottom, blended score breaks ties within a stage.
   function pipelineCmp(a, b) {
@@ -99,9 +92,13 @@
 
   // ── funnel: load + render ──────────────────────────────────────────────────────
 
-  function loadApplications() {
-    return U.apiGet("/jobs/api/applications").then((apps) => {
-      S.apps = apps || [];
+  // opening, or coming back: the last copy first, then the live list. Settles once there is one to draw.
+  const APPS = "/jobs/api/applications";
+  const openRead = (url, draw) => new Promise((done) => { hubRead(url, (d, how) => { draw(d, how); done(); }); });
+  function openApplications() {
+    return openRead(APPS, (apps, { kept }) => {
+      if (!apps || (kept && S.apps.length) || (S.funnelVer && JSON.stringify(apps) === JSON.stringify(S.apps))) return;
+      S.apps = apps;
       renderFunnel();
     });
   }
@@ -122,16 +119,10 @@
     return selectApp(id);
   }
 
-  // ── candidate profile + qa template + base resumes ─────────────────────────────
+  // ── base resumes ─────────────────────────────
 
-  function loadCandidate() {
-    return U.apiGet("/jobs/api/candidate-profile").then((c) => { S.candidate = c || S.candidate; }, () => {});
-  }
-  function loadQaTemplate() {
-    return U.apiGet("/jobs/api/interview-qa/template").then((t) => { S.qaTemplate = t || []; }, () => {});
-  }
   function loadBaseResumes() {
-    return U.apiGet("/jobs/api/resumes/base").then((r) => { S.baseResumes = r || []; }, () => { S.baseResumes = []; });
+    return openRead("/jobs/api/resumes/base", (r, { kept }) => { if (r && !(kept && S.baseResumes.length)) { S.baseResumes = r; bump(); } });
   }
 
   // one-time cleanup: the two rail chips the list filter replaced kept their on/off state under
@@ -151,8 +142,8 @@
     const ready = location.hash === "#ready";
     U.setReviewOpen(ready);
     if (ready) { showDetail(); return; }
-    const m = location.hash.match(/^#app\/(\d+)/);
-    if (m) { selectApp(+m[1]); return; }
+    const m = location.hash.match(/^#app\/(\d+|new-[0-9a-f]+)/);
+    if (m) { selectApp(U.num(U.real(m[1]))); return; }
     // phone Back (bar or browser): leave the detail view, keep the open job, restore the list
     if (!S.detail) return;
     S.detail = false;
@@ -168,30 +159,70 @@
 
   // last-wins: fast arrow keys or taps can resolve out of order, so only the latest call applies
   let selectSeq = 0;
+  let stopApp = () => {};
+  // One job and its terms, the last copies first; settles once both can be drawn. The live answer behind a
+  // copy goes through freshApp. up: the job is on screen already, so only live data counts.
+  function readApp(id, up) {
+    stopApp();
+    return new Promise((done, fail) => {
+      const url = `${APPS}/${id}`;
+      let app = null, glossary = null;
+      const settle = () => { if (app && glossary) { up = true; done({ app, glossary }); } };
+      const stopA = hubRead(url, (a, { kept, error }) => {
+        if (!a) { if (!up) { U.toast(error, "alert"); fail(new Error(error)); } return; }
+        if (up) { if (!kept) freshApp(a, null); return; }
+        app = a; settle();
+      });
+      const stopG = hubRead(`${url}/glossary`, (g, { kept }) => {
+        if (up) { if (g && !kept) freshApp(null, g); return; }
+        glossary = g || []; settle();
+      });
+      stopApp = () => { stopA(); stopG(); };
+    });
+  }
+  function freshApp(app, glossary) {
+    const was = S.current;
+    if (!was || (app && app.id !== was.id)) return;
+    const held = seen[U.keyOf(was.id)];
+    if (glossary && JSON.stringify(glossary) !== JSON.stringify(S.glossary)) { S.glossary = glossary; renderRailGlossary(); }
+    if (!app || JSON.stringify(app) === JSON.stringify(was)) return;
+    // a redraw rebuilds the fields: while he types in one, or its save is still to go, only the data moves
+    if (typing()) { Object.assign(was, app); return; }
+    S.current = app;
+    if (held) held.app = app;
+    renderFocus();
+  }
+  const typing = () => U.savePending() || document.activeElement?.matches("input, textarea, select, [contenteditable]");
+  // a change put back: the fields are drawn again, unless he is in one
+  function redraw() { if (S.current && !typing()) renderFocus(); else bump(); }
+  // a quiet re-read of the open job, after a save that changes more than the page knows
+  function freshOpen(id) { if (S.current && U.same(S.current.id, id) && !U.isNew(id)) readApp(S.current.id, true).catch(() => {}); }
+  const seen = {};   // job -> {app, glossary} as last shown, drawn again while a save of it is still on its way
   function selectApp(id) {
     const seq = ++selectSeq;
     U.flushDebounced();
+    stopApp();
     if (!id) { S.current = null; renderFocusEmpty(); renderFunnel(); return Promise.resolve(); }
-    return U.apiGet(`/jobs/api/applications/${id}`).then((app) => {
-      if (seq !== selectSeq || !app) return;
+    const held = U.unsent(id) && seen[U.keyOf(id)];
+    return (held ? Promise.resolve(held) : readApp(id)).then((got) => {
+      if (seq !== selectSeq) return;
+      seen[U.keyOf(id)] = got;
+      const app = got.app;
       S.current = app;
       // a click pushes one entry; a stepTo() already replaced the hash, so this is a no-op then
       const pushed = location.hash !== `#app/${id}`;
       // pushState fires no hashchange, so hashSelect does not re-enter selectApp for the same id
       if (pushed) history.pushState(null, "", `#app/${id}`);
-      return Promise.all([loadGlossary(id), U.loadPositionToggles()]).then((got) => {
-        if (seq !== selectSeq) return;
-        S.glossary = got[0];
-        renderFunnel(true);
-        renderFocus();
-        switchSurface(autoSurfaceFor(S.current), false);
-        U.setReviewOpen(false);
-        if (showDetail()) {
-          S.backPops = pushed;
-          const t = document.getElementById("focusTitle");
-          if (t) t.focus({ preventScroll: true });
-        }
-      });
+      S.glossary = got.glossary;
+      renderFunnel(true);
+      renderFocus();
+      switchSurface(autoSurfaceFor(S.current), false);
+      U.setReviewOpen(false);
+      if (showDetail()) {
+        S.backPops = pushed;
+        const t = document.getElementById("focusTitle");
+        if (t) t.focus({ preventScroll: true });
+      }
     }, () => {
       if (seq !== selectSeq) return;
       S.current = null;
@@ -273,18 +304,70 @@
     bump();
   }
 
+  // a change to one job, into everything drawn from it (never into another job that is open)
+  function put(id, patch) {
+    const hit = (r) => r && U.same(r.id, id);
+    const held = seen[U.keyOf(id)];
+    if (hit(S.current)) Object.assign(S.current, patch);
+    if (held && hit(held.app)) Object.assign(held.app, patch);
+    const i = S.apps.findIndex(hit);
+    if (i >= 0) S.apps[i] = Object.assign({}, S.apps[i], patch);
+    for (const r of S.review.ready.concat(S.review.needs)) if (hit(r)) Object.assign(r, patch);
+    renderFunnel();
+  }
+
   function patchApp(patch) {
-    if (!S.current) return Promise.resolve();
-    const id = S.current.id;
-    return U.apiPatch(`/jobs/api/applications/${id}`, patch).then((res) => {
-      if (res) {
-        // a reply for a job that is no longer open is not merged into the open one
-        if (S.current && S.current.id === res.id) Object.assign(S.current, res);
-        const i = S.apps.findIndex((x) => x.id === res.id);
-        if (i >= 0) S.apps[i] = Object.assign({}, S.apps[i], res);
-        U.syncReadyRow(res);
+    const app = S.current;
+    if (!app) return;
+    const id = app.id, was = {};
+    for (const k in patch) was[k] = app[k];
+    U.save(id, {
+      item: `job:${U.keyOf(id)}`, label: `Save ${app.company || "job"}`, url: `${APPS}/${U.real(id)}`, method: "PATCH", body: patch, again: true,
+      apply: () => put(id, patch), undo: () => { put(id, was); redraw(); },
+      done: (res) => { put(id, { updated: res.updated }); openApplications(); },   // the list's late and needs-a-retro flags are the Hub's
+    });
+  }
+
+  // a new job is on the list and open at once, with everything empty that a saved one would have
+  function addApp(fields) {
+    const id = window.hubSave.newId();
+    const row = Object.assign({ id, status: "intaking", priority: "medium", score_role: 0, created: U.todayIso(), updated: U.todayIso() }, fields);
+    const full = Object.assign({ resume_notes: [], research: [], interviewers: [], skills: [], stories: [], process_steps: [],
+      resumes: [], interview_qa: [], sent_answers: [], form: [], cover_letter: null, cover_pdf: null }, row);
+    U.save(id, {
+      item: `job:${id}`, label: `Add ${fields.company}`, url: APPS, method: "POST", body: Object.assign({ status: "intaking" }, fields), makes: id,
+      apply: () => { S.apps = S.apps.concat(row); renderFunnel(); },
+      undo: () => {
+        S.apps = S.apps.filter((x) => x.id !== id);
+        if (S.current === full) { S.current = null; location.hash = ""; renderFocusEmpty(); }
         renderFunnel();
-      }
+      },
+      done: (res) => {
+        U.numbered(id, res.id);
+        full.id = row.id = res.id;
+        S.apps.forEach((x) => { if (x.id === id) x.id = res.id; });
+        if (location.hash === `#app/${id}`) history.replaceState(null, "", `#app/${res.id}`);
+        renderFunnel();
+        openApplications();
+      },
+    });
+    seen[id] = { app: full, glossary: [] };
+    return selectApp(id);
+  }
+
+  function deleteApp() {
+    const app = S.current;
+    if (!app) return;
+    const id = app.id, i = S.apps.findIndex((x) => U.same(x.id, id)), row = S.apps[i];
+    U.save(id, {
+      item: `job:${U.keyOf(id)}`, label: `Delete ${app.company || "job"}`, url: `${APPS}/${U.real(id)}`, method: "DELETE",
+      apply: () => {
+        S.apps = S.apps.filter((x) => !U.same(x.id, id));
+        if (S.current && U.same(S.current.id, id)) { S.current = null; location.hash = ""; renderFocusEmpty(); }
+        renderFunnel();
+      },
+      undo: () => { if (row) S.apps.splice(i, 0, row); renderFunnel(); },
+      done: () => { openApplications(); U.loadReady(); },
     });
   }
 
@@ -296,12 +379,6 @@
     S.rail = { score: U.blendedScore(a), reqs: U.linesOf(a.requirements), nice: U.linesOf(a.nice_to_haves) };
     renderRailPipeline();
     renderRailGlossary();
-  }
-
-  function renderRailScore() {
-    if (!S.current) return;
-    S.rail = Object.assign({}, S.rail, { score: U.blendedScore(S.current) });
-    bump();
   }
 
   function renderRailPipeline() {
@@ -318,9 +395,11 @@
     bump();
   }
 
-  // returns the list; selectApp assigns it only if its selection is still the latest
-  function loadGlossary(id) {
-    return U.apiGet(`/jobs/api/applications/${id}/glossary`).then((g) => g || [], () => []);
+  // the terms again, after a note that may have added some has landed
+  function loadGlossary(app) {
+    hubRead(`${APPS}/${U.real(app.id)}/glossary`, (g, { kept, failed }) => {
+      if (g && !kept && !failed && S.current === app) { S.glossary = g; renderRailGlossary(); }
+    });
   }
 
   function renderRailGlossary() {
@@ -363,7 +442,7 @@
     const row = e.target.closest?.(".hub-e3p-entry");
     const ids = S.visibleIds || [];
     if (!row || !ids.length) return;
-    const cur = ids.indexOf(Number(row.dataset.id));
+    const cur = ids.indexOf(U.num(row.dataset.id));
     let n;
     if (e.key === "ArrowDown") n = Math.min(cur + 1, ids.length - 1);
     else if (e.key === "ArrowUp") n = Math.max(cur - 1, 0);
@@ -383,7 +462,7 @@
   }
 
   function Funnel({ layout }) {
-    const rows = useMemo(() => filteredInternal(S.apps), [S.funnelVer]);
+    const rows = useMemo(() => S.apps.slice(), [S.funnelVer]);
     const list = useRef(null);
     const hadFocus = useRef(false);
     // read before this render commits: did the list own the focus when its rows were replaced
@@ -497,14 +576,7 @@
                  e.preventDefault();
                  if (!S.current) return;
                  if (!confirm(`delete ${S.current.company} · ${S.current.role}?`)) return;
-                 return U.apiDelete(`/jobs/api/applications/${S.current.id}`).then(() => {
-                   S.current = null;
-                   location.hash = "";
-                   return loadApplications();
-                 }).then(() => {
-                   renderFocusEmpty();
-                   U.toast("application deleted");
-                 });
+                 deleteApp();
                }}>Delete</a>
           </div>
         </div>
@@ -520,9 +592,9 @@
     const text = value;
     const init = text === "—" ? "" : text;
     function save(v) {
-      const patch = {};
-      patch[field] = v;
-      return patchApp(patch).then(() => renderMetaStrip());
+      const next = v.trim().toLowerCase();
+      if (next === init) { setEditing(false); return Promise.resolve(); }
+      return patchApp({ [field]: next }).then(() => renderMetaStrip(), () => setEditing(false));
     }
     const open = () => { if (!editing) setEditing(true); };
     // an editable cell is a button: click, Enter or Space opens the editor. Only keys aimed at the
@@ -627,8 +699,11 @@
   function GlossaryCard({ t, isKnown }) {
     const toggleKnown = (e) => {
       if (e.target.closest?.(".glossary-forget")) return;
-      return U.apiPatch(`/jobs/api/glossary/${t.id}`, { known: !t.known }).then((updated) => {
-        if (updated) { t.known = updated.known; renderRailGlossary(); }
+      const was = t.known;
+      const set = (known) => { const x = (S.glossary || []).find((g) => g.id === t.id); if (x) x.known = known; renderRailGlossary(); };
+      U.save(S.current.id, {
+        item: `glossary:${t.id}`, label: `${was ? "Unmark" : "Mark known"} ${t.term}`, url: `/jobs/api/glossary/${t.id}`, method: "PATCH",
+        body: { known: !was }, again: true, apply: () => set(was ? 0 : 1), undo: () => set(was),
       });
     };
     return (
@@ -643,8 +718,10 @@
           <button className="glossary-forget" type="button" title="remove — delete permanently"
                   onClick={(e) => {
                     e.stopPropagation();
-                    return U.apiDelete(`/jobs/api/glossary/${t.id}`).then((res) => {
-                      if (res) { S.glossary = (S.glossary || []).filter((x) => x.id !== t.id); renderRailGlossary(); }
+                    U.save(S.current.id, {
+                      item: `glossary:${t.id}`, label: `Forget ${t.term}`, url: `/jobs/api/glossary/${t.id}`, method: "DELETE",
+                      apply: () => { S.glossary = (S.glossary || []).filter((x) => x.id !== t.id); renderRailGlossary(); },
+                      undo: () => { if (!S.glossary.some((x) => x.id === t.id)) S.glossary = S.glossary.concat(t); renderRailGlossary(); },
                     });
                   }}>✕</button>
         ) : null}
@@ -770,16 +847,8 @@
       <U.Modal title="new application" primary="create"
                onPrimary={() => {
                  if (!company.current.value.trim() || !role.current.value.trim()) { U.toast("company and role required", "alert"); return false; }
-                 return U.apiPost("/jobs/api/applications", {
-                   company: company.current.value, role: role.current.value, job_url: url.current.value, source: source.current.value,
-                   status: "intaking",
-                 }).then((created) => {
-                   if (!created) return true;
-                   return loadApplications().then(() => selectApp(created.id)).then(() => {
-                     U.toast("application created");
-                     return true;
-                   });
-                 });
+                 addApp({ company: company.current.value, role: role.current.value, job_url: url.current.value, source: source.current.value });
+                 return true;
                }}>
         <div>
           <div className="hub-field field"><label htmlFor="njf-company">company</label>
@@ -866,17 +935,26 @@
   // ── the page ───────────────────────────────────────────────────────────────────
 
   const root = byId("body");
+  S.apps = hubRead.last(APPS)?.data || [];
 
   function boot() {
     // light/dark surface is owned end-to-end by theme-switch.js (build + click + persist); the
     // no-flash <head> snippet seeds it pre-paint. Nothing to wire here.
     clearLegacyFunnelFilterKeys();
+    if (S.apps.length) renderFunnel();       // the last copy, put there before the first draw
+    hubRead.back(() => {
+      loadBaseResumes();
+      openApplications();
+      U.loadReady();
+      freshOpen(S.current?.id);
+    });
+    // a save whose answer never came, or one left by a closed tab: the Hub's own word
+    window.addEventListener("hub-reread", () => { openApplications(); U.loadReady(); freshOpen(S.current?.id); });
+    setTimeout(() => U.pdfjs().catch(() => {}), 2000);   // ready before a preview, and kept for when he is offline
     return Promise.all([
-      loadCandidate(),
-      loadQaTemplate(),
       loadBaseResumes(),
-      loadApplications(),
-      U.loadReady(),
+      openApplications(),
+      U.openReady(),
     ]).then(() => {
       hashSelect();
       window.addEventListener("hashchange", hashSelect);
@@ -970,8 +1048,8 @@
   }
 
   Object.assign(U, {
-    patchApp, selectApp, loadApplications, renderFunnel, renderFocusEmpty, hashSelect, switchSurface, loadGlossary,
-    renderRailPipeline, renderRailScore, renderSurfaceBodies,
+    patchApp, put, redraw, freshOpen, deleteApp, selectApp, openApplications, renderFunnel, renderFocusEmpty, hashSelect, switchSurface, loadGlossary,
+    renderRailPipeline, renderSurfaceBodies,
   });
 
   ReactDOM.createRoot(root).render(<Boundary><App /></Boundary>);

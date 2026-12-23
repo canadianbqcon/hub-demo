@@ -1,9 +1,9 @@
 /* stats-page.jsx - the Forge Stats page body, as React.
 
    His own OP.GG record from api/me: ranks, seasons, rank graph, match history and
-   champion pool. Read-only, no writes. The head preflight in stats.html still starts the fetch
-   (window.__FORGE.me), so the data is on the wire before this file runs; this component
-   awaits the promise that is already in flight.
+   champion pool. Read-only, no writes. The head preflight in stats.html still starts the read
+   (window.__FORGE), so the data is on the wire before this file runs; this component
+   draws this browser's last copy until it lands (forge-read.js).
    The Forge top bar and theme pop-out come from forge-bar.jsx (ForgeUI.Bar), loaded first. */
 window.ForgeUI = window.ForgeUI || {};
 
@@ -187,8 +187,8 @@ window.ForgeUI = window.ForgeUI || {};
     const byGame = mode !== 'time';
     const stamped = (ME.matches || []).filter(g => g.queue === 'SOLORANKED' && g.rank)
       .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-      .map(g => ({ ...g.rank, at: g.at, champion: g.champion, win: g.win, v: ladder(g.rank) }));
-    const pts = byGame ? (typeof mode === 'number' ? stamped.slice(-mode) : stamped)
+      .map(g => ({ ...g.rank, at: g.at, season: g.season, champion: g.champion, win: g.win, v: ladder(g.rank) }));
+    const pts = byGame ? (typeof mode === 'number' ? stamped.slice(-mode) : stamped.filter(g => !g.season || g.season === ME.season?.id))
       : (ME.lp || []).map(p => ({ ...p, v: ladder(p) })).filter(p => p.v !== null);
     const now = (ME.ranks || []).find(r => r.queue === 'SOLORANKED');
     const tabs = (
@@ -281,7 +281,8 @@ window.ForgeUI = window.ForgeUI || {};
   function loadGame(g) {
     if (!DETAIL[g.id]) {
       DETAIL[g.id] = fetch(`/forge/api/me/game?id=${encodeURIComponent(g.id)}&at=${encodeURIComponent(g.at)}`)
-        .then(r => r.json()).catch(e => ({ error: String(e) }));
+        .then(r => r.json()).catch(e => ({ error: String(e) }))
+        .then(d => { if (d.error) delete DETAIL[g.id]; return d; });   // a failed read is asked again on the next open
     }
     return DETAIL[g.id];
   }
@@ -476,17 +477,17 @@ window.ForgeUI = window.ForgeUI || {};
   }
 
   function StatsPage() {
-    const [ME, setME] = useState(null);
+    const { me: ME = null } = window.ForgeUI.useReads();
     const [busy, setBusy] = useState(false);
     // past the 15-minute cache (api/me?refresh=1); a failed read keeps what is showing
     const refresh = () => {
       setBusy(true);
-      fetch('api/me?refresh=1').then(r => r.json()).then(d => { if (!d.error || d.champions) setME(d); })
+      fetch('api/me?refresh=1').then(r => (r.headers.get('X-Hub-Kept') ? { error: 'kept' } : r.json()))
+        .then(d => { if (!d.error || d.champions) window.__FORGE.put('me', d); })
         .catch(() => {}).finally(() => setBusy(false));
     };
 
     useEffect(() => {
-      window.__FORGE.me.then(setME);
       document.getElementById('forge-root').setAttribute('data-react-mounted', 'forge-stats');
     }, []);
 

@@ -242,6 +242,7 @@ function PxGdGroup({ g }) {
 }
 function PxGameData({ g }) {
   if (!g) return null;
+  if (g.failed) return <section className="gx-slab gd"><h3 className="a-gh">In the game data</h3><p className="gx-err">Could not load ({g.failed})</p></section>;
   const e = g.last_error;
   return (
     <section className="gx-slab gd">
@@ -341,17 +342,17 @@ function PxBar({ d, tab, setTab, p, setCur, busy, refresh, msg }) {
   );
 }
 
+// a kept copy's "Updated" ages move on by the copy's own age
+const pxAged = (j, at) => ({ ...j, fetch: Object.fromEntries(Object.entries(j.fetch || {}).map(([k, f]) => [k, f?.age_secs == null ? f : { ...f, age_secs: f.age_secs + (Date.now() - at) / 1000 }])) });
+
 function PatchApp() {
-  const [d, setD] = React.useState(null);
-  const [err, setErr] = React.useState("");
+  const { d, err, load } = useKept(() => "/clash/api/patch", pxAged);
   const [tab, setTab] = React.useState(pxHashTab());
   const [cur, setCur] = React.useState("");
-  const [gd, setGd] = React.useState(null);
+  const gameData = useKept(() => "/clash/api/gamedata"), loadGd = gameData.load;
+  const gd = gameData.d || (gameData.err ? { failed: gameData.err } : null);
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState("");
-  const load = React.useCallback(() => api("GET", "/clash/api/patch").then((j) => { setD(j); setErr(""); }).catch((e) => setErr(String(e.message || e))), []);
-  const loadGd = React.useCallback(() => api("GET", "/clash/api/gamedata").then(setGd).catch(() => setGd(null)), []);
-  React.useEffect(() => { load(); loadGd(); }, [load, loadGd]);
   React.useEffect(() => {
     const on = () => setTab(pxHashTab());
     window.addEventListener("hashchange", on);
@@ -360,8 +361,9 @@ function PatchApp() {
   const refresh = () => {
     setBusy(true); setMsg("Refreshing, this can take a minute");
     api("POST", "/clash/api/patch/refresh")
-      .then((j) => {  // each step reports its own error inside a 200
-        const errs = Object.entries(j).filter(([, v]) => v?.error).map(([k, v]) => `${k}: ${v.error}`);
+      .then((j) => {  // each step reports its own error inside a 200; the game-data check says status and reason
+        const why = (v) => v?.error || (["error", "rejected"].includes(v?.status) && v.reason);
+        const errs = Object.entries(j).filter(([, v]) => why(v)).map(([k, v]) => `${k}: ${why(v)}`);
         setMsg(errs.length ? `Refresh finished with errors (${errs.join("; ")})` : "");
         return Promise.all([load(), loadGd()]);
       })

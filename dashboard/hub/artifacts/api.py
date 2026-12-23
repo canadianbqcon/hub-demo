@@ -9,6 +9,7 @@ vault path is resolved directly via vault_root() (purchases pattern).
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -20,6 +21,8 @@ from flask import Blueprint, Response, send_from_directory
 if str(Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vault_path import vault_root  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 bp = Blueprint(
     "artifacts",
@@ -41,9 +44,12 @@ def index():
 @bp.route("/api/data", methods=["GET"])
 def api_data():
     # Read fresh each request so a hand-edit to artifacts.json shows without a
-    # restart. Missing/broken file yields an empty list rather than a 500.
+    # restart. No file yet is an empty catalog; a file that will not read is an error the page shows with Retry.
     try:
         payload = json.loads(_ARTIFACTS_JSON.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         payload = {"artifacts": []}
+    except (OSError, ValueError) as e:
+        logger.exception("artifacts.json did not read")
+        return Response(json.dumps({"error": f"artifacts.json did not read: {e}"}), 500, mimetype="application/json")
     return Response(json.dumps(payload), mimetype="application/json")

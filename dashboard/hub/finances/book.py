@@ -870,7 +870,169 @@ def set_payee_short_names(names: dict[str, str]) -> int:
                    for name, short in names.items())
 
 
+# --- the event and place a charge belongs to (txn_context) -------------------
+
+_SIDE = {  # side -> {value key: column}; "by" is the side's own column too
+    "event": {"calendar_id": "calendar_id", "event_id": "event_id", "title": "event_title",
+              "start": "event_start", "color": "event_color", "gone": "event_gone", "reason": "event_reason",
+              "place_name": "event_place_name", "place_address": "event_place_address", "place_reason": "event_place_reason"},
+    "place": {"name": "place_name", "address": "place_address", "reason": "place_reason"},
+}
+PLACE_FROM_EVENT = "From the event"  # what an event's place_reason says when the calendar event itself names it
+
+
+def has_context(c: sqlite3.Connection) -> bool:
+    """False on a book still waiting for migration 007 (the Hub restarts more often than it migrates)."""
+    return c.execute("SELECT 1 FROM sqlite_schema WHERE name = 'txn_context'").fetchone() is not None
+
+
+def get_context(c: sqlite3.Connection, uid: str) -> dict | None:
+    """One charge's side of get_contexts, or None when nothing was ever recorded."""
+    return get_contexts(c, [uid]).get(uid)
+
+
+def get_contexts(c: sqlite3.Connection, uids: list[str]) -> dict[str, dict]:
+    """uid -> {event: {calendar_id, event_id, title, start, color, gone, reason, place_name, place_address,
+    place_reason} | None, event_by, place: {name, address, reason} | None, place_by}, only for charges with
+    something recorded. "place" is only what he typed; shown_place gives the one a charge shows."""
+    if not uids or not has_context(c):
+        return {}
+    marks = ",".join("?" * len(uids))
+    return {r["txn_uid"]: _context(r) for r in
+            c.execute(f"SELECT * FROM txn_context WHERE txn_uid IN ({marks})", uids)}  # noqa: S608 - marks is only "?"
+
+
+def _context(r) -> dict:
+    out: dict = {}
+    for side, cols in _SIDE.items():
+        out[side] = {k: r[col] for k, col in cols.items()}
+        out[f"{side}_by"] = r[f"{side}_by"]
+    out["event"] = {**out["event"], "gone": bool(r["event_gone"])} if r["event_id"] else None
+    if not (r["place_name"] or r["place_address"]):
+        out["place"] = None
+    return out
+
+
+def shown_place(ctx: dict | None) -> dict | None:
+    """The {name, address} a charge shows: his own, none when he cleared it, else where its event was."""
+    if not ctx:
+        return None
+    if ctx["place_by"]:
+        p = ctx["place"]
+        return p and {"name": p["name"], "address": p["address"]}
+    ev = ctx["event"] or {}
+    got = {"name": ev.get("place_name"), "address": ev.get("place_address")}
+    return got if got["name"] or got["address"] else None
+
+
+def set_context(c: sqlite3.Connection, uid: str, side: str, value: dict | None, by: str | None,
+                *, only_empty: bool = False) -> bool:
+    """Write one side ("event" or "place"); None empties it. `by` is 'auto', 'sam', or None for a
+    side nobody has decided. only_empty=True writes only a side nobody has decided, so a tied side and
+    one he cleared both come back False."""
+    cols = _SIDE[side]
+    vals = {col: (value or {}).get(k) for k, col in cols.items()}
+    if side == "event":
+        vals["event_gone"] = int(bool(vals["event_gone"]))
+    vals |= {f"{side}_by": by, "updated_at": _now()}
+    names = list(vals)
+    # names come from _SIDE, never from a caller's keys
+    sql = (f"INSERT INTO txn_context (txn_uid, {', '.join(names)}) VALUES (?{', ?' * len(names)}) "  # noqa: S608
+           f"ON CONFLICT (txn_uid) DO UPDATE SET {', '.join(f'{n} = excluded.{n}' for n in names)}")
+    if only_empty:
+        sql += f" WHERE {side}_by IS NULL"
+    return c.execute(sql, (uid, *vals.values())).rowcount > 0
+
+
+def event_seen(calendar_id: str, event_id: str, now: dict | None) -> int:
+    """Refresh the saved title, start, color and calendar on every charge tied to one event, or mark it gone
+    (None). An event is known by its id alone: Google keeps the id when he moves it to another calendar, and
+    every copy of a shared event has the same one, so calendar_id only says where it was last seen.
+    Never touches the tie. Returns the charges changed."""
+    # ponytail: splitting a repeating event, or moving a whole series in time, gives its copies new ids, and a
+    # charge tied to one then keeps the old name and date; carry the tie along if he ever ties charges to those
+    with _conn() as c:
+        if not has_context(c):
+            return 0
+        if now is None:
+            return c.execute("UPDATE txn_context SET event_gone = 1 WHERE event_id = ?", (event_id,)).rowcount
+        return c.execute("UPDATE txn_context SET calendar_id = ?, event_title = ?, event_start = ?, event_color = ?,"
+                         " event_gone = 0 WHERE event_id = ?",
+                         (calendar_id, now.get("title"), now.get("start"), now.get("color"), event_id)).rowcount
+
+
+def event_charges(event_id: str) -> list[dict]:
+    """The live charges tied to one event, oldest first, moves between his accounts left out. Cents are
+    positive for money out. calendar_id, title, start, color and gone are the event as this charge saved it.
+    mine_cents is his own part: a split's parts outside Reimbursements, or 0 when the whole charge is."""
+    with _conn() as c:
+        if not has_context(c):
+            return []
+        rows = c.execute("""
+            SELECT t.uid, COALESCE(p.short_name, p.name, NULLIF(t.raw_description, ''), '') AS payee, t.memo,
+                   x.calendar_id, x.event_title AS title, x.event_start AS start, x.event_color AS color,
+                   x.event_gone AS gone, -t.amount_cents AS amount_cents,
+                   CASE WHEN EXISTS (SELECT 1 FROM split s WHERE s.txn_id = t.id) THEN
+                       (SELECT COALESCE(SUM(-s.amount_cents), 0) FROM split s
+                        LEFT JOIN category sc ON sc.id = s.category_id LEFT JOIN category_group sg ON sg.id = sc.group_id
+                        WHERE s.txn_id = t.id AND COALESCE(sg.name, '') != 'Reimbursements')
+                   WHEN g.name = 'Reimbursements' THEN 0 ELSE -t.amount_cents END AS mine_cents
+            FROM txn_context x JOIN txn t ON t.uid = x.txn_uid
+            LEFT JOIN payee p ON p.id = t.payee_id
+            LEFT JOIN category k ON k.id = t.category_id LEFT JOIN category_group g ON g.id = k.group_id
+            WHERE x.event_id = ? AND t.deleted = 0 AND t.transfer_account_id IS NULL ORDER BY t.date, t.id""",
+                         (event_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
 # --- writes -----------------------------------------------------------------
+
+
+def payee_change(c: sqlite3.Connection, uid: str, name: str) -> list[dict] | None:
+    """[before, after] for giving this charge a shop name, as the decision log keeps it; None when it has it."""
+    t = c.execute("SELECT t.payee_id, t.raw_description AS raw, p.name FROM txn t LEFT JOIN payee p ON p.id = t.payee_id"
+                  " WHERE t.uid = ?", (uid,)).fetchone()
+    hit = c.execute("SELECT name FROM payee WHERE name = ? COLLATE NOCASE ORDER BY name = ? DESC LIMIT 1",
+                    (name, name)).fetchone()
+    name = hit["name"] if hit else name
+    if t["name"] == name:
+        return None
+    alias = c.execute("SELECT payee_id FROM payee_alias WHERE raw = ?", (t["raw"],)).fetchone()
+    return [{"value": {"name": t["name"]} if t["name"] else None, "id": t["payee_id"],
+             "alias": alias["payee_id"] if alias else None},
+            {"value": {"name": name}, "raw": t["raw"], "created": hit is None}]
+
+
+def set_payee(uid: str, after: dict, *, only_empty: bool = False) -> bool:
+    """Write payee_change's after side: the charge's shop, and its bank text so later charges get it too."""
+    with _conn() as c:
+        name = after["value"]["name"]
+        c.execute("INSERT OR IGNORE INTO payee(name) VALUES (?)", (name,))
+        pid = c.execute("SELECT id FROM payee WHERE name = ?", (name,)).fetchone()[0]
+        n = c.execute("UPDATE txn SET payee_id = ?, updated_at = ? WHERE uid = ? AND deleted = 0"
+                      + (" AND payee_id IS NULL" if only_empty else ""), (pid, _now(), uid)).rowcount
+        if n and after["raw"]:
+            c.execute("INSERT INTO payee_alias(raw, payee_id) VALUES (?, ?)"
+                      " ON CONFLICT (raw) DO UPDATE SET payee_id = excluded.payee_id", (after["raw"], pid))
+        return n > 0
+
+
+def unset_payee(uid: str, before: dict, after: dict) -> bool:
+    """Reverse set_payee. False when the charge has another shop by now."""
+    with _conn() as c:
+        pid = c.execute("SELECT id FROM payee WHERE name = ?", (after["value"]["name"],)).fetchone()
+        if pid is None or not c.execute("UPDATE txn SET payee_id = ?, updated_at = ? WHERE uid = ? AND payee_id = ?",
+                                        (before["id"], _now(), uid, pid[0])).rowcount:
+            return False
+        here = (after["raw"], pid[0])
+        if before["alias"] is None:
+            c.execute("DELETE FROM payee_alias WHERE raw = ? AND payee_id = ?", here)
+        else:
+            c.execute("UPDATE payee_alias SET payee_id = ? WHERE raw = ? AND payee_id = ?", (before["alias"], *here))
+        if after["created"]:  # a name nobody uses would still catch later charges
+            c.execute("DELETE FROM payee WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM txn WHERE payee_id = ?1)"
+                      " AND NOT EXISTS (SELECT 1 FROM payee_alias WHERE payee_id = ?1)", (pid[0],))
+        return True
 
 
 def _check_category(c: sqlite3.Connection, category_id) -> None:

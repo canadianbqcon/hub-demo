@@ -1,12 +1,12 @@
 /* Checklists · 4 of 4 (React): the new-checklist dialog, the App that draws the two panes, and
    the mount. Ported from app.js. The React root is the template's .cl-layout (the shell and
    its top bar stay as they were); the sidebar's static header and footer are redrawn here so
-   they sit in the same place as before. Render errors land in Boundary; errors in async code
-   and event handlers are toasted where they happen, as on the plain page. */
+   they sit in the same place as before. Render errors land in Boundary; a save the Hub refuses
+   is undone and shown by the save queue (hub-save.js). */
 (() => {
   const { useState, useEffect } = React;
   const U = window.ChecklistsUI;
-  const { API, BASE, S, toast, errMsg } = U;
+  const { S } = U;
 
   // ── New checklist dialog ──────────────────────────────────────────────────────
 
@@ -25,13 +25,9 @@
     const create = () => {
       const n = name.trim();
       if (!n) return;
-      API.post(`${BASE}/checklists`, { name: n, category, description: description.trim() }).then(cl => {
-        cl.total = 0;
-        cl.checked = 0;
-        S.all.push(cl);
-        onClose();
-        return U.selectChecklist(cl.id);
-      }).catch(e => toast(`couldn't create checklist — ${errMsg(e)}`));
+      onClose();
+      U.closeDrawer();
+      U.addList(n, category, description.trim());
     };
 
     return ReactDOM.createPortal(
@@ -84,9 +80,12 @@
       };
       const flip = () => setDrawer(!side.classList.contains("is-open")), shut = () => setDrawer(false);
       tog?.addEventListener("click", flip); scrim.addEventListener("click", shut);
-      const pick = U.selectChecklist;
-      U.selectChecklist = (id) => { shut(); return pick(id); };
-      return () => { tog?.removeEventListener("click", flip); scrim.removeEventListener("click", shut); U.selectChecklist = pick; };
+      U.closeDrawer = shut;
+      document.addEventListener("visibilitychange", U.refresh); addEventListener("hub-reread", U.refresh);
+      return () => {
+        tog?.removeEventListener("click", flip); scrim.removeEventListener("click", shut);
+        document.removeEventListener("visibilitychange", U.refresh); removeEventListener("hub-reread", U.refresh);
+      };
     }, []);
     const closeModal = React.useCallback(() => setModal(false), []);
     return (

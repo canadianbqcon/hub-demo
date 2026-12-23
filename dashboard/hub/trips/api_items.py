@@ -21,10 +21,11 @@ from pathlib import Path
 from flask import jsonify, request
 
 from checklists import db as checklists_db
-from wheel import offline
+from notify import out_of_sync
 
 from . import api as _api
 from . import db
+from .follow_up import follow_up
 
 # How many fares one search writes. Google returns dozens; a comparison table
 # with dozens of near-identical rows is the same problem as no table at all.
@@ -66,13 +67,19 @@ def _fare_note(r, out, ret=""):
 
 @_api.bp.route("/api/trips/<int:trip_id>/housing", methods=["POST"])
 def api_add_housing(trip_id):
-    return jsonify(db.add_housing(trip_id, request.get_json(force=True, silent=True) or {})), 201
+    row = db.add_housing(trip_id, request.get_json(force=True, silent=True) or {})
+    follow_up("housing", None, row)
+    return jsonify(row), 201
 
 
 @_api.bp.route("/api/trips/<int:trip_id>/housing/<int:hid>", methods=["PATCH"])
 def api_update_housing(trip_id, hid):
+    before = db._update("housing", hid, trip_id, {}, set())  # no fields: a plain read
     row = db.update_housing(trip_id, hid, request.get_json(force=True, silent=True) or {})
-    return jsonify(row) if row else (jsonify({"error": "not found"}), 404)
+    if not row:
+        return jsonify({"error": "not found"}), 404
+    follow_up("housing", before, row)
+    return jsonify(row)
 
 
 @_api.bp.route("/api/trips/<int:trip_id>/housing/<int:hid>", methods=["DELETE"])
@@ -304,18 +311,18 @@ def api_delete_grocery(trip_id, gid):
     return jsonify({"ok": checklists_db.delete_item(cl["id"], gid)})
 
 
-def _seed_departures(trip_id: int) -> None:
-    """Give a newly scheduled day its "Leave home base" event.
+def _seed_departures(trip_id: int, day: str | None = None) -> None:
+    """Give a newly scheduled day (every day, without one) its "Leave home base" event,
+    and put it on Google Calendar.
 
     On the write path rather than as a backfill, because a backfill that never
     reaches the write path regenerates the gap the moment the next day is
     scheduled. Never overwrites an existing departure — see db.ensure_departures.
     Best-effort: a trip still schedules fine if this cannot work out a drive time.
     """
-    if offline.writing():
-        return  # the holder adds them after the merge (wheel/offline.py), never both machines
     try:
-        db.ensure_departures(trip_id)
+        for r in db.ensure_departures(trip_id, day):
+            _api.push_activity_effects(trip_id, r["id"], row=r)
     except Exception:
         _api.logger.exception("ensure_departures failed")
 
@@ -323,80 +330,66 @@ def _seed_departures(trip_id: int) -> None:
 @_api.bp.route("/api/trips/<int:trip_id>/activities", methods=["POST"])
 def api_add_activity(trip_id):
     row = db.add_activity(trip_id, request.get_json(force=True, silent=True) or {})
-    _seed_departures(trip_id)
+    follow_up("activities", None, row)
     return jsonify(row), 201
 
 
 @_api.bp.route("/api/trips/<int:trip_id>/activities/<int:aid>", methods=["PATCH"])
 def api_update_activity(trip_id, aid):
     data = request.get_json(force=True, silent=True) or {}
+    before = db.get_activity(aid, trip_id)
     row = db.update_activity(trip_id, aid, data)
     if not row:
         return jsonify({"error": "not found"}), 404
-    _seed_departures(trip_id)
-    if not offline.writing():
-        row["cal_event_id"] = push_activity_effects(trip_id, aid, row=row)
+    follow_up("activities", before, row, edited=True)
     return jsonify(row)
 
 
 def push_activity_effects(trip_id: int, aid: int, deleted_event_id: str | None = None,
-                          row: dict | None = None, strict: bool = False) -> str | None:
-    """Google Calendar work for one activity as it stands now; a failure is logged, never raised
-    (strict: raised too, and a calendar not signed in raises, so the offline worker retries).
+                          row: dict | None = None, name: str = "") -> str | None:
+    """Google Calendar work for one activity as it stands now, tried once: a failure never raises, it
+    goes in the out-of-sync list (notify/out_of_sync.py).
 
-    deleted_event_id: the activity is gone, remove its event. Otherwise a scheduled activity is
-    pushed and an unscheduled one loses its event. Used right after a save on the machine with the
-    wheel, and by the offline worker on the holder. Returns the activity's event id afterwards.
+    deleted_event_id: the activity is going or gone (`name` says what it was), remove its event.
+    Otherwise a scheduled activity is pushed and an unscheduled one loses its event. Used right after a
+    save on the machine with the wheel, and by the offline worker on the holder. Returns the activity's
+    event id afterwards.
     """
-    if strict and not _api._cal_ready():
-        raise RuntimeError("calendar not signed in")
     if deleted_event_id:
-        if _api._cal_ready():
-            try:
-                _api.gcal.delete_event(deleted_event_id)
-            except Exception:
-                _api.logger.exception("delete_event (activity delete) failed")
-                if strict:
-                    raise
+        with out_of_sync.tried(f"event:{deleted_event_id}", name):
+            _api._need_calendar()
+            _api._drop_event(deleted_event_id)
         return None
     row = row or db.get_activity(aid, trip_id)
-    if not row:
+    trip = row and db.get_trip(trip_id)
+    if not row or not trip:
         return None
     cal_event_id = row.get("cal_event_id")
-    if not _api._cal_ready():
+    if out_of_sync.left_off(f"activity:{aid}"):
         return cal_event_id
-    trip = db.get_trip(trip_id)
-    if not trip:
-        return cal_event_id
-    trip["tz"] = db.trip_tz(trip_id)
-    if row.get("status") == "scheduled" and row.get("scheduled_date"):
-        try:
+    with out_of_sync.tried(f"activity:{aid}"):
+        if row.get("status") == "scheduled" and row.get("scheduled_date"):
+            _api._need_calendar()
+            trip["tz"] = db.trip_tz(trip_id)
             new_id = _api.gcal.push_activity(row, trip)
             if new_id and new_id != cal_event_id:
                 db.set_activity_cal_event_id(aid, new_id)
                 cal_event_id = new_id
-        except Exception:
-            _api.logger.exception("push_activity failed")
-            if strict:
-                raise
-    elif cal_event_id and row.get("status") != "scheduled":
-        try:
-            _api.gcal.delete_event(cal_event_id)
+        elif cal_event_id:  # unscheduled, or scheduled with no day
+            _api._need_calendar()
+            _api._drop_event(cal_event_id)
             db.set_activity_cal_event_id(aid, None)
             cal_event_id = None
-        except Exception:
-            _api.logger.exception("delete_event (unschedule) failed")
-            if strict:
-                raise
     return cal_event_id
 
 
 @_api.bp.route("/api/trips/<int:trip_id>/activities/<int:aid>", methods=["DELETE"])
 def api_delete_activity(trip_id, aid):
     activity = db.get_activity(aid, trip_id)
-    if activity and activity.get("cal_event_id") and not offline.writing():
-        push_activity_effects(trip_id, aid, deleted_event_id=activity["cal_event_id"])
-    return jsonify({"ok": db.delete_activity(trip_id, aid)})
+    ok = db.delete_activity(trip_id, aid)
+    if ok:
+        follow_up("activities", activity, None)
+    return jsonify({"ok": ok})
 
 
 @_api.bp.route("/api/trips/<int:trip_id>/activities/<int:aid>/opinions", methods=["POST"])

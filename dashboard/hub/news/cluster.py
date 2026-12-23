@@ -225,9 +225,18 @@ def _recompute_title(conn: sqlite3.Connection, sources: dict, cluster_id: int) -
                  (best["title"], _majority_section(members, sources), cluster_id))
 
 
+def is_topic_feed(source_id) -> bool:
+    """A poll.py virtual `topic:<kind>:<query>` source (Yahoo ticker RSS chief
+    among them), never an outlet of its own: 50+ ticker feeds can all mirror one
+    wire release, so none of them counts as coverage or picks a story's section."""
+    return str(source_id or "").startswith("topic:")
+
+
 def _majority_section(members, sources: dict) -> str:
     """Most common section among the non-wire members (wires are filed under
-    one section but cover everything); ties go to the earliest member."""
+    one section but cover everything); ties go to the earliest member. Topic
+    feeds only count when the story has nothing else."""
+    members = [m for m in members if not is_topic_feed(m["source_id"])] or members
     ordered = sorted(members, key=lambda m: m["published_at"] or "")
     picks = [sources.get(m["source_id"], {}) for m in ordered]
     secs = [s.get("section", "") for s in picks if not _is_wire(s)] or [s.get("section", "") for s in picks]
@@ -337,6 +346,12 @@ def cluster_lane(members: list[dict]) -> str | None:
     return None  # cluster.assign's lane check should make this unreachable
 
 
+def coverage(members: list[dict]) -> int:
+    """How many outlets carry the story, primary sources included: the rank."""
+    counts, primary, _ = bucket_summary(members)
+    return sum(counts.values()) + len(primary)
+
+
 def bucket_summary(members: list[dict]) -> tuple[dict, list[str], str | None]:
     """L/C/R distinct-outlet counts, primary source names, and the gap line.
 
@@ -351,13 +366,7 @@ def bucket_summary(members: list[dict]) -> tuple[dict, list[str], str | None]:
         if lean == "primary":
             primary_names[sid] = m.get("name", sid)
             continue
-        # A topic feed (poll.py's virtual `topic:<kind>:<query>` sources --
-        # Yahoo ticker RSS chief among them) is never a distinct reporting
-        # outlet: 50+ ticker feeds can all mirror the same wire release, and
-        # each one counting here would push a cluster past the breaking-alert
-        # threshold, or up a ranked list, on Yahoo mirrors rather than
-        # independent reporting.
-        if isinstance(sid, str) and sid.startswith("topic:"):
+        if is_topic_feed(sid):
             continue
         b = _LEAN_BUCKET.get(lean)  # pyright: ignore[reportArgumentType]  lastrowid is set after an INSERT / key may be None, .get misses cleanly
         if b:
@@ -375,6 +384,6 @@ def bucket_summary(members: list[dict]) -> tuple[dict, list[str], str | None]:
         remaining = next(iter({"L", "C", "R"} - zero))
         gap = "no left or right coverage" if remaining == "C" else f"{_BUCKET_NAME[remaining]} only"
     else:
-        gap = "primary sources only"
+        gap = "primary sources only" if primary_names else None  # None: ticker feeds alone
 
     return counts, primary, gap

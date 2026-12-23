@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from bisect import insort
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sqlite_helpers import apply_pragmas
@@ -78,6 +78,9 @@ def _move_count(c: sqlite3.Connection, tag: str, data_id: int, frm: int, to: int
         "observed_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')",
         (tag, data_id, to, predicted),
     )
+    if data_id == TOWN_HALL:  # the hall gates the queue: left at the old level, _queue drops all that was planned behind it
+        c.execute("UPDATE account SET th_level = MAX(th_level, ?), updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') "
+                  "WHERE tag=?", (to, tag))
 
 
 def apply_due(c: sqlite3.Connection, now: str) -> list[dict]:
@@ -133,15 +136,21 @@ def free_slot(c: sqlite3.Connection, tag: str, facility: str, want=None, skip=No
     return next(i for i in range(len(held) + 1) if i not in held)
 
 
-def edit_finish(c: sqlite3.Connection, upgrade_id: int, finishes_at: str, keep_boosts: bool = False) -> None:
+def edit_finish(c: sqlite3.Connection, upgrade_id: int, finishes_at: str, keep_boosts: bool = False) -> str:
+    """Move a timer's finish. Two copies of one level cannot share a finish (UNIQUE), so the later-written one steps
+    on a second. Returns the finish stored."""
     old = c.execute("SELECT * FROM upgrade WHERE id=?", (upgrade_id,)).fetchone()
+    if old is None:
+        raise LookupError(f"no upgrade {upgrade_id}")
+    while c.execute("SELECT 1 FROM upgrade WHERE tag=? AND data_id=? AND from_level=? AND finishes_at=? AND id<>?",
+                    (old["tag"], old["data_id"], old["from_level"], finishes_at, upgrade_id)).fetchone():
+        finishes_at = (parse(finishes_at) + timedelta(seconds=1)).strftime(FMT)
     if not keep_boosts:  # a typed-in finish time is the truth; earlier boost windows no longer apply
         c.execute("DELETE FROM speedup WHERE upgrade_id=?", (upgrade_id,))
-    cur = c.execute("UPDATE upgrade SET finishes_at=? WHERE id=?", (finishes_at, upgrade_id))
-    if cur.rowcount == 0:
-        raise LookupError(f"no upgrade {upgrade_id}")
+    c.execute("UPDATE upgrade SET finishes_at=? WHERE id=?", (finishes_at, upgrade_id))
     notify_glue.dropped(old)
     notify_glue.scheduled({**dict(old), "finishes_at": finishes_at})
+    return finishes_at
 
 
 def undo_upgrade(c: sqlite3.Connection, upgrade_id: int) -> None:
@@ -188,8 +197,7 @@ def speed_up(c: sqlite3.Connection, upgrade_id: int, rate: int, now: str, secs: 
     iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime(FMT)  # noqa: E731
     c.execute("INSERT INTO speedup (upgrade_id, kind, extra, starts_at, until) VALUES (?, ?, ?, ?, ?)",
               (upgrade_id, kind, rate - 1, iso(s0), iso(s0 + secs)))
-    edit_finish(c, upgrade_id, fin, keep_boosts=True)
-    return fin
+    return edit_finish(c, upgrade_id, fin, keep_boosts=True)
 
 
 def live_boosts(c: sqlite3.Connection, tag: str, facility: str, now: str) -> list:
@@ -220,18 +228,18 @@ def inherit_boosts(c: sqlite3.Connection, upgrade_id: int, now: str) -> str | No
 def unboost(c: sqlite3.Connection, speedup_id: int, now: str) -> bool:
     """Take one boost window back (mark 2026-11-11-062119 #2): the work left when the window began (or now, if it
     has not begun) is re-run without it. False when the window is gone (finished timer, typed-in time)."""
-    w = c.execute("SELECT * FROM speedup WHERE rowid=?", (speedup_id,)).fetchone()
+    w = c.execute("SELECT * FROM speedup WHERE id=?", (speedup_id,)).fetchone()
     if w is None:
         return False
     row = c.execute("SELECT finishes_at FROM upgrade WHERE id=?", (w["upgrade_id"],)).fetchone()
     if row is None:
         return False
-    rows = c.execute("SELECT rowid AS rid, * FROM speedup WHERE upgrade_id=?", (w["upgrade_id"],)).fetchall()
+    rows = c.execute("SELECT id AS rid, * FROM speedup WHERE upgrade_id=?", (w["upgrade_id"],)).fetchall()
     win = lambda r: (parse(r["starts_at"]).timestamp(), parse(r["until"]).timestamp(), r["extra"])  # noqa: E731
     t = min(parse(now).timestamp(), parse(w["starts_at"]).timestamp())
     work = _work([win(r) for r in rows], t, max(t, parse(row["finishes_at"]).timestamp()))
     fin = _finish([win(r) for r in rows if r["rid"] != speedup_id], t, work)
-    c.execute("DELETE FROM speedup WHERE rowid=?", (speedup_id,))
+    c.execute("DELETE FROM speedup WHERE id=?", (speedup_id,))
     edit_finish(c, w["upgrade_id"], datetime.fromtimestamp(round(fin), timezone.utc).strftime(FMT), keep_boosts=True)
     return True
 
@@ -270,10 +278,9 @@ def helper_due(c: sqlite3.Connection, now: str, rate_of) -> int:
         if not rate or t > t_now:
             continue
         fin = parse(h["finishes_at"]).timestamp()
-        while t <= t_now:
-            if t < fin:
-                fin = parse(speed_up(c, h["recur_upgrade_id"], rate + 1, iso(t), kind="helper")).timestamp()
-                n += 1
+        while t <= t_now and t < fin:  # past the finish the helper is free: its ready time stays where it is
+            fin = parse(speed_up(c, h["recur_upgrade_id"], rate + 1, iso(t), kind="helper")).timestamp()
+            n += 1
             t += COOLDOWN
         c.execute("UPDATE helper SET ready_at=? WHERE tag=? AND data_id=?", (iso(t), h["tag"], h["data_id"]))
     return n

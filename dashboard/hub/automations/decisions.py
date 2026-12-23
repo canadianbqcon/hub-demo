@@ -150,6 +150,36 @@ def rule_off_or_block(conn, d, lane):
         block(conn, lane, d["rule_key"])
 
 
+def same_side(side, a, b) -> bool:
+    keys = ("event_id",) if side == "event" else ("name", "address")  # an event's saved title and calendar may refresh
+    return [(a or {}).get(k) for k in keys] == [(b or {}).get(k) for k in keys]
+
+
+def _undo_context(conn, d) -> dict:
+    """Undo one event or place decision. His own change goes back to exactly what was there; an automatic
+    one leaves the side empty and marked his, so the next bank sync does not put it back."""
+    from finances import book
+    side = d["lane"].removeprefix("finance-")
+    before, after = json.loads(d["changed_json"])[side]
+    with book._conn() as c:
+        cur = book.get_context(c, d["ref"])
+        if cur is None or cur[f"{side}_by"] != after["by"] or not same_side(side, cur[side], after["value"]):
+            return {"conflict": f"the {side} was changed since this decision"}
+        if d["made_by"] == "auto":
+            before = {"value": None, "by": "sam"}
+        book.set_context(c, d["ref"], side, before["value"], before["by"])
+    finish(conn, d["id"], "undone")
+    return {"ok": True}
+
+
+def _undo_payee(conn, d) -> dict:
+    from finances import book
+    if not book.unset_payee(d["ref"], *json.loads(d["changed_json"])["payee"]):
+        return {"conflict": "the shop name was changed since this decision"}
+    finish(conn, d["id"], "undone")
+    return {"ok": True}
+
+
 def undo(conn, did, *, gmail=None) -> dict:
     d = conn.execute("SELECT * FROM decision WHERE id=?", (did,)).fetchone()
     if d is None:
@@ -168,7 +198,8 @@ def undo(conn, did, *, gmail=None) -> dict:
         from automations import voice_memo_lane
         return voice_memo_lane.undo(conn, d)
     from finances import autocat, memo_lane  # each undo(conn, decision_row) -> {"ok"} | {"conflict"}
-    fn = {"finance-category": autocat.undo_category, "finance-memo": memo_lane.undo_memo}.get(d["lane"])
+    fn = {"finance-category": autocat.undo_category, "finance-memo": memo_lane.undo_memo,
+          "finance-event": _undo_context, "finance-place": _undo_context, "finance-payee": _undo_payee}.get(d["lane"])
     return fn(conn, d) if fn else {"error": f"no undo for {d['lane']}"}
 
 
@@ -190,6 +221,8 @@ def fix(conn, did, answer: dict, fix_key: str, *, gmail=None, apply=None) -> dic
         raise LookupError(f"no decision {did}")
     if d["lane"] == "voice-memo":  # no human path to apply an answer through: undo, then /recap
         return {"error": "voice-memo decisions have no fix: undo it and answer in /recap"}
+    if d["lane"] in ("finance-event", "finance-place", "finance-payee"):  # the form there answers a category only
+        return {"error": "an event, place or shop has no fix here: undo it, then change it on Finances"}
     if d["fix_key"] is not None:  # an earlier fix with another key owns this decision
         return _fix_result(d)
     conn.execute("UPDATE decision SET fix_key=? WHERE id=?", (fix_key, did))

@@ -11,7 +11,7 @@ def _jac(a, b):
 
 
 def _board(units, gd):
-    """Identity board: unique champion keys in order; plants and other entities are not in gd champs."""
+    """Identity board: unique champion keys in order; summons and other entities are not in gd champs."""
     champs = gd.get("champs", {})
     return list(dict.fromkeys(u["k"] for u in units if u["k"] in champs))
 
@@ -54,10 +54,9 @@ def rows(meta, academy, gd):
         out.append(_finish({
             "id": g["id"], "title": g["title"], "tier": g["tier"], "style": g["style"], "diff": g["diff"],
             "carry": g["main"], "final": o["final"] if o else g["final"], "acFinal": g["final"],
-            "early": [u["k"] for u in g["early"]], "mid": o["mid"] if o else [],
+            "early": [u["k"] for u in g["early"]],
             "opTier": o["opTier"] if o else None, "top4": o["top4"] if o else None,
-            "avg": o["avg"] if o else None, "pick": o["pick"] if o else None,
-            "games": o["games"] if o else None, "opName": o["name"] if o else None,
+            "avg": o["avg"] if o else None, "opName": o["name"] if o else None,
             "aug": g["aug"], "tips": g["tips"], "carousel": g["carousel"],
             "core": [u["k"] for u in o["final"] if u["core"]] if o else [g["main"]],
         }, gd))
@@ -67,8 +66,7 @@ def rows(meta, academy, gd):
             out.append(_finish({
                 "id": o["id"], "title": o["name"], "tier": None, "style": None, "diff": None,
                 "carry": o["carry"], "final": o["final"], "acFinal": None,
-                "early": o["early"], "mid": o["mid"], "opTier": o["opTier"], "top4": o["top4"],
-                "avg": o["avg"], "pick": o["pick"], "games": o["games"], "opName": o["name"],
+                "early": [], "opTier": o["opTier"], "top4": o["top4"], "avg": o["avg"], "opName": o["name"],
                 "aug": [], "tips": [], "carousel": [],
                 "core": [u["k"] for u in o["final"] if u["core"]],
             }, gd))

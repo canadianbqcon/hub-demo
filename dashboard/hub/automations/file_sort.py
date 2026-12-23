@@ -190,7 +190,12 @@ def sweep_card(card=None, root=QM, log_path=None, run_id="manual") -> list:
     if not card.is_dir():
         return []
     raws = Path(root) / RAWS
-    have = {(p.name.lower(), p.stat().st_size) for p in raws.rglob("*") if p.is_file()} if raws.is_dir() else set()
+    have = set()
+    for p in raws.rglob("*") if raws.is_dir() else ():
+        if p.is_file():
+            size = p.stat().st_size
+            # "A1 (2).CR3" is how a name clash was filed: it is the card's A1.CR3 too
+            have |= {(p.name.lower(), size), (re.sub(r" \(\d+\)(?=\.[^.]+$)", "", p.name.lower()), size)}
     log_path = Path(log_path or Path(vault_root()) / "log" / "file-sort.jsonl")
     copied = []
     for p in sorted(card.rglob("*")):
@@ -202,7 +207,9 @@ def sweep_card(card=None, root=QM, log_path=None, run_id="manual") -> list:
         dest_dir = raws / datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d")
         dest_dir.mkdir(parents=True, exist_ok=True)
         target = _free_name(dest_dir, p.name)
-        shutil.copy2(p, target)
+        part = target.with_name(target.name + ".part")  # a card pulled mid-copy never leaves a short file under the real name
+        shutil.copy2(p, part)
+        part.replace(target)
         have.add((p.name.lower(), st.st_size))
         with log_path.open("a", encoding="utf-8") as f:
             f.write(json.dumps({"at": datetime.now().isoformat(timespec="seconds"), "run": run_id,

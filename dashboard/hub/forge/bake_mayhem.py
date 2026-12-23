@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import re
 import sys
 import time
@@ -134,14 +135,17 @@ def main(only: list[str] | None) -> int:
     builds, failed = asyncio.run(scrape(names, ddid, catalog))
     for n in names:
         row = dict(champs.get(n) or {})
+        if row.get("build"):       # a read that fails today keeps the patch it was read on
+            row.setdefault("patch", old.get("patch"))
         if n in builds:
-            row["build"] = builds[n]
+            row.update(build=builds[n], patch=cat.get("ver"))
         row.pop("augments", None)
         champs[n] = row
     out_p.write_text(json.dumps({"patch": cat.get("ver"), "fetched": time.strftime("%Y-%m-%d"),
                                  "failed": failed, "champions": champs}, indent=1), encoding="utf-8")
     print(f"{len(builds)}/{len(names)} builds, {len(failed)} failed: {failed}")
-    return 0
+    # over one in twenty is metasrc refusing us, not champions without a page
+    return os.EX_TEMPFAIL if len(failed) > len(names) * 0.05 else 0
 
 
 def demo():

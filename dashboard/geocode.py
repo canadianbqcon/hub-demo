@@ -64,7 +64,8 @@ def _drop_street_dir(q: str) -> str:
 
 # Deliberately short. "Fl"/"Floor" are absent because ", FL 32801" is a Florida
 # address, not a floor number, and stripping it would delete the state and zip.
-_UNIT = r"(?:Bldg|Building|Ste|Suite|Unit|Apt|Apartment|#)"
+# The \b keeps "Steamboat Springs", "Aptos" and "United Kingdom" out of it.
+_UNIT = r"(?:(?:Bldg|Building|Ste|Suite|Unit|Apt|Apartment)\b|#)"
 
 
 def _drop_unit(q: str) -> str:
@@ -188,7 +189,10 @@ def _lookup(query: str) -> tuple[float, float] | None:
         # this whole guard stop applying there. That is how a Commerce City rental
         # counter got written as the centroid of East 81st Avenue, 6.6 mi west of
         # the lot — inside any sane distance gate, and wrong.
-        if re.search(r"(?:^|,\s*)\d+\s+\S", query) and not hit.get("address", {}).get("house_number"):
+        # A number that is the hit's own postal code ("28012 Madrid") is not a house number.
+        addr = hit.get("address", {})
+        numbers = [n for n in re.findall(r"(?:^|,\s*)(\d+)\s+\S", query) if n != addr.get("postcode")]
+        if numbers and not addr.get("house_number"):
             logger.info("street-centroid result rejected for %r (%s)", query, hit.get("display_name", ""))
             return None
         return float(hit["lat"]), float(hit["lon"])

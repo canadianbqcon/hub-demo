@@ -440,6 +440,41 @@
     "trips": {
       "strategy": "skip",
       "note": "Vestigial trip-schema leftover, 0 rows on both sides. SKIP -- do not create rows here."
+    },
+    "form_fields": {
+      "strategy": "keyed",
+      "key": [
+        "application_id",
+        "name",
+        "label",
+        "ord"
+      ],
+      "fk": {
+        "application_id": "applications"
+      },
+      "note": "name repeats on 39 rows and (name, label) on 10, so ord is in the key; a form read again with a field inserted reads as new rows."
+    },
+    "answers": {
+      "strategy": "keyed",
+      "key": [
+        "application_id",
+        "form_field_id"
+      ],
+      "fk": {
+        "application_id": "applications",
+        "form_field_id": "form_fields"
+      }
+    },
+    "sent_answers": {
+      "strategy": "keyed",
+      "key": [
+        "application_id",
+        "sent_at",
+        "ord"
+      ],
+      "fk": {
+        "application_id": "applications"
+      }
     }
   },
   "news": {
@@ -965,6 +1000,178 @@
     "hub_after": {
       "strategy": "skip",
       "note": "Offline-saves after-merge work and conflict list; unioned by _combine_change_records."
+    },
+    "trip_intake": {
+      "strategy": "keyed",
+      "key": [
+        "trip_id",
+        "guest_key",
+        "submitted_at"
+      ],
+      "fk": {
+        "trip_id": "trips"
+      },
+      "resolve": {
+        "decided_at": "newest"
+      }
+    },
+    "flight_research": {
+      "strategy": "keyed",
+      "key": [
+        "trip_id",
+        "searched_at"
+      ],
+      "fk": {
+        "trip_id": "trips"
+      }
+    },
+    "research_routes": {
+      "strategy": "keyed",
+      "key": [
+        "origin",
+        "dest",
+        "trip_days",
+        "cabin",
+        "adults"
+      ],
+      "resolve": {
+        "created_at": "min"
+      }
+    },
+    "research_scans": {
+      "strategy": "keyed",
+      "key": [
+        "route_id",
+        "started_at"
+      ],
+      "fk": {
+        "route_id": "research_routes"
+      },
+      "resolve": {
+        "finished_at": "max"
+      }
+    },
+    "research_awards": {
+      "strategy": "keyed",
+      "key": [
+        "route_id",
+        "month",
+        "program",
+        "direction",
+        "recorded_at"
+      ],
+      "fk": {
+        "route_id": "research_routes"
+      }
+    },
+    "trip_briefing": {
+      "strategy": "keyed",
+      "key": [
+        "trip_id"
+      ],
+      "fk": {
+        "trip_id": "trips"
+      },
+      "resolve": {
+        "updated_at": "newest"
+      }
+    },
+    "crew_packing_list": {
+      "strategy": "keyed",
+      "key": [
+        "member_key",
+        "name"
+      ],
+      "resolve": {
+        "created_at": "min"
+      }
+    },
+    "crew_packing_item": {
+      "strategy": "keyed",
+      "key": [
+        "list_id",
+        "text"
+      ],
+      "fk": {
+        "list_id": "crew_packing_list"
+      },
+      "note": "Same shape as checklists.checklist_items: section and position are not identity."
+    },
+    "crew_packing_tick": {
+      "strategy": "keyed",
+      "key": [
+        "trip_id",
+        "item_id"
+      ],
+      "fk": {
+        "trip_id": "trips",
+        "item_id": "crew_packing_item"
+      },
+      "resolve": {
+        "ticked_at": "newest"
+      }
+    },
+    "crew_packing_seeded": {
+      "strategy": "keyed",
+      "key": [
+        "member_key"
+      ],
+      "resolve": {
+        "seeded_at": "min"
+      }
+    },
+    "packing_optional_on": {
+      "strategy": "keyed",
+      "key": [
+        "trip_id",
+        "list_id"
+      ],
+      "fk": {
+        "trip_id": "trips",
+        "list_id": "checklists.checklists"
+      },
+      "note": "list_id is a checklists.db id with no declared pointer, as in packing_ticks."
+    },
+    "reader_ticks": {
+      "strategy": "keyed",
+      "key": [
+        "trip_id",
+        "member_key",
+        "scope",
+        "key"
+      ],
+      "fk": {
+        "trip_id": "trips"
+      },
+      "resolve": {
+        "updated_at": "newest"
+      }
+    },
+    "crew_form_history": {
+      "strategy": "keyed",
+      "key": [
+        "ref",
+        "kind",
+        "response_id",
+        "payload_hash"
+      ],
+      "resolve": {
+        "recorded_at": "min"
+      },
+      "note": "Both machines may record one form answer at different times; the hash says it is the same answer."
+    },
+    "crew_read": {
+      "strategy": "keyed",
+      "key": [
+        "ref"
+      ],
+      "fk": {
+        "last_history_id": "crew_form_history"
+      },
+      "resolve": {
+        "updated_at": "newest"
+      },
+      "note": "last_history_id has no declared pointer; 0 means nothing read yet."
     }
   },
   "vault_map": {
@@ -1175,7 +1382,8 @@
         "sort_order"
       ],
       "fk": {
-        "section_id": "storage_section"
+        "section_id": "storage_section",
+        "refill_section_id": "storage_section"
       },
       "note": "(section_id, text) COLLIDES: 2 dup groups on both sides -- section 58 lists 'Campari' twice (sort 64 and 70) and 'Haku Vodka' twice (14 and 37), i.e. the same bottle genuinely sits in two slots. sort_order is the only thing separating them, and a reorder on one machine changes exactly that column -- a shelf reordered on one machine will duplicate its whole section. Needs human review; consider merging this table by taking one side whole."
     },
@@ -1283,8 +1491,7 @@
         "track_uri"
       ],
       "fk": {
-        "playlist_id": "playlists",
-        "track_uri": "tracks"
+        "playlist_id": "playlists"
       }
     },
     "refreshes": {
@@ -1304,8 +1511,7 @@
       ],
       "fk": {
         "refresh_id": "refreshes",
-        "playlist_id": "playlists",
-        "track_uri": "tracks"
+        "playlist_id": "playlists"
       },
       "note": "Append-only change log."
     },
@@ -1314,6 +1520,56 @@
     },
     "sqlite_sequence": {
       "strategy": "skip"
+    },
+    "readings": {
+      "strategy": "keyed",
+      "key": [
+        "uri",
+        "pipeline_id",
+        "measured_at"
+      ]
+    },
+    "fingerprints": {
+      "strategy": "keyed",
+      "key": [
+        "uri",
+        "pipeline_id",
+        "measured_at"
+      ]
+    },
+    "blind_tests": {
+      "strategy": "keyed",
+      "key": [
+        "run_at",
+        "pipeline_id"
+      ]
+    },
+    "fact_sheets": {
+      "strategy": "keyed",
+      "key": [
+        "uri",
+        "facts_version",
+        "measured_at"
+      ]
+    },
+    "fact_sections": {
+      "strategy": "keyed",
+      "key": [
+        "sheet_id",
+        "idx"
+      ],
+      "fk": {
+        "sheet_id": "fact_sheets"
+      }
+    },
+    "fact_checks": {
+      "strategy": "keyed",
+      "key": [
+        "facts_version",
+        "fact",
+        "checked_at"
+      ],
+      "note": "sheet_ids is a JSON list of raw fact_sheets ids, which the tool cannot rewrite: after a merge that adds sheets, rows folded in from the other side may name the wrong ones. 0 rows on 2026-12-21."
     }
   },
   "book": {
@@ -1357,6 +1613,15 @@
         "payee_id": "payee"
       }
     },
+    "txn_context": {
+      "strategy": "keyed",
+      "key": [
+        "txn_uid"
+      ],
+      "resolve": {
+        "updated_at": "newest"
+      }
+    },
     "txn": {
       "strategy": "keyed",
       "key": [
@@ -1393,6 +1658,13 @@
     },
     "sqlite_sequence": {
       "strategy": "skip"
+    },
+    "account_refresh": {
+      "strategy": "content_hash",
+      "fk": {
+        "account_id": "account"
+      },
+      "note": "Append-only log of bank refreshes; (account_id, refreshed_at) repeats once per look, only seen_at tells the looks apart."
     }
   },
   "clash": {
@@ -1458,7 +1730,8 @@
     "event": {
       "strategy": "keyed",
       "key": [
-        "name"
+        "name",
+        "starts_at"
       ]
     },
     "gamedata_change": {
@@ -1505,10 +1778,13 @@
     "layout": {
       "strategy": "keyed",
       "key": [
-        "tag",
         "th_level",
-        "created_at"
-      ]
+        "link"
+      ],
+      "note": "Belongs to no village since migration 023. link is the layout itself.",
+      "resolve": {
+        "created_at": "min"
+      }
     },
     "leak_post": {
       "strategy": "keyed",
@@ -1642,6 +1918,15 @@
     },
     "sqlite_sequence": {
       "strategy": "skip"
+    },
+    "leak_fetch_log": {
+      "strategy": "keyed",
+      "key": [
+        "at",
+        "lane",
+        "url"
+      ],
+      "note": "Append-only."
     }
   },
   "idleslayer": {
@@ -1681,6 +1966,23 @@
     },
     "sqlite_sequence": {
       "strategy": "skip"
+    },
+    "divinity": {
+      "strategy": "keyed",
+      "key": [
+        "id"
+      ],
+      "note": "id is a text slug, the same on every machine."
+    },
+    "div_owned": {
+      "strategy": "keyed",
+      "key": [
+        "divinity_id"
+      ]
+    },
+    "div_event": {
+      "strategy": "content_hash",
+      "note": "Append-only."
     }
   },
   "chess": {

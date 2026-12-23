@@ -485,17 +485,6 @@ class LedgerError(Exception):
     """The ledger write failed; the mark was left as it was."""
 
 
-def close(session, n, root=None) -> list:
-    """Delete the mark's PNGs and entry. A PNG that cannot be deleted is
-    returned and the entry kept. The folder goes when its last mark does, or
-    stays with an empty header if a leftover file will not delete."""
-    folder = _folder(session, root)
-    with _locked(folder):
-        data = _read(folder)
-        _find(data, n)
-        return _close_locked(folder, data, n)
-
-
 def decide(session, n, verdict, reply=None, record=None, root=None, me=None, closed=None) -> list:
     """His answer to a fixed mark, ledger row first. Under the session lock:
     refuse unless the mark is `fixed` (NotWaiting), build the snapshot, call
@@ -520,11 +509,7 @@ def decide(session, n, verdict, reply=None, record=None, root=None, me=None, clo
         m = _find(data, n)
         if me is not None and not _free_for(m, me):
             raise Owned(n, m["owner"])
-        # a held mark (fixing, Claude's question in fix_note, no reply yet) takes his answer as a send-back,
-        # so a question set aside for him is answered on Workbench, not in the terminal (2026-11-11)
-        held = bool(held_choices(m)) and verdict == "send_back"
-        if m.get("status") != "fixed" and not held:
-            raise NotWaiting(f"mark {n} is {m.get('status')}, not fixed")
+        _waits(m, n, verdict)
         after = folder / f"{n:02d}-after.png"
         snapshot = {"v": 1, "n": n, **{k: m.get(k) for k in ("url", "comment", "kind", "fix_note")},
                     "status_before": m["status"],

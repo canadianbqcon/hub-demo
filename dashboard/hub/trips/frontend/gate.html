@@ -14,18 +14,10 @@
 <meta name="apple-mobile-web-app-title" content="Rivera Trips">
 <script src="/static/js/hub-boot.js?v=1"></script>
 <title>Rivera Trips</title>
-<!-- webfonts: one same-origin, render-blocking stylesheet carrying BOTH themes'
-     faces. Replaces the Google Fonts <link> each head used to inject from JS:
-     cross-origin, a second hop for each woff2, discovered too late to block
-     first paint, and `display=swap` — so the page painted in the fallback stack
-     and reflowed when the real faces landed. That reflow was the load flash.
-     Declaring the inactive theme's faces costs nothing (a @font-face downloads
-     only when a rule uses the family) and makes a live theme switch fetch-free.
-     See static/vendor/fonts/fonts.css; regenerate with tools/vendor-fonts.py. -->
+<!-- webfonts: every face, same origin; regenerate with tools/vendor-fonts.py -->
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
-<link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
 <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <link rel="stylesheet" href="/static/css/trips-ticket.css?v=2">
 <style>

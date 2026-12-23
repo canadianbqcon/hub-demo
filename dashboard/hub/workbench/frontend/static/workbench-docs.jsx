@@ -8,7 +8,7 @@
 window.WorkbenchUI = window.WorkbenchUI || {};
 (() => {
   const UI = window.WorkbenchUI;
-  const { useState, useEffect, useLayoutEffect, useRef, useReducer } = React;
+  const { memo, useState, useEffect, useLayoutEffect, useRef, useReducer } = React;
 
   UI.API = "/workbench/api";
   const $ = (id) => document.getElementById(id);
@@ -24,6 +24,9 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     // "<session>:<n>" -> verdict for a mark answer still inside its 5 s hold: the server still says
     // fixed, so without this the inbox row kept its count and a reopened walk drew Close again (2026-11-03)
     markHeld: {},
+    // address -> the last data this page had for it, his unsent and unlanded answers included: a stage opened
+    // before draws from here while a save is on its way, when hubRead holds every copy back
+    docs: {},
   };
   UI.S = S;
 
@@ -38,17 +41,17 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   const setStatus = UI.setStatus;
   /* Every write waits 5 s behind its own Undo toast, so a misclick costs nothing (spec
      docs/specs/2026-12-07-workbench-drawer-design.md section 6, amendment h). The click pushes the
-     write to the Hub (workbench/holds.py via topbar.jsx hubHolds), which runs every check at once:
-     a refusal there is said in the status line and nothing is drawn; a 201 draws the result and the
-     Hub writes it at 5 s unless he undoes it, so leaving the page changes nothing.
+     write to the Hub (workbench/holds.py via topbar.jsx hubHolds) and draws the result in the same
+     tick. The Hub runs every check at once: a refusal takes the drawing back and says why; otherwise
+     it writes at 5 s unless he undoes it, so leaving the page changes nothing.
      label: toast text. cmd(): the write as {url, body, meta?}, or null for nothing to send.
-     draw(): draws the click's result, only once the Hub took it; returns the function that takes it back.
+     draw(): draws the click's result; returns the function that takes it back.
      then(msg): the after-answer code once it was written (msg.answer is the Hub's check answer); returns
      the result, null for "nothing recorded" (takes the drawing back).
      at: the item, so a write refused in the 5 s reopens it with why.
      Resolves to then()'s result, or null when it was refused or undone; S.busy counts writes not yet
      settled (the tab-return reload waits on it, and runs once the last one is over: gates row 214). */
-  const idle = () => { if (!--S.busy && S.missed) { S.missed = false; document.dispatchEvent(new Event("hub:notify")); } };
+  const idle = UI.idle = () => { if (!--S.busy && S.missed) { S.missed = false; document.dispatchEvent(new Event("hub:notify")); } };
   const own = new Map();  // Hub row id -> this page's clicks waiting on it (a joined delete shares one row)
   const ownAdd = (id, e) => { own.set(id, (own.get(id) || []).concat([e])); };
   const ownDrop = (id, e) => { const l = (own.get(id) || []).filter((x) => x !== e); if (l.length) own.set(id, l); else own.delete(id); };
@@ -77,17 +80,22 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     if (!window.hubHolds) { setStatus("Not sent: the top bar did not load"); done(null); return; }
     S.busy++;
     // keyed before the push: the settle of a push a retry finds already landed fires inside its answer
-    const e = { label, then, at, done, id: window.hubHolds.newId(), revert: null, drawn: false, early: null, over: false };
+    const e = { label, then, at, done, id: window.hubHolds.newId(), revert: null, over: false };
     ownAdd(e.id, e);
-    const refused = (why) => { ownDrop(e.id, e); e.over = true; idle(); setStatus(`Not sent: ${why}`); done(null); };
+    try { e.revert = draw ? draw() : null; } catch (err) { setStatus(msgOf(err)); }
+    const refused = (why) => {
+      if (e.over) return;
+      ownDrop(e.id, e); e.over = true; idle();
+      if (e.revert) e.revert();
+      setStatus(`Not sent: ${why}`);
+      window.hubFail?.(`${label} not sent: ${why}`);   // the drawing springs back, so it is said where he looks
+      done(null);
+    };
     window.hubHolds.push({ id: e.id, label, url: c.url, body: c.body, meta: c.meta }).then((h) => {
-      if (h.status) { refused(h.why); return; }   // the click's own refusal: nothing drawn, the card stays live
+      if (h.status) { refused(h.why); return; }   // the click's own refusal: the card is live again
       if (h.id !== e.id) { ownDrop(e.id, e); e.id = h.id; ownAdd(h.id, e); }   // joined a waiting delete
-      try { e.revert = draw ? draw() : null; } catch (err) { setStatus(msgOf(err)); }
-      e.drawn = true;
-      if (e.early) finish(e, e.early);
-      else if (h.state && h.state !== "waiting") { ownDrop(e.id, e); finish(e, h); }
-    }).catch((err) => { if (!e.drawn) refused(msgOf(err)); });
+      if (h.state && h.state !== "waiting") { ownDrop(e.id, e); finish(e, h); }
+    }).catch((err) => { refused(msgOf(err)); });
   });
   const msgOf = (e) => (e?.message) || String(e);
   // a back/forward restore: read the ledger again
@@ -99,7 +107,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     const es = own.get(msg.done);
     if (es) {
       own.delete(msg.done);
-      es.forEach((e) => { if (e.drawn) finish(e, msg); else e.early = msg; });
+      es.forEach((e) => { finish(e, msg); });
       return;
     }
     if (msg.markKey) { delete S.markHeld[msg.markKey]; UI.rerender(); }
@@ -143,13 +151,23 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     return rows.slice().sort((a, b) => stamp(b.decided_at) - stamp(a.decided_at) || (b.seq || 0) - (a.seq || 0));
   }
 
-  function latestRow(kind, path) {
-    let row = null;
+  /* The ledger read once per S.history (always replaced, never added to in place): the latest row per
+     kind and path, and the newest time per path and per build. Asking the whole ledger for every build
+     took 0.15 s each time the page drew its list (2026-12-22). */
+  function ledger() {
+    if (ledger.of === S.history) return ledger.m;
+    const m = { row: new Map(), path: new Map(), slug: new Map() };
+    const later = (map, k, t) => { if (k && t > (map.get(k) || 0)) map.set(k, t); };
     S.history.forEach((r) => {
-      if (r.kind === kind && r.doc_path === path && (!row || (r.seq || 0) > (row.seq || 0))) row = r;
+      const k = `${r.kind} ${r.doc_path}`, had = m.row.get(k), t = stamp(r.decided_at);
+      if (!had || (r.seq || 0) > (had.seq || 0)) m.row.set(k, r);
+      later(m.path, r.doc_path, t); later(m.slug, r.build_slug, t);
     });
-    return row;
+    ledger.of = S.history;
+    return (ledger.m = m);
   }
+
+  function latestRow(kind, path) { return ledger().row.get(`${kind} ${path}`) || null; }
 
   /* Latest row (highest seq) for this kind+path. An approval is final: later edits to the
      files are his own, made in session, so they never reopen it; new work is a new set. */
@@ -179,11 +197,14 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   // a step's verdict for counts and pips: the interview's comes from its topics
   function stepV(s) { return s.kind === "interview" ? (interviewClosed(s) ? "approved" : "none") : s.verdict; }
 
+  // he reads "dropped"; the ledger keeps `abandoned` (his words 2026-12-22: "abandoned" read as his click failing)
+  function whyDropped(r) { return r && r.verdict === "abandoned" && r.comment || ""; }
+
   function VerdictPill({ v }) {
     if (!v) return <span className="hub-pill hub-pill--dashed">none</span>;
     if (v === "approved") return <span className="hub-pill is-good">approved</span>;
     if (v === "sent_back") return <span className="hub-pill is-warn">sent back</span>;
-    if (v === "abandoned") return <span className="hub-pill is-alert">abandoned</span>;
+    if (v === "abandoned") return <span className="hub-pill is-alert">dropped</span>;
     if (v === "not_applicable") return <span className="hub-pill hub-pill--dashed">not needed</span>;
     return <span className="hub-pill hub-pill--dashed">{v}</span>;
   }
@@ -215,10 +236,18 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   /* A card's comment strip: one box per card, one panel shown at a time. show() opens a panel and
      cancel hands focus back to the opener. Field ids run wb-cmt-1.. in card order, as the plain page's. */
   let fieldSeq = 0;
-  function useStrip(names) {
-    const [active, setActive] = useState(null);
+  const drafts = UI.drafts = window.hubDrafts || { ready: Promise.resolve(), get: () => "", set: () => {}, sent: () => {} };
+  /* target: the item's hold target; its boxes start from the words he left there (wb-drafts.js) and save as he types.
+     canBack: a send-back can be sent now, so a card with one half written opens with the box showing. */
+  function useStrip(names, target, canBack) {
+    const [active, setActive] = useState(() => (canBack && names.includes("back") && !UI.heldBy(target) && drafts.get(target, "back") ? "back" : null));
     const [nonce, setNonce] = useState(0);
-    const [vals, setVals] = useState({});
+    const [vals, setVals] = useState(() => Object.fromEntries(names.map((n) => [n, drafts.get(target, n)])));
+    useEffect(() => {
+      const f = (e) => { if (e.detail.target === target) setVals((s) => Object.assign({}, s, { [e.detail.box]: "" })); };
+      document.addEventListener("hub:draftsent", f);
+      return () => { document.removeEventListener("hub:draftsent", f); };
+    }, [target]);
     const [labels, setLabels] = useState({});
     const opener = useRef(null);
     const ids = useRef(null);
@@ -232,7 +261,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     };
     return {
       active, nonce, vals, labels, ids: ids.current, el, closing: () => closing.current,
-      setVal: (k, v) => { setVals((s) => Object.assign({}, s, { [k]: v })); },
+      setVal: (k, v) => { drafts.set(target, k, v); setVals((s) => Object.assign({}, s, { [k]: v })); },
       show: (k, o, label) => {
         hubCloseMirror.abort(el.current);
         closing.current = false;
@@ -254,7 +283,8 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   // defs: { panel: { label, placeholder, confirmLabel, onConfirm(text) } }
   function CardStrip({ strip, defs }) {
     const ta = useRef(null);
-    useEffect(() => { if (strip.active && ta.current) ta.current.focus(); }, [strip.nonce]);
+    // nonce 0: open since the card was drawn, not by his click, so it takes no focus
+    useEffect(() => { if (strip.nonce && strip.active && ta.current) ta.current.focus(); }, [strip.nonce]);
     const k = strip.active, p = k && defs[k];
     return (
       <div className="wb-strip" hidden={!k} ref={strip.el}>
@@ -279,14 +309,16 @@ window.WorkbenchUI = window.WorkbenchUI || {};
 
   /* One plate card in #cards: title and state on the plate, sign-off buttons in acts,
      the comment strip under the plate, content in the body (html = trusted markup from the server). */
-  function PlateCard({ title, sum, acts, strip, bodyClass, html, bodyRef, extra, children }) {
+  // why: a dropped step's reason; the word and the reason then share one line under the title
+  function PlateCard({ title, sum, why, acts, strip, bodyClass, html, bodyRef, extra, children }) {
     return (
       <section className={`hub-plate-card${extra ? ` ${extra}` : ""}`}>
         <div className="hub-section-head">
           <span className="hub-section-head-t">{title}</span>
-          <span className="hub-section-head-sum">{sum || ""}</span>
+          {why ? null : <span className="hub-section-head-sum">{sum || ""}</span>}
           <div className="hub-section-head-act wb-acts">{acts}</div>
         </div>
+        {why ? <p className="wb-why"><b>{sum}</b> {why}</p> : null}
         {strip || <div className="wb-strip" hidden></div>}
         {html != null
           ? <div className={bodyClass || "wb-card-body"} ref={bodyRef} dangerouslySetInnerHTML={{ __html: html }} />
@@ -310,7 +342,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   /* A spec or plan: the rendered doc (and a plan's quality gates) with approve / send back.
      locked = the order lock: every sign-off control reads it, so a retry that flips it just re-renders. */
   function DocCards({ d, step, st, at, locked }) {
-    const strip = useStrip(["back"]);
+    const strip = useStrip(["back"], `doc:${step.path}`, !locked && !!d && !st.done);
     const docRef = useRef(null), gatesRef = useRef(null);
     useLayoutEffect(() => { wrapTables(docRef.current); wrapTables(gatesRef.current); }, [d]);
     const defs = {
@@ -336,7 +368,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     const approveLabel = st.done ? "approved" : withSpec ? "approve spec and plan" : "approve";
     return (
       <React.Fragment>
-        <PlateCard title={step.title || step.slug} sum={held ? "answered on another page, sending" : blocked ? `not approvable: ${blocked}` : st.sub} bodyClass="wb-card-body wb-doc" bodyRef={docRef}
+        <PlateCard title={step.title || step.slug} sum={held ? "answered on another page, sending" : blocked ? `not approvable: ${blocked}` : st.sub} why={held || blocked ? "" : st.why} bodyClass="wb-card-body wb-doc" bodyRef={docRef}
                    html={d ? d.html : undefined}
                    strip={<CardStrip strip={strip} defs={defs} />}
                    acts={[
@@ -406,7 +438,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
       <details className="wb-hist" onToggle={(e) => { if (e.currentTarget.open) setSeen(true); }}>
         {r.kind === "mark"
           ? <summary>{r.build_slug}<span className="wb-hist-sub">{`mark ${r.choice || ""}`}</span><VerdictPill v={r.verdict} />{" "}<span>{r.decided_at || ""}</span></summary>
-          : <summary>{`${r.kind} · ${r.build_slug} `}<VerdictPill v={r.verdict} />{" "}<span>{r.decided_at || ""}</span></summary>}
+          : <summary>{`${r.kind} · ${r.build_slug} `}<VerdictPill v={r.verdict} />{" "}<span>{r.decided_at || ""}</span>{whyDropped(r) ? <span className="wb-hist-sub">{whyDropped(r)}</span> : null}</summary>}
         {seen ? (r.kind === "mark" ? <MarkSnapshot row={r} /> : <Snapshot row={r} />) : null}
       </details>
     );
@@ -421,13 +453,22 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     );
   }
 
+  // the rows about the open step. An interview with answers still owed counts his answers only: a sign-off
+  // from an earlier round read "approved" over the question it was asking
+  function aboutStep(rows, step) {
+    if (!step) return rows;
+    const kinds = step.kind !== "interview" ? [step.kind] : interviewClosed(step) ? ["topic", "interview"] : ["topic"];
+    return rows.filter((x) => kinds.includes(x.kind) && x.doc_path === step.path);
+  }
+
   // this build's decision log: ledger rows naming the build, one of its steps' slugs or paths
-  // collapsed it shows only the newest decision (rows arrive newest first); the head toggles the rest
-  function DecisionLog({ rows }) {
+  // collapsed it shows only the newest decision about the open step (rows arrive newest first); the head toggles the rest
+  function DecisionLog({ rows, step }) {
     const [open, setOpen] = React.useState(false);
-    const more = rows.length > 1;
+    const top = aboutStep(rows, step)[0], rest = rows.filter((r) => r !== top);
+    const more = rest.length > 0;
     return (
-      <section className="hub-plate-card wb-log">
+      <section className={`hub-plate-card wb-log${more && !open ? " is-short" : ""}`}>
         <div className="hub-section-head">
           <span className="hub-section-head-t">Decision log</span>
           {more ? (
@@ -436,18 +477,33 @@ window.WorkbenchUI = window.WorkbenchUI || {};
             </button>
           ) : <span className="hub-section-head-sum">{rows.length || ""}</span>}
         </div>
-        {rows.length ? null : <div className="wb-rail-row hub-block-text">nothing decided yet</div>}
-        {rows.slice(0, 1).map((r, i) => <LogRow r={r} key={i} />)}
-        <HubCollapse open={open}>{rows.slice(1).map((r, i) => <LogRow r={r} key={i + 1} />)}</HubCollapse>
+        {top ? <LogRow r={top} /> : <div className="wb-rail-row hub-block-text">{rows.length ? "nothing decided here yet" : "nothing decided yet"}</div>}
+        <HubCollapse open={open}>{rest.map((r, i) => <LogRow r={r} key={i} />)}</HubCollapse>
       </section>
     );
+  }
+
+  // which set a build log row is about: the log holds every set's clicks side by side
+  function setName(r) {
+    if (r.kind !== "design") return "";
+    const s = (S.cur && buildOf(S.cur.slug)?.steps || []).filter((d) => d.path === r.doc_path)[0];
+    return s ? s.title || s.slug : r.build_slug;
+  }
+
+  // what he picked: an option's letter, or an interview answer by its topic's title (the ledger holds its key)
+  function chosen(r) {
+    if (!r.choice || r.kind === "mark" || r.kind === "checklist") return "";
+    if (r.kind !== "topic") return ` · picked ${r.choice}`;
+    const t = (S.docs[UI.interviewUrl(r.build_slug)]?.topics || []).find((x) => x.key === r.choice);
+    return t ? ` · ${t.title}` : "";
   }
 
   function LogRow({ r }) {
     return (
       <div className="wb-rail-row">
         <div className="wb-rail-head"><span className="wb-rail-kind">{r.kind === "mark" ? `mark ${r.choice || ""}` : r.kind}</span><VerdictPill v={r.verdict} /></div>
-        <div className="wb-rail-when">{when(r.decided_at) + (r.choice && r.kind !== "mark" && r.kind !== "checklist" ? ` · picked ${r.choice}` : "")}</div>
+        {setName(r) ? <div className="wb-rail-when">{setName(r)}</div> : null}
+        <div className="wb-rail-when">{when(r.decided_at) + chosen(r)}</div>
         {r.comment ? <div className="wb-rail-said">{r.comment.replace(/^title: /, "")}</div> : null}
       </div>
     );
@@ -455,19 +511,23 @@ window.WorkbenchUI = window.WorkbenchUI || {};
 
   // half-browser form of the log: the newest decision as the header card's bottom strip, opening into a
   // dropdown over the cards with every decision (CSS shows it only where the rail column is gone)
-  function HeadLog({ rows }) {
+  // the strip speaks for the open step only: it once showed the build's newest click with no set named, so a
+  // set waiting for his pick read "abandoned" from its neighbour (his 2026-12-22 send-back)
+  function HeadLog({ rows, step }) {
     if (!rows.length) return null;
-    const r = rows[0];
+    const mine = aboutStep(rows, step);
+    const r = mine[0];
+    if (!r) return null;
     return (
       <details className="wb-head-log">
         <summary>
           <span className="wb-head-log-l">Last decision</span>
           <span className="wb-rail-kind">{r.kind}</span>
           <VerdictPill v={r.verdict} />
-          <span className="wb-head-log-when">{when(r.decided_at) + (r.choice && r.kind !== "checklist" ? (r.kind === "topic" ? ` · ${r.choice}` : ` · picked ${r.choice}`) : "")}</span>
-          {rows.length > 1 ? <span className="wb-head-log-n">{`all ${rows.length}`}</span> : null}
+          <span className="wb-head-log-when">{when(r.decided_at) + chosen(r) + (whyDropped(r) ? ` · ${whyDropped(r)}` : "")}</span>
+          {mine.length > 1 ? <span className="wb-head-log-n">{`all ${mine.length}`}</span> : null}
         </summary>
-        <div className="wb-head-log-list">{rows.map((x, i) => <LogRow r={x} key={i} />)}</div>
+        <div className="wb-head-log-list">{mine.map((x, i) => <LogRow r={x} key={i} />)}</div>
       </details>
     );
   }
@@ -513,17 +573,19 @@ window.WorkbenchUI = window.WorkbenchUI || {};
         clear = clear && a;
         return;
       }
-      const v = latestRow(s.kind, s.path)?.verdict;
+      const lastRow = latestRow(s.kind, s.path), last = lastRow?.verdict;
+      // sent back and reworked since: his again, by the same rule as the Waiting on you list
+      const v = last === "sent_back" && waitsOnHim(s.kind, s) ? null : last;
       // a riding spec is no stop of its own: the plan's click approves it (one sign-off per build)
       const rides = s.rides;
       // not closed (no tick until the click), but never a stop: it neither locks later steps nor is "now"
       const done = v === "approved", closed = isClosed(v, s.kind);
       const sub = done ? "approved"
         : rides ? "approve it on the plan"
-        : v === "sent_back" ? "sent back" : v === "abandoned" ? "abandoned" : v === "not_applicable" ? "not needed"
-        : s.blocked ? "not ready" : clear ? "waiting on you" : "locked";
+        : v === "sent_back" ? "sent back" : v === "abandoned" ? "dropped" : v === "not_applicable" ? "not needed"
+        : s.blocked || s.ready === false ? "not ready" : clear ? "waiting on you" : "locked";
       clear = clear && (closed || rides);
-      out.push({ key: s.key, label: s.kind === "design" ? (s.title || s.slug) : s.key, step: s, done: done, closed: closed, rides: rides, sub: sub });
+      out.push({ key: s.key, label: s.kind === "design" ? (s.title || s.slug) : s.key, step: s, done: done, closed: closed, rides: rides, sub: sub, why: whyDropped(lastRow) });
     });
     if (b.steps.some((s) => s.kind === "spec") && !b.steps.some((s) => s.kind === "plan")) {
       out.push({ key: "plan", label: "plan", disabled: true, done: false, sub: "not written yet" });
@@ -542,7 +604,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   }
 
   /* The track is spec, options, plan, minus any the build has none of. Every option set sits
-     under options, and when there is more than one the carousel under the track steps through them. */
+     under options, and the build head's arrows step through them. */
   const GROUPS = [["interview", "Interview"], ["checklist", "Checklist"], ["options", "Options"], ["spec", "Spec"], ["plan", "Plan"]];  // options before spec (2026-12-07)
   function groupOf(st) { return st.key === "interview" || st.key === "checklist" || st.key === "spec" || st.key === "plan" ? st.key : "options"; }
 
@@ -589,6 +651,7 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     function step(key, kind, d) {
       // rides and also are the server's answer (api.riding_spec): the page never works out which spec rides
       return { key: key, kind: kind, path: d.path, slug: d.slug, title: d.title, verdict: badgeFor(kind, d.path), blocked: d.blocked || null,
+        sha256: d.sha256 || null, ready: d.ready !== false,
         rides: !!d.rides, also: d.also || null };
     }
     // a malformed file lists with open null and an error string; it stays a step so the build shows it
@@ -623,10 +686,9 @@ window.WorkbenchUI = window.WorkbenchUI || {};
       const slugs = {}, paths = {};
       slugs[slug] = 1;
       steps.forEach((s) => { slugs[s.slug] = 1; paths[s.path] = 1; });
-      S.history.forEach((r) => {
-        // newest = latest of the build's doc dates and any ledger time touching it: options carry no date of their own
-        if (paths[r.doc_path] || slugs[r.build_slug]) b.times.push(stamp(r.decided_at));
-      });
+      // newest = latest of the build's doc dates and any ledger time touching it: options carry no date of their own
+      Object.keys(paths).forEach((p) => { b.times.push(ledger().path.get(p) || 0); });
+      Object.keys(slugs).forEach((s) => { b.times.push(ledger().slug.get(s) || 0); });
       // a spec with no plan file yet still owes one: count it so the row reads 1/2, not a finished 1/1
       return { slug: slug, title: title, steps: steps, planDue: !!b.spec && !b.plan, specDue: !!b.interview && b.interview.ikind !== "grading" && !b.spec,
         newest: Math.max.apply(null, b.times.concat(0)) };
@@ -737,33 +799,33 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   }
 
   // treatment B: the verb carries the kind, source and age sit under it
-  function InboxRow({ r, active, stop }) {
+  // the rows are memo and take plain values only: a redraw touches the rows that changed, not all 240
+  const InboxRow = memo(function InboxRow({ k, verb, object, meta, active, stop }) {
     return (
       <div className={`hub-e3p-entry wb-ask${active ? " active" : ""}`} role="option" aria-selected={String(active)}
-           tabIndex={stop ? 0 : -1} data-key={r.key} title={`${r.verb} ${r.object}`}
-           onClick={() => { UI.selectRow(r.key, true); }}>
+           tabIndex={stop ? 0 : -1} data-key={k} title={`${verb} ${object}`}
+           onClick={() => { UI.pressRow(k); }}>
         <span className="hub-e3p-entry-mark"><span className="wb-pip is-waiting"></span></span>
         <span className="wb-ask-2l">
-          <span className="hub-e3p-entry-t"><b className="wb-ask-verb">{r.verb}</b>{` ${r.object}`}</span>
-          <span className="wb-ask-meta">{`${r.tag} · ${ageOf(r.time)}`}</span>
+          <span className="hub-e3p-entry-t"><b className="wb-ask-verb">{verb}</b>{` ${object}`}</span>
+          <span className="wb-ask-meta">{meta}</span>
         </span>
       </div>
     );
-  }
+  });
 
-  function BuildRow({ b, active, stop }) {
-    const signed = b.steps.filter((s) => stepV(s) === "approved").length, total = b.steps.length + (b.planDue ? 1 : 0) + (b.specDue ? 1 : 0);
+  const BuildRow = memo(function BuildRow({ slug, title, name, pip, signed, total, active, stop }) {
     return (
       <div className={`hub-e3p-entry${active ? " active" : ""}`} role="option" aria-selected={String(active)}
-           tabIndex={stop ? 0 : -1} data-key={`build:${b.slug}`} title={b.title}
-           onClick={() => { UI.selectRow(`build:${b.slug}`, true); }}>
+           tabIndex={stop ? 0 : -1} data-key={`build:${slug}`} title={title}
+           onClick={() => { UI.pressRow(`build:${slug}`); }}>
         {/* a build row is never waiting on him (that is an inbox row), so an undecided step is pending: its own pip, not the inbox blue (mark 053022 #3) */}
-        <span className="hub-e3p-entry-mark"><span className={`wb-pip ${pipOf(b) === "is-waiting" ? "is-pending" : pipOf(b)}`}></span></span>
-        <span className="hub-e3p-entry-t">{nameOf(b)}</span>
+        <span className="hub-e3p-entry-mark"><span className={`wb-pip ${pip === "is-waiting" ? "is-pending" : pip}`}></span></span>
+        <span className="hub-e3p-entry-t">{name}</span>
         <span className="hub-e3p-entry-v"><span className={`hub-pill${signed < total ? " hub-pill--filled" : ""}`}>{`${signed}/${total}`}</span></span>
       </div>
     );
-  }
+  });
 
   // fixed marks still to answer: the server's count less the answers held in their undo window
   function waitingOf(m) { return Math.max(0, (m.waiting || 0) - Object.keys(S.markHeld || {}).filter((k) => k.startsWith(`${m.session}:`)).length); }
@@ -772,26 +834,27 @@ window.WorkbenchUI = window.WorkbenchUI || {};
   function sessionStart(s) { return new Date(`${s.slice(0, 10)}T${s.slice(11, 13)}:${s.slice(13, 15)}`).getTime(); }
 
   // a marks session whose marks are all still on Claude; the ones with something to check are inbox rows
-  function MarksRow({ m, active, stop }) {
-    const s = m.session, t = sessionStart(s);
-    const when = `${dayOf(t)}, ${new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+  const MarksRow = memo(function MarksRow({ s, day, open, active, stop }) {
+    const when = `${day}, ${new Date(sessionStart(s)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
     return (
       // opens in place like the other rows; a link here reloaded the whole page (every build, set and the ledger)
       <div className={`hub-e3p-entry${active ? " active" : ""}`} role="option" aria-selected={String(active)} title={s}
            tabIndex={stop ? 0 : -1} data-key={`mark:${s}:walk`}
-           onClick={() => { UI.selectRow(`mark:${s}:walk`, true); }}>
+           onClick={() => { UI.pressRow(`mark:${s}:walk`); }}>
         <span className="hub-e3p-entry-mark"><span className="wb-pip is-pending"></span></span>
         <span className="hub-e3p-entry-t">{when}</span>
-        <span className="hub-e3p-entry-v"><span className="hub-pill">{`${m.open} open`}</span></span>
+        <span className="hub-e3p-entry-v"><span className="hub-pill">{`${open} open`}</span></span>
       </div>
     );
-  }
+  });
 
   /* "Waiting on you" first and always (one row per waiting item), then "Pending": marks sessions and
      unfinished builds that are on Claude, then "Completed": fully signed builds, newest first with day
      dividers. Sets S.visible (arrow keys and the phone bar walk it) and S.active (the drawn row: the inbox
      row he opened while that step is open, else the build's row); the active row is the one tab stop, else the first. */
   function BuildList() {
+    const [, tick] = useReducer((x) => x + 1, 0);   // the list by itself, for a press; App redraws it with the rest
+    UI.redrawList = tick;
     const q = S.q.trim().toLowerCase();
     const hit = (t) => !q || t.toLowerCase().indexOf(q) >= 0;
     const inbox = inboxRows().filter((r) => hit(`${r.object} ${r.tag}`));
@@ -808,6 +871,8 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     const cur = S.cur, walking = new URLSearchParams(location.search).get("walk");
     const opened = inbox.filter((r) => r.key === S.rowKey && cur && r.open.build === cur.slug && r.open.step === cur.key)[0];
     S.active = walking ? `mark:${walking}:walk` : opened ? opened.key : cur ? `build:${cur.slug}` : null;
+    // the row he just pressed is lit a frame before its page is drawn (UI.pressRow)
+    if (S.pressed) S.active = S.pressed;
     const stop = S.visible.indexOf(S.active) >= 0 ? S.active : S.visible[0];
     const out = [{ head: "Waiting on you", n: inbox.length }];
     // before the first load lands an empty inbox means "not read yet", never "nothing waiting" (sweep 2026-12-07, C8)
@@ -826,9 +891,10 @@ window.WorkbenchUI = window.WorkbenchUI || {};
       ? <div className="hub-e3p-group" role="presentation" key={`g${o.head}`}><span className="hub-e3p-group-n">{o.head}</span>{o.n ? <span className="wb-ask-n">{o.n}</span> : null}</div>
       : o.quiet ? <div className="wb-ask-none" role="presentation" key="quiet">{o.quiet}</div>
       : o.day ? <div className="wb-day" role="presentation" key={`d${o.key}`}>{o.day}</div>
-      : o.r ? <InboxRow key={o.r.key} r={o.r} active={o.r.key === S.active} stop={o.r.key === stop} />
-      : o.m ? <MarksRow key={`m${o.m.session}`} m={o.m} active={`mark:${o.m.session}:walk` === S.active} stop={`mark:${o.m.session}:walk` === stop} />
-      : <BuildRow key={`b${o.b.slug}`} b={o.b} active={`build:${o.b.slug}` === S.active} stop={`build:${o.b.slug}` === stop} />);
+      : o.r ? <InboxRow key={o.r.key} k={o.r.key} verb={o.r.verb} object={o.r.object} meta={`${o.r.tag} · ${ageOf(o.r.time)}`} active={o.r.key === S.active} stop={o.r.key === stop} />
+      : o.m ? <MarksRow key={`m${o.m.session}`} s={o.m.session} day={dayOf(sessionStart(o.m.session))} open={o.m.open} active={`mark:${o.m.session}:walk` === S.active} stop={`mark:${o.m.session}:walk` === stop} />
+      : <BuildRow key={`b${o.b.slug}`} slug={o.b.slug} title={o.b.title} name={nameOf(o.b)} pip={pipOf(o.b)} signed={o.b.steps.filter((s) => stepV(s) === "approved").length}
+          total={o.b.steps.length + (o.b.planDue ? 1 : 0) + (o.b.specDue ? 1 : 0)} active={`build:${o.b.slug}` === S.active} stop={`build:${o.b.slug}` === stop} />);
   }
 
   // the list's date divider: Today, Yesterday, then "Oct 10" (with the year once it is not this year's)
@@ -838,7 +904,9 @@ window.WorkbenchUI = window.WorkbenchUI || {};
     const ago = Math.round((day(now) - day(d)) / 864e5);
     if (ago === 0) return "Today";
     if (ago === 1) return "Yesterday";
-    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+    // one formatter each, kept: toLocaleDateString makes a new one per call
+    dayOf.f = dayOf.f || [undefined, "numeric"].map((year) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year }));
+    return dayOf.f[d.getFullYear() === now.getFullYear() ? 0 : 1].format(d);
   }
 
   Object.assign(UI, {

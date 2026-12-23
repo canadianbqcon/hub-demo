@@ -53,6 +53,13 @@ SECTION_NAMES = [
 SECTION_ORDER = {name.lower(): i for i, name in enumerate(SECTION_NAMES)}
 _DISPLAY = {name.lower(): name for name in SECTION_NAMES}
 
+
+def _norm_section(section: str | None) -> str:
+    """A section the planner note and the Home panel both list; any other name lands in General."""
+    s = (section or "").strip().lower()
+    return s if s in SECTION_ORDER else "general"
+
+
 _STOP_HEADERS = {"see also", "source basis"}
 
 
@@ -80,8 +87,8 @@ def _ensure_indexes() -> None:
     """Codify the hot-path indexes the home page relies on (list_active/list_completed
     filter on `status`; sync_event() looks up rows by `cal_event_id` once per calendar
     event in the schedule-build loop). These already exist on current DBs but were
-    created ad-hoc — defined in no migration or seed — so a DB rebuilt from
-    seed_tasks.py would lose them. Re-creating them here from code is the safety net.
+    created ad-hoc — defined in no migration or seed — so a DB rebuilt
+    without them would be slow. Re-creating them here from code is the safety net.
     Index NAMES match the established ones (idx_tasks_status, idx_tasks_cal) so this is
     a true no-op against existing DBs rather than creating duplicate indexes. tasks.db
     has no migration framework, so this runs at import; IF NOT EXISTS keeps it cheap.
@@ -158,7 +165,7 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
     return {
         "id": r["task_key"],
         "name": (r["title"] or "").lower(),
-        "section": r["section"],
+        "section": _norm_section(r["section"]),
         "done": r["status"] == "done",
         "description": r["description"] or "",
         "blocked": bool(r["blocked"]),
@@ -250,8 +257,31 @@ def list_completed() -> list[dict]:
         con.close()
 
 
+def done_counts() -> dict[str, int]:
+    """Finished tasks per section, and per group as "section::group": all Home's planner needs until its completed tab opens."""
+    con = connect()
+    try:
+        out: dict[str, int] = {}
+        for sec, grp, n in con.execute("SELECT section, group_label, COUNT(*) FROM tasks WHERE status='done' GROUP BY 1, 2"):
+            out[sec] = out.get(sec, 0) + n
+            if grp:
+                out[f"{sec}::{grp}"] = n
+        return out
+    finally:
+        con.close()
+
+
 def _get(con: sqlite3.Connection, task_key: str) -> sqlite3.Row | None:
     return con.execute("SELECT * FROM tasks WHERE task_key=?", (task_key,)).fetchone()
+
+
+def get(task_key: str) -> dict | None:
+    con = connect()
+    try:
+        row = _get(con, task_key)
+        return dict(row) if row else None
+    finally:
+        con.close()
 
 
 # --- writes ---
@@ -271,7 +301,7 @@ def add(
     wiki_slug: str | None = None,
     source: str = "manual",
 ) -> dict:
-    section = (section or "general").lower()
+    section = _norm_section(section)
     group_label = (group_label or "").strip() or None
     urgency = _norm_urgency(urgency)
     input_level = _norm_input_level(input_level)
@@ -336,7 +366,7 @@ def update(
             vals.append(1 if blocked else 0)
         if section is not None:
             sets.append("section=?")
-            vals.append(section.lower())
+            vals.append(_norm_section(section))
         # group_label / urgency: an empty string is a deliberate clear (-> NULL),
         # so they update whenever the arg is not None.
         if group_label is not None:
@@ -402,11 +432,9 @@ def park_pending(pending_path, label: str, note: str = "") -> dict:
         )
 
     task = add(label, section="loose ends", description=note, source="park")
-    stamped = text
-    if "Loose End:" not in stamped:
-        stamped = stamped.rstrip("\n") + f"\n\nLoose End: {task['id']}\n"
+    stamped = text.rstrip("\n") + f"\n\nLoose End: {task['id']}\n"
     stamped = re.sub(
-        r"^(\*?\*?Status:?\*?\*?)\s*.*$",
+        r"^(\**Status(?::\**|\**:))[ \t]*.*$",
         lambda m: f"{m.group(1)} parked",
         stamped,
         count=1,
@@ -494,7 +522,11 @@ def sync_event(event: dict) -> dict | None:
     timed ones alike (timed deadlines, interviews, appointments). The schedule
     renders all-day tasks at the top of the day and timed tasks in their slot.
     Creates a row the first time an unseen task event is seen. A live test's
-    event (summary starting TEST_EVENT_PREFIX) never gets a row."""
+    event (summary starting TEST_EVENT_PREFIX) never gets a row.
+
+    This runs on every Home load, also on the machine without the wheel, where tasks.db is
+    read-only: nothing is written there, a known event keeps its link and a new one has none
+    until the holder makes the row."""
     eid = event.get("id", "")
     if not eid:
         return None
@@ -511,7 +543,8 @@ def sync_event(event: dict) -> dict | None:
     start_dt = event.get("start_dt") or ""
     due = (start_dt[:10] if event.get("all_day") else start_dt) or None
     con = connect()
-    due_changed = False
+    link = None
+    changed = False
     try:
         row = con.execute("SELECT * FROM tasks WHERE cal_event_id=?", (eid,)).fetchone()
         if row:
@@ -525,7 +558,12 @@ def sync_event(event: dict) -> dict | None:
                     (due, eid),
                 )
                 con.commit()
-                due_changed = True
+                changed = True
+            # the event was moved to another calendar: the tick must look for it there
+            cal = event.get("calendar_id")
+            if cal and cal != row["cal_calendar_id"]:
+                con.execute("UPDATE tasks SET cal_calendar_id=? WHERE cal_event_id=?", (cal, eid))
+                con.commit()
             # the event's description is what the task means (2026-11-07 mark: "idk what
             # verify apple cash means"); fill a blank row, never overwrite a typed one
             desc = (event.get("description") or "").strip()
@@ -534,9 +572,11 @@ def sync_event(event: dict) -> dict | None:
                 con.commit()
         else:
             key = _calendar_key(con, event.get("summary", "task"), eid)
-            con.execute(
+            # two Home loads can both see the event as new; the second insert is a no-op
+            changed = con.execute(
                 "INSERT INTO tasks (task_key, title, status, section, due_date, description, "
-                "cal_event_id, cal_calendar_id, source) VALUES (?,?,?,?,?,?,?,?,?)",
+                "cal_event_id, cal_calendar_id, source) VALUES (?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(task_key) DO NOTHING",
                 (
                     key,
                     event.get("summary", "task"),
@@ -548,13 +588,16 @@ def sync_event(event: dict) -> dict | None:
                     event.get("calendar_id", "primary"),
                     "calendar",
                 ),
-            )
+            ).rowcount > 0
             con.commit()
             link = {"task_key": key, "done": False}
+    except sqlite3.OperationalError as e:
+        if "readonly" not in str(e):
+            raise
     finally:
         con.close()
-    if due_changed:
-        regenerate()  # rewrite the planner mirror with the new time
+    if changed:
+        regenerate()  # the planner note mirrors the new row or the new time
     return link
 
 
@@ -565,30 +608,45 @@ def _links(row) -> dict:
     return {k: row[k] for k in ("cal_event_id", "cal_calendar_id", "wiki_slug")}
 
 
-def apply_effects(task_key: str, kind: str, payload: dict | None = None, strict: bool = False) -> None:
+def apply_effects(task_key: str, kind: str, payload: dict | None = None) -> None:
     """The work outside tasks.db that follows a task change: for complete and reopen the calendar
     mark and the wiki status (from payload's cal_event_id, cal_calendar_id, wiki_slug and, for
     complete, completed_date), then the planner note for every kind (add, update, delete too).
 
     Runs right after the save on the machine with the wheel, and from the offline worker on the
     holder for a change that arrived from the other machine (wheel/offline.py), with the task's own
-    completion date rather than the day it was sent. strict (the offline worker): a calendar
-    failure or a calendar not signed in raises, so the entry is retried; the rest is safe to repeat.
+    completion date rather than the day it was sent. The calendar mark is tried once and its failure
+    listed (notify/out_of_sync.py), so the wiki and planner work always follows.
     """
     p = payload or {}
-    eid, cal, slug = p.get("cal_event_id"), p.get("cal_calendar_id") or "primary", p.get("wiki_slug")
-    if kind == "complete":
-        when = p.get("completed_date") or _today()
-        if eid:
-            _safe_cal(lambda g: g.mark_event_complete(eid, cal, when), strict)
-        if slug:
-            _flip_wiki_status(slug, done=True, when=when)
-    elif kind == "reopen":
-        if eid:
-            _safe_cal(lambda g: g.unmark_event_complete(eid, cal), strict)
-        if slug:
-            _flip_wiki_status(slug, done=False, when=None)
+    done = kind == "complete"
+    if done or kind == "reopen":
+        when = (p.get("completed_date") or _today()) if done else None
+        _mark_event(task_key, p, when)
+        if p.get("wiki_slug"):
+            _flip_wiki_status(p["wiki_slug"], done=done, when=when)
     regenerate()
+
+
+def _mark_event(task_key: str, p: dict, when: str | None) -> None:
+    """Tick the task's calendar event (`when` is its completion date) or take the tick off (None)."""
+    eid, cal = p.get("cal_event_id"), p.get("cal_calendar_id") or "primary"
+    if not eid:
+        return
+    from notify import out_of_sync
+    with out_of_sync.tried(f"task:{task_key}"):
+        import gcal
+
+        if not gcal.is_authenticated():
+            raise out_of_sync.Failed("signed-out")
+        out_of_sync.accepted(gcal.mark_event_complete(eid, cal, when) if when
+                             else gcal.unmark_event_complete(eid, cal), gcal)
+
+
+def mark_calendar(task_key: str) -> None:
+    """The out-of-sync notice's Try again: put the task's tick on its event as it stands now."""
+    if row := get(task_key):
+        _mark_event(task_key, row, (row["completed_date"] or _today()) if row["status"] == "done" else None)
 
 
 def _after(task_key: str, kind: str, payload: dict | None = None) -> None:
@@ -598,26 +656,6 @@ def _after(task_key: str, kind: str, payload: dict | None = None) -> None:
     if offline.writing():
         return
     apply_effects(task_key, kind, payload)
-
-
-def _safe_cal(fn, strict: bool = False) -> None:
-    # Best-effort calendar mirror: tasks.db is authoritative and the calendar
-    # checkmark is a cosmetic projection, so a sync failure must never break task
-    # completion — hence the catch-all. complete() commits the task done *before*
-    # calling this, so log the failure to stderr rather than swallow it: a
-    # checkmark that never lands (expired token, network, API error) would
-    # otherwise be undiagnosable.
-    try:
-        import gcal
-
-        if gcal.is_authenticated():
-            fn(gcal)
-        elif strict:
-            raise RuntimeError("calendar not signed in")
-    except Exception as exc:
-        logger.warning("calendar sync skipped: %s", exc)
-        if strict:
-            raise
 
 
 def _flip_wiki_status(wiki_slug: str, done: bool, when: str | None) -> None:
@@ -683,7 +721,7 @@ def _bullet(t: sqlite3.Row, done: bool) -> str:
 def _render_sections(rows: list[sqlite3.Row], done: bool) -> str:
     by_section: dict[str, list[sqlite3.Row]] = {}
     for r in rows:
-        by_section.setdefault(r["section"], []).append(r)
+        by_section.setdefault(_norm_section(r["section"]), []).append(r)
     for sec in by_section:
         by_section[sec].sort(
             key=lambda r: _within_section_key(

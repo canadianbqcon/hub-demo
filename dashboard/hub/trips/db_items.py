@@ -128,6 +128,21 @@ def clear_packing_ticks(trip_id: int, list_id: int | None = None) -> int:
     return cur.rowcount
 
 
+def prune_packing_ticks() -> int:
+    """Drop ticks on checklist items that no longer exist. Runs after every /checklists
+    delete; a tick left behind makes the machine merge refuse trips.db."""
+    from checklists import db as checklists_db
+    if db._db_path is None or checklists_db._db_path is None:
+        return 0
+    with db._conn() as conn:   # ticks first: an item added in between is then in `live`
+        ticked = {r[0] for r in conn.execute("SELECT DISTINCT item_id FROM packing_ticks")}
+        with checklists_db._conn() as ck:
+            live = {r[0] for r in ck.execute("SELECT id FROM checklist_items")}
+        gone = [(i,) for i in ticked - live]
+        conn.executemany("DELETE FROM packing_ticks WHERE item_id=?", gone)
+    return len(gone)
+
+
 def grocery_list() -> dict | None:
     """The one grocery list every trip shares, or None when checklists.db is not up.
 
@@ -286,8 +301,23 @@ def _departure_payload(stay: dict, day: str, rows: list[dict],
     }
 
 
-def ensure_departures(trip_id: int) -> list[dict]:
-    """Give every day that leaves the house a "Leave home base" event.
+def day_gained(before: dict | None, after: dict) -> str | None:
+    """The day this save newly put a timed, placed stop on, else None. Only that
+    earns the day a departure, so one he deleted stays deleted through other edits."""
+    day = after.get("scheduled_date")
+    if day not in _eligible_activities_by_day([after]):
+        return None
+    return None if before and day in _eligible_activities_by_day([before]) else day
+
+
+def stay_settled(h: dict | None) -> bool:
+    """A decided stay with a point: somewhere to leave from."""
+    return bool(h and h.get("status") in db._STAY_DECIDED
+                and h.get("lat") is not None and h.get("lng") is not None)
+
+
+def ensure_departures(trip_id: int, day: str | None = None) -> list[dict]:
+    """Give every day that leaves the house (or just `day`) a "Leave home base" event.
 
     Returns only the rows it created. A day that already has one is left exactly
     as it is — including its time, which is the whole point of storing it.
@@ -296,25 +326,24 @@ def ensure_departures(trip_id: int) -> list[dict]:
       leaving from the house already IS the departure; one leaving from anywhere
       else would want its own, and can have it the day a trip actually has one.
     """
-    trip = db.get_full_trip(trip_id)
-    if not trip:
-        return []
-    stay = next((h for h in trip.get("housing", [])
-                 if h.get("status") in db._STAY_DECIDED
-                 and h.get("lat") is not None and h.get("lng") is not None), None)
+    # Only these two tables: get_full_trip would also fetch hotel photos over the network.
+    with db._conn() as conn:
+        stays, acts = (db._rows(conn.execute(
+            f"SELECT * FROM {t} WHERE trip_id=? ORDER BY id", (trip_id,)).fetchall())  # noqa: S608  fixed names
+            for t in ("housing", "activities"))
+    stay = next((h for h in stays if stay_settled(h)), None)
     if not stay:
         return []                      # no settled stay, nothing to leave from
     ci, ci_min, co, _ = _stay_window(stay)
 
-    acts = trip.get("activities", [])
     have = {a.get("scheduled_date") for a in acts if a.get("name") == db.DEPARTURE_NAME}
     by_day = _eligible_activities_by_day(acts)
 
     made = []
-    for day, rows in sorted(by_day.items()):
-        if day in have:
+    for d, rows in sorted(by_day.items()):
+        if d in have or (day and d != day):
             continue
-        payload = _departure_payload(stay, day, rows, ci, ci_min, co)
+        payload = _departure_payload(stay, d, rows, ci, ci_min, co)
         if payload is None:
             continue
         made.append(add_activity(trip_id, payload))
@@ -523,6 +552,10 @@ def crew_seed_once(member_key: str, starter: list[dict]) -> bool:
     one starter between them.
     """
     with db._conn() as conn:
+        # Read first: this runs on a GET, which a read-only copy must still answer.
+        if conn.execute("SELECT 1 FROM crew_packing_seeded WHERE member_key = ?",
+                        (member_key,)).fetchone():
+            return False
         if not conn.execute(
             "INSERT OR IGNORE INTO crew_packing_seeded (member_key) VALUES (?)",
             (member_key,)).rowcount:

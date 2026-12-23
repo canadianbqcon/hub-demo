@@ -19,7 +19,7 @@ HUB_URL = os.environ.get("HUB_URL", "http://127.0.0.1:5002")
 DISABLE_ANIM_CSS = "* { animation: none !important; transition: none !important; }"
 # the marker's look, replayed through the same localStorage keys theme-switch.js reads;
 # a fresh headless profile has none and falls back to light, which is not what he saw
-LOOKS = {"theme": ("hub.theme", ("cobalt", "liquid")),
+LOOKS = {"theme": ("hub.theme", ("liquid",)),
          "surface": ("hub.surface", ("light", "dark")),
          "glass": ("hub.glass", ("frost", "solid"))}
 INK = (0xE5, 0x17, 0x3F)  # --mk-ink, the mark layer's red

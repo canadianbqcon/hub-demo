@@ -186,8 +186,6 @@ body.workbench [hidden] { display: none !important; }
 .wb-rig .bestwhen b { color: var(--accent); font-weight: 600; font-size: var(--fs-caption); letter-spacing: 0.14em; text-transform: uppercase; margin-right: var(--s-1-5); }
 @media (max-width: 520px) { .wb-rig .trade { grid-template-columns: 1fr; } }
 
-
-
 /* card plumbing: the plate's button wrapper carries the origin's head-act class, so it
    drops that class's own button box; the strip and body take the card's padding */
 body.workbench .wb-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); padding: 0; border: 0; background: none; }
@@ -197,6 +195,8 @@ body.workbench .wb-acts { display: flex; flex-wrap: wrap; justify-content: flex-
    let it shrink to one letter a line; a label wider than the head still wraps, between words only */
 body.workbench .hub-plate-card > .hub-section-head .hub-section-head-sum { flex: 0 0 auto; max-width: 100%; overflow-wrap: normal; }
 body.workbench .wb-acts:empty { display: none; }
+body.workbench .wb-why { margin: 0; padding: 0 var(--wb-gut) var(--s-4); font-size: var(--fs-subhead); color: var(--fg-mute); }
+.wb-why b { margin-right: var(--s-1-5); font-weight: 600; color: var(--fg); }
 /* cards breathe: the doc, the plate head and the strip share one 32px gutter (16px on a phone) */
 body.workbench { --wb-gut: 32px; }
 @media (max-width: 900px) { body.workbench { --wb-gut: 16px; } }
@@ -207,24 +207,12 @@ body.workbench .wb-card-body.wb-doc { padding: var(--s-1) var(--wb-gut) var(--wb
 body.workbench .wb-dim { opacity: .45; }
 body.workbench .wb-hist > summary { cursor: pointer; padding: var(--s-2) var(--s-3); }
 
-/* the header: one card holding the title, the progress pill, the three-stage track and the set carousel */
+/* the header: one card holding the title, the progress pill, and the build or walk head */
 body.workbench .hub-e3p-head.hub-plate-card { margin: var(--s-4) var(--s-5) 0; padding: var(--s-5) var(--wb-gut) var(--s-1-5); border: 0; background: var(--lq-card, var(--bg-elev)); }   /* liquid.css section 16 card rule */
 body.workbench .hub-e3p-head-sep:empty { display: none; }
 body.workbench .hub-e3p-head-t { font-size: var(--fs-title); font-weight: 600; letter-spacing: -.01em; }
 /* a build has no sub line; the empty slot still took the row gap and pushed the title 8px off the cards below */
 body.workbench .hub-e3p-head-sub:empty { display: none; }
-body.workbench .hub-e3p-stages { --wb-stage-gap: 16px; margin-top: var(--s-5); gap: var(--wb-stage-gap); }
-/* always a third of the track: a build with one or two stages keeps the three-stage size, left-aligned */
-body.workbench .hub-e3p-stages > .hub-tab { flex: 0 0 calc((100% - 2 * var(--wb-stage-gap)) / 3); padding: var(--s-5) 0 var(--s-3); }
-body.workbench .hub-e3p-stages > .hub-tab:disabled { opacity: .5; cursor: default; }
-.wb-stage-t { font-size: var(--fs-subhead); font-weight: 600; color: var(--fg); }
-body.workbench .wb-stage-sub { font-style: normal; font-size: var(--fs-footnote); }
-.wb-opt-car { display: flex; align-items: center; gap: var(--s-2-5); margin: var(--s-1) -14px var(--s-2-5); padding: var(--s-1-5); border-radius: 999px; background: var(--bg); }
-.wb-opt-car[hidden] { display: none; }
-.wb-car-arrow { flex: none; width: 32px; padding: 0; border-radius: 50%; font-size: var(--fs-body); }
-.wb-car-t { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-subhead); font-weight: 600; color: var(--fg); }
-.wb-car-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wb-car-count { flex: none; font-size: var(--fs-footnote); color: var(--fg-dim); font-variant-numeric: tabular-nums; }
 
 /* build list: rounded inset group heads, the title gets the row, the count is a chip */
 body.workbench .hub-e3p-tools { padding: var(--s-4) var(--s-3) var(--s-2); }
@@ -248,6 +236,8 @@ body.workbench .wb-rail-row { margin: 0 var(--s-5); padding: var(--s-2-5) 0 var(
 .wb-rail-said { margin-top: var(--s-1-5); font-size: var(--fs-footnote); line-height: 1.4; color: var(--fg-mute); }
 
 body.workbench .wb-log > .hub-section-head { align-items: center; }
+/* a long answer is cut to four lines until show all opens the log */
+body.workbench .wb-log.is-short > .wb-rail-row .wb-rail-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 body.workbench .wb-log-toggle { margin-left: auto; height: 28px; padding: 0 var(--s-3); font-size: var(--fs-footnote); }
 /* build list date divider: a quiet label under the sticky group head, never sticky itself */
 .wb-day { margin: var(--s-2-5) var(--s-5) var(--s-0-5); font-size: var(--fs-caption); font-weight: 600; letter-spacing: .02em; color: var(--fg-faint); }
@@ -264,6 +254,7 @@ body.workbench .wb-log-toggle { margin-left: auto; height: 28px; padding: 0 var(
   .wb-head-log > summary::-webkit-details-marker { display: none; }
   .wb-head-log > summary::after { content: "\25BE"; margin-left: var(--s-2); color: var(--fg-dim); transition: transform .15s; }
   .wb-head-log[open] > summary::after { transform: rotate(180deg); }
+  .wb-head-log > summary > :not(.wb-head-log-when) { flex: none; }
   .wb-head-log-l { font-size: var(--fs-footnote); font-weight: 600; color: var(--fg-dim); }
   .wb-head-log-when { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-footnote); color: var(--fg-dim); }
   .wb-head-log-n { margin-left: auto; flex: none; font-size: var(--fs-footnote); color: var(--fg-dim); }
@@ -275,7 +266,6 @@ body.workbench .wb-log-toggle { margin-left: auto; height: 28px; padding: 0 var(
   body.workbench .hub-e3p-head-t { font-size: var(--fs-title); }
   body.workbench .hub-e3p-head-row { flex-wrap: wrap; row-gap: var(--s-2); }
   body.workbench .hub-e3p-head-row > :first-child { flex-basis: 100%; }
-  body.workbench .hub-e3p-stages { --wb-stage-gap: 8px; }
   body.workbench .hub-e3p-rail { padding: var(--s-3); }
 }
 
@@ -317,21 +307,6 @@ body.workbench .hub-e3p-cards { padding-top: var(--s-4); }
 /* the plates end on the top bar's right edge (its 16px inset), not 4px short of it */
 @media (min-width: 901px) { body.workbench .hub-e3p-cards { padding-right: var(--s-4); } body.workbench .hub-e3p-head.hub-plate-card { margin-right: var(--s-4); } }
 
-/* liquid: the stage track is a three-step stepper (numbered circle, a check once done, the open stage a soft tile) */
-[data-theme="liquid"] body.workbench .hub-e3p-stages { counter-reset: wb-stage; --wb-stage-gap: 8px; }
-[data-theme="liquid"] body.workbench .hub-e3p-stages > .hub-tab { counter-increment: wb-stage; gap: var(--s-0-5); padding: var(--s-3) var(--s-4) var(--s-3) 52px; border-radius: var(--r-3, 14px); box-shadow: none; text-align: left; }
-[data-theme="liquid"] body.workbench .hub-e3p-stages > .hub-tab::before { display: none; }
-[data-theme="liquid"] body.workbench .hub-e3p-stages > .hub-tab.active { background: var(--lq-tile); }
-[data-theme="liquid"] body.workbench .hub-e3p-stage-dot { top: 50%; left: 14px; width: 26px; height: 26px; margin-top: -13px; border: 1.5px solid var(--line-strong); background: none; display: grid; place-items: center; font: 600 var(--fs-footnote)/1 var(--font); color: var(--fg-dim); }
-[data-theme="liquid"] body.workbench .hub-e3p-stage-dot::after { content: counter(wb-stage); }
-[data-theme="liquid"] body.workbench .is-done > .hub-e3p-stage-dot { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
-[data-theme="liquid"] body.workbench .is-done > .hub-e3p-stage-dot::after { content: "\2713"; }
-[data-theme="liquid"] body.workbench .is-now > .hub-e3p-stage-dot { border-color: var(--accent); color: var(--accent); box-shadow: none; }
-@media (max-width: 900px) {
-  [data-theme="liquid"] body.workbench .hub-e3p-stages > .hub-tab { padding: var(--s-2-5) var(--s-2) var(--s-2-5) 40px; }
-  [data-theme="liquid"] body.workbench .hub-e3p-stage-dot { left: 8px; width: 24px; height: 24px; margin-top: -12px; font-size: var(--fs-footnote); }
-}
-
 /* the walk page's head (wb-walk-head pick, mark 053022 #5): it carries its own title, so the head row steps aside;
    page title, meta as icon chips, then a full-width filter over the cards */
 body.workbench .hub-e3p-head:has(> .wb-wh) > .hub-e3p-head-row { display: none; }
@@ -349,8 +324,7 @@ body.workbench .hub-e3p-head:has(> .wb-wh) > .hub-e3p-head-row { display: none; 
 .wb-wh-seg button[aria-selected="true"] { background: var(--lq-seg-on, var(--bg-elev)); color: var(--fg); font-weight: 600; box-shadow: 0 2px 8px rgb(0 0 0 / .18); }
 .wb-wh-l2 { display: none; }
 /* the option-set page's head (wb-build-head pick, Question as the title): the walk head's parts with the step's question
-   as the title; it stands in for the stage tiles and the set carousel */
-body.workbench .hub-e3p-head:has(> .wb-bh) > :is(#stages, #optCar) { display: none; }
+   as the title */
 .wb-bh-eyebrow { display: flex; align-items: center; gap: var(--s-2); }
 .wb-bh-b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
 .wb-bh-arrs { margin-left: auto; display: flex; gap: var(--s-1-5); }
@@ -362,6 +336,9 @@ body.workbench .hub-e3p-head:has(> .wb-bh) > :is(#stages, #optCar) { display: no
   .wb-wh-t { font-size: var(--fs-title); }
   .wb-wh-k, .wb-wh-l1 { display: none; }
   .wb-wh-l2 { display: inline; }
+  /* four stages in 358px: the count goes under its name, beside it the two ran into the next stage */
+  .wb-wh-seg button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-1); height: 44px; }
+  .wb-wh-seg button em { margin-left: 0; font-size: var(--fs-footnote); }
 }
 
 /* liquid: an option is one rounded card, the preview sits in an inset well, no rules between parts */
@@ -389,7 +366,6 @@ body.workbench .hub-e3p-head:has(> .wb-bh) > :is(#stages, #optCar) { display: no
 /* liquid draws a star badge inside filled pills; in the build list the count chip is the whole signal */
 [data-theme="liquid"] body.workbench .hub-e3p-entry-v .hub-pill--filled { padding-left: var(--s-2); }
 [data-theme="liquid"] body.workbench .hub-e3p-entry-v .hub-pill--filled::before { content: none; display: none; }
-
 
 /* nothing selected: showIdle draws the page's own cards as placeholders. A not-found still clears
    the title, so that case hides the head plate and centres its message in the pane. */
@@ -538,12 +514,6 @@ body.workbench .wb-idle { flex: 1; min-height: 320px; display: flex; flex-direct
 body.workbench .wb-idle .wb-empty-x { max-width: 360px; }
 .wb-idle-g { width: 48px; height: 48px; fill: none; stroke: var(--fg-faint); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-
-/* undo toasts: one per write still inside its 5 s hold, stacked above the status bar where the eye
-   lands after a click, not as dim text in the footer (he never saw it there) */
-.wb-holds { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 150; display: flex; flex-direction: column; align-items: center; gap: var(--s-2); pointer-events: none; }
-.wb-holds .hub-toast { position: static; pointer-events: auto; display: flex; align-items: center; gap: var(--s-4); padding: var(--s-1-5) var(--s-1-5) var(--s-1-5) var(--s-4); background: var(--bg-elev); color: var(--fg); font-size: var(--fs-body); white-space: nowrap; }
-[data-theme="liquid"] .wb-holds .hub-toast { border-radius: 999px; }
 .wb-walk-quote { margin: var(--s-4) 0; padding: var(--s-3) var(--s-4); background: var(--lq-tile, var(--bg-hover)); border-radius: var(--r-3, 12px); white-space: pre-wrap; font-style: italic; }
 
 /* You said (mark 053022 #4): a quote box leading the card, his words at reading size under a small label */
@@ -647,7 +617,6 @@ body.workbench .wb-strip:not([hidden]) { transform-origin: top right; animation:
 .ivx-tick { color: var(--good-ink); font-weight: 700; }
 .ivx-said { display: block; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ivx-was { display: block; color: var(--fg-dim); font-size: var(--fs-footnote); text-decoration: line-through; overflow-wrap: anywhere; }
-.ivx-box { display: grid; gap: var(--s-2); margin-bottom: var(--s-2); }
 .ivx-mapl { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
 .ivx-maprow { display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr auto; gap: var(--s-3); align-items: center; padding: var(--s-1) var(--s-2); border-radius: var(--r-2, 8px); }
 .ivx-maprow.is-cur { background: var(--bg-elev); }
@@ -674,7 +643,6 @@ body.workbench .wb-strip:not([hidden]) { transform-origin: top right; animation:
 .wb-doc :is(.ivx-mapl, .ivx-pts) { margin: 0 calc(-1 * var(--s-2)); padding: 0; }
 .wb-doc :is(.ivx-mapl, .ivx-pts) > li { list-style: none; margin: 0; }
 .ivx-pt.is-changed { flex-direction: column; gap: var(--s-0-5); }
-
 
 /* a walk filter with no marks: one short label so the pane does not read as unloaded */
 .wb-walk-none { margin: var(--s-6) 0; text-align: center; font-size: var(--fs-footnote); color: var(--fg-dim); }

@@ -9,6 +9,60 @@
   const { ExTa, Card, surfaceCls } = U;
 
 
+  // ── saving a row under a job ───────────────────────────────────────────────────
+
+  const here = (app) => !!S.current && U.same(S.current.id, app.id);
+  // the job as it stands now; it may have been read again since the press
+  const nowOf = (app) => (here(app) ? S.current : app);
+  const listOf = (app, key) => () => { const a = nowOf(app); return a[key] || (a[key] = []); };
+  const idle = () => !U.savePending() && !document.activeElement?.matches("input, textarea, [contenteditable]");
+  // a refused text edit is drawn back, unless he is in a box
+  const redrawList = (name) => () => { if (idle()) S.ep[name] += 1; U.bump(); };
+
+  function patchRow(app, kind, list, row, url, patch, label, shown, back = shown) {
+    const id = row.id, was = {};
+    for (const k in patch) was[k] = row[k];
+    const set = (v) => { const r = list().find((x) => U.same(x.id, id)); if (r) Object.assign(r, v); };
+    U.save(app.id, {
+      item: U.lane(app, `job-${kind}:${U.keyOf(id)}`), label, url, method: "PATCH", body: patch, again: true,
+      apply: () => { set(patch); shown(); }, undo: () => { set(was); back(); },
+    });
+  }
+
+  function addRow(app, kind, list, url, row, label, shown) {
+    const id = window.hubSave.newId(), body = Object.assign({}, row);
+    row.id = id;
+    U.save(app.id, {
+      item: U.lane(app, `job-${kind}:${id}`), label, url, method: "POST", body, makes: id,
+      apply: () => { const l = list(); if (!l.includes(row)) l.push(row); shown(); },
+      undo: () => { const l = list(), i = l.indexOf(row); if (i >= 0) l.splice(i, 1); shown(); },
+      done: (res) => {
+        U.numbered(id, res.id);
+        for (const k in res) if (!(k in row)) row[k] = res[k];
+        row.id = res.id;
+        U.bump();
+      },
+    });
+  }
+
+  function removeRow(app, kind, list, row, url, label, shown) {
+    U.flushDebounced();  // what he typed in it goes first
+    const i = list().indexOf(row), at = () => list().findIndex((x) => U.same(x.id, row.id));
+    U.save(app.id, {
+      item: U.lane(app, `job-${kind}:${U.keyOf(row.id)}`), label, url, method: "DELETE",
+      apply: () => { const j = at(); if (j >= 0) list().splice(j, 1); shown(); },
+      undo: () => { if (at() < 0) list().splice(i, 0, row); shown(); },
+    });
+  }
+
+  const appUrl = (app) => `/jobs/api/applications/${U.real(app.id)}`;
+
+  function patchStep(app, s, patch, shown, back) {
+    patchRow(app, "step", listOf(app, "process_steps"), s, `${appUrl(app)}/process-steps/${U.real(s.id)}`, patch,
+             `Save step ${s.label || ""}`.trim(), shown, back);
+  }
+  const drawSteps = (app) => () => { if (here(app)) { renderPipeline(); renderActiveStep(); U.renderRailPipeline(); } };
+
   // ── data and controllers ───────────────────────────────────────────────────────
 
   function renderPrep() {
@@ -28,21 +82,8 @@
     return ((S.current?.research) || []).find((r) => r.category === "prep" && r.subcategory === sub);
   }
 
-  function savePrepResearch(subcategory, content) {
-    if (!S.current) return Promise.resolve();
-    const existing = (S.current.research || []).find((r) => r.category === "prep" && r.subcategory === subcategory);
-    if (existing) {
-      return U.apiPatch(`/jobs/api/applications/${S.current.id}/research/${existing.id}`, { content }).then((u) => {
-        if (u) Object.assign(existing, u);
-      });
-    }
-    if (content.trim()) {
-      return U.apiPost(`/jobs/api/applications/${S.current.id}/research`, { category: "prep", subcategory, content }).then((c) => {
-        if (c) { S.current.research = S.current.research || []; S.current.research.push(c); }
-      });
-    }
-    return Promise.resolve();
-  }
+  // the server's own list (stage2.md): the "waiting on you" warning reads the type
+  const STEP_TYPES = ["submitted", "screen", "assessment", "interview", "panel", "reference", "offer", "other"];
 
   function renderPipeline() {
     S.pipeDrawn = true;
@@ -53,7 +94,7 @@
   function activeStep() {
     const steps = (S.current?.process_steps) || [];
     if (S.activeStepId) {
-      const found = steps.find((s) => s.id === S.activeStepId);
+      const found = steps.find((s) => U.same(s.id, S.activeStepId));
       if (found) return found;
     }
     return steps.find((s) => s.status !== "complete" && s.status !== "skipped") || steps[0] || null;
@@ -74,55 +115,47 @@
   }
 
   function addProcessStep() {
-    if (!S.current) return Promise.resolve();
+    const app = S.current;
+    if (!app) return Promise.resolve();
     const label = prompt("step label (e.g. 'recruiter screen', 'hiring manager round'):", "");
     if (!label) return Promise.resolve();
-    const stepType = prompt("step type (phone | interview | take_home | onsite | offer):", "interview") || "interview";
-    const order = (S.current.process_steps || []).length;
-    return U.apiPost(`/jobs/api/applications/${S.current.id}/process-steps`, {
-      label, step_type: stepType, step_order: order, status: "pending",
-    }).then((created) => {
-      if (created) {
-        S.current.process_steps = S.current.process_steps || [];
-        S.current.process_steps.push(created);
-        S.activeStepId = created.id;
-        renderPipeline();
-        renderActiveStep();
-        U.renderRailPipeline();
-      }
-    });
+    const typed = prompt(`step type (${STEP_TYPES.join(" | ")}). a take-home is an assessment:`, "interview");
+    if (typed == null) return Promise.resolve();
+    const stepType = typed.trim().toLowerCase() || "interview";
+    if (!STEP_TYPES.includes(stepType)) {
+      U.toast(`step not added: "${stepType}" is not one of the types`, "alert");
+      return Promise.resolve();
+    }
+    U.flushDebounced();
+    const row = { label, step_type: stepType, step_order: (app.process_steps || []).length, status: "pending" };
+    addRow(app, "step", listOf(app, "process_steps"), `${appUrl(app)}/process-steps`, row, `Add step ${label}`,
+           () => { if (here(app)) { S.activeStepId = row.id; if (!listOf(app, "process_steps")().length) { S.activeStepId = null; S.stepView = null; } drawSteps(app)(); } });
+    return Promise.resolve();
   }
 
   function editStep(s) {
     const newLabel = prompt("rename step:", s.label || "");
     if (newLabel == null) return Promise.resolve();
-    return U.apiPatch(`/jobs/api/applications/${S.current.id}/process-steps/${s.id}`, { label: newLabel }).then((u) => {
-      if (u) { Object.assign(s, u); renderPipeline(); renderActiveStep(); U.renderRailPipeline(); }
-    });
+    U.flushDebounced();
+    patchStep(S.current, s, { label: newLabel }, drawSteps(S.current));
+    return Promise.resolve();
   }
 
   function updateActiveStep(status) {
     const s = activeStep();
     if (!s) return Promise.resolve();
-    return U.apiPatch(`/jobs/api/applications/${S.current.id}/process-steps/${s.id}`, { status }).then((u) => {
-      if (u) Object.assign(s, u);
-      renderPipeline();
-      renderActiveStep();
-      U.renderRailPipeline();
-    });
+    U.flushDebounced();
+    patchStep(S.current, s, { status }, drawSteps(S.current));
+    return Promise.resolve();
   }
 
   function renderInterviewers() { S.ep.iv += 1; U.bump(); }
 
   function addInterviewer() {
-    if (!S.current) return Promise.resolve();
-    return U.apiPost(`/jobs/api/applications/${S.current.id}/interviewers`, { name: "", role: "" }).then((created) => {
-      if (created) {
-        S.current.interviewers = S.current.interviewers || [];
-        S.current.interviewers.push(created);
-        renderInterviewers();
-      }
-    });
+    const app = S.current;
+    if (!app) return Promise.resolve();
+    addRow(app, "iv", listOf(app, "interviewers"), `${appUrl(app)}/interviewers`, { name: "", role: "" }, "Add interviewer", U.bump);
+    return Promise.resolve();
   }
 
   function renderStories() { S.ep.stories += 1; U.bump(); }
@@ -140,25 +173,25 @@
   }
 
   function cloneQaTemplate() {
-    if (!S.current) return Promise.resolve();
-    return U.apiPost(`/jobs/api/applications/${S.current.id}/interview-qa/from-template`).then((rows) => {
-      if (rows) {
-        S.current.interview_qa = rows;
-        renderQa();
-        U.toast(`cloned ${rows.length} questions`);
-      }
+    const app = S.current;
+    if (!app) return Promise.resolve();
+    U.save(app.id, {
+      item: U.lane(app, `job-qa-clone:${app.id}`), label: `Clone questions for ${app.company || "job"}`,
+      url: `${appUrl(app)}/interview-qa/from-template`, method: "POST", again: true,
+      done: (rows) => {
+        const list = listOf(app, "interview_qa")();
+        for (const r of rows) if (!list.some((x) => U.same(x.id, r.id))) list.push(r);
+        if (here(app)) U.bump();
+      },
     });
+    return Promise.resolve();
   }
 
   function addQa(data) {
-    if (!S.current) return Promise.resolve();
-    return U.apiPost(`/jobs/api/applications/${S.current.id}/interview-qa`, data).then((created) => {
-      if (created) {
-        S.current.interview_qa = S.current.interview_qa || [];
-        S.current.interview_qa.push(created);
-        renderQa();
-      }
-    });
+    const app = S.current;
+    if (!app) return Promise.resolve();
+    addRow(app, "qa", listOf(app, "interview_qa"), `${appUrl(app)}/interview-qa`, Object.assign({}, data), "Add question", U.bump);
+    return Promise.resolve();
   }
 
   // ── components ─────────────────────────────────────────────────────────────────
@@ -169,7 +202,7 @@
     const ref = useRef(null);
     return (
       <input ref={ref} className={cls} type="text" defaultValue={value || ""} placeholder={placeholder} aria-label={label}
-             onInput={() => onInput(() => ref.current.value)} />
+             onInput={() => { const el = ref.current; onInput(() => el.value); }} />  /* the element, so a card that moved still saves */
     );
   }
 
@@ -183,7 +216,7 @@
       <React.Fragment>
         {steps.map((s, i) => {
           const stat = s.status || "pending";
-          const isCurrent = S.activeStepId === s.id;
+          const isCurrent = U.same(S.activeStepId, s.id);
           const prevStat = i > 0 ? (steps[i - 1].status || "pending") : null;
           const isFirst = i === 0;
           const isLast = i === steps.length - 1;
@@ -197,6 +230,7 @@
           else if (stat === "complete") segR += " done";
 
           const selectStep = () => {
+            U.flushDebounced();
             S.activeStepId = s.id;
             renderPipeline();
             renderActiveStep();
@@ -204,19 +238,13 @@
           const cycleStatus = (e) => {
             e.stopPropagation();
             const next = stat === "pending" ? "active" : stat === "active" ? "complete" : stat === "complete" ? "skipped" : "pending";
-            s.status = next;
-            renderPipeline();
-            return U.apiPatch(`/jobs/api/applications/${S.current.id}/process-steps/${s.id}`, { status: next }).then((u) => {
-              if (u) Object.assign(s, u);
-              renderPipeline();
-              renderActiveStep();
-              U.renderRailPipeline();
-            });
+            U.flushDebounced();
+            patchStep(S.current, s, { status: next }, drawSteps(S.current));
           };
           // the click rebuilds the row, so the double-click lands on a detached node that React's root
           // listener never sees; a native handler on the node itself fires like the plain page's did
           return (
-            <div className={`pipe-step ${stat}${isCurrent ? " current" : ""}`} key={s.id} role="button" tabIndex={0}
+            <div className={`pipe-step ${stat}${isCurrent ? " current" : ""}`} key={U.keyOf(s.id)} role="button" tabIndex={0}
                  aria-label={`${s.label || `step ${i + 1}`} · ${stat}`}
                  onClick={selectStep} onKeyDown={keyActivate(selectStep)}
                  ref={(n) => { if (n) n.ondblclick = () => editStep(s); }}>
@@ -244,9 +272,11 @@
     return (
       <div id="prepStepFields" className="hub-field-hint field-hint" key={S.ep.step}>
         <ExTa dynamic surface="prep" value={s.notes} placeholder="notes…" label="step notes"
-              onInput={(read) => U.debounce(`step:${s.id}`, () => U.apiPatch(`/jobs/api/applications/${S.current.id}/process-steps/${s.id}`, { notes: read() }).then((u) => {
-                if (u) Object.assign(s, u);
-              }), 800)} />
+              onInput={(read) => {
+                const app = S.current;
+                U.debounce(`step:${U.keyOf(s.id)}`, () => patchStep(app, s, { notes: read() }, () => {},
+                                                                 () => { if (here(app) && idle()) renderActiveStep(); }), 800);
+              }} />
       </div>
     );
   }
@@ -254,13 +284,14 @@
   function Interviewers() {
     const items = (S.current?.interviewers) || [];
     if (!items.length) return <div className="req-empty">none logged</div>;
-    const patch = (iv, field, read) => U.debounce(`iv:${iv.id}:${field}`, () => U.apiPatch(`/jobs/api/applications/${S.current.id}/interviewers/${iv.id}`, { [field]: read() }).then((u) => {
-      if (u) Object.assign(iv, u);
-    }), 800);
+    const app = S.current;
+    const url = (iv) => `${appUrl(app)}/interviewers/${U.real(iv.id)}`;
+    const patch = (iv, field, read) => U.debounce(`iv:${U.keyOf(iv.id)}:${field}`, () =>
+      patchRow(app, "iv", listOf(app, "interviewers"), iv, url(iv), { [field]: read() }, "Save interviewer", U.bump, redrawList("iv")), 800);
     return (
       <React.Fragment>
         {items.map((iv) => (
-          <div className="interviewer-card" key={iv.id}>
+          <div className="interviewer-card" key={U.keyOf(iv.id)}>
             <div className="grid-2">
               <LineField cls="field-input" value={iv.name} placeholder="name" label="interviewer name" onInput={(r) => patch(iv, "name", r)} />
               <LineField cls="field-input" value={iv.role} placeholder="role" label="interviewer role" onInput={(r) => patch(iv, "role", r)} />
@@ -271,10 +302,7 @@
               <button className="hub-btn hub-btn--lg alert sm" type="button"
                       onClick={() => {
                         if (!confirm("delete this interviewer?")) return;
-                        return U.apiDelete(`/jobs/api/applications/${S.current.id}/interviewers/${iv.id}`).then(() => {
-                          S.current.interviewers = (S.current.interviewers || []).filter((x) => x.id !== iv.id);
-                          renderInterviewers();
-                        });
+                        removeRow(app, "iv", listOf(app, "interviewers"), iv, url(iv), "Delete interviewer", U.bump);
                       }}>delete</button>
             </div>
           </div>
@@ -312,12 +340,11 @@
         <a className="hub-btn hub-btn--lg sm" href={`/jobs/api/resumes/${r.id}/download`}>download</a>
         <button className="hub-btn hub-btn--lg alert sm" type="button"
                 onClick={() => {
-                  if (!confirm(`delete record for ${r.file_path}? (file on disk is not removed)`)) return;
-                  return U.apiDelete(`/jobs/api/resumes/${r.id}`).then(() => {
-                    if (isBase) { S.baseResumes = S.baseResumes.filter((x) => x.id !== r.id); }
-                    else S.current.resumes = S.current.resumes.filter((x) => x.id !== r.id);
-                    renderResumes();
-                  });
+                  const kept = /\/base\//.test(r.file_path || ""); // the server keeps the shared masters
+                  if (!confirm(`delete ${r.label || fileName}? ${kept ? "the file stays on disk" : "its file is deleted from disk too"}`)) return;
+                  const app = S.current;
+                  removeRow(app, "resume", isBase ? () => S.baseResumes : listOf(app, "resumes"), r,
+                            `/jobs/api/resumes/${U.real(r.id)}`, `Delete ${r.label || fileName}`, renderResumes);
                 }}>delete</button>
         </div>
       </div>
@@ -328,7 +355,7 @@
     return (
       <React.Fragment>
         {!items.length ? <div className="req-empty">{empty}</div> : null}
-        {items.map((r) => <ResumeRow r={r} isBase={isBase} key={r.id} />)}
+        {items.map((r) => <ResumeRow r={r} isBase={isBase} key={U.keyOf(r.id)} />)}
       </React.Fragment>
     );
   }
@@ -341,15 +368,11 @@
                onPrimary={() => {
                  const body = { file_path: filePath.current.value, label: label.current.value, variant: variant.current.value, notes: notes.current.value };
                  if (!body.file_path) { U.toast("file path required", "alert"); return false; }
-                 const url = isBase ? "/jobs/api/resumes/base" : `/jobs/api/applications/${S.current.id}/resumes`;
-                 return U.apiPost(url, body).then((created) => {
-                   if (created) {
-                     if (isBase) S.baseResumes.push(created);
-                     else { S.current.resumes = S.current.resumes || []; S.current.resumes.push(created); }
-                     renderResumes();
-                   }
-                   return true;
-                 });
+                 const app = S.current;
+                 const url = isBase ? "/jobs/api/resumes/base" : `${appUrl(app)}/resumes`;
+                 addRow(app, "resume", isBase ? () => S.baseResumes || (S.baseResumes = []) : listOf(app, "resumes"), url, body,
+                        `Register ${body.label || body.file_path}`, renderResumes);
+                 return true;
                }}>
         <div className="hub-field field"><label htmlFor="rsf-path">file path</label>
           <input id="rsf-path" ref={filePath} className="field-input" type="text" placeholder="data/resumes/base/resume-hybrid.docx" aria-label="resume file path" /></div>
@@ -367,31 +390,23 @@
   const ORDERED_TYPES = ["intro", "motivation", "behavioral", "situational", "culture", "technical", "curveball", "ask_them"];
 
   function QaCard({ q }) {
-    const patchQ = (field, read) => U.debounce(`qa:${q.id}:${field}`, () => U.apiPatch(`/jobs/api/interview-qa/${q.id}`, { [field]: read() }).then((u) => {
-      if (u) {
-        Object.assign(q, u);
-        if (field === "question_type") renderQa();
-      }
-    }), 800);
+    const app = S.current;
+    const url = "/jobs/api/interview-qa/";
+    const save = (patch, back) => patchRow(app, "qa", listOf(app, "interview_qa"), q, url + U.real(q.id), patch, "Save question", U.bump, back);
+    const patchQ = (field, read) => U.debounce(`qa:${U.keyOf(q.id)}:${field}`, () => save({ [field]: read() }, redrawList("qa")), 800);
     const sel = useRef(null);
     return (
       <div className={`qa-card ${q.question_type || ""}`}>
         <div className="qa-head">
           <span className={`qa-type-pill ${q.question_type || ""}`}>{U.QA_TYPE_LABELS[q.question_type] || q.question_type || "other"}</span>
           <select ref={sel} className="field-input qa-type" aria-label="question type" defaultValue={q.question_type}
-                  onInput={() => patchQ("question_type", () => sel.current.value)}
-                  onChange={() => U.debounce(`qa:${q.id}:question_type`, () => U.apiPatch(`/jobs/api/interview-qa/${q.id}`, { question_type: sel.current.value }).then((u) => {
-                    if (u) { Object.assign(q, u); renderQa(); }
-                  }), 0)}>
+                  onChange={() => { U.flushDebounced(); save({ question_type: sel.current.value }, renderQa); }}>
             {Object.entries(U.QA_TYPE_LABELS).map(([k, label]) => <option value={k} key={k}>{label}</option>)}
           </select>
           <button className="hub-btn hub-btn--lg alert sm" type="button"
                   onClick={() => {
                     if (!confirm("delete this question?")) return;
-                    return U.apiDelete(`/jobs/api/interview-qa/${q.id}`).then(() => {
-                      S.current.interview_qa = (S.current.interview_qa || []).filter((x) => x.id !== q.id);
-                      renderQa();
-                    });
+                    removeRow(app, "qa", listOf(app, "interview_qa"), q, url + U.real(q.id), "Delete question", U.bump);
                   }}>delete</button>
         </div>
         <LineField cls="field-input qa-question" value={q.question} placeholder="question…" label="interview question" onInput={(r) => patchQ("question", r)} />
@@ -415,7 +430,7 @@
         {types.map((t) => (
           <React.Fragment key={t}>
             <div className="qa-group-head">{U.QA_TYPE_LABELS[t] || t}</div>
-            {groups[t].map((q) => <QaCard q={q} key={q.id} />)}
+            {groups[t].map((q) => <QaCard q={q} key={U.keyOf(q.id)} />)}
           </React.Fragment>
         ))}
       </React.Fragment>
@@ -456,7 +471,7 @@
               <ExTa id="prepQuestionsGap" surface="prep" style={{ marginTop: "8px" }} value={gap ? gap.content : ""} epoch={S.ep.prepQ}
                     placeholder="questions about things research didn't tell you — comp specifics, progression, etc."
                     label="questions gap-driven from research"
-                    onInput={(read) => U.debounce("prep:gap", () => savePrepResearch("gap", read()), 800)} />
+                    onInput={(read) => U.debounce("prep:gap", () => U.saveResearch("prep", "gap", read()), 800)} />
             </div>
             <div>
               <div className="questions-subhead">
@@ -465,7 +480,7 @@
               <ExTa id="prepQuestionsStandout" surface="prep" style={{ marginTop: "8px" }} value={standout ? standout.content : ""} epoch={S.ep.prepQ}
                     placeholder="questions that show deep understanding of the role and curiosity about the work"
                     label="questions stand-out depth and curiosity"
-                    onInput={(read) => U.debounce("prep:standout", () => savePrepResearch("standout", read()), 800)} />
+                    onInput={(read) => U.debounce("prep:standout", () => U.saveResearch("prep", "standout", read()), 800)} />
             </div>
           </div>
         </Card>

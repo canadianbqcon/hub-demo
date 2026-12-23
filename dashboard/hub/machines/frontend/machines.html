@@ -7,10 +7,8 @@
 <script src="/static/js/hub-boot.js?v=1"></script>
 <title>HUB · machines</title>
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
-<link rel="stylesheet" href="/static/css/chrome.css?v=12">
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=5">
-<link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
 <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <link rel="stylesheet" href="/conductor/static/conductor.css?v=8">
 <link rel="stylesheet" href="/machines/static/machines.css?v=2">
@@ -32,12 +30,14 @@
         <button type="button" class="hub-tab" role="tab" data-tab="wheel" aria-selected="false">Wheel</button>
         <button type="button" class="hub-tab" role="tab" data-tab="claude" aria-selected="false">Claude tabs</button>
         <button type="button" class="hub-tab" role="tab" data-tab="merges" aria-selected="false">Merges</button>
+        <button type="button" class="hub-tab" role="tab" data-tab="slow" aria-selected="false">Slow</button>
       </div>
     </div>
   </header>
   <section class="mc-pane" data-pane="wheel" role="tabpanel" hidden><div id="machines-wheel"></div></section>
   <section class="mc-pane" data-pane="claude" role="tabpanel" hidden><div class="cd" id="cd-root" data-page="conductor"><div class="hub-empty-state">Loading</div></div></section>
   <section class="mc-pane" data-pane="merges" role="tabpanel" hidden><div id="machines-merges"></div></section>
+  <section class="mc-pane" data-pane="slow" role="tabpanel" hidden></section>
 </main>
 
 <footer class="status"></footer>

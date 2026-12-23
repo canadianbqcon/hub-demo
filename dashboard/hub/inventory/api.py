@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -202,8 +203,12 @@ def run_winget(args, timeout):
 
 
 def list_upgrades() -> list[dict]:
-    _code, text = run_winget(["upgrade"], 120)
-    return parse_upgrades(text)
+    code, text = run_winget(["upgrade"], 120)
+    rows = parse_upgrades(text)
+    if code and not rows and not re.search(r"No (installed package|available upgrade|applicable)", text):
+        said = [ln.split("\r")[-1].strip() for ln in text.splitlines() if ln.strip()]
+        raise subprocess.SubprocessError(said[-1] if said else f"exit {code}")
+    return rows
 
 
 @bp.route("/api/updates")

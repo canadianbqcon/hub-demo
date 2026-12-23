@@ -49,8 +49,7 @@ body.acct { padding-bottom: var(--s-7); }
 /* Not a selection control on this page — the board's pointer affordances would
    promise a detail rail that is not here. */
 .acct-cardhost .ccard { cursor: default; }
-.acct-cardhost .ccard:hover,
-[data-theme="cobalt"] .acct-cardhost .ccard:hover { transform: none; box-shadow: none; }
+.acct-cardhost .ccard:hover { transform: none; box-shadow: none; }
 .acct-cardnote {
   margin-top: var(--s-3); color: var(--fg-dim); font-size: var(--fs-footnote); line-height: 1.45;
   text-wrap: pretty;
@@ -251,30 +250,14 @@ body.acct { padding-bottom: var(--s-7); }
 /* The rating is the answer, so it carries the weight and the tone. Neutral stays
    dim on purpose — a page where every row shouts says nothing. */
 .rate-v { color: var(--fg-faint); white-space: nowrap; }
-.rate-must .rate-t, .rate-want .rate-t { color: var(--fg); }
-.rate-must .rate-v { color: var(--good-ink); }
-.rate-want .rate-v { color: var(--fg); }
-.rate-no .rate-v { color: var(--warn-ink); }
 
 /* ── outliers ────────────────────────────────────────────────────────────── */
 .outs { margin-top: var(--s-5); }
 .outs-h { font-size: var(--fs-subhead); color: var(--fg); margin-bottom: var(--s-1); }
-.outs-sub { color: var(--fg-dim); font-size: var(--fs-footnote); max-width: 62ch; }
 .outs-list { margin-top: var(--s-4); }
 .hub-card.out .out-r { color: var(--fg-dim); }
 .hub-card.out-keener .out-r { color: var(--good-ink); }
 .hub-card.out-cooler .out-r { color: var(--warn-ink); }
-
-/* ── card designer ───────────────────────────────────────────────────────────
-   The slot rows and swatches are the board's own (.cp-slot / .cp-sw / .cp-p in
-   trips.css) and are NOT restyled here — same control, same page family. All
-   this column changes is that it is wider than the overlay ever was, so the
-   swatches get room to breathe between slots. */
-.cardpick { margin: 0; }
-.cardpick .cp-slot + .cp-slot {
-  margin-top: var(--s-5); padding-top: var(--s-5); border-top: 1px solid var(--line-soft);
-}
-.cardpick .cp-sws { gap: var(--s-2); }
 
 /* ── trips ───────────────────────────────────────────────────────────────── */
 .trip {

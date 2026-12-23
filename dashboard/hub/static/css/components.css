@@ -1,5 +1,5 @@
 /* components.css, the Hub's parts library.
-   chrome.css is the page shell, base.css is the three primitives it has always had,
+   theme-switch.js injects the page shell, base.css is the three primitives it has always had,
    this file takes everything promoted out of a module under a hub- name.
 
    what lands here: the TREATMENT. how a thing looks and moves: card chrome, a
@@ -413,6 +413,9 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    fades it on a class. promoted 2026-09-16. */
 .hub-toast { position: fixed; border: 1px solid var(--line-strong); border-radius: var(--r-card); font-size: var(--fs-footnote); box-shadow: var(--modal-shadow); }
 .hub-toast[hidden] { display: none; }
+/* the link or button he pressed, lit until the page it opens is up (hub-shell.js); it has to win over every
+   module's own hover, because the pointer is still on it */
+:root [data-going] { background-color: color-mix(in srgb, var(--accent) 24%, transparent) !important; }
 /* the wheel notice early-fetch.js raises on any page: pinned bottom centre, same ground as the module toasts */
 /* Undo chips (topbar.jsx hubPlace / hubStack): placed at the click, or in the bottom island when there is
    no click to anchor to or he has just switched pages. */
@@ -651,125 +654,6 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 .hub-card-note.is-warn .hub-card-note-v { color: var(--warn-ink); font-style: normal; }
 .hub-card-note.is-alert .hub-card-note-v { color: var(--alert); font-style: normal; }
 
-/* a holographic card face. three siblings of the content, never wrappers,
-   because the order is the whole effect: the foil is in the stock, the print
-   sits on it, the laminate goes over both.
-       z0  .hub-card-foil    the grating, blending against the stock
-       z0  .hub-card-shine   the travelling band
-       z1  the card's own children, always crisp
-       z2  .hub-card-glare   the laminate, the only layer over the print
-   foil over the print cost every bit of text contrast, so that order is settled.
-   the host is lit by .is-live and aimed by --mx/--my (0%..100%) and --hyp
-   (0..1), written by the page per frame. no tilt: it writes the same transform
-   a hover lift does. decorative children marked aria-hidden stay off z1, so a
-   module can pin its own marks above the foil. */
-.hub-card:has(> .hub-card-foil) { position: relative; isolation: isolate; overflow: hidden; --mx: 50%; --my: 50%; --hyp: 0; }
-.hub-card:has(> .hub-card-foil) > :not(.hub-card-foil, .hub-card-shine, .hub-card-glare, [aria-hidden="true"]) { position: relative; z-index: 1; }
-.hub-card-foil, .hub-card-shine, .hub-card-glare {
-  position: absolute; inset: 0; z-index: 0; pointer-events: none;
-  opacity: 0; transition: opacity 320ms ease-out;
-}
-.hub-card-glare { z-index: 2; }
-.hub-card.is-live > .hub-card-foil  { opacity: var(--foil-max);  transition-duration: var(--dur-fast, 120ms); }
-.hub-card.is-live > .hub-card-shine { opacity: var(--shine-max); transition-duration: var(--dur-fast, 120ms); }
-.hub-card.is-live > .hub-card-glare { opacity: var(--glare-max); transition-duration: var(--dur-fast, 120ms); }
-[data-shimmer="none"] > .hub-card-foil, [data-shimmer="none"] > .hub-card-shine { display: none; }
-
-/* blend physics belong to the surface, not the theme: color-dodge is foil on a
-   dark ground and blows to white on a light one, so light runs hard-light and
-   quieter. */
-[data-surface="dark"] :is(.hub-card-foil, .hub-card-shine, .hub-card-glare) {
-  --foil-blend: color-dodge; --foil-max: .42;
-  --shine-blend: color-dodge; --shine-max: .30;
-  --glare-blend: overlay;    --glare-max: .22;
-}
-[data-surface="light"] :is(.hub-card-foil, .hub-card-shine, .hub-card-glare) {
-  --foil-blend: hard-light;  --foil-max: .40;
-  --shine-blend: soft-light; --shine-max: .55;
-  --glare-blend: soft-light; --glare-max: .34;
-}
-
-/* the grating: a prism sweep crossed with a fine grain. the grain is what makes
-   it read as a ruled foil rather than a gradient. the sweep travels with the
-   cursor; keep background-position inside 0%..100%, because past either end of
-   an oversized layer a tile seam enters the card as a hard line. the mask keeps
-   the colour where the light is. */
-.hub-card-foil {
-  background-image: var(--grain, none), var(--prism);
-  background-blend-mode: var(--grain-blend, overlay);
-  background-size: var(--grain-size, 100% 100%), var(--prism-size, 190% 190%);
-  background-position: 0 0, var(--mx) var(--my);
-  mix-blend-mode: var(--foil-blend);
-  -webkit-mask-image: radial-gradient(farthest-side circle at var(--mx) var(--my),
-    #000 0%, rgba(0,0,0,.80) 18%, rgba(0,0,0,.34) 40%, rgba(0,0,0,.08) 62%, transparent 80%);
-          mask-image: radial-gradient(farthest-side circle at var(--mx) var(--my),
-    #000 0%, rgba(0,0,0,.80) 18%, rgba(0,0,0,.34) 40%, rgba(0,0,0,.08) 62%, transparent 80%);
-  /* linear, the default: icy diagonal shards */
-  --grain: repeating-linear-gradient(45deg, transparent 0 10px, rgba(255,255,255,0.3) 10px 11px, transparent 11px 20px, rgba(0,0,0,0.2) 20px 22px);
-  --prism: linear-gradient(135deg, oklch(75% .15 220), oklch(85% .15 200) 25%, oklch(50% .2 260) 75%, oklch(30% .15 280));
-}
-/* seven more palettes, picked by data-shimmer on the host. each is a different
-   geometry, not a different hue. */
-[data-shimmer="burst"] > .hub-card-foil {
-  --grain: repeating-conic-gradient(from 0deg at 50% 50%, transparent 0 4deg, rgba(255,255,255,.2) 4deg 5deg, transparent 5deg 10deg);
-  --prism-size: 150% 150%;
-  --prism: radial-gradient(circle at var(--mx) var(--my), oklch(95% .2 100) 0%, oklch(65% .25 45) 40%, oklch(35% .2 10) 80%, oklch(20% .1 300) 100%);
-}
-[data-shimmer="slick"] > .hub-card-foil {
-  --grain: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.1) 0%, transparent 20%),
-           radial-gradient(circle at 70% 70%, rgba(0,0,0,0.1) 0%, transparent 20%);
-  --grain-blend: color-dodge;
-  --prism: radial-gradient(120% 62% at 14% 10%, oklch(80% .25 160) 0%, transparent 60%),
-           radial-gradient(112% 58% at 88% 30%, oklch(65% .3 330) 0%, transparent 60%),
-           radial-gradient(90% 70% at 50% 90%, oklch(85% .2 210) 0%, transparent 60%),
-           linear-gradient(120deg, oklch(40% .1 280), oklch(30% .1 300));
-}
-[data-shimmer="swirl"] > .hub-card-foil {
-  --grain: repeating-radial-gradient(circle at 50% 50%, transparent 0 5px, rgba(255,255,255,0.2) 5px 10px, transparent 10px 15px);
-  --prism: conic-gradient(from calc(var(--hyp) * 360deg) at var(--mx) var(--my), oklch(65% .3 320), oklch(80% .25 70), oklch(65% .3 320));
-}
-[data-shimmer="grid"] > .hub-card-foil {
-  --grain: repeating-linear-gradient(0deg, transparent 0 8px, rgba(255,255,255,.2) 8px 9px),
-           repeating-linear-gradient(90deg, transparent 0 8px, rgba(255,255,255,.2) 8px 9px);
-  --prism: linear-gradient(180deg, oklch(30% .25 280), oklch(50% .28 320) 40%, oklch(70% .2 350) 60%, oklch(90% .18 50));
-}
-[data-shimmer="wave"] > .hub-card-foil {
-  --grain: repeating-radial-gradient(circle at 50% 100%, transparent 0 10px, rgba(255,255,255,.15) 10px 12px, transparent 12px 20px);
-  --prism: radial-gradient(circle at 50% 100%, oklch(80% .15 160) 0%, oklch(50% .18 200) 40%, oklch(30% .15 240) 80%, oklch(20% .1 260) 100%);
-}
-[data-shimmer="dots"] > .hub-card-foil {
-  --grain: radial-gradient(rgba(255,255,255,0.35) 2px, transparent 2.5px);
-  --grain-size: 8px 8px;
-  --prism: conic-gradient(from 45deg, oklch(75% .25 350), oklch(85% .2 90), oklch(75% .25 350));
-}
-[data-shimmer="scanlines"] > .hub-card-foil {
-  --grain: repeating-linear-gradient(0deg, transparent 0 2px, rgba(0,0,0,0.4) 2px 4px);
-  --prism: linear-gradient(180deg, oklch(30% .15 140), oklch(55% .25 140) 50%, oklch(30% .15 140));
-}
-/* the travelling band, offset opposite the pointer: what the eye tracks, since
-   the prism alone shifts hue without obviously moving. at 260% it travels 1.6x
-   the card over the same 0%..100%. */
-.hub-card-shine {
-  background: linear-gradient(102deg,
-    transparent 30%, rgba(255,255,255,.10) 42%, rgba(255,255,255,.55) 49%,
-    rgba(210,225,255,.22) 55%, transparent 68%);
-  background-size: 260% 260%;
-  background-position: calc(100% - var(--mx)) calc(100% - var(--my));
-  mix-blend-mode: var(--shine-blend);
-}
-/* the specular hotspot under the pointer: the wet-laminate gleam */
-.hub-card-glare {
-  background: radial-gradient(circle at var(--mx) var(--my),
-    rgba(255,255,255,.9) 0%, rgba(190,215,255,.35) calc(9% + var(--hyp) * 5%),
-    transparent calc(38% + var(--hyp) * 12%));
-  mix-blend-mode: var(--glare-blend);
-}
-/* reduced motion keeps the foil and drops only the travelling band */
-@media (prefers-reduced-motion: reduce) {
-  .hub-card-foil, .hub-card-shine, .hub-card-glare { transition: none; }
-  .hub-card-shine { display: none; }
-}
-
 /* a card you pick. it lifts on hover and takes a full 2px ring when selected:
    a ring, not a coloured left stripe, so it reads as struck rather than tagged.
    the ring is restated on hover or the lift shadow replaces it. */
@@ -794,128 +678,15 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
 [data-theme="cobalt"] .hub-card--selectable { border-width: 2px; }
 [data-theme="cobalt"] .hub-card--selectable:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 0 var(--accent); }
 [data-theme="cobalt"] .hub-card--selectable.selected:hover { box-shadow: inset 0 0 0 2px var(--accent), 6px 6px 0 0 var(--accent); }
-/* an inset ring paints under the card's children, so a lit foil would cover it
-   exactly while it is pointed at. on a foil card the ring is redrawn above. */
-.hub-card.selected:has(> .hub-card-foil)::after {
-  content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none;
-  border-radius: inherit; box-shadow: inset 0 0 0 2px var(--accent);
-}
 @media (prefers-reduced-motion: reduce) {
   .hub-card--selectable, .hub-card--selectable:hover,
   [data-theme="cobalt"] .hub-card--selectable:hover { transition: none; transform: none; }
 }
 
-/* a card's name plate. the head holds an initial, a title and an optional
-   subtitle, and data-header on the card picks how the name is set, so a change
-   of style is a pure css swap on markup that never changes. the initial ships
-   in every head and only the badge paints it. the head is the positioning box
-   for the ruled line. plain (or no attribute) is the card's own type. */
+/* a card's head: an initial (kept in the markup, never shown), a title and an
+   optional subtitle. positioned, so liquid can hang the selected check on it. */
 .hub-card-head { position: relative; }
 .hub-card-initial { display: none; }
-
-/* plate: the name reversed out of a solid bar that runs edge to edge. the
-   negative margins cancel the base card padding; a card with more air
-   restates them. */
-.hub-card[data-header="plate"] .hub-card-head {
-  margin: calc(var(--s-3) * -1) calc(var(--s-4) * -1) 0;
-  padding: var(--s-2-5) var(--s-4) var(--s-2); background: var(--accent);
-}
-.hub-card[data-header="plate"] .hub-card-title,
-.hub-card[data-header="plate"]:hover .hub-card-title,
-.hub-card[data-header="plate"].selected .hub-card-title { color: var(--on-accent); font-size: var(--fs-body); }
-.hub-card[data-header="plate"] .hub-card-subtitle { color: color-mix(in srgb, var(--on-accent) 74%, transparent); }
-
-/* stamped: the display face. archivo black is already a theme family, so this
-   is the loudest option without importing anything. */
-.hub-card[data-header="stamped"] .hub-card-title {
-  font-family: "Archivo Black", var(--font-display, system-ui), sans-serif;
-  font-size: var(--fs-title); letter-spacing: -.02em; line-height: 1.08;
-}
-.hub-card[data-header="stamped"] .hub-card-subtitle {
-  letter-spacing: .06em; text-transform: uppercase; font-style: normal; font-size: var(--fs-caption);
-}
-
-/* ruled: the name over a heavy rule. the quiet one, and the only variant that
-   adds no colour. */
-.hub-card[data-header="rule"] .hub-card-head { padding-bottom: var(--s-2); }
-.hub-card[data-header="rule"] .hub-card-head::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
-  height: 2px; background: var(--fg); opacity: .5;
-}
-
-/* knockout: the name is die-cut out of the print, so a hub-card-foil beneath
-   shows through the letters instead of being painted onto them. transparent
-   fill plus a stroke, not background-clip:text with a gradient: gradient text
-   is banned in this vault's design rules, and a real die-cut name is a hole in
-   the ink. at rest the letters read as outlines on card stock; when the foil
-   fires they fill with spectrum. the only header that changes with the shimmer. */
-.hub-card[data-header="knockout"] .hub-card-title,
-.hub-card[data-header="knockout"]:hover .hub-card-title,
-.hub-card[data-header="knockout"].selected .hub-card-title {
-  font-family: "Archivo Black", var(--font-display, system-ui), sans-serif;
-  font-size: var(--fs-title); line-height: 1.06; letter-spacing: -.03em; text-transform: uppercase;
-  color: transparent; -webkit-text-stroke: 1.1px var(--fg-mute, var(--fg-dim));
-  paint-order: stroke fill; transition: -webkit-text-stroke-color 200ms ease-out;
-}
-.hub-card[data-header="knockout"]:hover .hub-card-title { -webkit-text-stroke-color: var(--accent); }
-.hub-card[data-header="knockout"] .hub-card-subtitle {
-  letter-spacing: .14em; text-transform: uppercase; font-style: normal; font-size: var(--fs-caption); margin-top: var(--s-1);
-}
-
-/* badge: a filled hexagon carrying the initial, set beside the name. a mark
-   rather than a typographic treatment. grid, not flex, because the subtitle
-   has to sit under the title and share its column instead of wrapping under
-   the badge. */
-.hub-card[data-header="badge"] .hub-card-head {
-  display: grid; grid-template-columns: 42px minmax(0, 1fr);
-  column-gap: var(--s-3); align-items: center; align-content: center;
-}
-.hub-card[data-header="badge"] .hub-card-initial {
-  display: grid; place-items: center; grid-row: 1 / span 2; align-self: center;
-  width: 42px; height: 46px; background: var(--accent); color: var(--on-accent);
-  font-family: "Archivo Black", var(--font-display, system-ui), sans-serif;
-  font-size: var(--fs-title); line-height: 1;
-  clip-path: polygon(50% 0, 100% 26%, 100% 74%, 50% 100%, 0 74%, 0 26%);
-}
-.hub-card[data-header="badge"] .hub-card-title { grid-column: 2; align-self: end; font-size: var(--fs-body); }
-.hub-card[data-header="badge"] .hub-card-subtitle { grid-column: 2; align-self: start; margin-top: var(--s-0-5); }
-/* a lone title would centre against a two-row track and sit high; one row
-   keeps it optically centred on the hexagon */
-.hub-card[data-header="badge"] .hub-card-head:not(:has(.hub-card-subtitle)) { grid-template-rows: auto; }
-.hub-card[data-header="badge"] .hub-card-head:not(:has(.hub-card-subtitle)) .hub-card-title { align-self: center; }
-
-/* tape: a dymo label. the colour holds through hover and selection, which
-   would otherwise repaint the title in the accent and lose it on the tape. */
-.hub-card[data-header="tape"] .hub-card-head { align-items: flex-start; }
-.hub-card[data-header="tape"] .hub-card-title {
-  background: var(--fg); padding: var(--s-0-5) var(--s-1-5);
-  font-family: monospace; font-weight: bold; font-size: var(--fs-body);
-  transform: rotate(-2deg); display: inline-block;
-}
-.hub-card[data-header="tape"] .hub-card-subtitle { font-family: monospace; font-size: var(--fs-caption); margin-top: var(--s-1); }
-
-/* neon: a glowing outline */
-.hub-card[data-header="neon"] .hub-card-title {
-  font-family: var(--font-display, system-ui), sans-serif;
-  font-size: var(--fs-title); text-shadow: 0 0 5px #0ff, 0 0 10px #0ff, 0 0 20px #0ff;
-  letter-spacing: .05em;
-}
-
-/* pill: the title on a rounded ground */
-.hub-card[data-header="pill"] .hub-card-head { align-items: center; }
-.hub-card[data-header="pill"] .hub-card-title {
-  background: var(--fg-dim); padding: var(--s-1) var(--s-3);
-  border-radius: 99px; font-weight: 700; font-size: var(--fs-subhead); display: inline-block;
-}
-.hub-card[data-header="pill"] .hub-card-subtitle { font-size: var(--fs-caption); margin-top: var(--s-1); }
-.hub-card:is([data-header="tape"], [data-header="neon"], [data-header="pill"]) .hub-card-title,
-.hub-card:is([data-header="tape"], [data-header="neon"], [data-header="pill"]):is(:hover, .selected) .hub-card-title { color: var(--bg); }
-
-/* floating: a soft drop shadow */
-.hub-card[data-header="floating"] .hub-card-title {
-  font-size: var(--fs-title); font-weight: 800;
-  text-shadow: 0 4px 10px rgba(0,0,0,0.5);
-}
 
 /* one number that carries a band, boxed. it is a .hub-stat with its value in
    .hub-stat-v; the figure adds the box and the display-size number. */
@@ -1665,16 +1436,8 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
   .hub-col-group-k { font-size: var(--fs-caption); }
 }
 
-/* A proportional coverage bar: outlets split left/center/right by lean, a
-   counts row under it, and a plain-words gap line when a bucket is empty.
-   Lifted verbatim from the news-cluster-coverage option B design pick. */
-.coverage-bar {
-  display: flex; gap: var(--s-0-5); height: 8px; border-radius: var(--r-1, 2px); overflow: hidden;
-  background: var(--line-soft);
-}
-.coverage-seg.k-L { background: var(--lean-l); }
-.coverage-seg.k-C { background: var(--lean-c); }
-.coverage-seg.k-R { background: var(--lean-r); }
+/* who covered a story: outlets counted left/center/right by lean, their names,
+   and a plain-words gap line when a side is empty. */
 .coverage-counts { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); white-space: nowrap; font-size: var(--fs-footnote); color: var(--fg-dim); font-variant-numeric: tabular-nums; }
 .coverage-ct b { color: var(--fg); font-weight: 600; }
 .coverage-ct.zero { color: var(--fg-faint); }
@@ -1784,6 +1547,7 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
   background: var(--sel-spec), var(--sel-glass); -webkit-backdrop-filter: blur(28px) saturate(190%); backdrop-filter: blur(28px) saturate(190%);
   box-shadow: var(--sel-rim), var(--sel-shadow);
   transition: opacity .2s cubic-bezier(.45,0,.2,1), transform .2s cubic-bezier(.45,0,.2,1); }
+.hub-select-menu[popover] { inset: auto; margin: 0; border: 0; overflow: visible; }  /* undo the browser's own popover look */
 .hub-select-menu.is-pre { opacity: 0; transform: scale(.94); pointer-events: none; }
 .hub-select-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; max-height: 340px; }
 .hub-select-row { display: flex; align-items: center; gap: var(--s-2); min-height: 30px; padding: var(--s-1) var(--s-4) var(--s-1) var(--s-2); border-radius: var(--r-2, 6px); cursor: default; user-select: none; white-space: nowrap; }
@@ -1842,6 +1606,58 @@ select.hub-input { appearance: none; -webkit-appearance: none; cursor: pointer; 
    fill is set here; the doubled class outranks its rule and its :hover whatever the load order. */
 [data-theme="liquid"] .hub-btn.hub-btn--accent.hub-btn--accent,
 [data-theme="liquid"] .hub-btn.hub-btn--accent.hub-btn--accent:hover { background:var(--accent-dim); }
+
+/* Money held back until its live figure is in. The class marks a part that shows money, a figure or a whole
+   chart; the page sets data-held on it: "wait" is a shimmer in the part's own box, "none" a dash once the live
+   read failed. Whatever the part still holds is hidden, so an old figure cannot be read, hovered or copied. */
+.hub-money.hub-money[data-held] { position:relative; display:inline-block; min-width:4ch; min-height:1lh; color:transparent; user-select:none; }
+.hub-money.hub-money[data-held] > * { visibility:hidden; }
+.hub-money[data-held]::before { content:"\200b"; }   /* an empty part still sits on the text line */
+/* A page that marks its own parts (Finances) keeps their display; only the text is covered. */
+[data-held]:not(.hub-money, svg) { position:relative; color:transparent !important; user-select:none; }
+[data-held]:not(.hub-money) > * { visibility:hidden; }
+svg[data-held] { border-radius:var(--r-2, 8px); background:color-mix(in oklab, var(--fg) 10%, transparent); }
+[data-held]::after { position:absolute; inset:0; }
+[data-held="wait"]::after { content:""; border-radius:var(--r-1, 4px); background:linear-gradient(100deg, transparent 30%, color-mix(in oklab, var(--fg) 14%, transparent) 50%, transparent 70%) 0 0 / 300% 100%, color-mix(in oklab, var(--fg) 10%, transparent); }
+[data-held="none"]::after { content:"\2013" / "no live figure"; color:var(--fg-mute); }
+@media (prefers-reduced-motion: no-preference) {
+  [data-held="wait"]::after { animation:hub-money-wait 1.6s linear infinite; }
+}
+@keyframes hub-money-wait { from { background-position:100% 0, 0 0; } to { background-position:0 0, 0 0; } }
+
+/* The save mark: one round spot beside the bell on every page (topbar.jsx SaveMarkInner). A quiet tick at rest, a
+   turning ring with the count while saves are on their way (no count while a page updates from its last copy), a
+   green tick, amber, red. Its cards open under it, and above the dock on the phone, as the bell's pane does. */
+.hub-save { position:relative; display:flex; align-items:center; }
+.launcher.hub-savemark { position:relative; font-size:var(--fs-footnote); font-variant-numeric:tabular-nums; transition:background .2s; }   /* size and resting fill are the bell's, .launcher-icon */
+.hub-savemark:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.launcher.hub-savemark svg { width:20px; height:20px; fill:none; stroke:var(--tone, var(--fg-faint)); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.hub-savemark b { color:var(--fg); font-weight:600; }
+.hub-savemark i { position:absolute; inset:0; border-radius:50%; corner-shape:round; background:conic-gradient(transparent 15%, var(--accent)); animation:hub-savemark-turn .8s linear infinite;
+  -webkit-mask:radial-gradient(closest-side, transparent calc(100% - 4px), #000 calc(100% - 3px)); mask:radial-gradient(closest-side, transparent calc(100% - 4px), #000 calc(100% - 3px)); }
+.launcher.hub-savemark.hub-savemark:is([data-st="saved"], [data-st="sent"]) { --tone:var(--good-ink); background:color-mix(in oklab, var(--good) 24%, transparent); }
+.launcher.hub-savemark.hub-savemark:is([data-st="waiting"], [data-st="unsure"], [data-st="kept"]) { --tone:var(--warn-ink); background:color-mix(in oklab, var(--warn) 26%, transparent); }
+.launcher.hub-savemark.hub-savemark[data-st="failed"] { --tone:#fff; background:var(--alert); }
+@keyframes hub-savemark-turn { to { rotate:1turn; } }
+@media (prefers-reduced-motion: reduce) { .hub-savemark i { animation-duration:3s; } }
+.hub-save-cards { position:absolute; top:calc(100% + 14px); right:0; z-index:1110; display:flex; flex-direction:column; gap:var(--s-2); width:360px; max-width:calc(100vw - 20px); }
+.hub-save-card { box-sizing:border-box; display:flex; align-items:center; gap:var(--s-4); padding:var(--s-3) var(--s-4); border-radius:var(--r-card); color:var(--fg);
+  background:var(--lq-frost-fill, var(--bg-elev)); backdrop-filter:blur(var(--lq-frost-blur, 40px)) saturate(180%); -webkit-backdrop-filter:blur(var(--lq-frost-blur, 40px)) saturate(180%);
+  box-shadow:var(--lg-ov-rim, none), var(--lq-menu-shade, none); animation:hub-save-in .22s ease-out; }
+@keyframes hub-save-in { from { opacity:0; translate:0 -6px; } }
+.hub-save-tx { flex:1; min-width:0; display:flex; flex-direction:column; gap:var(--s-0-5); overflow-wrap:anywhere; }
+.hub-save-tx b { font-size:var(--fs-subhead); font-weight:600; }
+.hub-save-tx span { font-size:var(--fs-footnote); color:var(--fg-mute); }
+.hub-save-acts { display:flex; flex-direction:column; gap:var(--s-2); flex:none; width:104px; }   /* one width in every card */
+.hub-save-acts .hub-btn { width:100%; }
+/* the bell's pane opens in the same corner: the card stands beside it, 8px off; over it where there is no room */
+@media (min-width: 900px) { .topbar:has(.nb-pane) .hub-save-cards { right:calc(380px + var(--s-2) - 54px); } }
+@media (max-width: 640px) {
+  .hub-save { position:static; }
+  .hub-save-cards { position:fixed; top:auto; left:12px; right:12px; bottom:calc(var(--dock-gap, 16px) + 72px + var(--pins-h, 0px)); width:auto; max-width:none; }
+  .hub-save-card { background:var(--bg-elev); }
+  .hub-save-acts .hub-btn { min-height:44px; }
+}
 
 /* Finances look parts */
 /* Stepper: pill with round step buttons, a value and an "all" toggle. Static; the page adds motion. */

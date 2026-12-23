@@ -52,25 +52,6 @@ function mergedBringWithSnapshot(aggBring, wx, snap) {
   return out;
 }
 
-function todayBriefingSummary({ now, schedule, tasks, cards, wx, snapshots, selectedIso }) {
-  const BL = window.BriefingLogic;
-  if (!BL) return "";
-  const tIso = BL.localDayString(now);
-  const selIso = selectedIso || tIso;
-  const events = eventsForDay(schedule, selIso);
-  const agg = BL.aggregateLabels(events);
-  const due = BL.selectDueItemsForDay(tasks, cards, selIso, tIso);
-  // live forecast if present, else the day's frozen snapshot (past days).
-  const snap = (snapshots?.[selIso]) || null;
-  const dayWx = ((wx?.byDate?.[selIso]) || snap) || null;
-  return BL.buildSummary({
-    eventCount: events.length,
-    bringCount: mergedBringWithSnapshot(agg.bring, dayWx, snap).length,
-    earliestLeave: agg.leave.length ? agg.leave[0].text : null,
-    dueCount: due.tasks.length + due.cards.length,
-  });
-}
-
 /* A tickable checklist row (bring/prep). Top-level so its identity is stable
    across the once-a-second TodayBriefing re-render. Completion is a client-side
    day-scoped flag (see TodayBriefing) — checking it strikes the row through; it
@@ -111,5 +92,4 @@ function DueRow({ label, done, pill, onToggle }) {
   );
 }
 
-Object.assign(window, { mergedBring, unionLabels, mergedBringWithSnapshot, todayBriefingSummary,
-                        CheckItem, DueRow });
+Object.assign(window, { mergedBring, unionLabels, mergedBringWithSnapshot, CheckItem, DueRow });

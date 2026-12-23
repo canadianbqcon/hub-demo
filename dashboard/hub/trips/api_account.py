@@ -298,6 +298,15 @@ def api_submit_prefs():
     answers = forms_intake.clean_submission(kind, body.get("answers") or {})
     if not answers:
         return jsonify({"error": "nothing to save"}), 400
+    # The form lists no "other", so it cannot send back a typed one it was never
+    # shown as missing: a question left out of the post keeps that answer.
+    have = _api._current_answers(kind, ref, db.prefs_for_refs([ref]).get(ref, {}).get(kind, {}))
+    for section in forms_intake.schema(kind)["sections"]:
+        for q in section["questions"]:
+            key, typed = q["key"], f"{q['key']}_other"
+            if (q["type"] == "radio" and key not in answers and have.get(key) == "other"
+                    and str(have.get(typed) or "").strip()):
+                answers[key], answers[typed] = "other", have[typed]
     db.save_form_responses(kind, [{
         "ref": ref,
         "name": str(body.get("name", "")).strip()[:80],
@@ -357,13 +366,13 @@ def _submit_ref(source) -> tuple[str, bool]:
     Unpinned and NAMING NOBODY is Sam asking for his own, which is what the
     Hub topbar's preferences link sends. It used to answer "" and every route
     here then 403'd, so the one surface he owns was the one he could not open.
-    The mirror never reaches this line — a guest is always pinned.
+    A guest on the mirror never reaches this line; his own admin sign-in there does.
 
     Returns (member key, locked). `locked` is what the UI reads to say whose
     sheet this is; it never decides anything — the decision is the line above it.
     """
     bound = _bound_key()
-    if bound or callable(current_app.config.get("VIEWER")):
+    if bound or _api.is_guest():
         return bound, True
     return str(source.get("ref", "") or "").strip() or _api.ME_SLUG, False
 

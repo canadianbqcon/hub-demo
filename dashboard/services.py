@@ -1,16 +1,15 @@
-"""Global vault API access — the one import every skill uses for Google and YNAB.
+"""Global vault API access — the one import every skill uses for Google.
 
     import sys, os
     sys.path.insert(0, os.path.expanduser('~/.config/vault-api'))
-    from services import gmail, calendar, drive, docs, sheets, YNAB_TOKEN
+    from services import gmail, calendar, drive, docs, sheets
 
     svc = gmail()
 
-Reached through the symlink `~/.config/vault-api/services.py`, which is what the
-skills put on `sys.path`. The file itself lives here in the code repo so it is
-version-controlled; it used to exist only as an unversioned copy in
-`~/.config/vault-api/` on one machine, which meant the single import path every
-Google-touching skill depends on had no backup anywhere.
+Inside the repo, `import services` finds this file on dashboard/. Skills reach it
+through `~/.config/vault-api/services.py`, a link to `vault-api/services.py`, which
+only loads this file. Until 2026-12-21 that one was a second, different module with
+the same name, and whichever loaded first won for the whole process.
 
 This module is a thin facade over the connector modules beside it (`gcal`,
 `gmail`, `gdrive`, `gdocs`, `gsheets`) — it owns no OAuth logic of its own. All
@@ -79,32 +78,30 @@ GMAIL_READONLY_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 ENV_FILE = DASHBOARD_DIR / ".env"
 
 
-def _load_env() -> dict:
-    """Parse dashboard/.env into a dict and seed os.environ (setdefault).
-
-    Same reader as `hub/app.py` uses, kept here so a skill that imports this
-    module without going through the Hub gets the same values.
-    """
+def _load_env() -> dict[str, str]:
     values: dict[str, str] = {}
-    if not ENV_FILE.exists():
-        return values
-    for line in ENV_FILE.read_text().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        key, value = key.strip(), value.strip()
-        values[key] = value
-        os.environ.setdefault(key, value)
+    if ENV_FILE.exists():
+        for line in ENV_FILE.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, _, value = line.partition("=")
+                values[key.strip()] = value.strip().strip("\"'")
     return values
 
 
-ENV = _load_env()
+_ENV = _load_env()
 
-YNAB_TOKEN = os.environ.get("YNAB_TOKEN", "")
-REDDIT_CLIENT_ID = os.environ.get("REDDIT_CLIENT_ID", "")
-REDDIT_CLIENT_SECRET = os.environ.get("REDDIT_CLIENT_SECRET", "")
-REDDIT_USER_AGENT = os.environ.get("REDDIT_USER_AGENT", "vault-research/1.0")
+
+def env(name: str, default: str = "") -> str:
+    """A key from the process environment, else dashboard/.env.
+
+    Never written back to os.environ: a script that imports this and then starts
+    `claude` would hand it ANTHROPIC_API_KEY and bill the API instead of the plan.
+    """
+    return os.environ.get(name) or _ENV.get(name) or default
+
+
+PLACES_API_KEY = env("PLACES_API_KEY")  # Places (New), Routes and Pollen
 
 
 # ── Guardrail ─────────────────────────────────────────────────────────────────
@@ -186,53 +183,6 @@ def sheets():
     return gsheets._get_service()
 
 
-# ── Reddit (client_credentials, read-only by construction) ────────────────────
-
-_reddit_token: dict = {}
-
-
-def reddit_get(path: str, **params):
-    """GET a Reddit API path and return the parsed JSON.
-
-    App-only OAuth (`client_credentials`), so there is no user context and
-    nothing here can post, vote or comment. Credentials come from
-    dashboard/.env: REDDIT_CLIENT_ID / REDDIT_CLIENT_SECRET.
-    """
-    import time
-
-    import requests
-
-    if not REDDIT_CLIENT_ID or not REDDIT_CLIENT_SECRET:
-        raise RuntimeError(
-            "REDDIT_CLIENT_ID / REDDIT_CLIENT_SECRET are not set in "
-            f"{ENV_FILE} — reddit_get cannot authenticate."
-        )
-    if _reddit_token.get("expires_at", 0) <= time.time():
-        resp = requests.post(
-            "https://www.reddit.com/api/v1/access_token",
-            auth=(REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET),
-            data={"grant_type": "client_credentials"},
-            headers={"User-Agent": REDDIT_USER_AGENT},
-            timeout=20,
-        )
-        resp.raise_for_status()
-        payload = resp.json()
-        _reddit_token["token"] = payload["access_token"]
-        _reddit_token["expires_at"] = time.time() + payload.get("expires_in", 3600) - 60
-
-    resp = requests.get(
-        f"https://oauth.reddit.com/{path.lstrip('/')}",
-        headers={
-            "Authorization": f"bearer {_reddit_token['token']}",
-            "User-Agent": REDDIT_USER_AGENT,
-        },
-        params=params,
-        timeout=20,
-    )
-    resp.raise_for_status()
-    return resp.json()
-
-
 # ── Diagnostics ───────────────────────────────────────────────────────────────
 
 
@@ -248,8 +198,7 @@ def status() -> dict:
         "drive": DRIVE_TOKEN.exists(),
         "docs": DOCS_TOKEN.exists(),
         "sheets": SHEETS_TOKEN.exists(),
-        "ynab_token": bool(YNAB_TOKEN),
-        "reddit": bool(REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET),
+        "places": bool(PLACES_API_KEY),
         "headless_readonly": os.environ.get("VAULT_HEADLESS_READONLY") == "1",
     }
 

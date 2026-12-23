@@ -1,7 +1,7 @@
 {
   "_readme": [
     "Blueprints for the Hub's shared UI layer. This file is the AUTHORED half of the",
-    "catalog; the CSS half is read live off static/css/base.css + chrome.css + the",
+    "catalog; the CSS half is read live off static/css/base.css + theme-switch.js + the",
     "stylesheets static/js/theme-switch.js injects at runtime, by extract.py, and is",
     "deliberately NOT stored here (copied CSS goes stale in silence).",
     "",
@@ -58,12 +58,11 @@
       "liquid_layer": "glass",
       "name": "Top bar",
       "tier": "modules",
-      "source": "static/css/chrome.css",
+      "source": "static/js/theme-switch.js",
       "classes": [
         "topbar",
         "topbar-l",
         "topbar-r",
-        "brand-mark",
         "brand-stack",
         "brand-link",
         "brand-wordmark",
@@ -85,7 +84,6 @@
         "has-pins"
       ],
       "descendants": [
-        ".topbar-l .hub-back+.brand-stack",
         ".pin-w.is-lift"
       ],
       "purpose": "The global page header: the back control and brand lockup on the left, the page crumb beside it, and the right-hand control cluster.",
@@ -96,46 +94,6 @@
       },
       "markup": "<header class=\"topbar\">\n    <!-- the bar itself (back, brand, toggle, theme, sign-out, modules) is drawn by\n         topbar.jsx; only this page's extras live here, placed by data-slot -->\n    <span data-slot=\"crumb\" class=\"crumb\" id=\"crumb\">food</span>\n  </header>",
       "markup_from": "food/frontend/food.html"
-    },
-    {
-      "id": "back-button",
-      "liquid_layer": "solid",
-      "name": "Back button",
-      "tier": "modules",
-      "source": "static/js/theme-switch.js",
-      "classes": [
-        "hub-back"
-      ],
-      "descendants": [],
-      "purpose": "The universal back control -- first thing in the left cluster, on every page except home.",
-      "use_when": "Nowhere by hand. topbar.jsx draws it on every page that is not home; it needs no markup and no anchor.",
-      "dont": "Do not add a per-module back link. Do not size it or box it like the other controls: it is the bar's full-height edge tab (align-self:stretch, fixed 44px wide), the one control that deliberately does not take --ctl-h.",
-      "live": {
-        "sel": "#hubBack"
-      },
-      "markup": ""
-    },
-    {
-      "id": "surface-toggle",
-      "liquid_layer": "solid",
-      "name": "Surface toggle",
-      "tier": "modules",
-      "source": "static/js/theme-switch.js",
-      "classes": [
-        "surface-toggle",
-        "surface-toggle-icon",
-        "surface-ico"
-      ],
-      "descendants": [
-        ".surface-toggle .dot"
-      ],
-      "purpose": "The light/dark switch in the top bar's right cluster. Renders as a moon or sun glyph, never a word.",
-      "use_when": "Nowhere by hand. topbar.jsx draws it (id surfaceToggle) and HubTheme.surface in theme-switch.js persists the choice.",
-      "dont": "Do not build a second light/dark control, and do not write the glyph yourself. The surface axis is global and persisted in localStorage; a page-local toggle desynchronises from every other page. Writing the word \"dark\"/\"light\" here is the specific drift test_topbar_parity.py exists to catch -- it recurred about seven times.",
-      "live": {
-        "sel": "#surfaceToggle"
-      },
-      "markup": ""
     },
     {
       "id": "theme-picker",
@@ -193,7 +151,7 @@
       "liquid_layer": "solid",
       "name": "Launcher button",
       "tier": "modules",
-      "source": "static/css/chrome.css",
+      "source": "static/js/theme-switch.js",
       "classes": [
         "launcher",
         "module-launcher",
@@ -243,7 +201,7 @@
       "liquid_layer": "glass",
       "name": "Notification bell",
       "tier": "modules",
-      "source": "static/css/chrome.css",
+      "source": "static/js/topbar.jsx",
       "classes": [
         "nb",
         "nb-btn",
@@ -284,11 +242,64 @@
       "markup": ""
     },
     {
+      "id": "save-mark",
+      "liquid_layer": "glass",
+      "name": "Save mark",
+      "tier": "modules",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-save",
+        "hub-savemark",
+        "hub-save-cards",
+        "hub-save-card",
+        "hub-save-tx",
+        "hub-save-acts"
+      ],
+      "purpose": "The round spot beside the bell: a faint tick at rest, a turning ring with a count while saves are on their way, a green tick when they land, amber while they wait for the Hub, red when one was refused. Trouble opens a card under it with Retry or Check.",
+      "use_when": "Nowhere by hand. topbar.jsx draws it before the bell on every page. A page saves with hubSave({...}) from static/js/hub-save.js and the mark follows.",
+      "dont": "Do not draw a saving, saved or failed sign of your own beside a button, and do not toast a plain save. A press shows its result in place; the mark says whether it landed.",
+      "live": {
+        "sel": ".hub-savemark"
+      },
+      "markup": ""
+    },
+    {
+      "id": "out-of-sync",
+      "liquid_layer": "solid",
+      "name": "Out-of-sync notice",
+      "tier": "modules",
+      "source": "static/js/out-of-sync.jsx",
+      "classes": [
+        "hub-oos",
+        "hub-oos-line",
+        "hub-oos-bang",
+        "hub-oos-i",
+        "hub-oos-fold",
+        "hub-oos-in",
+        "hub-oos-row",
+        "hub-oos-tx",
+        "hub-oos-btns",
+        "hub-oos-foot",
+        "hub-oos-spin"
+   ],
+   "descendants": [
+    ".hub-oos--more",
+    ".hub-oos--card",
+    ".hub-oos-ok"
+   ],
+      "purpose": "A thin amber line under a page's top bar when Google Calendar does not show something yet. It opens in place into one row per thing: what it is, what Google shows and why, and the button that fixes it.",
+      "use_when": "Any page whose own things go to Google Calendar. Load static/js/out-of-sync.jsx before the page's script and put <OutOfSync show={(item) => ...} /> under the top bar with the kinds that page owns; OutOfSync.mount(el, props) on a page that writes its own DOM. Rows from another source (Finances: the bank sync) go in extra, each with its own fix button.",
+      "dont": "Do not list a failed calendar change anywhere else on the page, and do not try one again by itself: a change is tried once, then waits here for him.",
+      "why": "His pick on Workbench, 2026-12-22 (set out-of-sync-notice, option A). Failures used to reach only a log.",
+      "markup_from": "static/js/out-of-sync.jsx OutOfSync, one row, open",
+      "markup": "<section class=\"hub-oos is-open\"><button type=\"button\" class=\"hub-oos-line\" aria-expanded=\"true\"><svg class=\"hub-oos-bang\" viewBox=\"0 0 20 20\" aria-hidden=\"true\"><circle cx=\"10\" cy=\"10\" r=\"10\"></circle><path d=\"M10 5.2v5.4M10 14.2v.2\"></path></svg><b>1 thing is out of sync with Google Calendar</b><span>Hide</span><svg class=\"hub-oos-i\" viewBox=\"0 0 16 16\" aria-hidden=\"true\"><path d=\"M4 6.2l4 4 4-4\"></path></svg></button><div class=\"hub-oos-fold\"><div class=\"hub-oos-in\"><div class=\"hub-oos-row\"><div class=\"hub-oos-tx\"><b>Lake Coatepeque</b><span>Sat Dec 19</span></div><div class=\"hub-oos-tx\">Google Calendar has the old details<span>Google could not be reached.</span></div><div class=\"hub-oos-btns\"><button type=\"button\" class=\"hub-btn\"><i class=\"hub-oos-spin\"></i>Sending</button></div></div><div class=\"hub-oos-foot\"><button type=\"button\" class=\"hub-btn hub-btn--accent\">Send 2 again</button></div></div></div></section>"
+    },
+    {
       "id": "module-launcher",
       "liquid_layer": "glass",
       "name": "Module launcher",
       "tier": "modules",
-      "source": "static/css/chrome.css",
+      "source": "static/js/theme-switch.js",
       "classes": [
         "launch-scrim",
         "launch-panel",
@@ -333,7 +344,7 @@
       "liquid_layer": "glass",
       "name": "Status strip",
       "tier": "modules",
-      "source": "static/js/topbar.jsx",
+      "source": "static/css/base.css",
       "classes": [
         "status",
         "clock",
@@ -423,7 +434,7 @@
       "purpose": "The visible failure state for a fetch that would otherwise fail silently.",
       "use_when": "Every fetch that can fail. A panel that renders empty on error is indistinguishable from one with no data.",
       "dont": "Do not swallow a failed fetch. Do not invent a per-module error style. Append the block as a CHILD rather than overwriting the container's className -- several containers carry a layout class that has to survive the next successful render.",
-      "markup_from": "batch_prep/frontend/static/batch.js renderError()",
+      "markup_from": "news/frontend/static/news.jsx, the failed-load block",
       "markup": "<div class=\"hub-error\">\n  <span>Could not reach the calendar.</span>\n  <button type=\"button\" class=\"hub-btn hub-error-retry\">retry</button>\n</div>"
     },
     {
@@ -1094,27 +1105,6 @@
       ]
     },
     {
-      "id": "card-foil",
-      "liquid_layer": "solid",
-      "name": "Card foil",
-      "tier": "elements",
-      "source": "static/css/components.css",
-      "classes": [
-        "hub-card-foil",
-        "hub-card-shine",
-        "hub-card-glare"
-      ],
-      "purpose": "A holographic face for a `hub-card`: a foil grating under the content, a travelling band beside it, and a glare over it, all dark until the card is lit. Eight palettes are picked by `data-shimmer` on the card (linear, the default, then burst, slick, swirl, grid, wave, dots, scanlines, or none).",
-      "use_when": "A card that is a collectible or a reward, where the finish itself is the point, and the page can write the light position. Add `is-live` to the card while it is pointed at, and set `--mx`/`--my` (0% to 100%) and `--hyp` (0 to 1) on it per animation frame.",
-      "dont": "Keep the three layers as the card's last children and mark them aria-hidden: they are siblings of the content, never wrappers, and a foil above the print costs all text contrast. Do not add a tilt: it writes the same transform a hover lift does. Do not push the light position outside 0% to 100%, or a tile seam shows as a hard line. A module mark that must sit above the foil (trips' rarity mark) is a direct child marked aria-hidden and positions itself.",
-      "why": "Trips' crew cards and the preferences page's card designer draw this, and no declaration names a trip: it is three blend layers, a mask that follows a pointer, and eight gradient recipes. Any page that hands out a card worth showing off wants the same finish, and the layer order took two attempts to get right.",
-      "markup_from": "trips/frontend/static/crewcard.js:219, the first crew card on trip 60 while pointed at, read off the rendered page, module classes and the other content removed",
-      "markup": "<div class=\"hub-card is-live\"><div>Organizer-systematizer by temperament; treats travel as a layered systems problem, not cheapest-option hunting. Comfortable being the planner.</div><div class=\"hub-card-foil\" aria-hidden=\"true\"></div><div class=\"hub-card-shine\" aria-hidden=\"true\"></div><div class=\"hub-card-glare\" aria-hidden=\"true\"></div></div>",
-      "descendants": [
-        ".hub-card.is-live"
-      ]
-    },
-    {
       "id": "card-selectable",
       "liquid_layer": "solid",
       "name": "Selectable card",
@@ -1123,10 +1113,10 @@
       "classes": [
         "hub-card--selectable"
       ],
-      "purpose": "A `hub-card` you pick. It lifts on hover and takes a full 2px accent ring with `selected`; cobalt lifts it up-left onto a hard 6px offset instead of a blur. On a card with the foil layers, the ring is redrawn above the foil so a lit card keeps it.",
+      "purpose": "A `hub-card` you pick. It lifts on hover and takes a full 2px accent ring with `selected`.",
       "use_when": "A grid of cards where choosing one drives something else on the page, such as a detail rail. Use it together with `hub-card`, and put `selected` on the chosen card.",
-      "dont": "Do not mark the chosen card with a coloured left stripe: the ring is the selected state. Cobalt's hover moves the card 2px up-left and its shadow reaches 4px past the bottom-right, so the grid gap and any overflow:hidden scroller's padding must cover that. A card on a page where nothing is picked should not use this. A border variant that clips the card (trips' notched crew card) drops the shadow in its own module, compounded past the cobalt rule.",
-      "why": "Trips' crew board draws this and no declaration names a trip: it is a hover lift, a selected ring and a theme's offset shadow. Every board of pickable cards needs the same three states, and the ring over the foil took a bug to find.",
+      "dont": "Do not mark the chosen card with a coloured left stripe: the ring is the selected state. A card on a page where nothing is picked should not use this.",
+      "why": "Trips' crew board draws this and no declaration names a trip: it is a hover lift and a selected ring. Every board of pickable cards needs the same states.",
       "markup_from": "trips/frontend/static/crewcard.js:255, the first crew card on trip 60 after clicking it, read off the rendered page, module classes and the other content removed",
       "markup": "<div class=\"hub-card hub-card--selectable selected\" role=\"button\" tabindex=\"0\"><div>Organizer-systematizer by temperament; treats travel as a layered systems problem, not cheapest-option hunting. Comfortable being the planner.</div></div>",
       "descendants": [
@@ -1136,21 +1126,19 @@
     {
       "id": "card-head",
       "liquid_layer": "solid",
-      "name": "Card name plate",
+      "name": "Card head",
       "tier": "elements",
       "source": "static/css/components.css",
       "classes": [
         "hub-card-head",
-        "hub-card-initial",
-        "hub-card-title",
-        "hub-card-subtitle"
+        "hub-card-initial"
       ],
-      "purpose": "The head of a `hub-card`: an initial, a title and an optional subtitle, set in one of nine styles picked by `data-header` on the card (plain, the default, then plate, stamped, rule, knockout, badge, tape, neon, pill, floating). Only the badge paints the initial.",
-      "use_when": "A card that names one thing (a person, a place) and lets its owner pick how the name is set. Always render the initial, so a change of style is an attribute swap and never a re-render.",
-      "dont": "The components set no base type on the title or subtitle: the module owns its headline size and colour, and the variants restyle from there. Plate's negative margins cancel the base `hub-card` padding; a card with more air restates the top (and any right-hand slot) at higher specificity, as trips' crew card does with `.hub-card.ccard[data-header=\"plate\"] .ccard-head`. Knockout draws outlined letters and only fills with colour through a `hub-card-foil`. A module that recolours its title on hover must not beat the tape, neon and pill colours, which are set at hover specificity for that reason.",
-      "why": "Trips' crew cards and the preferences page's card designer draw these, and no declaration names a trip: it is ten ways to set a name. The variants restructure the head (a bar, a rule, a grid beside a mark), which is why the head is a shared part and not only the title. The 48px floor and the delete slot stay in trips as `.ccard-head`.",
-      "markup_from": "trips/frontend/static/crewcard.js:244, the first crew card on trip 60 with data-header forced to badge, read off the rendered page, module classes, the delete button and the other content removed",
-      "markup": "<div class=\"hub-card\" data-header=\"badge\"><div class=\"hub-card-head\"><span class=\"hub-card-initial\" aria-hidden=\"true\">B</span><span class=\"hub-card-title\">Sam Rivera</span><span class=\"hub-card-subtitle\">aka Rivera</span></div></div>"
+      "purpose": "The head of a `hub-card`: a title and an optional subtitle (`hub-card-title`, `hub-card-subtitle`, set in liquid.css), with an initial kept in the markup and hidden.",
+      "use_when": "A card that names one thing (a person, a place).",
+      "dont": "The component sets no base type on the title or subtitle: the module owns its headline size and colour.",
+      "why": "Trips' crew cards draw it and no declaration names a trip. It is a positioned box, so the selected check has a corner to hang on. The delete slot stays in trips as `.ccard-head`.",
+      "markup_from": "trips/frontend/static/crewcard.js, the first crew card on trip 60, module classes, the delete button and the other content removed",
+      "markup": "<div class=\"hub-card\"><div class=\"hub-card-head\"><span class=\"hub-card-initial\" aria-hidden=\"true\">B</span><span>Sam Rivera</span><span>aka Rivera</span></div></div>"
     },
     {
       "id": "stat-figure",
@@ -1907,14 +1895,12 @@
       "markup": "<div class=\"hub-scroll-table\"><table><thead><tr><th>hr</th><th></th><th>temp</th><th>feels</th><th>rain</th><th>wind</th><th>hum</th></tr></thead><tbody><tr><td>12a</td><td><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M7.4 19.6A4 4 0 0 1 7.9 11.7A6 6 0 0 1 19.2 13.4A3.2 3.2 0 0 1 18.6 19.6Z\"></path></svg></td><td>76°</td><td>86°</td><td>12%</td><td>1</td><td>91%</td></tr><tr><td>2a</td><td><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M20.2 14.6A8.6 8.6 0 0 1 9.4 3.8A8.6 8.6 0 1 0 20.2 14.6Z\"></path></svg></td><td>75°</td><td>84°</td><td>2%</td><td>2</td><td>94%</td></tr></tbody></table></div>"
     },
     {
-      "id": "coverage-bar",
+      "id": "coverage-counts",
       "liquid_layer": "solid",
-      "name": "Coverage bar",
+      "name": "Coverage counts",
       "tier": "elements",
       "source": "static/css/components.css",
       "classes": [
-        "coverage-bar",
-        "coverage-seg",
         "coverage-counts",
         "coverage-ct",
         "coverage-prim",
@@ -1922,17 +1908,30 @@
         "coverage-names"
       ],
       "descendants": [
-        ".coverage-seg.k-L",
-        ".coverage-seg.k-C",
-        ".coverage-seg.k-R",
         ".coverage-ct.zero"
       ],
-      "purpose": "An 8px proportional bar split left / center / right by outlet count, a counts row under it (zero counts ghosted, a primary-source tally right-aligned), and a plain-words gap line when a bucket is empty.",
-      "use_when": "A story covered by several outlets and the balance across the political spectrum is the thing worth reading at a glance, one bar per story in a feed. Segment widths are set inline (flex:<count>) by the caller, one segment per non-zero bucket; a zero bucket is simply absent from the bar rather than drawn at zero width.",
-      "dont": "Do not draw a segment for an empty bucket -- the bar is only the non-zero buckets, and the gap line is what tells the empty ones. Do not compute outlet counts from items; count distinct outlets, so two items from one outlet count once. Primary sources never enter the L/C/R split -- they are the coverage-prim tally only.",
-      "why": "The news module's design-pick B option (news-cluster-coverage, approved) drew this against five real clustered stories; the bar, counts and gap line are the whole coverage treatment and mention nothing about news specifically -- outlets split by lean against a scale is a shape.",
-      "markup_from": "data/workbench/options/news-cluster-coverage/options.html #stage-b, the World and Utah Valley University cards' bar/counts/gap/names markup, classes renamed bar->coverage-bar, seg->coverage-seg, counts->coverage-counts, ct->coverage-ct, prim->coverage-prim, gap->coverage-gap, names->coverage-names",
-      "markup": "<div style=\"display:flex;flex-direction:column;gap:8px\"><div class=\"coverage-bar\" aria-label=\"5 outlets by lean\"><span class=\"coverage-seg k-L\" style=\"flex:1\"></span><span class=\"coverage-seg k-C\" style=\"flex:3\"></span><span class=\"coverage-seg k-R\" style=\"flex:1\"></span></div><div class=\"coverage-counts\"><span class=\"coverage-ct\"><b>1</b> left</span><span class=\"coverage-ct\"><b>3</b> center</span><span class=\"coverage-ct\"><b>1</b> right</span><span class=\"coverage-prim\">+ primary: White House</span></div><p class=\"coverage-names\">NPR, AP, BBC, CNBC, The Dispatch</p></div>\n<div style=\"display:flex;flex-direction:column;gap:8px\"><div class=\"coverage-bar\" aria-label=\"2 outlets by lean\"><span class=\"coverage-seg k-C\" style=\"flex:1\"></span><span class=\"coverage-seg k-R\" style=\"flex:1\"></span></div><div class=\"coverage-counts\"><span class=\"coverage-ct zero\"><b>0</b> left</span><span class=\"coverage-ct\"><b>1</b> center</span><span class=\"coverage-ct\"><b>1</b> right</span></div><p class=\"coverage-gap\">no left coverage</p><p class=\"coverage-names\">The Hill, Washington Examiner</p></div>"
+      "purpose": "A counts row split left / center / right by outlet (zero counts ghosted, a primary-source tally right-aligned), the outlets' names, and a plain-words gap line when a side is empty.",
+      "use_when": "A story covered by several outlets, where the balance across the political spectrum is worth reading at a glance.",
+      "dont": "Do not compute outlet counts from items; count distinct outlets, so two items from one outlet count once. Primary sources never enter the L/C/R split, they are the coverage-prim tally only.",
+      "why": "The news page draws this on every clustered story; outlets split by lean against a scale is a shape, not a fact about news.",
+      "markup_from": "data/workbench/options/news-cluster-coverage/options.html #stage-b, the World and Utah Valley University cards, classes renamed to coverage-*",
+      "markup": "<div style=\"display:flex;flex-direction:column;gap:8px\"><div class=\"coverage-counts\"><span class=\"coverage-ct\"><b>1</b> left</span><span class=\"coverage-ct\"><b>3</b> center</span><span class=\"coverage-ct\"><b>1</b> right</span><span class=\"coverage-prim\">+ primary: White House</span></div><p class=\"coverage-names\">NPR, AP, BBC, CNBC, The Dispatch</p></div>\n<div style=\"display:flex;flex-direction:column;gap:8px\"><div class=\"coverage-counts\"><span class=\"coverage-ct zero\"><b>0</b> left</span><span class=\"coverage-ct\"><b>1</b> center</span><span class=\"coverage-ct\"><b>1</b> right</span></div><p class=\"coverage-gap\">no left coverage</p><p class=\"coverage-names\">The Hill, Washington Examiner</p></div>"
+    },
+    {
+      "id": "held-money",
+      "liquid_layer": "solid",
+      "name": "Held money",
+      "tier": "elements",
+      "source": "static/css/components.css",
+      "classes": [
+        "hub-money"
+      ],
+      "purpose": "A money figure or money chart with no live value yet. `data-held=\"wait\"` draws a shimmer in the part's own box, `data-held=\"none\"` a dash after the live read failed; with neither, the part looks as the page drew it.",
+      "use_when": "Every balance, budget and owed amount on a page that opens from its last copy: hubRead hands those fields over as null until the live answer is in.",
+      "dont": "Not for prices already paid or trip costs, which are records and not balances. Give the dash a title saying there is no live figure.",
+      "why": "His rule since 2026-12-21 is that an old balance is never shown, so every money page needs the same wait and the same dash.",
+      "markup_from": "tests/hub_read_check.py HELD_MARKUP, drawn there on the Checklists page and measured in both states",
+      "markup": "<span class=\"hub-money\" data-held=\"wait\"></span> <span class=\"hub-money\" data-held=\"none\" title=\"no live figure\"></span>"
     },
     {
       "id": "stepper",
@@ -2407,9 +2406,6 @@
         "hub-e3p-head",
         "hub-e3p-head-row",
         "hub-e3p-head-acts",
-        "hub-e3p-stages",
-        "hub-e3p-stage-dot",
-        "hub-e3p-stage-sub",
         "hub-e3p-cards",
         "hub-e3p-empty",
         "hub-e3p-rail"
@@ -2491,9 +2487,6 @@
         "Back returns to the list with the last-viewed row in view and focused."
       ],
       "sample": {
-        ".hub-back": [
-          "←"
-        ],
         ".crumb": [
           "module name"
         ],
@@ -2922,7 +2915,7 @@
       "page_mods": "workbench/frontend/static/workbench.css",
       "body_class": "workbench",
       "href": "/workbench/",
-      "note": "build review + sign-off (/build creation mode); on entry-3-pane 2026-10-07: the list is one row per build under Needs you / Everything else, the stage track runs spec, option sets, plan, the open step renders as plate cards with approve / send back on the plate, and an order-lock note sits under the plate when an earlier step is unsigned"
+      "note": "build review + sign-off (/build creation mode); on entry-3-pane 2026-10-07: the list is one row per build under Needs you / Everything else, its stages sit in the build head, without the origin's stage track (2026-12-22), the open step renders as plate cards with approve / send back on the plate, and an order-lock note sits under the plate when an earlier step is unsigned"
     },
     {
       "dashboard": "crew",
@@ -2949,7 +2942,7 @@
       "page_mods": "news/frontend/static/news.css",
       "body_class": "news",
       "href": "/news/",
-      "note": "rail tabs are Today/Economy/Politics/World/NYC/Tech/Topics/Opinion/Audience/Community/Sources; the focus column is design-B coverage cards (the shared coverage-bar blueprint) plus a digest block on Today; Sources and Topics are placeholders until the context rail lands"
+      "note": "rail tabs are Today/Economy/Politics/World/NYC/Tech/Topics/Opinion/Audience/Community/Sources; the focus column is design-B coverage cards (the shared coverage-counts blueprint) plus a digest block on Today; Sources and Topics are placeholders until the context rail lands"
     },
     {
       "dashboard": "automations",
@@ -2998,11 +2991,14 @@
     }
   ],
   "liquid_inherits": {
+    "out-of-sync": "out-of-sync.jsx paints it from the page tokens (--warn, --line, --fg, --fg-mute, --good-ink, --accent), which liquid.css redefines, and its buttons are .hub-btn, so liquid restyles it with no rule of its own.",
+    "held-money": "The shimmer and the dash in components.css are drawn from the page tokens, which liquid.css redefines, so liquid restyles both with no rule of its own.",
     "waiting-toast": "components.css paints it from the page tokens (--bg-elev, --line-strong, --modal-shadow, --fg, --fg-mute, --line, --accent), which liquid.css redefines, with its own backdrop blur, so liquid restyles it with no rule of its own.",
     "workbench-drawer-sheet": "wb-drawer.css paints the sheet, cards and controls straight from the liquid tokens (--lq-frost-fill, --lq-frost-blur, --lg-ov-rim, --lq-menu-shade, --lq-card, --lq-tile, --lq-fill), so it is drawn as liquid glass already and needs no liquid.css rule of its own.",
     "workbench-drawer-carousel": "The slides and nav buttons read --lq-fill and the page tokens in wb-drawer.css, so it is drawn for liquid already and needs no liquid.css rule of its own.",
     "undo-chip": "Every undo chip is also a .hub-toast, which liquid.css draws as the glass pill (--lg-ov-fill, --lg-ov-rim) and which outranks .hub-hold's cobalt background, so liquid restyles it with no rule of its own.",
-    "notify-bell": "The pane already reads the liquid tokens in chrome.css (--lq-frost-fill, --lq-frost-blur, --lg-ov-rim, --lq-menu-shade) with cobalt fallbacks, so liquid restyles it with no rule of its own.",
+    "notify-bell": "The pane already reads the liquid tokens in topbar.jsx's NB_CSS (--lq-frost-fill, --lq-frost-blur, --lg-ov-rim, --lq-menu-shade) with cobalt fallbacks, so liquid restyles it with no rule of its own.",
+    "save-mark": "The mark takes its size and resting fill from .launcher-icon, and its cards in components.css read the liquid tokens (--lq-frost-fill, --lq-frost-blur, --lg-ov-rim, --lq-menu-shade), so liquid restyles both with no rule of its own.",
     "hub-tooltip": "The glass is components.css and reads the shared --lg-thick-* tokens, so liquid restyles every tooltip with no rule of its own.",
     "text-act": "Layout only (flex, wrap, gap); it draws nothing, so the text and the chip take their own liquid colours.",
     "tabbed-hero-3-pane": "liquid.css is frozen, so the origin carries its own liquid rules in static/css/origins/tabbed-hero-3-pane.css under :root[data-theme=\"liquid\"]: every .hub-th3p-surface paints --lq-card with --lq-slab-shade at one radius, the active sub-tab takes --lg-row-on like the rail, and the inherited .hub-t3p-list-col slab is cleared.",
@@ -3036,7 +3032,7 @@
       "page_css_files + calendar.css on 2026-12-07 (hub-calendar build): the time grid, all-day row and mini month are new components with no shared part yet; blueprint entries were skipped (Task 9 Ruling): test_every_blueprinted_class_still_exists needs a blueprinted class in shared CSS, and moving page CSS into components.css would touch a file other sessions edit.",
       "page_css_files + home/hero.css on 2026-12-10 (home-today-rework build): the Home hero's layout and its fit-to-first-screen density steps (day grid, weather, next event, to-do columns), from the two Workbench prototypes he picked; the hero is a one-page composition with no shared part for its fitted grid.",
       "page_css_files + trips/frontend/static/passport.css on 2026-12-15 (hub-failing-tests): the account page's passport (his 2026-12-12 pick) replaced the Will call ticket; its stamped pages, page-turn peel and meter bars are one printed object with no shared part, the same standing as trips-ticket.css.",
-      "page_css_files + console/frontend/static/console.css on 2026-12-20 (hub-sessions build): the Console page's chat thread, folded step runs, report and permission cards and checklist strip (his option A pick) are new components with no shared part yet; blueprint entries skipped for the same reason as calendar.css (test_every_blueprinted_class_still_exists needs the class in shared CSS).",
+      "page_css_files + console/frontend/static/console.css on 2026-12-20 (hub-sessions build): the Console page's chat thread, folded step runs, report and permission cards and checklist strip (his option A pick) are new components with no shared part yet; blueprint entries skipped for the same reason as calendar.css (test_every_blueprinted_class_still_exists needs the class in shared CSS). Since 2026-12-22 the same holds for the live rebuild's parts: the reply being written (cn-draft), the running step's clock, the lines over the message box (cn-live, cn-live-row, cn-live-out), the status pip and word (cn-st, cn-pip) and the clock (cn-time). Its buttons carry hub-btn.",
       "page_css_files + machines/frontend/static/machines.css on 2026-12-20 (mac-offline-saves build): the Wheel tab's machine pair plus the waiting card on top (his option A pick) took it from layout glue to 52 lines; the card's change rows and Kept / Replaced / Not saved lines with one fixed tag column are new components with no shared part yet."
     ],
     "undocumented": [],
@@ -3087,11 +3083,6 @@
     "markup": [
       "armory/frontend/static/item.jsx: <table lg-tbl>",
       "artifacts/frontend/static/artifacts.jsx: <button tab>",
-      "barback/frontend/static/barback.jsx: <button fill-clear-all>",
-      "barback/frontend/static/barback.jsx: <button jc-tab>",
-      "barback/frontend/static/barback.jsx: <button lowout-btn>",
-      "barback/frontend/static/barback.jsx: <button row-clear>",
-      "barback/frontend/static/barback.jsx: <button sweep-clear>",
       "blueprints/frontend/static/blueprints.jsx: <button el-copy>",
       "blueprints/frontend/static/blueprints.jsx: <section bp-brand el-card>",
       "blueprints/frontend/static/blueprints.jsx: <section bp-origin el-card>",
@@ -3154,7 +3145,6 @@
       "idleslayer/frontend/static/idleslayer.jsx: <button alt tb>",
       "idleslayer/frontend/static/idleslayer.jsx: <button tb>",
       "idleslayer/frontend/static/idleslayer.jsx: <button tt-x>",
-      "idleslayer/frontend/static/idleslayer.jsx: <button>",
       "jc/frontend/static/map.jsx: <button fa-addshelf jm-add>",
       "jc/frontend/static/map.jsx: <button jm-cancel>",
       "jc/frontend/static/map.jsx: <button jm-ctext>",
@@ -3203,11 +3193,8 @@
       "static/js/Schedule.jsx: <button add-btn>",
       "static/js/Schedule.jsx: <button ep-btn-cancel>",
       "static/js/Schedule.jsx: <button ep-btn-delete>",
-      "static/js/Schedule.jsx: <button ep-btn-save is-saved>",
+      "static/js/Schedule.jsx: <button ep-btn-save>",
       "static/js/Schedule.jsx: <button event-row-ghost>",
-      "static/js/Subscriptions.jsx: <button sub-modal-close>",
-      "static/js/Subscriptions.jsx: <button sub-modal-dismiss>",
-      "static/js/Subscriptions.jsx: <button sub-row sub-row-clickable>",
       "static/js/Tasks.jsx: <button o on task-urgency-opt v>",
       "static/js/Tasks.jsx: <button on task-urgency-opt>",
       "static/js/Tasks.jsx: <button task-check>",
@@ -3217,11 +3204,6 @@
       "static/js/Tasks.jsx: <button task-edit-save>",
       "static/js/Tasks.jsx: <button task-group-head>",
       "static/js/Tasks.jsx: <button task-section-head>",
-      "static/js/chrome.jsx: <button ast-handle>",
-      "static/js/food-view.js: <button detail-back>",
-      "static/js/food-view.js: <button filter-chip on>",
-      "static/js/food-view.js: <button row sel>",
-      "static/js/food-view.js: <div hcard-pills>",
       "static/js/food-view.jsx: <button detail-back>",
       "static/js/food-view.jsx: <div hcard-pills>",
       "static/js/today-hero.jsx: <button done hx-chip tinted>",

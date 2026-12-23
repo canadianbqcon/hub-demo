@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -62,7 +63,8 @@ def his_lines(champ: str, his_sets: list) -> dict:
     """{item id: his first note line starting 'Take'} from his own sets of this champion, newest wins."""
     mine = [s for s in his_sets if not s.get("auto") and s.get("champion") == champ]
     out: dict = {}
-    for s in sorted(mine, key=lambda s: _patch_key(s.get("patch"))):  # stable: later sets overwrite
+    # oldest first, so the newest set overwrites
+    for s in sorted(mine, key=lambda s: (_patch_key(s.get("patch")), str(s.get("updated") or s.get("created") or ""))):
         for b in s.get("blocks") or []:
             for it in b.get("items") or []:
                 first = (it.get("note") or "").split("\n")[0].strip()
@@ -143,6 +145,19 @@ def _parse(msg) -> dict:
     return last
 
 
+def _entries(msg, ids) -> dict:
+    """The complete entries of a reply cut off at the token limit, {id: entry}."""
+    full = "".join(b.text or "" for b in msg.content if getattr(b, "type", "") == "text")
+    dec, out = json.JSONDecoder(), {}
+    for i in ids:
+        for m in re.finditer(rf'"{re.escape(i)}"\s*:\s*(?={{)', full):
+            try:
+                out[i] = dec.raw_decode(full, m.end())[0]
+            except ValueError:
+                pass
+    return out
+
+
 def lines(champ, role, patch, bodies, his_sets, catalog, client=None) -> dict:
     """{"lines": {id: str}, "ask": [id], "error": str | None}. Never raises on API trouble."""
     comp = completed(bodies, catalog)
@@ -169,7 +184,8 @@ def lines(champ, role, patch, bodies, his_sets, catalog, client=None) -> dict:
                 messages=[{"role": "user", "content": _prompt(champ, role, patch, bodies, todo, catalog, his)}])
             if msg.stop_reason in ("refusal", "pause_turn"):
                 return {"lines": out, "ask": [], "error": f"model stopped: {msg.stop_reason}"}
-            reply = _parse(msg)
+            cut = msg.stop_reason == "max_tokens"
+            reply = _entries(msg, todo) if cut else _parse(msg)
         except anthropic.APIError as e:
             return {"lines": out, "ask": [], "error": f"{type(e).__name__}: {e}"}
         except (ValueError, KeyError, TypeError) as e:
@@ -182,8 +198,10 @@ def lines(champ, role, patch, bodies, his_sets, catalog, client=None) -> dict:
             own = names - {catalog[i]["n"]}
             if _valid(line, own):
                 new[pre + i] = out[i] = line
-            else:
+            elif ent is not None or not cut:   # an item past the cut was never answered: the next run asks it
                 ask.append(i)
         if new:
             _write_cache(new)
+        if cut:
+            return {"lines": out, "ask": ask, "error": "the reply was cut off at the token limit"}
     return {"lines": out, "ask": ask, "error": None}

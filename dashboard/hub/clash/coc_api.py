@@ -116,7 +116,8 @@ def refresh(conn, tag):
         return out
     clan = ((player or {}).get("clan") or {}).get("tag")
     if player:
-        conn.execute("UPDATE account SET name=?, th_level=?, clan_tag=?, updated_at=? WHERE tag=?",
+        # MAX: the API can still answer the old hall after a hall timer finished here, and a hall never goes down
+        conn.execute("UPDATE account SET name=?, th_level=MAX(th_level, ?), clan_tag=?, updated_at=? WHERE tag=?",
                      (player.get("name", ""), player.get("townHallLevel", 1), clan or "", db.now(), tag))
         conn.commit()
         gamedata.reload_api()  # hero caps follow the new body

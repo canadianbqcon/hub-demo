@@ -14,6 +14,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from .gamedata import _camel
+
 API = "https://clashofclans.fandom.com/api.php"
 _TABLE = re.compile(r"\{\|(.*?)\n\|\}", re.S)
 _ATTR = re.compile(r'^\s*(?:[a-z-]+\s*=\s*"[^"]*"\s*)+\|')
@@ -105,28 +107,27 @@ def build(index: dict, pages: dict[str, str], th_top: int) -> dict:
                         "buildTime": r["time"] or {}, "peek": True,
                         # the package's own Town Hall levels carry no requirement; any other level needs the new hall
                         **({} if e["category"] == "town-hall" else {"townHallRequired": nxt}),
-                        **({"heroHallRequired": n} if b == "Hero Hall" else {})})
+                        **({"heroHallLevelRequired": n} if b == "Hero Hall" else {})})
         if new:
             out[e["dataId"]] = {"name": name, "levels": sorted({x["level"]: x for x in new}.values(), key=lambda x: x["level"])}
+    hall = by_name.get("Hero Hall")
+    for h in out.get(hall["dataId"], {}).get("levels", []) if hall else []:  # a hero's cap is read off the Hero Hall's own row
+        h["heroLevelCaps"] = {_camel(index[i]["id"]): max(lv) for i, v in out.items() if index[i]["category"] == "hero"
+                              and (lv := [x["level"] for x in v["levels"] if x.get("heroHallLevelRequired", 0) <= h["level"]])}
     return out
 
 
 def _page(name: str, category: str, get) -> str | None:
+    """The entity's wikitext, None when the wiki has no page. A failed read raises: the wiki answers 200 for a missing page."""
     tries = ([f"{name}/Home Village"] if category not in ("troop", "spell", "hero", "pet", "siege-machine") else []) + [name]
     for p in tries:
-        try:
-            r = get(f"{API}?" + urllib.parse.urlencode({"action": "parse", "page": p, "prop": "wikitext", "format": "json", "redirects": 1}))
-        except Exception:
-            continue
+        r = get(f"{API}?" + urllib.parse.urlencode({"action": "parse", "page": p, "prop": "wikitext", "format": "json", "redirects": 1}))
         t = r.get("parse", {}).get("wikitext", {}).get("*")
         if t:
             # tabbed pages pull the village table in from a subpage: {{:Barbarian/Home Village}}
             for sub in re.findall(r"\{\{:([^}|]+/Home Village)\}\}", t):
-                try:
-                    s = get(f"{API}?" + urllib.parse.urlencode({"action": "parse", "page": sub, "prop": "wikitext", "format": "json"}))
-                    t += "\n" + s.get("parse", {}).get("wikitext", {}).get("*", "")
-                except Exception:
-                    pass
+                s = get(f"{API}?" + urllib.parse.urlencode({"action": "parse", "page": sub, "prop": "wikitext", "format": "json"}))
+                t += "\n" + s.get("parse", {}).get("wikitext", {}).get("*", "")
             return t
     return None
 
@@ -138,23 +139,33 @@ def _get_json(url: str):
 
 
 def fetch(index: dict, th_top: int, out: Path, get=_get_json) -> dict:
-    """Read every entity's wiki page, write the overlay to `out`, return a count summary."""
-    pages = {}
+    """Read every entity's wiki page, write the overlay to `out`, return a count summary. An entity whose page could
+    not be read keeps its last overlay entry: queued upgrades hang on those levels."""
+    pages, failed = {}, set()
     for e in index.values():
         if e.get("category") in CATS and e["name"] not in pages and not e.get("geared_of"):  # a variant has no page
-            if t := _page(e["name"], e["category"], get):
+            try:
+                t = _page(e["name"], e["category"], get)
+            except Exception:
+                failed.add(e["name"])
+                continue
+            if t:
                 pages[e["name"]] = t
     ov = build(index, pages, th_top)
-    if not ov:
-        return {"entities": 0, "levels": 0, "pages": len(pages)}  # keep the last overlay: an empty read is a fetch problem
-    try:  # release times are typed in by hand (the wiki has none): carry them over
-        rel = json.loads(out.read_text(encoding="utf-8")).get("release_at", {})
+    try:
+        last = json.loads(out.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        rel = {}
+        last = {}
+    if last.get("town_hall") == th_top + 1:
+        ov |= {int(k): v for k, v in last.get("entities", {}).items() if v.get("name") in failed and int(k) in index}
+    # nothing read, or a page every other one takes its Town Hall from is missing: keep the last overlay whole
+    if not ov or failed & set(_REQ[1:]):
+        return {"entities": 0, "levels": 0, "pages": len(pages), "failed": len(failed)}
+    rel = last.get("release_at", {})  # release times are typed in by hand (the wiki has none): carry them over
     tmp = out.with_suffix(".tmp")
     tmp.write_text(json.dumps({"town_hall": th_top + 1, "release_at": rel, "entities": ov}, indent=1), encoding="utf-8")
     tmp.replace(out)
-    return {"entities": len(ov), "levels": sum(len(v["levels"]) for v in ov.values()), "pages": len(pages)}
+    return {"entities": len(ov), "levels": sum(len(v["levels"]) for v in ov.values()), "pages": len(pages), "failed": len(failed)}
 
 
 def refresh(get=_get_json) -> dict:

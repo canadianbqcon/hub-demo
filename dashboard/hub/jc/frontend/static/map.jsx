@@ -1,8 +1,8 @@
 /* map.jsx: the J&Co storage map, the Map tab of /jc/. Port of map.js (Workbench pick 2026-11-12,
    set jc-map-rework, "Fridge doors with shelves as bands"), same DOM, classes, requests and order.
    Every fixture is drawn like its door with its shelves as bands of chips, in packed columns.
-   Reads and writes work.db through /batch/api/batch/storage/*; every write returns the whole
-   tree and the map repaints from it.
+   Reads and writes work.db through /batch/api/batch/storage/*; a write shows at once through hubSave
+   and the whole tree is read again once it has landed.
 
    Interface (all on window.JcUI):
      Map              React component, no props; it loads the tree itself.
@@ -26,27 +26,42 @@ const bump = () => subs.forEach((f) => { f(); });
 const RO = () => !!window.JC_MAP_READONLY;
 
 // ---- server ----
-// promise chains, not async/await: the ES5 transform would hoist a top-level asyncGeneratorStep helper
-function call(method, path, body) {
-  if (RO()) { // snapshot: reads come from the embedded tree, nothing is ever sent
-    if (method === "GET") S.tree = window.JC_MAP;
-    paint();
-    return Promise.resolve();
-  }
+// A row added here is called "new-..." until the Hub has numbered it, and keeps that React key for good.
+const made = {}, born = {};                   // "new-..." -> number, and back
+const real = (id) => made[id] ?? id;
+const keyOf = (id) => born[id] ?? id;
+const num = (v) => (String(v).startsWith("new-") ? v : +v);
+// Every map save goes in press order: apply draws it now, undo takes back only that press, and the tree is read again
+// behind once it has landed. The snapshot never calls this.
+function save(label, method, path, body, apply, undo, o) {
   S.err = "";
-  return fetch(API + path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined })
-    .then((r) => r.json().then((j) => {
-      if (!r.ok || j.status !== "ok") throw new Error(j.message || j.error || r.status);
-      S.tree = j.data.tree || j.data;
-      return j.data;
-    }))
-    .catch((e) => // read back first: the read-back's own call() clears S.err, so the error is set after it
-      (method !== "GET" ? call("GET", "/tree").catch(() => {}) : Promise.resolve()).then(() => {
-        S.err = `Not saved: ${e.message}. The map below is what is stored.`;
-      }))
-    .finally(paint);
+  window.hubSave(Object.assign({ item: "storage-map", label, url: API + path, method, body }, o, {
+    apply: () => { apply(); paint(); },
+    undo: () => { undo(); bump(); },
+    done: (d) => { o?.done?.(d); read(); },
+  }));
 }
-const load = () => { if (!S.tree && !S.loading) S.loading = call("GET", "/tree").finally(() => { S.loading = null; }); };
+// The last copy first, then the live tree. Settles once there is a tree to draw, or none can be had.
+let stop = null;
+const read = () => new Promise((done) => {
+  if (stop) stop();
+  stop = window.hubRead(`${API}/tree`, (j, { kept, failed, error }) => {
+    const got = j && (j.data.tree || j.data), was = JSON.stringify([S.tree, S.err]);
+    if (got && !(kept && S.tree)) S.tree = got;
+    S.err = failed ? `The map could not be read again: ${error}` : "";
+    if (JSON.stringify([S.tree, S.err]) !== was) bump();   // not paint(): a read behind the screen leaves an open input alone
+    done();
+  });
+});
+const load = () => {
+  if (S.tree || S.loading) return;
+  if (RO()) { S.tree = window.JC_MAP; paint(); return; }   // snapshot: the embedded tree, nothing is ever sent
+  const last = window.hubRead.last(`${API}/tree`);
+  if (last) S.tree = last.data.data.tree || last.data.data;
+  S.loading = read().finally(() => { S.loading = null; });
+};
+if (window.hubRead) window.hubRead.back(() => { if (S.tree && !RO()) read(); });
+window.addEventListener("hub-reread", () => { if (S.tree && !RO()) read(); });
 // every full repaint drops open inputs (map.js rebuilt the DOM), then reopens the "+" input after an add
 function paint() {
   if (!subs.size) return;
@@ -67,12 +82,71 @@ function places() { // every shelf with its fixture, area and readable label
 }
 const isBar = (x) => x.a.name === "Bar Room" && x.u.name === "Lowboy";
 const stockPlaces = () => places().filter((x) => !isBar(x) && x.a.name !== "Discontinued" && x.a.name !== "Unlocated");
-const placeOf = (id) => places().find((x) => x.s.items.some((i) => i.id === id));
-const labelOf = (sid) => { const x = sid && places().find((p) => p.s.id === sid); return x ? x.label : ""; };
+const placeOf = (id) => places().find((x) => x.s.items.some((i) => i.id === real(id)));
+const labelOf = (sid) => { const x = sid && places().find((p) => p.s.id === real(sid)); return x ? x.label : ""; };
 const walkRank = (u) => { const i = WALK.indexOf((u.name || "").toLowerCase()); return i < 0 ? 50 : i; };
-const match = (it) => !S.q || it.text.toLowerCase().includes(S.q) || (it.note || "").toLowerCase().includes(S.q);
+const match = (it) => { const q = S.q.trim().toLowerCase(); return !q || it.text.toLowerCase().includes(q) || (it.note || "").toLowerCase().includes(q); };
 const has = (s) => s.items.some(match) || s.sections.some(has);
 const isUnit = (node) => !("items" in node);
+
+// ---- changes to the tree, looked up again each time ----
+const nodeOf = (kind, id) => {
+  if (kind === "item") return placeOf(id)?.s.items.find((i) => i.id === real(id));
+  if (kind === "unit") return S.tree.areas.flatMap((a) => a.units).find((u) => u.id === real(id));
+  return places().find((x) => x.s.id === real(id))?.s;
+};
+function parentOf(sid) { // [kind, id] of what holds a shelf
+  for (const u of S.tree.areas.flatMap((a) => a.units)) if (u.sections.some((s) => s.id === real(sid))) return ["unit", u.id];
+  const p = places().find((x) => x.s.sections.some((s) => s.id === real(sid)));
+  return p ? ["section", p.s.id] : null;
+}
+const take = (list, id) => { const i = list ? list.findIndex((x) => x.id === real(id)) : -1; return i < 0 ? null : list.splice(i, 1)[0]; };
+function setField(kind, id, path, field, value, body, label) {
+  const node = nodeOf(kind, id);
+  if (!node) return;
+  const was = node[field];
+  const set = (v) => { const x = nodeOf(kind, id); if (x) x[field] = v; };
+  save(label, "PUT", path, body, () => set(value), () => set(was), { again: true });
+}
+const rename = (kind, id, v) => {
+  const field = kind === "item" ? "text" : "name";
+  setField(kind, id, `/${kind}/${real(id)}`, field, v, { label: v }, `Rename ${nodeOf(kind, id)?.[field] || kind}`);
+};
+function delItem(id) {
+  const at = placeOf(id);
+  if (!at) return;
+  const sid = at.s.id, i = at.s.items.findIndex((x) => x.id === real(id)), it = at.s.items[i];
+  save(`Delete ${it.text}`, "DELETE", `/item/${real(id)}`, undefined,
+    () => { take(placeOf(id)?.s.items, id); },
+    () => { nodeOf("section", sid)?.items.splice(i, 0, it); });
+}
+function moveItem(id, to, before) {
+  const at = placeOf(id);
+  if (!at) return;
+  const from = at.s.id, i = at.s.items.findIndex((x) => x.id === real(id)), name = at.s.items[i].text;
+  const put = (sid, index) => {
+    const src = placeOf(id), dst = nodeOf("section", sid);
+    if (!src || !dst) return;
+    const it = take(src.s.items, id);
+    const n = index === undefined ? dst.items.findIndex((x) => x.id === real(before)) : index;
+    dst.items.splice(n < 0 ? dst.items.length : n, 0, it);
+  };
+  save(`Move ${name}`, "POST", `/item/${real(id)}/reparent`, before == null ? { section_id: real(to) } : { section_id: real(to), before_id: real(before) },
+    () => put(to), () => put(from, i));
+}
+function addNode(kind, parent, text) {
+  const tmp = window.hubSave.newId(), pk = isUnit(parent) ? "unit" : "section", pid = parent.id;
+  const list = () => { const x = nodeOf(pk, pid); return kind === "item" ? x?.items : x?.sections; };
+  const fresh = () => (kind === "item" ? { id: tmp, text, note: "", refill: null } : { id: tmp, name: text, items: [], sections: [] });
+  save(`Add ${text}`, "POST", `/${kind}`, { parent_id: real(pid), label: text },
+    () => { list()?.push(fresh()); }, () => { take(list(), tmp); },
+    { makes: tmp, done: (d) => {
+      const x = nodeOf(kind === "item" ? "item" : "section", tmp), id = d.data.new_id;
+      made[tmp] = id; born[id] = tmp;
+      if (x) x.id = id;
+      bump();
+    } });
+}
 
 // ---- in-place editing ----
 const openInline = (key) => { S.inline = key; bump(); };
@@ -95,14 +169,19 @@ function Inline({ value, commit, label }) {
 function nameEl(node, tag, cls, fallback) { // shelf or fixture name; click to rename in edit mode
   const txt = node.name || fallback || "";
   if (!S.edit) return txt ? React.createElement(tag, { className: cls }, txt) : null;
-  const kind = isUnit(node) ? "unit" : "section", key = `n:${kind}:${node.id}`;
-  if (S.inline === key) return <Inline key={key} value={node.name || ""} commit={(v) => call("PUT", `/${kind}/${node.id}`, { label: v })} />;
+  const kind = isUnit(node) ? "unit" : "section", key = `n:${kind}:${keyOf(node.id)}`;
+  if (S.inline === key) return <Inline key={key} value={node.name || ""} commit={(v) => rename(kind, node.id, v)} />;
   return <button type="button" className={`${cls} jm-named`} title="Rename" onClick={() => openInline(key)}>{txt || "Unnamed"}</button>;
 }
 function delShelf(s) {
   const n = s.items.length + s.sections.length;
   if (n && !confirm(`Delete ${s.name || "this shelf"} and the ${n} things on it?`)) return;
-  call("DELETE", `/section/${s.id}`);
+  const at = parentOf(s.id);
+  if (!at) return;
+  const held = () => nodeOf(at[0], at[1])?.sections;
+  const i = held().findIndex((x) => x.id === real(s.id));
+  save(`Delete ${s.name || "shelf"}`, "DELETE", `/section/${real(s.id)}`, undefined,
+    () => { take(held(), s.id); }, () => { held()?.splice(i, 0, s); });
 }
 function shelfHead(s) {
   const n = nameEl(s, "span", "fa-shelf", "");
@@ -114,19 +193,19 @@ function chip(it, bar) {
   const from = bar ? labelOf(it.refill) : "";
   const tag = bar ? <span className={`jm-from${from ? "" : " fa-none"}`} title={from ? `refill from ${from}` : undefined}>{from || "refill spot not set"}</span> : null;
   const note = it.note ? <span className="jm-note">{it.note}</span> : null;
-  if (!S.edit) return <span key={it.id} className="jm-item" data-item={it.id}><span className="jm-ctext">{it.text}</span>{note}{tag}</span>;
-  const key = `i:${it.id}`;
+  if (!S.edit) return <span key={keyOf(it.id)} className="jm-item" data-item={it.id}><span className="jm-ctext">{it.text}</span>{note}{tag}</span>;
+  const key = `i:${keyOf(it.id)}`;
   const t = S.inline === key
-    ? <Inline key={key} value={it.text} label="Rename item" commit={(v) => call("PUT", `/item/${it.id}`, { label: v })} />
+    ? <Inline key={key} value={it.text} label="Rename item" commit={(v) => rename("item", it.id, v)} />
     : <button type="button" className="jm-ctext" title="Rename" onClick={() => { if (!dragged) openInline(key); }}>{it.text}</button>;
-  return <span key={it.id} className="jm-item jm-editing" data-item={it.id}>{t}
+  return <span key={keyOf(it.id)} className="jm-item jm-editing" data-item={it.id}>{t}
     <button type="button" className="jm-more" title="Shelf, refill and note" aria-label={`More for ${it.text}`} onClick={() => openSheet(it)}>{"⋯"}</button>
-    <button type="button" className="jm-x" title="Delete" aria-label={`Delete ${it.text}`} onClick={() => call("DELETE", `/item/${it.id}`)}>{"×"}</button>
+    <button type="button" className="jm-x" title="Delete" aria-label={`Delete ${it.text}`} onClick={() => delItem(it.id)}>{"×"}</button>
     {note}{tag}</span>;
 }
 // "+ item" / "+ shelf": Enter adds and reopens for the next one. parent is a section, or a unit for a top shelf.
 function AddInline({ parent, word }) {
-  const shelf = word === "shelf", key = `${parent.id}:${isUnit(parent) ? "u" : "s"}:${word || "item"}`;
+  const shelf = word === "shelf", key = `${keyOf(parent.id)}:${isUnit(parent) ? "u" : "s"}:${word || "item"}`;
   const ref = useRef(null), seq = S.seq, open = S.adding === key;
   useEffect(() => { if (open) ref.current.focus(); }, [open]);
   if (!open) return <button type="button" className={`jm-add${shelf ? " fa-addshelf" : ""}`} data-add={key} onClick={() => { S.adding = key; bump(); }}>{`+ ${word || "item"}`}</button>;
@@ -136,7 +215,7 @@ function AddInline({ parent, word }) {
       if (e.key === "Enter" && inp.value.trim()) {
         e.preventDefault(); reopen = key;
         const kind = shelf ? (isUnit(parent) ? "section" : "subsection") : "item";
-        call("POST", `/${kind}`, { parent_id: parent.id, label: inp.value.trim() });
+        addNode(kind, parent, inp.value.trim());
       } else if (e.key === "Escape") inp.blur();
     }}
     onBlur={() => { if (S.seq === seq) { S.adding = null; bump(); } }} />;
@@ -162,13 +241,12 @@ function Sheet({ sh }) {
     const v = nm.current.value.trim(), n = note.current.value.trim();
     const fv = from.current ? from.current.value : "", wv = where.current.value;
     close();
-    // sequential: label, note, refill, reparent, each only after the one before has finished
-    [
-      () => v && v !== it.text && call("PUT", `/item/${it.id}`, { label: v }),
-      () => n !== (it.note || "") && call("PUT", `/item/${it.id}/note`, { note: n }),
-      () => bar && (+fv || null) !== (it.refill || null) && call("PUT", `/item/${it.id}/refill`, { section_id: +fv || null }),
-      () => place && +wv !== place.s.id && call("POST", `/item/${it.id}/reparent`, { section_id: +wv }),
-    ].reduce((p, step) => p.then(step), Promise.resolve());
+    // label, note, refill, reparent: the queue sends them in this order
+    const to = num(wv), back = fv ? num(fv) : null;
+    if (v && v !== it.text) rename("item", it.id, v);
+    if (n !== (it.note || "")) setField("item", it.id, `/item/${real(it.id)}/note`, "note", n, { note: n }, `Note for ${v || it.text}`);
+    if (bar && real(back) !== real(it.refill || null)) setField("item", it.id, `/item/${real(it.id)}/refill`, "refill", back, { section_id: real(back) }, `Refill spot for ${v || it.text}`);
+    if (place && real(to) !== real(place.s.id)) moveItem(it.id, to);
   };
   return ReactDOM.createPortal(
     <dialog ref={d} className="jm-sheet" onClose={() => { if (S.sheet === sh) close(); }}>
@@ -181,7 +259,7 @@ function Sheet({ sh }) {
           <option value="">Not set</option>{sh.from.map((o) => <option key={o.v} value={o.v}>{o.t}</option>)}</select></label> : null}
         <label className="jm-lab">Note<input ref={note} className="jm-in" defaultValue={it.note || ""} placeholder="Note (optional)" aria-label="Note" /></label>
         <div className="jm-acts">
-          <button type="button" className="jm-del" onClick={() => { close(); call("DELETE", `/item/${it.id}`); }}>Delete</button>
+          <button type="button" className="jm-del" onClick={() => { close(); delItem(it.id); }}>Delete</button>
           <button type="button" className="jm-cancel" onClick={close}>Cancel</button>
           <button type="submit" className="jm-save">Save</button>
         </div>
@@ -193,7 +271,7 @@ function Sheet({ sh }) {
 function shelf(s, depth, bar) {
   if (!S.edit && !has(s)) return null;
   const head = shelfHead(s);
-  return <div key={s.id} className={`fa-band d${Math.min(depth, 2)}`}>
+  return <div key={keyOf(s.id)} className={`fa-band d${Math.min(depth, 2)}`}>
     {head}
     <div className="jm-items" data-drop={s.id}>
       {s.items.filter(match).map((it) => chip(it, bar))}
@@ -224,7 +302,7 @@ function MapBody() {
     <header key="head" className="tab-head"><h2>The map</h2></header>,
     <div key="ctl" className="controls jm-head">
       <input className="search jm-search" type="search" placeholder="Find an item" value={S.q}
-        onChange={(e) => { S.q = e.target.value.trim().toLowerCase(); paint(); }} />
+        onChange={(e) => { S.q = e.target.value; paint(); }} />
       {ro ? null : <button className="jm-edit-toggle" type="button" aria-pressed={S.edit ? "true" : "false"} onClick={() => { S.edit = !S.edit; paint(); }}>{S.edit ? "Done" : "Edit"}</button>}
     </div>,
   ];
@@ -241,14 +319,15 @@ function MapBody() {
     const g = units.map((u) => door(u, u.name || `Loose in ${a.name}`, false, undefined, u.id)).filter(Boolean);
     if (g.length) kids.push(<h3 key={`ah${ai}`} className="area-head">{a.name}</h3>, <div key={`ag${ai}`} className="fa-grid">{g}</div>);
   });
-  if (S.q && !chipCount) kids.push(<p key="none" className="empty">Nothing matches.</p>);
+  if (S.q.trim() && !chipCount) kids.push(<p key="none" className="empty">Nothing matches.</p>);
   return kids;
 }
 
 function MapView() {
   const [, tick] = useReducer((n) => n + 1, 0);
+  useState(load);                          // before the first draw, so a last copy is in it
   useEffect(() => { subs.add(tick); tick(); load(); return () => { subs.delete(tick); }; }, []);
-  return <div className="jm-host"><div className={`jm-root${S.edit ? " is-edit" : ""}`}>{MapBody()}</div>{S.sheet ? <Sheet key={S.sheet.it.id} sh={S.sheet} /> : null}</div>;
+  return <div className="jm-host"><div className={`jm-root${S.edit ? " is-edit" : ""}`}>{MapBody()}</div>{S.sheet ? <Sheet key={keyOf(S.sheet.it.id)} sh={S.sheet} /> : null}</div>;
 }
 
 // ---- drag: mouse after 6px, touch after a 300ms hold so a swipe still scrolls ----
@@ -257,7 +336,7 @@ function begin(src, x, y) {
   const r = src.getBoundingClientRect(), g = src.cloneNode(true);
   g.classList.add("jm-ghost"); g.style.cssText = `position:fixed;left:0;top:0;margin:0;pointer-events:none;z-index:9999;width:${r.width}px`;
   document.body.append(g);
-  drag = { id: +src.dataset.item, src, g, dx: x - r.left, dy: y - r.top, over: null, before: null, v: 0, raf: 0 };
+  drag = { id: num(src.dataset.item), src, g, dx: x - r.left, dy: y - r.top, over: null, before: null, v: 0, raf: 0 };
   src.classList.add("jm-dragging"); document.documentElement.classList.add("jm-is-dragging");
   track(x, y);
 }
@@ -266,7 +345,7 @@ function track(x, y) {
   const hit = document.elementFromPoint(x, y), zone = hit?.closest("[data-drop]"), bef = hit?.closest("[data-item]");
   document.querySelectorAll(".jm-over,.jm-before").forEach((n) => { n.classList.remove("jm-over", "jm-before"); });
   drag.over = zone; drag.before = null;
-  if (zone) { zone.classList.add("jm-over"); if (bef && zone.contains(bef) && bef !== drag.src) { bef.classList.add("jm-before"); drag.before = +bef.dataset.item; } }
+  if (zone) { zone.classList.add("jm-over"); if (bef && zone.contains(bef) && bef !== drag.src) { bef.classList.add("jm-before"); drag.before = num(bef.dataset.item); } }
   drag.v = y < 70 ? -14 : y > innerHeight - 70 ? 14 : 0;
   if (drag.v && !drag.raf) { const tick = () => { if (!drag?.v) { if (drag) drag.raf = 0; return; } scrollBy(0, drag.v); drag.raf = requestAnimationFrame(tick); }; drag.raf = requestAnimationFrame(tick); }
 }
@@ -276,9 +355,9 @@ function finish(cancel) {
   document.querySelectorAll(".jm-over,.jm-before").forEach((n) => { n.classList.remove("jm-over", "jm-before"); });
   dragged = true; setTimeout(() => { dragged = false; }, 50);
   if (cancel || !d.over) return;
-  const to = +d.over.dataset.drop, at = placeOf(d.id);
-  if (at && at.s.id === to && d.before == null && at.s.items[at.s.items.length - 1].id === d.id) return; // dropped where it already is
-  call("POST", `/item/${d.id}/reparent`, d.before != null ? { section_id: to, before_id: d.before } : { section_id: to });
+  const to = num(d.over.dataset.drop), at = placeOf(d.id);
+  if (at && at.s.id === real(to) && d.before == null && at.s.items[at.s.items.length - 1].id === real(d.id)) return; // dropped where it already is
+  moveItem(d.id, to, d.before);
 }
 // document-level, attached once at script load like map.js; inert unless the press lands on a .jm-root item
 document.addEventListener("pointerdown", (e) => {
@@ -317,7 +396,7 @@ window.JcUI.mapReady = () => { load(); return S.loading || Promise.resolve(); };
 window.JcUI.mapGrabSpot = (id) => {
   if (!S.tree || !id) return "";
   const x = placeOf(id); if (!x) return "";
-  const it = x.s.items.find((i) => i.id === id);
+  const it = x.s.items.find((i) => i.id === real(id));
   return (isBar(x) && it.refill && labelOf(it.refill)) || x.label;
 };
 })();

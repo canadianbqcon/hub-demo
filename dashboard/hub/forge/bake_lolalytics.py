@@ -326,7 +326,10 @@ async def scrape(pw, name: str, role: str) -> dict | None:
     boots = got.get("boots") or {}
     if not runes and not items:
         return None
-    return dict(_headline(got.get("text") or ""), runes=runes, runesByKeystone=by_ks,
+    head = _headline(got.get("text") or "")
+    if head["n"] is None:
+        raise RuntimeError("no games count on the page")
+    return dict(head, runes=runes, runesByKeystone=by_ks,
                 items=items, boots=boots, plan=got.get("plan") or {},
                 counters=counters, url=url)
 
@@ -338,20 +341,52 @@ def carry_runes_forward(one: dict, was: dict | None) -> bool:
     unpublishing the grid, not a lane that genuinely has none - Viego top read 59
     runes at 13:1x on 2026-08-22 and 0 an hour later off the same page. Writing the
     empty grid through replaces a good block (and its keystone slices) with nothing.
+    Only within one patch: the row is stamped with this run's patch, so an older
+    patch's numbers would read as live ones.
 
     Mutates `one` and returns whether anything was carried, so the caller can say so
     in its progress line instead of printing a silent "0 runes".
     """
-    if one.get("runes") or not (was or {}).get("runes"):
+    if one.get("runes") or not was or not was.get("runes") or was.get("patch") != one.get("patch"):
         return False
-    assert was is not None  # (was or {}).get("runes") was truthy, so was has runes
     one["runes"] = was["runes"]
     one["runesByKeystone"] = was.get("runesByKeystone") or {}
     return True
 
 
 def _read_json(p: Path) -> dict:
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    """The file's content, {} when it is missing or was cut off mid-write."""
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def _write_atomic(path: Path, obj: dict) -> None:
+    """The Hub reads these files live: swap them whole, never half-written."""
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(obj, separators=(",", ":")) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+MAX_FAILED = 0.05               # failure share above which a run does not count as done
+
+
+def too_many_failed(failed: int, wanted: int) -> bool:
+    if failed / max(wanted, 1) <= MAX_FAILED:
+        return False
+    print(f"  {failed}/{wanted} failed, over {MAX_FAILED:.0%}", file=sys.stderr)
+    return True
+
+
+def keep_failed(done: dict, failed, old: dict, patch: str | None) -> None:
+    """A champion-role whose read failed keeps the row the store already has, if that
+    row is from the same patch."""
+    for key in failed:
+        name, role = key.rsplit("/", 1)
+        row = (old.get(name) or {}).get(role)
+        if row and row.get("patch") == patch:
+            done.setdefault(name, {})[role] = row
 
 
 def build_jobs(stats: dict, shares: dict) -> list[tuple[str, str]]:
@@ -362,29 +397,66 @@ def build_jobs(stats: dict, shares: dict) -> list[tuple[str, str]]:
     return sorted(pool | set(matchup_jobs(shares)))
 
 
+def merge_roles(jobs: list[tuple[str, str]], done: list, champions: dict) -> tuple[str | None, int, int]:
+    """Put one run's answers into `champions`, in place; (patch, landed, failed) back.
+
+    A role that raised keeps the row it had. A role lolalytics publishes nothing for
+    drops out, and so does a role of these champions that is no longer a job."""
+    wanted = set(jobs)
+    prev = {n: champions.get(n) or {} for n, _ in jobs}
+    for name, roles in prev.items():
+        champions[name] = {r: row for r, row in roles.items() if (name, r) in wanted}
+
+    patch, landed, failed, last = None, 0, 0, None
+    for (name, role), one in zip(jobs, done, strict=True):
+        if name != last:
+            print(name)
+            last = name
+        if isinstance(one, BaseException):
+            failed += 1
+            print(f"  {role:8} - ! {one}", file=sys.stderr)
+            continue
+        if not one:
+            # lolalytics only publishes the breakdown for lanes with enough
+            # games; an off-role one (Viego top) serves the summary and
+            # nothing else. That is a real absence, not a scrape fault.
+            print(f"  {role:8} - nothing published for this lane")
+            champions[name].pop(role, None)
+            continue
+        landed += 1
+        patch = patch or one.get("patch")
+        carried = (" (carried forward - this run published none)"
+                   if carry_runes_forward(one, prev[name].get(role)) else "")
+        print(f"  {role:8} - {len(one['runes'])} runes{carried} "
+              f"(+{len(one['runesByKeystone'])} keystones), {len(one['items'])} items, "
+              f"{len(one['boots'])} boots, {len(one['counters'])} counters, "
+              f"{len(one['plan'])}/3 plan figures, "
+              f"{one['wr']}% over {one['n']:,} games")
+        champions[name][role] = one
+    for name in prev:
+        if not champions[name]:
+            del champions[name]
+    return patch, landed, failed
+
+
 async def main_async(only: str | None, workers: int) -> int:
     from playwright.async_api import async_playwright
 
     stats = json.loads((vault_root() / "data" / "forge-stats.json").read_text(encoding="utf-8"))
-    jobs = build_jobs(stats, _read_json(MATCHUPS_OUT).get("roleShares") or {})
+    try:
+        shares = role_shares()
+    except Exception as exc:                          # noqa: BLE001 - last run's shares still serve
+        print(f"  ! OP.GG role shares: {exc}; using the last matchup bake's", file=sys.stderr)
+        shares = _read_json(MATCHUPS_OUT).get("roleShares") or {}
+    jobs = build_jobs(stats, shares)
     jobs = [j for j in jobs if not only or j[0].lower() == only.lower()]
     if not jobs:
         print(f"no champion matching {only!r} in the coachless bake or the matchups store", file=sys.stderr)
         return 1
 
     dest = vault_root() / "data" / "forge-lolalytics.json"
-    out: dict = {"champions": {}}
-    if dest.exists():                       # a failed leg keeps the last good one
-        try:
-            out = json.loads(dest.read_text(encoding="utf-8"))
-            out.setdefault("champions", {})
-        except ValueError:
-            out = {"champions": {}}
-    # The file as it stood before this run, kept whole. `out` is edited in place
-    # below (a champion is cleared on its first landing role), so by the time a
-    # later role needs to look back at what was there, `out` no longer has it.
-    prev: dict = json.loads(json.dumps(out.get("champions") or {}))
-    seen: set[str] = set()
+    out = _read_json(dest)
+    out.setdefault("champions", {})
 
     # Every role is an independent scrape in its own browser, so they run
     # concurrently rather than one after another. Measured on the nine-champion
@@ -406,49 +478,17 @@ async def main_async(only: str | None, workers: int) -> int:
         done = await asyncio.gather(*(run(n, r) for n, r in jobs),
                                     return_exceptions=True)
 
-    patch: str | None = None
-    last = None
-    for (name, role), one in zip(jobs, done, strict=True):
-        if name != last:
-            print(name)
-            last = name
-        if isinstance(one, BaseException):
-            print(f"  {role:8} - ! {one}", file=sys.stderr)
-            continue
-        if not one:
-            # lolalytics only publishes the breakdown for lanes with enough
-            # games; an off-role one (Viego top) serves the summary and
-            # nothing else. That is a real absence, not a scrape fault.
-            print(f"  {role:8} - nothing published for this lane")
-            continue
-        patch = patch or one.get("patch")
-        # A role that lands its items but no rune grid is usually lolalytics
-        # briefly unpublishing the grid, not a lane that has none - Viego top read
-        # 59 runes at 13:1x and 0 an hour later, same games, same page. Writing the
-        # empty one through replaces a good block with nothing. Carry the last good
-        # block forward instead, and say so rather than printing a silent "0 runes".
-        carried = (" (carried forward - this run published none)"
-                   if carry_runes_forward(one, (prev.get(name) or {}).get(role))
-                   else "")
-        print(f"  {role:8} - {len(one['runes'])} runes{carried} "
-              f"(+{len(one['runesByKeystone'])} keystones), {len(one['items'])} items, "
-              f"{len(one['boots'])} boots, {len(one['counters'])} counters, "
-              f"{len(one['plan'])}/3 plan figures, "
-              f"{one['wr']}% over {one['n']:,} games")
-        # A champion is replaced wholesale on its FIRST landing role, so a lane
-        # that returns nothing this run drops out of the file rather than keeping
-        # a stale reading from the last one.
-        if name not in seen:
-            seen.add(name)
-            out["champions"][name] = {}
-        out["champions"][name][role] = one
+    patch, landed, failed = merge_roles(jobs, done, out["champions"])
+    if not landed:
+        print(f"no role landed; {dest.name} left as it was", file=sys.stderr)
+        return 1
 
     out["patch"] = patch
     out["fetched"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    dest.write_text(json.dumps(out, separators=(",", ":")) + "\n", encoding="utf-8")
+    _write_atomic(dest, out)
     n = sum(len(r) for r in out["champions"].values())
     print(f"{dest} - patch {patch}, {len(out['champions'])} champions, {n} roles")
-    return 0
+    return int(too_many_failed(failed, len(jobs)))
 
 
 # --- matchups (Draft page) ----------------------------------------------------
@@ -540,11 +580,12 @@ async def bake_matchups(jobs, fetch, work: Path, dest: Path, workers: int = 3,
                         patch: str | None = None) -> dict | None:
     """Resumable: jobs already in the work file are skipped; each landing job is
     written through at once. The store is replaced only when every job has an
-    entry or a recorded failure; an interrupt leaves it as it was. A partial job
+    entry or a recorded failure and failures are at or under MAX_FAILED; otherwise it
+    is left as it was, None comes back and the work file stays. A partial job
     list (`--champ`) passes publish=False: it only fills the work file, which the
     next full run resumes from. A work file left by an older patch is dropped, so a
     new store never mixes two patches' rows."""
-    state = json.loads(work.read_text(encoding="utf-8")) if work.exists() else {}
+    state = _read_json(work)
     if patch and state.get("patch", patch) != patch:
         state = {}
     if patch:
@@ -555,9 +596,6 @@ async def bake_matchups(jobs, fetch, work: Path, dest: Path, workers: int = 3,
         state["roleShares"] = shares
     todo = [(n, r) for n, r in jobs if r not in state["champions"].get(n, {})]
     sem = asyncio.Semaphore(workers)
-
-    def save():
-        work.write_text(json.dumps(state, separators=(",", ":")), encoding="utf-8")
 
     async def one(name, role):
         async with sem:
@@ -570,17 +608,22 @@ async def bake_matchups(jobs, fetch, work: Path, dest: Path, workers: int = 3,
                 state["failed"].pop(f"{name}/{role}", None)
                 state["champions"].setdefault(name, {})[role] = got
                 print(f"  {name} {role}: {sum(len(v) for v in got['vs'].values())} pairs")
-            save()
+            _write_atomic(work, state)
 
     await asyncio.gather(*(one(n, r) for n, r in todo))
     if not publish:
         return None
+    wanted = {f"{n}/{r}" for n, r in jobs}
+    failed = {k: v for k, v in state["failed"].items() if k in wanted}
+    if too_many_failed(len(failed), len(wanted)):
+        return None
+    keep_failed(state["champions"], failed, _read_json(dest).get("champions") or {}, patch)
     patches = [r.get("patch") for c in state["champions"].values() for r in c.values() if r.get("patch")]
     store = {"patch": max(set(patches), key=patches.count) if patches else None,
              "fetched": datetime.now(timezone.utc).isoformat(timespec="seconds"),
              "roleShares": state.get("roleShares") or {},
-             "champions": state["champions"], "failed": state["failed"]}
-    dest.write_text(json.dumps(store, separators=(",", ":")) + "\n", encoding="utf-8")
+             "champions": state["champions"], "failed": failed}
+    _write_atomic(dest, store)
     work.unlink(missing_ok=True)
     return store
 
@@ -598,7 +641,7 @@ async def matchups_main(only: list[str] | None, workers: int) -> int:
                                     shares=shares, patch=live_patch())
     if store is None:
         print(f"{MATCHUPS_WORK} - work file only; a full --matchups run publishes")
-        return 0
+        return 0 if only else 1
     print(f"{MATCHUPS_OUT} - patch {store['patch']}, {len(store['champions'])} champions, "
           f"{len(store['failed'])} failed")
     return 0
@@ -670,7 +713,8 @@ async def scrape_synergy(pw, name: str, role: str) -> dict:
 
 async def synergy_main(only: list[str] | None, workers: int) -> int:
     """Adds `with` to every champion-role already in the matchup store, writing the
-    store through after each one, so a rerun resumes where it stopped."""
+    store through after each one, so a rerun resumes where it stopped. Exits
+    EX_TEMPFAIL while some are still without, which makes the scheduler run it again."""
     from playwright.async_api import async_playwright
     store = json.loads(MATCHUPS_OUT.read_text(encoding="utf-8"))
     jobs = [(n, r) for n, rs in store["champions"].items() for r, row in rs.items()
@@ -686,15 +730,12 @@ async def synergy_main(only: list[str] | None, workers: int) -> int:
                     print(f"  ! {name} {role}: {exc}", file=sys.stderr)
                     return
                 store["champions"][name][role]["with"] = got
-                # the Hub reads this file live: swap it whole, never half-written
-                tmp = MATCHUPS_OUT.with_suffix(".tmp")
-                tmp.write_text(json.dumps(store, separators=(",", ":")) + "\n", encoding="utf-8")
-                tmp.replace(MATCHUPS_OUT)
+                _write_atomic(MATCHUPS_OUT, store)
                 print(f"  {name} {role}: {sum(len(v) for v in got.values())} teammates")
         await asyncio.gather(*(one(n, r) for n, r in jobs))
     left = sum("with" not in row for rs in store["champions"].values() for row in rs.values())
     print(f"{MATCHUPS_OUT} - {left} champion-roles without synergy")
-    return 0
+    return os.EX_TEMPFAIL if left and not only else 0
 
 
 # --- archetypes (Draft page) --------------------------------------------------
@@ -711,7 +752,6 @@ ARCH_MIN_KEYSTONE_SHARE = 0.25  # of the keystone's games, valid from ARCH_THIN_
 ARCH_THIN_SHARE = 0.05
 ARCH_MIN_GAMES = 500
 ARCH_MAX = 4
-MAX_FAILED = 0.05               # failure share above which nothing is published
 TRIES = 3
 ARCH_OUT = vault_root() / "data" / "forge-archetypes.next.json"
 ARCH_WORK = vault_root() / "data" / "forge-archetypes.work.json"
@@ -1132,24 +1172,19 @@ def fingerprint(patch: str | None) -> str:
                                      ARCH_THIN_SHARE, ARCH_MIN_GAMES, ARCH_MAX))
 
 
-def _write_atomic(path: Path, obj: dict) -> None:
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(obj, separators=(",", ":")) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
-
-
 async def bake_archetypes(jobs, fetch, work: Path, dest: Path, workers: int = 3,
                           publish: bool = True, patch: str | None = None,
                           mode: str = "ranked") -> dict | None:
     """Resumable like bake_matchups: jobs already in the work file are skipped, each
     landing job is written through at once, a work file from another fingerprint is
-    dropped. An empty rune grid is retried TRIES times, then recorded in `failed`;
-    a row whose patch is not `patch` is a failure too. The store is staged at `dest`
+    dropped. A failed read is tried TRIES times, then recorded in `failed`, and the
+    job keeps the row already staged under this fingerprint; a row whose patch is not
+    `patch` is a failure too. The store is staged at `dest`
     only when every job has an entry or a failure and failures are at or under
     MAX_FAILED; otherwise `dest` is left alone and None comes back. `--champ` runs
     pass publish=False and only fill the work file."""
     fp = fingerprint(patch)
-    state = json.loads(work.read_text(encoding="utf-8")) if work.exists() else {}
+    state = _read_json(work)
     if state.get("fingerprint") != fp:
         state = {}
     state.update(fingerprint=fp, patch=patch)
@@ -1168,7 +1203,7 @@ async def bake_archetypes(jobs, fetch, work: Path, dest: Path, workers: int = 3,
                     try:
                         got = await fetch(name, role)
                         break
-                    except NoRuneGrid as exc:
+                    except Exception as exc:          # noqa: BLE001 - most read fine a moment later
                         if attempt == TRIES:
                             raise RuntimeError(f"{exc} after {TRIES} tries") from None
                 if patch and got.get("patch") != patch:
@@ -1187,12 +1222,12 @@ async def bake_archetypes(jobs, fetch, work: Path, dest: Path, workers: int = 3,
         return None
     wanted = {f"{n}/{r}" for n, r in jobs}
     failed = {k: v for k, v in state["failed"].items() if k in wanted}
-    if len(failed) / max(len(wanted), 1) > MAX_FAILED:
-        print(f"  {len(failed)}/{len(wanted)} failed, over {MAX_FAILED:.0%}: not staged", file=sys.stderr)
+    if too_many_failed(len(failed), len(wanted)):
         return None
-    store = json.loads(dest.read_text(encoding="utf-8")) if dest.exists() else {}
+    store = _read_json(dest)
     if store.get("fingerprint") != fp:
         store = {}
+    keep_failed(done, failed, (store.get("modes") or {}).get(mode) or {}, patch)
     store.update(generation=state["generation"], patch=patch, fingerprint=fp,
                  fetched=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     # a failure from an earlier run of this fingerprint goes once its job has a row

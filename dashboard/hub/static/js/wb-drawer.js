@@ -608,10 +608,29 @@
     a.target = "_blank"; a.rel = "noopener";
     return a;
   }
-  function noteBox(ph) {
+  // the half-typed words kept per item (wb-drafts.js, shared with the Workbench page); null when it did not load
+  var draftsLoad = null;
+  function drafts() {
+    if (!draftsLoad) {
+      draftsLoad = (window.hubDrafts ? Promise.resolve() : new Promise((ok, no) => {
+        var s = document.createElement("script");
+        s.src = "/static/js/wb-drafts.js?v=1";   // the same ?v as workbench.html
+        s.onload = ok; s.onerror = no;
+        document.head.appendChild(s);
+      })).then(() => window.hubDrafts.ready).then(() => window.hubDrafts).catch(() => { draftsLoad = null; return null; });
+    }
+    return draftsLoad;
+  }
+  // it, box: where its words are kept; "back" and "note" are the page's own boxes for the same item
+  function noteBox(ph, it, box) {
     var n = el("input", "wa-note");
     n.type = "text"; n.placeholder = ph || "Note for Claude (optional)";
     n.setAttribute("aria-label", ph || "note for Claude");
+    var at = targetOf(it);
+    if (at) {
+      drafts().then((d) => { if (d && !n.value) n.value = d.get(at, box); });
+      n.addEventListener("input", () => { drafts().then((d) => { if (d) d.set(at, box, n.value); }); });
+    }
     return n;
   }
   function needNote(n, ph) {
@@ -642,7 +661,7 @@
     if (!v) view.appendChild(el("div", "wbd-slide is-empty", S.liveAt > 0 ? "Loading options…" : ""));
     else if (!opts.length) view.appendChild(el("div", "wbd-slide is-empty", "No options yet"));
     else carousel(it, view, opts, titles, v);
-    var note = noteBox();
+    var note = noteBox(null, it, check ? "back" : "note");
     var go = btn(check ? "Approve" : "Pick", "", () => {
       var k = S.carousel[it.key] || 0, nt = note.value.replace(/\s+/g, " ").trim();
       var a = { verdict: "approved", choice: letter(k), title: titles[k], note: nt };
@@ -791,7 +810,7 @@
     if (row.doc_title) act.appendChild(el("p", "wbd-what", row.doc_title));
     var item = { build: o.build, step: o.step, path: row.path, sha256: row.sha256, also: row.also || null };
     var both = !!row.also;
-    var note = noteBox();
+    var note = noteBox(null, it, "back");
     var go = btn(both ? "Approve spec and plan" : "Approve", "", () => {
       // a note typed before Approve rides along as the comment, as the page's decideBody carries it
       push(it, "sign-off", item, { verdict: "approved", note: note.value.trim() || null }, both ? "Approved spec and plan" : "Approved");
@@ -821,7 +840,7 @@
       open.forEach((p) => {
         var r = el("div", "wa-pt");
         r.appendChild(el("p", null, p.text));
-        var n = noteBox("Change it");
+        var n = noteBox("Change it", it, `p:${p.sha256}`);
         var ag = btn("Agree", "wbd-btn--quiet", () => { send({ points: [{ sha256: p.sha256, action: "confirm", words: "" }] }, "Agreed to one point"); });
         var ch = btn("Change", "wbd-btn--quiet", () => {
           var w = n.value.trim();
@@ -843,14 +862,14 @@
       return;
     }
     if (choices.length) {
-      choiceBlock(act, t.facts || [], choices, null, true, (n, nt) => {
+      choiceBlock(it, act, t.facts || [], choices, null, true, (n, nt) => {
         var c = choiceOf(choices, n);
         return send({ action: "answer", words: pickWords(choices, n, nt) }, c ? `Answered ${c.n}. ${c.label || c.text}` : "Sent your answer");
       });
       return;
     }
     factsInto(act, t.facts || []);
-    var cn = noteBox("Change it (optional)");
+    var cn = noteBox("Change it (optional)", it, "answer");
     var change = btn("Change", "wbd-btn--quiet", () => {
       var w = cn.value.trim();
       if (!w) { needNote(cn, "Say what is right instead"); return; }
@@ -890,7 +909,7 @@
 
   /* A pick-one question: its other lines (a topic's `facts`, a held mark's `ask`) above the server's
      choices as radio buttons, then a note and Send. onSend(number or null, note). */
-  function choiceBlock(act, facts, choices, label, ready, onSend) {
+  function choiceBlock(it, act, facts, choices, label, ready, onSend) {
     if (label) act.appendChild(el("p", "wbd-meta", label));
     factsInto(act, facts);
     var picked = null, chs = el("div", "wa-choices");
@@ -911,7 +930,7 @@
       chs.appendChild(b);
     });
     act.appendChild(chs);
-    var note = noteBox("Note, or say it your way");
+    var note = noteBox("Note, or say it your way", it, "note");
     var go = btn("Send", "", () => {
       var nt = note.value.trim();
       if (picked == null && !nt) { needNote(note, "Pick one, or say it your way"); return; }
@@ -935,10 +954,10 @@
     if (pair.childNodes.length) act.appendChild(pair);
     if ((m.choices || []).length) {
       // Claude set it aside with a question: a numbered pick, recorded as a send-back (the walk card's AskChoices words)
-      return choiceBlock(act, m.ask || [], m.choices, "Claude asks", ready, (n, nt) => push(it, "mark", item, { verdict: "send_back", reply: n == null ? nt : n + (nt ? `, ${nt}` : "") }, `Answered mark ${m.n}`));
+      return choiceBlock(it, act, m.ask || [], m.choices, "Claude asks", ready, (n, nt) => push(it, "mark", item, { verdict: "send_back", reply: n == null ? nt : n + (nt ? `, ${nt}` : "") }, `Answered mark ${m.n}`));
     }
     if (m.fix_note) act.appendChild(el("p", "wbd-fix", m.fix_note));
-    var note = noteBox("What is still off");
+    var note = noteBox("What is still off", it, "back");
     var shut = btn("Close", "", () => { push(it, "mark", item, { verdict: "close", reply: "" }, `Closed mark ${m.n}`); });
     var back = btn("Send back", "wbd-btn--quiet", () => {
       var nt = note.value.trim();

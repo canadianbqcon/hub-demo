@@ -14,7 +14,7 @@
   var setIdx = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "selectedIndex").set;
   var CHECK = '<svg viewBox="0 0 12 10" width="12" height="10" aria-hidden="true"><path d="M1 5.2l3.4 3.3L11 1.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-  function isOurs(t) { return on() && t && t.tagName === "SELECT" && !t.multiple && !t.disabled && t.size <= 1; }
+  function isOurs(t) { return on() && t && t.tagName === "SELECT" && !t.multiple && !t.matches(":disabled") && t.size <= 1; }
   function label(sel) {
     var l = sel.getAttribute("aria-label"); if (l) return l;
     var lab = sel.closest("label"); if (lab) return lab.textContent.replace(sel.textContent, "").trim();
@@ -82,7 +82,10 @@
     close();
     var c = build(sel); c.sel = sel; cur = c;
     sel.setAttribute("data-open", ""); sel.setAttribute("aria-expanded", "true");
-    document.body.appendChild(c.menu);
+    // inside an open popover or dialog the menu goes in it: from the page it would draw underneath, and a press on it would close the box
+    var host = sel.closest("[popover], dialog[open]");
+    if (host?.showPopover) { c.menu.popover = "manual"; host.appendChild(c.menu); c.menu.showPopover(); }
+    else document.body.appendChild(c.menu);
     place(c); setActive(c, Math.max(0, sel.selectedIndex), false);
     requestAnimationFrame(() => { requestAnimationFrame(() => { c.menu.classList.remove("is-pre"); }); });
     c.menu.addEventListener("click", (e) => {
@@ -109,7 +112,7 @@
       return;
     }
     var s = c.sel;
-    if (e.key === "Escape" || e.key === "Tab") { if (e.key === "Escape") e.preventDefault(); close(); s.focus({ preventScroll: true }); return; }
+    if (e.key === "Escape" || e.key === "Tab") { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); } close(); s.focus({ preventScroll: true }); return; }
     var vis = usable(c), pos = vis.indexOf(c.rows[c.active]), n = null;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") n = vis[Math.max(0, Math.min(vis.length - 1, pos + (e.key === "ArrowDown" ? 1 : -1)))];
     else if (e.key === "Home" || e.key === "End") n = vis[e.key === "Home" ? 0 : vis.length - 1];

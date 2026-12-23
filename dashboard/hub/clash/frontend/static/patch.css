@@ -30,7 +30,6 @@
 .px .pr-v { white-space: nowrap; font-weight: 600; }
 .px .pr-v s { text-decoration: none; color: var(--fg-dim); }
 .px .pr-v b { color: var(--ga); }
-.px .pr-hit { background: rgb(255 200 60 / .14); }
 /* banner */
 .px .pr-ban { position: relative; min-height: 150px; display: flex; align-items: flex-end; overflow: hidden; border-radius: var(--r-5, 26px); }
 .px .pr-ban img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -44,6 +43,7 @@
 .px .pr-src a { color: var(--ga); font-weight: 600; }
 .px .pr-e { display: flex; gap: var(--s-4); padding: var(--s-4) var(--s-5); scroll-margin-top: 90px; transition: background .4s; }
 .px .pr-e + .pr-e { background: var(--lq-hair); }
+.px .pr-e.pr-hit { background-color: rgb(255 200 60 / .14); } /* the note he jumped to; after the divider rule, which would clear it */
 .px .pr-eb { flex: 1; min-width: 0; }
 .px .pr-eh { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2-5); }
 .px .pr-name { font-size: var(--fs-body); font-weight: 700; }
@@ -72,11 +72,6 @@
 .px .pr-brow { display: grid; grid-template-columns: 1fr auto 6.5rem; /* fixed kind column: each row is its own grid, so auto let 'could not sort' push its date out of line */ gap: var(--s-1) var(--s-4); align-items: baseline; padding: var(--s-3) var(--s-5); font-size: var(--fs-footnote); }
 .px .pr-brow + .pr-brow { background: var(--lq-hair); }
 .px .pr-brow a { font-weight: 600; overflow-wrap: anywhere; }
-.px .pr-gd h3 { font-size: var(--fs-subhead); margin-bottom: var(--s-2-5); }
-.px .pr-gd dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--s-2); margin: 0; }
-.px .pr-gd dl div { background: var(--lq-soft); border-radius: var(--r-3, 14px); padding: var(--s-2-5) var(--s-3); }
-.px .pr-gd dt { font-size: var(--fs-caption); color: var(--fg-dim); }
-.px .pr-gd dd { margin: var(--s-0-5) 0 0; font-weight: 700; overflow-wrap: anywhere; }
 /* page tabs = shared hub-tabs--segmented; the count rides beside each label */
 .px .a-seg .hub-tab { display: inline-flex; gap: var(--s-1-5); align-items: baseline; }
 .px .a-seg .hub-tab small { color: var(--fg-dim); font-size: var(--fs-caption); }
@@ -136,7 +131,6 @@
 .px .gd-list { list-style: none; margin: 0; padding: 0; }
 .px .gd-row { display: flex; gap: var(--s-4); align-items: center; padding: var(--s-2-5) var(--s-5); border-bottom: 1px solid var(--line); }
 .px .gd-main { flex: 1; min-width: 0; }
-.px .gd-main .pn-name { font-size: var(--fs-subhead); }
 .px .gd-tags { display: flex; gap: var(--s-1-5); flex-wrap: wrap; margin-top: var(--s-1); }
 .px .gd-unc { background: rgb(255 200 60 / .14); color: var(--ga); border: 1px solid rgb(255 200 60 / .45); min-width: 0; }
 .px .gd-nums { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); justify-content: flex-end; font-size: var(--fs-footnote); }

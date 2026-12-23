@@ -104,5 +104,5 @@ title, release date with days since, Riot's link; then a **Your pool** panel nam
 champion this patch touched with its verdict, lanes and Riot's gist; then every Rift entry as
 a portrait ringed in its verdict colour under a Buffs / Nerfs / Reworks label (the word carries
 the verdict, not only the ring). The pool is the landing's champion list (`api/landing`
-`champions`, with `poolRoles`); both pages start that fetch in their head preflight and
-`PatchBody` reads `window.__FORGE.landing`, so no prop is threaded through the landing.
+`champions`, with `poolRoles`); both pages start that read in their head preflight and
+`PatchBody` takes it from `ForgeUI.useReads()`, so no prop is threaded through the landing.

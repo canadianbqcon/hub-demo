@@ -19,8 +19,7 @@ Usage in a connector module:
         return _auth.service("docs", "v1")
 
 gmail.py keeps its own `is_authenticated` (a live refresh probe, memoized on the
-token file's mtime) and its own `load_creds` (expiry persistence + force_refresh),
-and reuses only the flow half of this class.
+token file's mtime); everything else is shared.
 """
 
 from __future__ import annotations
@@ -31,6 +30,7 @@ import json
 import logging
 import os
 import secrets
+import tempfile
 from pathlib import Path
 
 from config import CONFIG_DIR
@@ -121,10 +121,10 @@ class GoogleAuth:
     def write_token(self, creds) -> None:
         """Persist credentials as the token JSON every connector's load_creds reads.
 
-        `expiry` is written for all connectors even though only gmail reads it —
-        one write path beats a per-connector variant, and an unused key is free.
+        Swapped in whole: the Hub, the scheduler and skills all read these files,
+        and a half-written one reads as a broken sign-in.
         """
-        self.token_file.write_text(
+        self._replace(
             json.dumps(
                 {
                     "token": creds.token,
@@ -140,27 +140,29 @@ class GoogleAuth:
 
     # ── Credentials ────────────────────────────────────────────────────────────
 
-    def load_creds(self):
-        """Credentials from the stored token, refreshed and rewritten if expired."""
-        from google.oauth2.credentials import Credentials
-        from google.auth.transport.requests import Request
+    def load_creds(self, force_refresh: bool = False):
+        """Credentials from the stored token, refreshed and saved when expired.
 
-        data = json.loads(self.token_file.read_text())
-        creds = Credentials(
-            token=data["token"],
-            refresh_token=data.get("refresh_token"),
-            token_uri=data["token_uri"],
-            client_id=data["client_id"],
-            client_secret=data["client_secret"],
-            scopes=data.get("scopes", self.scopes),
-        )
-        if creds.expired and creds.refresh_token:
+        A token file with no expiry counts as expired. `force_refresh` is gmail's
+        liveness probe: a revoked refresh token raises RefreshError here.
+        """
+        from google.auth.transport.requests import Request
+        from google.oauth2.credentials import Credentials
+
+        creds = Credentials.from_authorized_user_file(str(self.token_file))
+        if creds.refresh_token and (force_refresh or not creds.valid):
             creds.refresh(Request())
-            data["token"] = creds.token
-            self.token_file.write_text(json.dumps(data))
+            self.write_token(creds)
         return creds
 
-    def service(self, api: str, version: str):
+    def _replace(self, text: str) -> None:
+        target = os.path.realpath(self.token_file)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target))  # created 0600
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.replace(tmp, target)
+
+    def service(self, api: str, version: str, **kw):
         from googleapiclient.discovery import build
 
-        return build(api, version, credentials=self.load_creds())
+        return build(api, version, credentials=self.load_creds(), **kw)

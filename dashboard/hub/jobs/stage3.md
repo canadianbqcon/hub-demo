@@ -26,22 +26,20 @@ Extract requirements from: `company_research` rows for the application (categori
 
 **Why this exists:** The opposite pipeline — JD-first, "what would the JD want to see" — produces JD-keyword injection: skills and claims pulled from the requirements list and dropped into the resume even when the candidate has no source evidence. See [[wiki/problems/resume-jd-injection]] for the triggering case.
 
-Surface the mapping table (or at minimum, the gap list) to the user in chat before writing resume_notes. Wait for acknowledgement before generating output.
+Surface the mapping table (or at minimum, the gap list) to the user in chat before drafting. Wait for acknowledgement before generating output.
 
 ### Resume tailoring
 
-Write via `POST /jobs/api/applications/{id}/resume-notes`:
+`/cv` writes the resume as a file and registers it. Per section:
 
-| section | note |
+| section | rule |
 |---|---|
-| `"summary"` | 2–3 sentence tailored professional summary. Every claim (verb, tool name, adjective applied to the candidate) must trace to specific source evidence. Marketing-style language without an underlying source claim is removed. |
-| `"skills"` | Comma-separated. Every skill must trace to specific source evidence (position ID + bullet, OR named project in candidate_profile.md, OR a vault node confirmed to apply to the candidate). A skill that does not trace is removed, not flagged. JD-listed tools the candidate does not use are gaps — do not add them. |
-| `"exp:{position_id}"` | 3–5 bullet points starting with `•`, rewritten to emphasize skills relevant to THIS job — see source-trace rule below |
-| `"projects"` | Optional. Side projects, portfolio work, AI-directed builds, etc. — surface only what the role rewards. Format: project name + year on one line, then `•` bullets. Same source-trace rule as bullets: every claim must trace to a vault node or candidate_profile.md entry. |
-| `"__sort__"` | **Default: reverse-chronological by start date.** JD-relevance ordering is an explicit override only — Claude must surface "I'd reorder positions to put X before Y for relevance" and wait for user approval before writing a non-chronological sort. ATS systems and most recruiters expect reverse-chrono first. |
-| `"__hide__"` | Comma-separated position IDs to exclude (for clearly irrelevant roles) |
-
-**Stage 3 UI render order** (matches the downloaded PDF layout): Professional Summary → Skills Highlight → Experience cards → Projects → Application Responses → Cover Letter (collapsible, default closed since not every job requests one). When writing resume_notes, populate sections in any order — the UI orders them by this convention regardless of write order.
+| Summary | 2–3 sentence tailored professional summary. Every claim (verb, tool name, adjective applied to the candidate) must trace to specific source evidence. Marketing-style language without an underlying source claim is removed. |
+| Skills | Comma-separated. Every skill must trace to specific source evidence (position ID + bullet, OR named project in candidate_profile.md, OR a vault node confirmed to apply to the candidate). A skill that does not trace is removed, not flagged. JD-listed tools the candidate does not use are gaps — do not add them. |
+| Each role | 3–5 bullet points starting with `•`, rewritten to emphasize skills relevant to THIS job — see source-trace rule below |
+| Projects | Optional. Side projects, portfolio work, AI-directed builds, etc. — surface only what the role rewards. Format: project name + year on one line, then `•` bullets. Same source-trace rule as bullets: every claim must trace to a vault node or candidate_profile.md entry. |
+| Role order | **Default: reverse-chronological by start date.** JD-relevance ordering is an explicit override only — Claude must surface "I'd reorder positions to put X before Y for relevance" and wait for user approval before writing a non-chronological sort. ATS systems and most recruiters expect reverse-chrono first. |
+| Left out | Clearly irrelevant roles |
 
 Tailored bullets rewrite and emphasize real experience — they do **not** invent credentials. Reframe real experience to match job language; if a skill is not in the work history, do not claim it.
 
@@ -51,12 +49,12 @@ Tailored bullets rewrite and emphasize real experience — they do **not** inven
 
 **Cross-position contamination check (mandatory):** Do not borrow bullets from one position and attribute them to another. Each position's tailored bullets must derive exclusively from that position's source lines. The AOM "Built location-specific SOPs" bullet must never appear under Lead Barista, even in paraphrased form.
 
-**Cover letter** — write via `POST /jobs/api/applications/{id}/cover-letter` with `tone`, `angle`, and `draft` fields.
+**Cover letter:** `/cv` writes it as a file; once he approves it, it is registered as a `resumes` row with `variant = 'cover-letter'` (`.claude/skills/cv/cover-letter.md`, "Saving the letter").
 
-**Prep tab** (stories, skills, application Q&A):
+**Prep tab** (stories, application Q&A):
 
 - Stories: `POST /jobs/api/applications/{id}/stories` — behavioral interview stories (STAR format) selected and framed for this role's likely interview style
-- Skills: `POST /jobs/api/applications/{id}/skills` — skills assessment and gap analysis vs. job description
+- Weak spots: `/job-prep` works them out from the requirements each run and writes them in the `notes` of the answer they touch
 - Application-specific questions: write answers into `notes` or a dedicated research block (`category: "prep"`, `subcategory: "{question_slug}"`) when the listing has specific screening questions
 
 **Position IDs** (from `GET /jobs/api/candidate-profile`):

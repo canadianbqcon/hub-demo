@@ -64,6 +64,7 @@ body.viewer .vw-pop a { color: var(--fg); overflow-wrap: anywhere; }
 body.viewer .vw-term { color: var(--fg); background: none; border: 0; padding: var(--s-1) 0; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 body.viewer .vw-term:hover { color: var(--accent); }
 body.viewer .vw-send .vw-bad { color: var(--accent); }
+body.viewer .vw-send > [role="status"] { margin-left: var(--s-2); }
 body.viewer .vw-send .vw-pop { min-width: min(300px, 70vw); }
 body.viewer .vw-details-panel { padding: 0 var(--s-3) var(--s-3); flex: none; }
 /* details open: the picture shrinks and the panel sits in the pane flow above the actions, never over the picture */

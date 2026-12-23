@@ -45,7 +45,7 @@ window.ArmoryUI = window.ArmoryUI || {};
         <img className="gm gm-cs2" src="/gaming/static/cs2o.svg" alt="CS2" />
         <div className="gb-id"><h2>Armory</h2><p>{`CS2 inventory · ${b.total_items} items`}</p></div>
         <div className="gb-n">
-          <div><p>Marketable inventory</p><b>{usd(b.mark_cents)}</b><span>{`${b.priced_items} of ${b.total_items} priced`}</span></div>
+          <div><p>Marketable inventory</p><b>{usd(b.mark_cents)}</b><span>{`${b.priced_items} of ${b.total_items} priced${b.taken_at ? ` on ${b.taken_at.slice(0, 10)}` : ""}`}</span></div>
           <div><p>Executable</p><b>{ex ? `${usd0(ex.low_cents)} – ${usd0(ex.high_cents)}` : EM}</b><span>{ex ? `batched to ${ex.venue}` : "no venue board yet"}</span></div>
           <div><p>Since last snapshot</p><b>{has ? (change.delta_cents > 0 ? "+" : "") + usd(change.delta_cents) : EM}</b>
             <span className={`lg-verdict ${has && change.verdict === "real move" ? "real" : "noise"}`}>{has ? (change.verdict === "real move" ? change.verdict : "noise") : "first snapshot"}</span></div>
@@ -162,7 +162,22 @@ window.ArmoryUI = window.ArmoryUI || {};
   }
 
   const root = document.getElementById("root");
-  const data = JSON.parse(document.getElementById("armory-data").textContent);
+  let shown = document.getElementById("armory-data").textContent;
   window.ArmoryUI.Book = Book;
-  ReactDOM.createRoot(root).render(<Boundary><Book data={data} /></Boundary>);
+  const app = ReactDOM.createRoot(root);
+  const draw = () => app.render(<Boundary><Book data={JSON.parse(shown)} /></Boundary>);
+  draw();
+
+  // The data rides in the html, which may be the browser's kept copy: read the page again
+  // behind it, now and on each return. A failed or kept answer leaves what is on screen.
+  // ponytail: a promise chain, not await: the /jsx/ compiler turns async into 11 KB of generator code
+  const reread = () => fetch(location.pathname)
+    .then((r) => (r.ok && !r.headers.get("X-Hub-Kept") ? r.text() : ""))
+    .then((html) => {
+      const got = new DOMParser().parseFromString(html, "text/html").getElementById("armory-data")?.textContent;
+      if (got && got !== shown) { shown = got; draw(); }
+    })
+    .catch(() => {});
+  reread();
+  hubRead.back(reread);
 })();

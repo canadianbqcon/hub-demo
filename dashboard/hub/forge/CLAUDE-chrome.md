@@ -87,6 +87,16 @@ milestone is only spent if something actually baked — a run where every bake
 failed leaves the state untouched, so the next tick retries rather than marking
 a patch handled that never was.
 
+**A bake that failed runs again every day until it passes or the patch changes**
+(`retry` in the same file), followed by the bakes that read its output
+(`FORGE_READERS`). A bake that exits 75 (`os.EX_TEMPFAIL`) is part done, not failed:
+coachless' daily limit covers about 68 of the roster's 260 champion-roles, so
+`--roster` goes on the next day and the job still reads ok.
+
+**No bake replaces good numbers with missing ones.** A failed read keeps the same
+patch's row; more than 5% failures (`MAX_FAILED`) leaves the matchup and archetype
+stores alone; a new patch's roster waits until it holds as many roles as the old one.
+
 **Rebaking on page open was the other candidate and it is worse twice over.**
 `bake_lolalytics.py` drives a headless Chrome for ~5 minutes at 4 workers, so the
 Forge would block on it every visit, and it would re-scrape to re-derive numbers
@@ -133,7 +143,7 @@ the catch-up, the retry and the failure isolation are covered by seven tests in
 | `build_diff.py` | Diffs two Data Dragon patches into `data/forge-patch-diff.json`, filtered to items the pool actually buys. Re-run when a patch lands. |
 | `frontend/landing.html` | The landing page: the build shelves, and nothing above them. Reads `/api/landing`, `runes.json` (the keystone art every shelf row is drawn with) and `/api/sets` — the last one is what lets a shelf row **pop the build overlay in place** instead of navigating. Prefetches the catalog on idle; never blocks on it. |
 | `frontend/champion.html` | The build list. Reads `/api/landing`, `/api/sets` and `runes.json`, and mounts the shared overlay module. |
-| `frontend/static/build-overlay.js` + `.css` | The saved-build overlay — runes on the left, the item set on the right, Copy JSON / Edit / copy-forward / Delete under it. Shared, because two surfaces raise it: the build list, and the landing shelf, which pops it without leaving the page. Owns the lazy catalog fetch (`catalog()`) and `prefetchCatalog()`. The CSS is its own file rather than part of `forge-base.css`, because the builder loads that too and has its own `.hovercard` geometry. |
+| `frontend/static/build-overlay.jsx` + `.js` + `.css` | The saved-build overlay (`.jsx` draws it, `.js` only fetches its data) — runes on the left, the item set on the right, Copy JSON / Edit / copy-forward / Delete under it. Shared, because two surfaces raise it: the build list, and the landing shelf, which pops it without leaving the page. Owns the lazy catalog fetch (`catalog()`) and `prefetchCatalog()`. The CSS is its own file rather than part of `forge-base.css`, because the builder loads that too and has its own `.hovercard` geometry. |
 | `frontend/forge.html` | The two-step builder. One file, vanilla, `type="module"` for top-level await. |
 | `frontend/static/forge-base.css` | Palette, controls, the shell (header, left rail, status pill; see "One shell, six surfaces") and the patch strip. Shared by every page. |
 | `frontend/static/forge-bar.jsx` | The shell below the Hub bar: search, left rail (with the page action) and status pill. Rendered by each page's React body. The Hub bar itself is the static header in each page. |

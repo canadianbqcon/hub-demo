@@ -4,16 +4,13 @@ from pathlib import Path
 
 from flask import (
     Blueprint,
-    Response,
     current_app,
     jsonify,
     render_template,
     request,
     send_file,
-    stream_with_context,
 )
 
-from . import ai_research as ai_research_svc
 from . import db, profile, resume_files
 
 bp = Blueprint(
@@ -89,11 +86,8 @@ def get_application(app_id: int):
     app = db.get_application(app_id)
     if not app:
         return jsonify({"error": "not found"}), 404
-    app["resume_notes"] = db.list_resume_notes(app_id)
-    app["cover_letter"] = db.get_cover_letter(app_id)
     app["research"] = db.list_research(app_id)
     app["interviewers"] = db.list_interviewers(app_id)
-    app["skills"] = db.list_app_skills(app_id)
     app["stories"] = db.list_app_stories(app_id)
     app["process_steps"] = db.list_process_steps(app_id)
     app["resumes"] = db.list_app_resumes(app_id)
@@ -128,35 +122,10 @@ def update_application(app_id: int):
 def delete_application(app_id: int):
     # Collect resume files before the cascade removes their rows, then unlink
     # them so deleting a job leaves nothing stranded on disk.
-    for resume in db.list_app_resumes(app_id):
+    for resume in db.list_app_resumes(app_id, covers=True):
         resume_files.unlink_resume_artifacts(resume.get("file_path"))
+    resume_files.unlink_screenshots(app_id)
     db.delete_application(app_id)
-    return "", 204
-
-
-# ── Resume notes ──────────────────────────────────────────────────────────────
-
-
-@bp.route("/api/applications/<int:app_id>/resume-notes", methods=["POST"])
-def create_resume_note(app_id: int):
-    data = request.get_json(force=True, silent=True) or {}
-    return jsonify(db.create_resume_note(app_id, data)), 201
-
-
-@bp.route(
-    "/api/applications/<int:app_id>/resume-notes/<int:note_id>", methods=["PATCH"]
-)
-def update_resume_note(app_id: int, note_id: int):
-    data = request.get_json(force=True, silent=True) or {}
-    result = db.update_resume_note(note_id, data)
-    return jsonify(result) if result else ("", 404)
-
-
-@bp.route(
-    "/api/applications/<int:app_id>/resume-notes/<int:note_id>", methods=["DELETE"]
-)
-def delete_resume_note(app_id: int, note_id: int):
-    db.delete_resume_note(note_id)
     return "", 204
 
 
@@ -168,15 +137,6 @@ def get_candidate_profile():
     return jsonify(profile.load_candidate_profile())
 
 
-# ── Cover letter ──────────────────────────────────────────────────────────────
-
-
-@bp.route("/api/applications/<int:app_id>/cover-letter", methods=["POST"])
-def upsert_cover_letter(app_id: int):
-    data = request.get_json(force=True, silent=True) or {}
-    return jsonify(db.upsert_cover_letter(app_id, data))
-
-
 # ── Research ──────────────────────────────────────────────────────────────────
 
 
@@ -184,15 +144,6 @@ def upsert_cover_letter(app_id: int):
 def create_research(app_id: int):
     data = request.get_json(force=True, silent=True) or {}
     return jsonify(db.create_research(app_id, data)), 201
-
-
-@bp.route("/api/applications/<int:app_id>/research/<int:item_id>", methods=["PATCH"])
-def update_research(app_id: int, item_id: int):
-    data = request.get_json(force=True, silent=True) or {}
-    row = db.update_research(item_id, data)
-    if row is None:
-        return jsonify({"error": "not found"}), 404
-    return jsonify(row)
 
 
 @bp.route("/api/applications/<int:app_id>/research/<int:item_id>", methods=["DELETE"])
@@ -252,34 +203,6 @@ def bulk_set_process_steps(app_id: int):
     return jsonify(rows)
 
 
-# ── AI research stream ────────────────────────────────────────────────────────
-
-
-@bp.route("/api/applications/<int:app_id>/ai-research", methods=["POST"])
-def ai_research(app_id: int):
-    from finances.autocat import _api_key  # env first, then ~/.config/vault-api/.env  # pyright: ignore[reportMissingImports]  hub/ is on sys.path at runtime, as for news/digest_api.py
-    api_key = _api_key()
-    if not api_key:
-        return jsonify({"error": "ANTHROPIC_API_KEY not set"}), 500
-
-    app = db.get_application(app_id)
-    if not app:
-        return jsonify({"error": "not found"}), 404
-
-    data = request.get_json(force=True, silent=True) or {}
-    stream = ai_research_svc.research_stream(
-        app,
-        data.get("focus", "company"),  # company | interviewer | role
-        data.get("interviewer_name", ""),
-        api_key,
-    )
-    return Response(
-        stream_with_context(stream),
-        mimetype="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
-
-
 # ── Interviewers ──────────────────────────────────────────────────────────────
 
 
@@ -299,54 +222,6 @@ def update_interviewer(app_id: int, iid: int):
 @bp.route("/api/applications/<int:app_id>/interviewers/<int:iid>", methods=["DELETE"])
 def delete_interviewer(app_id: int, iid: int):
     db.delete_interviewer(iid)
-    return "", 204
-
-
-# ── Skills ────────────────────────────────────────────────────────────────────
-
-
-@bp.route("/api/skills", methods=["GET"])
-def list_skills():
-    return jsonify(db.list_skills())
-
-
-@bp.route("/api/skills", methods=["POST"])
-def create_skill():
-    data = request.get_json(force=True, silent=True) or {}
-    return jsonify(db.create_skill(data)), 201
-
-
-@bp.route("/api/skills/<int:skill_id>", methods=["PATCH"])
-def update_skill(skill_id: int):
-    data = request.get_json(force=True, silent=True) or {}
-    result = db.update_skill(skill_id, data)
-    return jsonify(result) if result else ("", 404)
-
-
-@bp.route("/api/skills/<int:skill_id>", methods=["DELETE"])
-def delete_skill(skill_id: int):
-    db.delete_skill(skill_id)
-    return "", 204
-
-
-@bp.route("/api/applications/<int:app_id>/skills", methods=["GET"])
-def list_app_skills(app_id: int):
-    return jsonify(db.list_app_skills(app_id))
-
-
-@bp.route("/api/applications/<int:app_id>/skills", methods=["POST"])
-def link_skill(app_id: int):
-    data = request.get_json(force=True, silent=True) or {}
-    skill_id = data.get("skill_id")
-    if not skill_id:
-        return jsonify({"error": "skill_id required"}), 400
-    db.link_skill(app_id, skill_id, data)
-    return "", 204
-
-
-@bp.route("/api/applications/<int:app_id>/skills/<int:skill_id>", methods=["DELETE"])
-def unlink_skill(app_id: int, skill_id: int):
-    db.unlink_skill(app_id, skill_id)
     return "", 204
 
 
@@ -544,13 +419,6 @@ def list_qa_template():
     return jsonify(db.list_qa_template())
 
 
-@bp.route("/api/interview-qa/template", methods=["POST"])
-def create_qa_template():
-    data = request.get_json(force=True, silent=True) or {}
-    data["is_template"] = 1
-    return jsonify(db.create_qa(None, data)), 201
-
-
 @bp.route("/api/interview-qa/<int:qa_id>", methods=["PATCH"])
 def update_qa(qa_id: int):
     data = request.get_json(force=True, silent=True) or {}
@@ -586,74 +454,31 @@ def clone_qa_template(app_id: int):
 # is the one thing that opens a browser, one row at a time.
 
 
-def _resume_url(app_id: int) -> str:
-    resumes = db.list_app_resumes(app_id)
-    pdf = next((r for r in resumes if (r.get("file_path") or "").lower().endswith(".pdf")), None)
-    return f"/jobs/api/resumes/{pdf['id']}/view" if pdf else ""
-
-
 def _screenshot_url(app: dict) -> str:
     return f"/jobs/api/applications/{app['id']}/screenshot" if app.get("screenshot_path") else ""
 
 
-def _ready_extras(ids: list[int]) -> tuple[dict, dict]:
-    """Forms and resume urls for many applications in IN(...) queries, 900 ids a chunk.
-
-    Same SELECTs, joins and ORDER BY as db.get_form and db.list_app_resumes; both
-    orders end on a unique id, so grouping rows in Python keeps each application's
-    row order identical to the single-row queries.
-    """
-    import json
-
-    ids = list(dict.fromkeys(ids))
-    forms: dict[int, list] = {i: [] for i in ids}
-    pdfs: dict[int, str] = {}
-    for n in range(0, len(ids), 900):
-        chunk = ids[n:n + 900]
-        marks = ",".join("?" for _ in chunk)
-        with db._conn() as conn:
-            frows = conn.execute(
-                f"""SELECT ff.id, ff.application_id, ff.ord, ff.label, ff.name, ff.field_type,
-                          ff.required, ff.options_json, ff.is_demographic, ff.max_length,
-                          a.value AS answer, a.draft AS draft, a.rewritten AS rewritten
-                   FROM form_fields ff
-                   LEFT JOIN answers a ON a.form_field_id = ff.id
-                   WHERE ff.application_id IN ({marks})
-                   ORDER BY ff.ord, ff.id""",  # noqa: S608  # only ? placeholders are interpolated, values bound
-                chunk,
-            ).fetchall()
-            rrows = conn.execute(
-                f"SELECT * FROM resumes WHERE application_id IN ({marks}) AND COALESCE(variant, '') != ? "  # noqa: S608  # only ? placeholders are interpolated, values bound
-                "ORDER BY created DESC, id DESC",
-                (*chunk, db.COVER_VARIANT),
-            ).fetchall()
-        for r in frows:
-            d = dict(r)
-            try:
-                d["options"] = json.loads(d.get("options_json") or "[]")
-            except (TypeError, ValueError):
-                d["options"] = []
-            forms[d["application_id"]].append(d)
-        for r in rrows:
-            if r["application_id"] not in pdfs and (r["file_path"] or "").lower().endswith(".pdf"):
-                pdfs[r["application_id"]] = f"/jobs/api/resumes/{r['id']}/view"
-    return forms, pdfs
-
-
 @bp.route("/api/ready", methods=["GET"])
 def list_ready():
+    """The deck and Needs you. `?ids=` are the rows the page holds: their current
+    statuses come back too, so one the worker finished stops reading as queued."""
     ready_apps, needs_apps = db.list_ready(), db.list_needs_you()
-    forms, pdfs = _ready_extras([a["id"] for a in ready_apps + needs_apps])
-    ready = [
-        {**a, "form": forms[a["id"]], "resume_url": pdfs.get(a["id"], "")}
-        for a in ready_apps
-    ]
-    needs_you = [
-        {**a, "reason": a.get("submit_log", ""), "screenshot_url": _screenshot_url(a),
-         "form": forms[a["id"]], "resume_url": pdfs.get(a["id"], "")}
-        for a in needs_apps
-    ]
-    return jsonify({"ready": ready, "needs_you": needs_you})
+    ids = [a["id"] for a in ready_apps + needs_apps]
+    forms, pdfs = db.get_forms(ids), db.resume_pdf_ids(ids)
+
+    def card(a: dict) -> dict:
+        pdf = pdfs.get(a["id"])
+        return {**a, "form": forms[a["id"]], "resume_url": f"/jobs/api/resumes/{pdf}/view" if pdf else ""}
+
+    held = [int(i) for i in request.args.get("ids", "").split(",") if i.isdigit()]
+    return jsonify({
+        "ready": [card(a) for a in ready_apps],
+        "needs_you": [
+            {**card(a), "reason": a.get("submit_log", ""), "screenshot_url": _screenshot_url(a)}
+            for a in needs_apps
+        ],
+        "statuses": db.get_statuses(held),
+    })
 
 
 def _status_change(ok: bool, app_id: int, expected: str):
@@ -685,7 +510,7 @@ def save_form_answers(app_id: int):
 
 @bp.route("/api/applications/<int:app_id>/mark-sent", methods=["POST"])
 def mark_sent_application(app_id: int):
-    return _status_change(db.mark_sent(app_id), app_id, "manual_only or manual")
+    return _status_change(db.mark_sent(app_id), app_id, "still unsent")
 
 
 @bp.route("/api/ready/approve-all", methods=["POST"])

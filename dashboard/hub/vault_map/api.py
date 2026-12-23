@@ -34,19 +34,29 @@ def index():
 # ── API ───────────────────────────────────────────────────────────────────────
 
 
-# The tree is 4.4 MB of JSON read out of sqlite and serialised — 300+ ms per load,
-# for a cache that only changes when api_refresh() rebuilds it. So build it once and
-# hand back the same string until a refresh explicitly drops it. The app-wide ETag
-# hook turns the unchanged body into a 304, so a repeat visit transfers nothing.
+# Built once and handed back as the same string until rebuild() drops it: the cache only
+# changes there. The app-wide ETag hook turns the unchanged body into a 304.
 _tree_json: str | None = None
-# Never read by the page, and on every one of ~44k rows: generated_at alone was
-# 0.9 MB. Null fields go too (~197k of them); the page reads with `== null`, so a
-# missing key and a null read the same. 18.6 MB -> 13.6 MB the browser must parse.
-_UNSENT = {"generated_at", "wiki_slug"}
+_WORDS = ("name", "node_kind", "node_function", "purpose", "mtime", "wiki_type", "ext")
+_PLAIN = ("file_count", "size", "lines", "generated")
 
 
-def _wire(row: dict) -> dict:
-    return {k: v for k, v in row.items() if v is not None and k not in _UNSENT}
+def _pack(rows: list[dict]) -> dict:
+    """The tree as columns, 27 MB as one object per row and 6 MB like this. `up` is the row number
+    of the parent (-1 for none), a text column holds places in `words`, and path, parent_path and
+    depth are left out: treeOf() in vault_map.jsx rebuilds them from the parent row and the name.
+    `paths` holds the few rows whose path is not parent/name. Rows come parents first (get_tree)."""
+    at = {r["path"]: i for i, r in enumerate(rows)}
+    words: dict[str, int] = {}
+    up, paths = [], {}
+    for i, r in enumerate(rows):
+        p = r["parent_path"]
+        up.append(at.get(p, -1))
+        if r["path"] != (r["name"] if p in (None, ".") else f"{p}/{r['name']}"):
+            paths[i] = r["path"]
+    cols = {k: [None if r[k] is None else words.setdefault(r[k], len(words)) for r in rows] for k in _WORDS}
+    cols |= {k: [r[k] for r in rows] for k in _PLAIN}
+    return {"up": up, "paths": paths, "words": list(words), "cols": cols}
 
 
 @bp.route("/api/tree", methods=["GET"])
@@ -54,7 +64,7 @@ def api_tree():
     global _tree_json
     if _tree_json is None:
         _tree_json = json.dumps(
-            {"status": "ok", "count": db.node_count(), "nodes": [_wire(r) for r in db.get_tree()]},
+            {"status": "ok", "count": db.node_count(), "word_cols": _WORDS, **_pack(db.get_tree())},
             separators=(",", ":"),
         )
     return Response(_tree_json, mimetype="application/json")

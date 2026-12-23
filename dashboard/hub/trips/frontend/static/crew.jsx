@@ -67,10 +67,17 @@
     return { pending: by("pending"), members: members, denied: by("denied"), claimed: claimed };
   }
 
-  function codeById(id) { return (S.codes ? S.codes.requests : []).filter((r) => String(r.id) === id)[0]; }
+  // An account added here is called "new-..." until the Hub has numbered it. Its row key keeps that name, the
+  // address shows the number.
+  const made = {}, born = {};
+  const isNew = (id) => String(id).startsWith("new-");
+  const keyOf = (r) => `c:${born[r.id] || r.id}`;
+  const swap = (key, by) => (key || "").replace(/^c:(.+)$/, (_, id) => `c:${by[id] || id}`);
+
+  function codeById(id) { return (S.codes ? S.codes.requests : []).filter((r) => String(r.id) === String(made[id] || id))[0]; }
   function itemFor(key) {
     if (key === "new") return { kind: "new" };
-    const m = /^(c|i):(\d+)$/.exec(key || "");
+    const m = /^(c|i):(\d+|new-[0-9a-f]+)$/.exec(key || "");
     if (!m) return null;
     if (m[1] === "i") { const i = S.intakes.filter((x) => String(x.id) === m[2])[0]; return i ? { kind: "intake", i: i } : null; }
     const r = codeById(m[2]);
@@ -80,23 +87,37 @@
   // ── data ─────────────────────────────────────────────────────────────────
 
   /* All three in flight at once: none needs another's answer, only the render does. A dead
-     intake queue must not take the people with it. */
+     intake queue must not take the people with it. Each shows its last copy first. */
+  const READS = {
+    names: ["/trips/api/trips/summary", (trips) => { S.names = Object.fromEntries(trips.map((t) => [t.id, t.name])); }],
+    codes: ["/trips/api/guest-codes", (d) => { S.codes = d; }],
+    intakes: ["/trips/api/intakes", (d) => { S.intakes = d; }],
+  };
+  const got = {}, failed = {}, stops = {};
+  // a pick that is gone moves on, once both lists it can be in have answered
+  function settle() {
+    if (!got.codes || !got.intakes && !failed.intakes) return;
+    if (S.sel && !itemFor(S.sel)) S.sel = null;
+    if (!S.sel && !isPhone()) S.sel = firstKey();
+  }
   function load() {
-    return Promise.all([
-      fetch("/trips/api/trips/summary").then((r) => (r.ok ? r.json() : [])).catch(() => []),
-      fetch("/trips/api/guest-codes").then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch("/trips/api/intakes").then((r) => (r.ok ? r.json() : [])).catch(() => []),
-    ]).then(([trips, codes, intakes]) => {
-      S.names = {};
-      (trips || []).forEach((t) => { S.names[t.id] = t.name; });
-      S.intakes = intakes || [];
-      if (codes) S.codes = codes;
-      $("statusMsg").textContent = codes ? "" : "couldn't load the crew";
-      if (S.sel && !itemFor(S.sel)) S.sel = null;
-      if (!S.sel && !isPhone()) S.sel = firstKey();
-      rerender();
+    if (S.preview) return;  // the preview reads as someone else
+    Object.entries(READS).forEach(([k, [url, take]]) => {
+      stops[k]?.();
+      stops[k] = hubRead(url, (d, m) => {
+        if (m.kept && got[k]) return;
+        failed[k] = !d;
+        if (d) { got[k] = true; take(d); }
+        $("statusMsg").textContent = failed.codes ? "couldn't load the crew" : failed.intakes ? "couldn't load the trip submissions" : "";
+        settle();
+        rerender();
+      });
     });
   }
+  Object.entries(READS).forEach(([k, [url, take]]) => {
+    const c = hubRead.last(url)?.data;
+    if (c) { got[k] = true; take(c); }
+  });
 
   // a JSON call answered as { ok, j }, so a refusal's message reaches the note
   function call(url, method, body) {
@@ -108,7 +129,23 @@
       .catch(() => ({ ok: false, j: { error: "couldn't reach the server" } }));
   }
 
-  const patch = (id, body) => call(`/trips/api/guest-codes/${id}`, "PATCH", body);
+  // ── saving ───────────────────────────────────────────────────────────────
+
+  const nowUtc = () => new Date().toISOString().slice(0, 19).replace("T", " ");
+  // the order the Hub lists them in: waiting, members by last sign-in, denied
+  const RANK = { pending: 0, approved: 1 };
+  const order = () => S.codes.requests.sort((a, b) => (RANK[a.status] ?? 2) - (RANK[b.status] ?? 2)
+    || (b.last_seen || "").localeCompare(a.last_seen || "") || (b.created_at || "").localeCompare(a.created_at || ""));
+
+  /* One change to a person's row: shown at once, and put back field by field if it is refused.
+     Codes and access go in one line, in order: a code is free, or a person is, only once the row before let go of it. */
+  function change(r, set, o) {
+    const id = r.id, was = Object.fromEntries(Object.keys(set).map((k) => [k, r[k]]));
+    const put = (v) => { const x = codeById(id); if (x) { Object.assign(x, v); order(); } rerender(); };
+    S.note = null;
+    return hubSave({ item: "crew", url: `/trips/api/guest-codes/${id}`, method: "PATCH", again: true, apply: () => put(set), undo: () => put(was), done: load, ...o });
+  }
+  const deny = (r, label) => change(r, { status: "denied", contact_slug: "", decided_at: nowUtc() }, { label, method: "DELETE", again: false });
 
   // ── selection, URL, keyboard, phone bar ──────────────────────────────────
 
@@ -121,7 +158,7 @@
 
   /* push: true = new history entry (row click), false = replaceState (arrows, previous / next) */
   function select(key, push) {
-    const url = `?p=${encodeURIComponent(key)}`;
+    const url = `?p=${encodeURIComponent(swap(key, made))}`;
     if (push && url !== location.search) history.pushState({ crewFromList: !new URLSearchParams(location.search).get("p") }, "", url);
     else if (push === false && url !== location.search) history.replaceState(history.state, "", url);
     S.sel = key;
@@ -151,7 +188,7 @@
   }
 
   function fromUrl() {
-    const key = new URLSearchParams(location.search).get("p");
+    const key = swap(new URLSearchParams(location.search).get("p"), born);
     if (key) { S.sel = key; if (isPhone()) shellEl().classList.add("is-detail"); rerender(); }
     else if (isPhone()) leaveDetail();
   }
@@ -222,8 +259,8 @@
         out.push(<Entry key={`i:${i.id}`} k={`i:${i.id}`} dot t={`${i.trip_name || `#${i.trip_id}`} changes`} s={`from ${i.guest_key.replace(/^name:/, "")}, ${ago(i.submitted_at)}`} />);
       });
       pending.forEach((r) => {
-        keys.push(`c:${r.id}`);
-        out.push(<Entry key={`c:${r.id}`} k={`c:${r.id}`} dot t={nameOf(r)} s={`code request, ${ago(r.created_at)}`} />);
+        keys.push(keyOf(r));
+        out.push(<Entry key={keyOf(r)} k={keyOf(r)} dot t={nameOf(r)} s={`code request, ${ago(r.created_at)}`} />);
       });
     }
     out.push(
@@ -234,8 +271,8 @@
     if (!members.length) out.push(<div key="me" className="crew-empty">{q ? "no member matches" : "no one holds a code yet"}</div>);
     members.forEach((r) => {
       const p = opensAs(r);
-      keys.push(`c:${r.id}`);
-      out.push(<Entry key={`c:${r.id}`} k={`c:${r.id}`} t={nameOf(r)} v={p ? p.trip_ids.length : 0}
+      keys.push(keyOf(r));
+      out.push(<Entry key={keyOf(r)} k={keyOf(r)} t={nameOf(r)} v={p ? p.trip_ids.length : 0}
         s={`${isViewer(r) ? "view only, all your trips" : p ? tripNames(p.trip_ids) : "opens nothing"} · ${r.last_seen ? ago(r.last_seen) : "never signed in"}`} />);
     });
     // Denied rows are kept so a denied code cannot be instantly resubmitted, but they are
@@ -248,8 +285,8 @@
       );
       if (showDenied) {
         denied.forEach((r) => {
-          keys.push(`c:${r.id}`);
-          out.push(<Entry key={`c:${r.id}`} k={`c:${r.id}`} t={nameOf(r)} s={`denied ${ago(r.decided_at)}`} />);
+          keys.push(keyOf(r));
+          out.push(<Entry key={keyOf(r)} k={keyOf(r)} t={nameOf(r)} s={`denied ${ago(r.decided_at)}`} />);
         });
       }
     }
@@ -291,11 +328,22 @@
     );
   }
 
+  /* A box follows its row (a refused save, a newer answer) unless he is typing in it. */
+  function useFollow(value, read, write) {
+    const was = useRef(value);
+    useEffect(() => {
+      if (read() === was.current) write(value);
+      was.current = value;
+    }, [value]);
+    return was;
+  }
+
   /* One inline field. Commits on blur or Enter, reverts on Escape, puts the old value back
      when the save fails. Uncontrolled on purpose: the address dropdown writes the value
      itself, and a reload must not rebuild the field being typed in. */
   function Field({ r, k, label, type, max, addr }) {
-    const ref = useRef(null), was = useRef(r[k] || "");
+    const ref = useRef(null);
+    const was = useFollow(r[k] || "", () => ref.current.value, (v) => { ref.current.value = v; });
     useEffect(() => {
       // attached before React's handlers run (React listens at the root), so Enter on a
       // highlighted suggestion picks it first and the commit-on-Enter saves what was picked
@@ -304,14 +352,9 @@
     function save() {
       const el = ref.current, next = el.value.trim();
       if (next === was.current) return;
-      patch(r.id, { [k]: next }).then((res) => {
-        if (!res.ok) { el.value = was.current; setNote(`c:${r.id}`, res.j.error || "couldn't save that", true); return; }
-        was.current = next;
-        Object.assign(r, res.j);
-        S.note = null;
-        toast("saved");
-        rerender();
-      });
+      el.value = was.current = next;
+      const set = { [k]: next };
+      change(r, set, { item: isNew(r.id) || born[r.id] ? "crew" : `crew:${r.id}`, label: `${nameOf(r)}, ${label}`, body: set, done: undefined });
     }
     return <input ref={ref} className={`hub-input crew-edit crew-edit-${k}`} defaultValue={r[k] || ""} type={type || "text"} maxLength={max}
       aria-label={label} placeholder={label} onBlur={save}
@@ -323,19 +366,16 @@
      trip later; everything else is validated where it is stored. */
   function Keys({ r, onCode }) {
     const refs = [useRef(null), useRef(null), useRef(null), useRef(null)];
-    const was = useRef(r.code || "");
+    const typed = () => refs.map((x) => x.current.value).join("");
+    const was = useFollow(r.code || "", typed, (v) => { refs.forEach((x, i) => { x.current.value = v[i] || ""; }); });
     const reset = () => { refs.forEach((x, i) => { x.current.value = was.current[i] || ""; }); };
     function commit() {
-      const next = refs.map((x) => x.current.value).join("");
+      const next = typed();
       if (onCode) { onCode(next); return; }  // a new account: nothing to save yet
       if (next === was.current) return;
-      if (!/^\d{4}$/.test(next)) { reset(); setNote(`c:${r.id}`, "a code is four digits", true); return; }
-      patch(r.id, { code: next }).then((res) => {
-        if (!res.ok) { reset(); setNote(`c:${r.id}`, res.j.error || "couldn't save that", true); return; }
-        was.current = next;
-        toast(`code changed to ${next}`);
-        load();  // the code is in every other row's picker, so this one reloads
-      });
+      if (!/^\d{4}$/.test(next)) { reset(); setNote(keyOf(r), "a code is four digits", true); return; }
+      was.current = next;
+      change(r, { code: next }, { label: `${nameOf(r)}'s Code`, body: { code: next } });
     }
     function onInput(i, e) {
       const d = e.target.value.replace(/\D/g, "").slice(-1);
@@ -359,14 +399,34 @@
 
   /* A view-only account: a name and the four digits he passes on. The server checks both. */
   function NewViewer() {
-    const first = useRef(null), last = useRef(null), code = useRef("");
+    const [draft] = useState(() => S.draft || {});  // what he typed, back again when the Hub refused it
+    const first = useRef(null), last = useRef(null), code = useRef(draft.code || "");
+    useEffect(() => { S.draft = null; }, []);
     function save() {
-      call("/trips/api/guest-codes", "POST", { first_name: first.current.value.trim(), last_name: last.current.value.trim(), code: code.current }).then((res) => {
-        if (!res.ok) { setNote("new", res.j.error || "couldn't save that", true); return; }
-        S.note = null;
-        toast(`${nameOf(res.j)} can sign in with ${res.j.code}`);
-        select(`c:${res.j.id}`, true);
-        load();
+      const body = { first_name: first.current.value.trim(), last_name: last.current.value.trim(), code: code.current };
+      if (!body.first_name) { setNote("new", "give a first name", true); return; }
+      if (!/^\d{4}$/.test(body.code)) { setNote("new", "a code is four digits", true); return; }
+      if (!S.codes) return;
+      const id = hubSave.newId(), key = `c:${id}`;
+      hubSave({
+        item: "crew", label: `Account for ${nameOf(body)}`, url: "/trips/api/guest-codes", method: "POST", body, makes: id,
+        apply() {
+          S.codes.requests.push({ phone: "", email: "", address: "", last_seen: "", ...body, id, status: "approved", contact_slug: `viewer:${id}`, created_at: nowUtc(), decided_at: nowUtc() });
+          order();
+          select(key, true);
+        },
+        undo() {
+          S.codes.requests = S.codes.requests.filter((r) => r.id !== id);
+          S.draft = body;
+          if (S.sel === key) select("new", false); else rerender();
+        },
+        done(row) {
+          const x = codeById(id);
+          made[id] = row.id; born[row.id] = id;
+          if (x) Object.assign(x, { id: row.id, contact_slug: row.contact_slug });
+          if (S.sel === key) history.replaceState(history.state, "", `?p=c:${row.id}`);
+          load();
+        },
       });
     }
     return (
@@ -374,10 +434,10 @@
         <div className="crew-new">
           <p className="crew-dim">They enter the code and see every trip you are on. They cannot change anything.</p>
           <div className="crew-fields">
-            <label className="crew-lab">First name<input ref={first} className="hub-input" maxLength={40} autoComplete="off" /></label>
-            <label className="crew-lab">Last name, optional<input ref={last} className="hub-input" maxLength={40} autoComplete="off" /></label>
+            <label className="crew-lab">First name<input ref={first} defaultValue={draft.first_name} className="hub-input" maxLength={40} autoComplete="off" /></label>
+            <label className="crew-lab">Last name, optional<input ref={last} defaultValue={draft.last_name} className="hub-input" maxLength={40} autoComplete="off" /></label>
           </div>
-          <div className="crew-lab">Code<Keys r={{ code: "" }} onCode={(c) => { code.current = c; }} /></div>
+          <div className="crew-lab">Code<Keys r={{ code: draft.code || "" }} onCode={(c) => { code.current = c; }} /></div>
           <div className="hub-btn-row"><button type="button" className="hub-btn hub-btn--accent" onClick={save}>save account</button></div>
           <Note k="new" />
         </div>
@@ -397,20 +457,18 @@
         return;
       }
       clearTimeout(timer.current);
-      call(`/trips/api/guest-codes/${r.id}`, "DELETE").then(() => { toast("access revoked"); load(); });
+      setArmed(false);
+      deny(r, `Revoke ${nameOf(r)}'s Code`);
     }
     return <button type="button" className="hub-btn hub-btn--danger" onClick={click}>{armed ? "sure?" : "revoke code"}</button>;
   }
 
-  function relink(r, slug, msg) {
-    if (!slug) return;
-    patch(r.id, { status: "approved", contact_slug: slug }).then((res) => {
-      if (res.ok) { toast(msg); load(); } else setNote(`c:${r.id}`, res.j.error || "couldn't save", true);
-    });
+  function relink(r, slug, label) {
+    if (slug) change(r, { status: "approved", contact_slug: slug, decided_at: nowUtc() }, { label, body: { status: "approved", contact_slug: slug } });
   }
 
   function MemberCards({ r, claimed }) {
-    const viewer = isViewer(r), p = opensAs(r), k = `c:${r.id}`;
+    const viewer = isViewer(r), p = opensAs(r), k = keyOf(r);
     return (
       <React.Fragment>
         <Card title="identity" sum={[r.phone, r.email].filter(Boolean).join(" · ")}>
@@ -439,7 +497,7 @@
             : <div className="hub-callout-warn">Linked to <b>{(r.contact_slug || "").replace(/^name:/, "")}</b>, who is on no trip. The code opens nothing.</div>}
           {p && p.trip_ids.length ? <div className="hub-tags">{p.trip_ids.map((id) => <span key={id} className="hub-tag is-on">{S.names[id] || `#${id}`}</span>)}</div> : null}
           {/* saves on change: a wrong pick is undone by picking again, so a confirm only adds a click */}
-          {viewer ? null : <label className="crew-lab">Linked to<Who value={r.contact_slug} claimed={claimed} onChange={(v) => { relink(r, v, "access re-linked"); }} /></label>}
+          {viewer ? null : <label className="crew-lab">Linked to<Who value={r.contact_slug} claimed={claimed} onChange={(v) => { relink(r, v, `Link ${nameOf(r)}`); }} /></label>}
           <p className="crew-dim">{r.last_seen ? `Last in ${ago(r.last_seen)}.` : "Never signed in."}</p>
         </Card>
         <Card title="history" sum={viewer ? "from two dates" : "from three dates"}>
@@ -453,8 +511,8 @@
           <div className="hub-btn-row">
             {/* a preview on Hub, not a sign-in on the mirror: nothing is signed into and last_seen
                 is untouched, because a preview is not a sign-in */}
-            <button type="button" className="hub-btn" onClick={() => { S.preview = { id: r.id, name: nameOf(r) }; rerender(); }}>{`view as ${r.first_name || nameOf(r)}`}</button>
-            <Revoke key={r.id} r={r} />
+            <button type="button" className="hub-btn" disabled={isNew(r.id)} onClick={() => { S.preview = { id: r.id, name: nameOf(r) }; rerender(); }}>{`view as ${r.first_name || nameOf(r)}`}</button>
+            <Revoke key={k} r={r} />
           </div>
           <p className="crew-dim">Revoking stops the code at once. It asks once first.</p>
         </Card>
@@ -464,10 +522,10 @@
 
   function RequestCards({ r, claimed }) {
     const [pick, setPick] = useState("");
-    const p = personFor(pick), k = `c:${r.id}`;
+    const p = personFor(pick), k = keyOf(r);
     function approve() {
       if (!pick) { setNote(k, "pick who this is first", true); return; }
-      relink(r, pick, "code approved");
+      relink(r, pick, `Approve ${nameOf(r)}`);
     }
     return (
       <Card title="code request" sum={`asked ${ago(r.created_at)}`}>
@@ -478,7 +536,7 @@
         <p className="crew-dim">{p ? `Approving opens: ${tripNames(p.trip_ids) || "nothing yet"}` : "Pick who this is to see what approving opens."}</p>
         <div className="hub-btn-row">
           <button type="button" className="hub-btn hub-btn--accent" onClick={approve}>approve</button>
-          <button type="button" className="hub-btn hub-btn--danger" onClick={() => { call(`/trips/api/guest-codes/${r.id}`, "DELETE").then(() => { toast("request denied"); load(); }); }}>deny</button>
+          <button type="button" className="hub-btn hub-btn--danger" onClick={() => { deny(r, `Deny ${nameOf(r)}`); }}>deny</button>
         </div>
         <Note k={k} />
       </Card>
@@ -510,11 +568,26 @@
   function IntakeCards({ i }) {
     const k = `i:${i.id}`;
     function act(verb) {
-      call(`/trips/api/intakes/${i.id}/${verb}`, "POST", {}).then((res) => {
-        if (!res.ok) { setNote(k, res.j.error || "couldn't save", true); return; }
-        const n = (res.j.apply_log?.conflicts || []).length;
-        toast(verb === "approve" ? (n ? `applied, ${plural(n, "field")} skipped (changed since)` : "changes applied") : "submission rejected");
-        load();
+      let n = -1;
+      hubSave({
+        item: `intake:${i.id}`, label: `${verb === "approve" ? "Apply" : "Reject"} ${i.trip_name || `#${i.trip_id}`} Changes`,
+        url: `/trips/api/intakes/${i.id}/${verb}`, method: "POST", body: {},
+        apply() {
+          n = S.intakes.findIndex((x) => x.id === i.id);
+          S.intakes = S.intakes.filter((x) => x.id !== i.id);
+          S.note = null;
+          settle();
+          rerender();
+        },
+        undo() {
+          if (n >= 0 && !S.intakes.some((x) => x.id === i.id)) S.intakes = S.intakes.toSpliced(n, 0, i);
+          rerender();
+        },
+        done(res) {
+          const skipped = (res.apply_log?.conflicts || []).length;
+          if (skipped) toast(`applied, ${plural(skipped, "field")} skipped (changed since)`);
+          load();
+        },
       });
     }
     return (
@@ -566,7 +639,7 @@
     fetch("/trips/api/share-url").then((r) => r.json()).then((d) => {
       if (!d.url) { toast("not shared right now, run /share to open the funnel"); return; }
       // clipboard writes need a secure context; a plain-http LAN address is not one
-      return navigator.clipboard.writeText(d.url).then(() => { toast(`share link copied · ${d.url}`); })
+      return Promise.resolve().then(() => navigator.clipboard.writeText(d.url)).then(() => { toast(`share link copied · ${d.url}`); })
         .catch(() => { toast(`copy blocked, the link is ${d.url}`); });
     }).catch(() => { toast("couldn't read the share link"); });
   }
@@ -581,7 +654,7 @@
     const [note, setNote] = useState("");
     const timer = useRef(null);
     const alive = useRef(true);
-    useEffect(() => { alive.current = true; read(true); return () => { alive.current = false; clearTimeout(timer.current); }; }, []);
+    useEffect(() => { alive.current = true; read(); return () => { alive.current = false; clearTimeout(timer.current); }; }, []);
 
     function show(state, u) {
       clearTimeout(timer.current);
@@ -600,7 +673,7 @@
         timer.current = setTimeout(() => poll(u, n + 1), SHARE_STEP_MS);
       }).catch(() => { if (alive.current) setPh("unk"); });
     }
-    function read(first) {
+    function read() {
       fetch("/trips/api/share-url").then((r) => r.json()).then((d) => {
         if (!alive.current) return;
         if (d.state === "on" && d.url) poll(d.url, 0); else show(d.state, null);
@@ -667,7 +740,10 @@
               {st.needs_clearing ? ". No one can enter a code." : ". Reopens on its own."}</div>
           ) : <p className="crew-big">open</p>}
           {st.frozen_until ? <div className="hub-btn-row crew-gap"><button type="button" className="hub-btn" onClick={() => {
-            call("/trips/api/gate-freeze", "DELETE").then(() => { toast("keypad reopened"); load(); });
+            const was = { strikes: st.strikes, frozen_until: st.frozen_until, needs_clearing: st.needs_clearing };
+            const put = (v) => { Object.assign(S.codes.stats, v); rerender(); };
+            hubSave({ item: "crew-keypad", label: "Reopen the Keypad", url: "/trips/api/gate-freeze", method: "DELETE",
+              apply: () => put({ strikes: 0, frozen_until: "", needs_clearing: false }), undo: () => put(was), done: load });
           }}>reopen</button></div> : null}
           <p className="crew-dim">{st.fails ? `${st.fails} wrong · last ${when(st.last_fail_at)}` : "no wrong codes"}</p>
         </section>
@@ -687,7 +763,7 @@
      closing always clears it, or the next /trips he opens is still someone else's board. */
   function Preview() {
     const p = S.preview;
-    const close = () => { S.preview = null; rerender(); fetch("/trips/preview/off"); };
+    const close = () => { S.preview = null; rerender(); fetch("/trips/preview/off").then(load, load); };
     useEffect(() => {
       const onKey = (e) => { if (e.key === "Escape") close(); };
       document.addEventListener("keydown", onKey);
@@ -717,10 +793,10 @@
     useEffect(() => {
       $("crew-root").setAttribute("data-react-mounted", "crew");
       window.addEventListener("popstate", fromUrl);
-      const key = new URLSearchParams(location.search).get("p");
-      if (key) { S.sel = key; if (isPhone()) shellEl().classList.add("is-detail"); }
+      const back = hubRead.back(load);
+      window.addEventListener("hub-reread", load);
       load();
-      return () => { window.removeEventListener("popstate", fromUrl); };
+      return () => { back(); window.removeEventListener("popstate", fromUrl); window.removeEventListener("hub-reread", load); };
     }, []);
 
     const s = split();
@@ -792,5 +868,8 @@
     render() { return this.state.failed ? <div className="hub-error">page failed to load</div> : this.props.children; }
   }
 
+  S.sel = new URLSearchParams(location.search).get("p");
+  if (S.sel && isPhone()) shellEl().classList.add("is-detail");
+  settle();
   ReactDOM.createRoot($("crew-root")).render(<Boundary><App /></Boundary>);
 })();

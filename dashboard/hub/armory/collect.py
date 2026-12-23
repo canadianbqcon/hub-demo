@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Nightly collector for the /armory CS2 inventory book.
+"""Daily collector (scheduler job armory-prices, 05:30) for the /armory CS2 inventory book.
 
 Writes snapshots into data/cs2.db and interprets nothing. Every number here is
 what a source said and when it said it; the adaptive window, the outlier
@@ -289,23 +289,25 @@ def collect_csfloat_history(conn, targets: list[str]) -> None:
 
 # --- entry point -----------------------------------------------------------
 
-def run(steam_json: Path | None, share: float, cap: int, skip_history: bool) -> None:
+def run(steam_json: Path | None = None, share: float = 0.95, cap: int = 40, skip_history: bool = False) -> dict[str, str]:
+    """One full pass. Returns {source: reason} for the sources that failed."""
     with connect(vault_root() / "data" / "cs2.db", "armory.collect") as conn:
+        last = conn.execute("SELECT COALESCE(MAX(id), 0) FROM snapshot").fetchone()[0]
         collect_steam(conn, steam_json)
         names = _held(conn)
         if not names:
             print("no holdings on file and Steam gave nothing — nothing to price")
-            return
+            return {"skinport_sales": "no holdings on file"}
         collect_skinport_sales(conn, names)
         collect_skinport_listings(conn, names)
         collect_csfloat_listings(conn, names)
         collect_waxpeer_listings(conn, names)
         if not skip_history:
             collect_csfloat_history(conn, _history_targets(conn, names, share, cap))
-        for r in conn.execute("SELECT source, ok, note FROM snapshot"
-                              " WHERE taken_at >= datetime('now','-1 hour')"
-                              " ORDER BY id"):
-            print(f"  {'ok ' if r['ok'] else 'FAIL'}  {r['source']:<18} {r['note']}")
+        rows = conn.execute("SELECT source, ok, note FROM snapshot WHERE id > ? ORDER BY id", (last,)).fetchall()
+    for r in rows:
+        print(f"  {'ok ' if r['ok'] else 'FAIL'}  {r['source']:<18} {r['note']}")
+    return {r["source"]: r["note"] for r in rows if not r["ok"]}
 
 
 def selfcheck() -> None:

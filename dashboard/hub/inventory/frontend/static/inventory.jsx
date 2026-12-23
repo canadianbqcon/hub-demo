@@ -147,7 +147,7 @@ function ListBody() {
   const nUpd = S.upd?.list ? S.upd.list.length : "";
   const tabBtn = (t, label, n) => (
     <button type="button" className={`hub-tab${S.tab === t ? " active" : ""}`} data-t={t} onClick={() => {
-      S.tab = t; if (S.tab === "upd" && !S.upd && S.sel.local) loadUpd(); render();
+      S.tab = t; if (S.tab === "upd" && !S.upd && S.sel.local) loadUpd(true); render();
     }}>{label}{" "}<em>{n}</em></button>
   );
   const merr = S.merr[S.sel.machine] ? <p className="inv-note">{`Hand-added list not read: ${S.merr[S.sel.machine]}`}</p> : null;
@@ -204,10 +204,19 @@ function Updates() {
     </React.Fragment>
   );
 }
-function loadUpd() {
-  S.upd = { loading: true }; renderList();
-  return getJSON(`${API}updates`).then(d => { S.upd = { list: d.updates || [] }; }, e => { S.upd = { error: String(e.message || e) }; })
-    .then(() => { renderList(); });
+// opening: the tab was opened or come back to, so the last copy may stand in. Otherwise he asked for a check and sees it run.
+function loadUpd(opening) {
+  if (!opening) { S.upd = { loading: true }; renderList(); }
+  return new Promise(done => {
+    hubRead(`${API}updates`, (d, { kept, failed, error }) => {
+      if (d && !(kept && (!opening || S.upd?.list))) S.upd = { list: d.updates || [] };
+      else if (failed && !S.upd?.list) S.upd = { error };
+      else if (!S.upd) S.upd = { loading: true };
+      renderList();
+      if (!kept || failed) done();
+    });
+    if (!S.upd) { S.upd = { loading: true }; renderList(); }
+  });
 }
 function runUpd(ids) {
   if (S.updBusy || !ids.length) return;
@@ -222,6 +231,7 @@ function runUpd(ids) {
     const id = ids.shift(), i = S.upd.list.filter(x => x.id === id)[0];
     const name = i ? i.name : id;
     S.updState[id] = "updating"; renderList(); say(`updating ${name}`);
+    hubRead.saving(true);
     fetch(`${API}update`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) })
       .then(r => r.json().then(j => ({ s: r.status, j })))
       .then(x => {
@@ -229,7 +239,7 @@ function runUpd(ids) {
         if (ok) done++; else failed++;
         S.updState[id] = ok ? "updated" : x.s !== 200 ? `refused: ${x.j.error || x.s}` : `failed (exit ${x.j.exit}): ${String(x.j.output || "").trim().slice(-120)}`;
       }, e => { failed++; S.updState[id] = `failed: ${e.message}`; })
-      .then(() => { renderList(); next(); });
+      .then(() => { hubRead.saving(false); renderList(); next(); });
   })();
 }
 function Records({ rec }) {
@@ -317,14 +327,53 @@ const ScopeView = React.memo(function ScopeView({ v }) {
 });
 
 // ---- loading ----
+const MACHINES = `${API}machines`, progsUrl = name => `${API}programs/${encodeURIComponent(name)}`;
+const setProgs = (name, d) => { S.progs[name] = d?.programs || []; S.merr[name] = d?.manual_error || ""; };
+function pickSel() {
+  const keep = S.sel && !S.sel.mac ? S.machines.filter(m => m.machine === S.sel.machine)[0] : null;
+  S.sel = keep || (S.sel?.mac ? S.sel : S.machines.filter(m => m.local)[0] || S.machines[0] || { mac: true });
+}
+// what this browser kept, for the very first draw. False when the machine it opens on has no kept list.
+function fromCopy() {
+  const ms = hubRead.last(MACHINES)?.data;
+  if (!ms?.length) return false;
+  const kept = ms.map(m => [m.machine, hubRead.last(progsUrl(m.machine))?.data]).filter(([, d]) => d);
+  const at = ms.filter(m => m.local)[0] || ms[0];
+  if (!kept.some(([name]) => name === at.machine)) return false;
+  S.machines = ms;
+  kept.forEach(([name, d]) => { setProgs(name, d); });
+  pickSel();
+  return true;
+}
+// opened, or come back to: a last copy fills what is empty, the live lists replace it
+function open() {
+  const asked = new Set(), out = new Set();
+  const draw = () => { if (S.sel?.mac || S.progs[S.sel?.machine]) render(); };
+  const settled = () => { if (!out.size && !S.busy) say(S.error ? "could not load" : "ready"); };
+  out.add(MACHINES);
+  hubRead(MACHINES, (ms, { kept, failed, error }) => {
+    if (S.busy) return;                       // a scan is out: it reads everything again when it ends
+    if (ms && !(kept && S.machines.length)) { S.machines = ms; pickSel(); S.error = ""; }
+    if (!ms && !S.machines.length) { S.error = error; render(); }
+    if (!kept || failed) out.delete(MACHINES);
+    for (const { machine } of S.machines) {
+      if (asked.has(machine)) continue;
+      asked.add(machine); out.add(machine);
+      hubRead(progsUrl(machine), (d, how) => {
+        if (S.busy) return;
+        if (!(how.kept && S.progs[machine]) && (d || !S.progs[machine])) { setProgs(machine, d); draw(); }
+        if (!how.kept || how.failed) { out.delete(machine); settled(); }
+      });
+    }
+    draw(); settled();
+  });
+}
 function load() {
-  return getJSON(`${API}machines`).then(ms => {
+  return getJSON(MACHINES).then(ms => {
     S.machines = ms;
-    return Promise.all(ms.map(m =>
-      getJSON(`${API}programs/${encodeURIComponent(m.machine)}`).then(d => { S.progs[m.machine] = d.programs || []; S.merr[m.machine] = d.manual_error || ""; }, () => { S.progs[m.machine] = []; })));
+    return Promise.all(ms.map(m => getJSON(progsUrl(m.machine)).then(d => { setProgs(m.machine, d); }, () => { setProgs(m.machine); })));
   }).then(() => {
-    const keep = S.sel && !S.sel.mac ? S.machines.filter(m => m.machine === S.sel.machine)[0] : null;
-    S.sel = keep || (S.sel?.mac ? S.sel : S.machines.filter(m => m.local)[0] || S.machines[0] || { mac: true });
+    pickSel();
     S.error = "";
   }).catch(e => { S.error = String(e.message || e); });
 }
@@ -413,7 +462,7 @@ function wire() {
 }
 
 function App() {
-  const [v, setV] = useState(0);
+  const [v, setV] = useState(() => (fromCopy() ? 1 : 0));
   const [lv, setLv] = useState(0);
   const [mv, setMv] = useState(0);
   R.full = () => { setV(x => x + 1); setLv(x => x + 1); };
@@ -432,7 +481,8 @@ function App() {
     document.querySelector(".body").setAttribute("data-react-mounted", "inventory");
     wire();
     say("loading");
-    load().then(() => { render(); say(S.error ? "could not load" : "ready"); });
+    open();
+    return hubRead.back(() => { open(); if (S.tab === "upd" && S.sel?.local && !S.updBusy) loadUpd(true); });
   }, []);
   return (
     <React.Fragment>

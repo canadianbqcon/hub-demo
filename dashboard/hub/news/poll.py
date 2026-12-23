@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 
 import feedparser
 
-from news import alerts, cluster, db, embed, judge
+from news import alerts, cluster, db, embed, judge, reader
 from vault_path import vault_root
 
 # The "Mozilla/5.0 (compatible; ...)" prefix is what state.gov's edge filter lets through; a bare bot token gets a 403.
@@ -265,13 +265,15 @@ def _parse_entries(source: dict, body: bytes) -> list[dict]:
 # ── Topic feeds (_topics cadence, 60 min) ──────────────────────────────────
 
 
+# Outlets in the seed whose feed sits on another domain than their articles:
+# AP comes through Google News, WSJ and MarketWatch through dowjones.io, BBC through bbci.co.uk.
+_FEED_ELSEWHERE = {"apnews.com", "wsj.com", "marketwatch.com", "bbc.com", "bbc.co.uk"}
+
+
 def _domain_whitelist() -> set[str]:
-    hosts = set()
-    for s in db.list_sources():
-        host = urllib.parse.urlparse(s.get("url", "")).netloc.lower()
-        if host:
-            hosts.add(host)
-    return hosts
+    """Registrable domain of every seeded outlet (feeds.npr.org counts as npr.org)."""
+    sites = {reader._site(reader._host(s["url"])) for s in db.list_sources() if s.get("url")}
+    return (sites - {"google.com"}) | _FEED_ELSEWHERE
 
 
 def _ensure_topic_source_row(source_id: str, name: str, lane: str, lean: str) -> None:
@@ -324,12 +326,7 @@ def _filter_keyword_entries(entries: list[dict], whitelist: set[str]) -> list[di
     from <source url=...> (feedparser: entry.source.href), falling back to the
     link host for any other feed."""
     return [e for e in entries
-            if any(_host_matches(e.get("source_href") or e["url"], d) for d in whitelist)]
-
-
-def _host_matches(url: str, domain: str) -> bool:
-    host = urllib.parse.urlparse(url).netloc.lower()
-    return host == domain or host.endswith("." + domain)
+            if reader._site(reader._host(e.get("source_href") or e["url"])) in whitelist]
 
 
 # ── poll_state cadence + fetch-result bookkeeping ──────────────────────────

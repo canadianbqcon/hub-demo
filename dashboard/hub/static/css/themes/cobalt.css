@@ -148,7 +148,6 @@
 [data-theme="cobalt"][data-surface="light"] .launch-tile:hover {
   background: linear-gradient(135deg, var(--accent-faint) 50%, var(--bg-elev) 50%);
 }
-[data-theme="cobalt"] .modules-menu { box-shadow:6px 6px 0 0 var(--accent); }
 
 /* ---------------- graphical flourishes (bespoke per Rule 2) ----------------
    four additions, all colour/background/pseudo-state only — zero layout shift.

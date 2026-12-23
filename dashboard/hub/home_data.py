@@ -102,7 +102,10 @@ def invalidate() -> None:
     _MEM.clear()
 
 
-def _save_good(key: str, data) -> None:
+def _save_good(key: str, data, started: float) -> None:
+    """Keep a fetched copy, unless a Hub write landed after the fetch `started`: it may predate it."""
+    if started <= _INVALID_AT:
+        return
     _MEM[key] = (time.time(), data)
     with _LAST_GOOD_LOCK:
         store = _cache_read()
@@ -125,8 +128,8 @@ def _refresh_in_background(key: str, fetch) -> None:
             data = fetch()
             if not data:
                 _BROKEN.add(key)  # dead login: the re-ask a second later goes live, blank
-            elif started > _INVALID_AT:   # a Hub write mid-fetch voids it
-                _save_good(key, data)
+            else:
+                _save_good(key, data, started)
         except Exception:
             pass              # the held copy stays; the next load tries again
         finally:
@@ -160,10 +163,11 @@ def _last_good(key: str, fetch):
     if held and age is not None and age < _STALE_S:
         _refresh_in_background(key, fetch)
         return held[1]
+    started = time.time()
     data = fetch()
     if data:
         _BROKEN.discard(key)
-        _save_good(key, data)
+        _save_good(key, data, started)
     return data
 
 
@@ -227,7 +231,8 @@ def _next_trip() -> dict:
             "SELECT name FROM housing WHERE trip_id = ? AND status = 'booked' ORDER BY id LIMIT 1",
             (row["id"],)).fetchone()
         who = [r["name"].split()[0] for r in cur.execute(
-            "SELECT name FROM members WHERE trip_id = ? AND name != 'Sam Rivera' ORDER BY id", (row["id"],))]
+            "SELECT name FROM members WHERE trip_id = ? AND name != 'Sam Rivera' "
+            "AND TRIM(name) != '' ORDER BY id", (row["id"],))]
     con.close()
 
     if not row:
@@ -394,6 +399,17 @@ def _trips_in_window(window_start: date, end_window: str) -> list[dict]:
     return trips_in_window
 
 
+def _days_covered(ev: dict, day: str) -> list[str]:
+    """[day], or every day of an all-day event (Google's end date is the day after the last one)."""
+    if not ev.get("all_day"):
+        return [day]
+    try:
+        first, end = date.fromisoformat(day), date.fromisoformat(ev.get("end_dt", ""))
+    except ValueError:
+        return [day]
+    return [(first + timedelta(days=i)).isoformat() for i in range(max(1, (end - first).days))]
+
+
 def _gcal_events_by_date(today: date) -> dict[str, list]:
     """Merge gcal events by *logical* day (when authenticated). days_back=7 so the
     full past week is in the window alongside today + the next 7 days. An after-
@@ -401,6 +417,7 @@ def _gcal_events_by_date(today: date) -> dict[str, list]:
     buckets onto the night it belongs to, not its clock date — see
     schedule_logic.assign_logical_days. earliest_day clamps the rollback so an
     early event on the first rendered day can't fall out the bottom of the window.
+    An all-day event is listed under every day it covers.
     """
     gcal_by_date: dict[str, list] = {}
     if gcal.is_authenticated():
@@ -409,7 +426,8 @@ def _gcal_events_by_date(today: date) -> dict[str, list]:
             _last_good("gcal", lambda: gcal.fetch_week_events(days=15, days_back=7)),
             earliest_day=earliest_day,
         ):
-            gcal_by_date.setdefault(logical_day, []).append(ev)
+            for day in _days_covered(ev, logical_day):
+                gcal_by_date.setdefault(day, []).append(ev)
     return gcal_by_date
 
 
@@ -452,9 +470,11 @@ def _stay_prep(summary: str, location: str, stays: list[dict]) -> list[str] | No
 def _day_events(d: date, d_str: str, trips_in_window: list[dict], gcal_by_date: dict[str, list],
                 stays: list[dict] | None = None) -> list[dict]:
     events = []
+    trip_names = set()
 
     for t in trips_in_window:
         if t["start"] <= d <= t["end"]:
+            trip_names.add((t["name"] or "").strip().lower())
             events.append(
                 {
                     "time": "all day",
@@ -465,6 +485,11 @@ def _day_events(d: date, d_str: str, trips_in_window: list[dict], gcal_by_date: 
             )
 
     for ev in gcal_by_date.get(d_str, []):
+        # the second and later days of an all-day event; a trip's own calendar event
+        # is already on each of its days as the trip
+        cont = bool(ev.get("all_day")) and ev.get("date") != d_str
+        if cont and ev["summary"].strip().lower() in trip_names:
+            continue
         # Link every Tomato event (all-day deadlines + timed deadlines/
         # interviews/appointments) to a canonical task row so the pip can
         # complete/reopen by task_key. sync_event returns None only for
@@ -473,7 +498,9 @@ def _day_events(d: date, d_str: str, trips_in_window: list[dict], gcal_by_date: 
         # A "rolled" event crossed midnight into this day's clock but belongs
         # to the previous night (logical day), so its calendar date differs
         # from the bucket it landed in. It must sort to the END of the day.
-        rolled = bool(ev.get("start_dt")) and ev.get("date") != d_str
+        rolled = bool(ev.get("start_dt")) and ev.get("date") != d_str and not cont
+        # he is already there on a later day, so its place is not somewhere to leave for
+        location = "" if cont else ev.get("location", "")
         events.append(
             {
                 "time": ev["time"],
@@ -487,13 +514,14 @@ def _day_events(d: date, d_str: str, trips_in_window: list[dict], gcal_by_date: 
                 "calendarId": ev.get("calendar_id", ""),
                 "color": ev.get("color", ""),
                 "description": ev.get("description", ""),
-                "location": ev.get("location", ""),
+                "location": location,
                 "link": ev.get("link", ""),
                 "startDt": ev.get("start_dt", ""),
                 "endDt": ev.get("end_dt", ""),
                 "allDay": ev.get("all_day", False),
                 "rolled": rolled,
-                "stayPrep": _stay_prep(ev["summary"], ev.get("location", ""), stays or []),
+                "cont": cont,
+                "stayPrep": _stay_prep(ev["summary"], location, stays or []),
             }
         )
 
@@ -926,7 +954,7 @@ def _build_home_data() -> dict:
         "CARDS_SYNCED_AT": _cards_synced_at(),
         "SUBS": subs,
         "TASKS": tasks.list_active(),
-        "TASKS_COMPLETED": tasks.list_completed(),
+        "TASKS_DONE": tasks.done_counts(),
         # frozen per-day briefing bits (forecast + bring/prep) for past days, so a
         # rolled-over day still shows what was true then. See briefing_snapshot.
         "BRIEFING_SNAPSHOTS": briefing_snapshot.get_all(),
@@ -956,7 +984,7 @@ def _shell_data() -> dict:
         "CARDS": None,
         "SUBS": None,
         "TASKS": None,
-        "TASKS_COMPLETED": None,
+        "TASKS_DONE": None,
         "BRIEFING_SNAPSHOTS": None,
         "TRIP": None,
         "NEWS": None,

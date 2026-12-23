@@ -10,43 +10,14 @@
     window.CONNECTORS = {{ connectors|tojson }};
   </script>
   <title>HUB · purchases</title>
-  <!-- webfonts: one same-origin, render-blocking stylesheet carrying BOTH themes'
-       faces. Replaces the Google Fonts <link> this head used to inject from JS:
-       cross-origin, a second hop for each woff2, discovered too late to block
-       first paint, and `display=swap` — so the page painted in the fallback stack
-       and reflowed when the real faces landed. That reflow was the load flash.
-       Declaring the inactive theme's faces costs nothing (a @font-face downloads
-       only when a rule uses the family) and makes a live theme switch fetch-free,
-       which is why window.HUB_FONTS is gone — theme-switch.js no-ops without it.
-       See static/vendor/fonts/fonts.css; regenerate with tools/vendor-fonts.py. -->
+  <!-- webfonts: every face, same origin; regenerate with tools/vendor-fonts.py -->
   <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
-  <script>
-    /* Preload the ACTIVE theme's two latin faces. Without this they are not
-       discovered until fonts.css has parsed AND layout has reached text that uses
-       them — late enough on a slow link to paint a frame in the fallback stack and
-       reflow, which is the flash. Two files, ~40 KB. data-theme is already set by
-       the no-flash snippet above, which is why this sits after it. */
-    (function () {
-      var FACES = {
-        cobalt: ["/static/vendor/fonts/archivo-black-normal-latin.woff2",
-                 "/static/vendor/fonts/space-grotesk-normal-latin.woff2"]
-      };
-      (FACES[document.documentElement.getAttribute("data-theme")] || []).forEach(function (href) {
-        var l = document.createElement("link");
-        l.rel = "preload"; l.as = "font"; l.type = "font/woff2"; l.crossOrigin = "anonymous";
-        l.href = href;
-        document.head.appendChild(l);
-      });
-    })();
-  </script>
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/css/map.css?v=1">
-  <link rel="stylesheet" href="/static/css/chrome.css?v=12">
   <link rel="stylesheet" href="/static/css/base.css?v=6">
   <link rel="stylesheet" href="/static/css/components.css?v=5">
   <link rel="stylesheet" href="/static/css/origins/tabbed-3-pane.css?v=3">
   <link rel="stylesheet" href="/purchases/static/style.css?v=149">
-  <link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
   <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
   <script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script>
 </head>
@@ -72,13 +43,8 @@
   <script src="/static/vendor/react-dom.production.min.js"></script>
   <!-- .jsx is served through /jsx/, transpiled server-side (hub/jsx_build.py), cached
        on the source file's mtime. No build step: edit the .jsx, refresh, it is live. -->
-  <!-- order: topbar (Topbar, StatusStrip) -> chrome -> editing primitives -> panes -> root -->
-  <!-- defer, and it matters: these used to be type="text/babel", which meant
-       @babel/standalone ran them at DOMContentLoaded — always AFTER the deferred
-       theme-switch.js that publishes window.HubBack/HubTheme and after hub-modules.js.
-       A plain <script> would run during parse instead and chrome.jsx would render its
-       topbar before window.HubBack existed, so theme-switch.js would inject a second
-       back button next to React's. defer restores the original order. -->
+  <!-- order: topbar (Topbar, StatusStrip) -> editing primitives -> panes -> root -->
+  <!-- defer: these run after theme-switch.js, which publishes window.HubTheme, and after hub-modules.js -->
   <!-- the orders side pane draws the destination pin, on the Hub's own basemap.
        Plain (not defer) and ahead of the JSX: hubBasemap has to be published
        before any component mounts a map. -->
@@ -87,12 +53,12 @@
   <script src="/static/js/list-filter.js?v=1"></script>
   <script defer src="/jsx/static/js/topbar.jsx"></script>
   <script defer src="/jsx/static/js/charts.jsx"></script>
-  <script defer src="/jsx/purchases/frontend/static/editing.jsx?v=117"></script>
+  <script defer src="/jsx/purchases/frontend/static/editing.jsx?v=118"></script>
   <script defer src="/jsx/purchases/frontend/static/ProjectRail.jsx?v=116"></script>
   <script defer src="/jsx/purchases/frontend/static/pipeline.jsx?v=115"></script>
   <script defer src="/jsx/purchases/frontend/static/DecisionArena.jsx?v=122"></script>
   <script defer src="/jsx/purchases/frontend/static/ConstraintRail.jsx?v=112"></script>
-  <script defer src="/jsx/purchases/frontend/static/Orders.jsx?v=122"></script>
-  <script defer src="/jsx/purchases/frontend/static/purchases.jsx?v=123"></script>
+  <script defer src="/jsx/purchases/frontend/static/Orders.jsx?v=123"></script>
+  <script defer src="/jsx/purchases/frontend/static/purchases.jsx?v=124"></script>
 </body>
 </html>

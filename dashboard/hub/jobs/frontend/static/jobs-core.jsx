@@ -13,9 +13,15 @@ window.JobsUI = window.JobsUI || {};
   const { useState, useEffect, useLayoutEffect, useRef, useReducer, useContext } = React;
   const U = window.JobsUI;
 
-  if (typeof pdfjsLib !== "undefined") {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = "/static/vendor/pdfjs/pdf.worker.min.js";
-  }
+  // pdf.js is 0.3 MB that only a preview needs, so it loads after the page has opened, or at the first preview
+  let pdfLoad = null;
+  const pdfjs = () => (pdfLoad ||= new Promise((done, fail) => {
+    const s = document.createElement("script");
+    s.src = "/static/vendor/pdfjs/pdf.min.js";
+    s.onload = () => { pdfjsLib.GlobalWorkerOptions.workerSrc = "/static/vendor/pdfjs/pdf.worker.min.js"; done(pdfjsLib); };
+    s.onerror = () => { pdfLoad = null; s.remove(); fail(new Error("the PDF reader did not load")); };
+    document.head.append(s);
+  }));
 
   // ── state ─────────────────────────────────────────────────────────────────────
 
@@ -23,11 +29,8 @@ window.JobsUI = window.JobsUI || {};
     apps: [],
     current: null,          // full row + nested arrays from GET /applications/:id
     surface: "intake",      // current surface tab
-    candidate: { positions: [], education: "", tools: "" },
     glossary: [],
-    qaTemplate: [],
     baseResumes: [],
-    positionToggles: {},    // {position_id: true|false}
     activeStepId: null,     // the prep step open in the pipeline
     stepView: null,         // {title, meta, step} as last drawn by renderActiveStep; null = none drawn
     pipeDrawn: false,       // renderPipeline has run at least once
@@ -52,6 +55,7 @@ window.JobsUI = window.JobsUI || {};
     review: { ready: [], needs: [], curId: null },
     readyPainted: false,    // paintReadyCounts has run at least once
     editing: new Set(),     // review: form field ids with their editor open
+    drafts: {},             // field id -> the text of a refused answer, put back in its box
     paint: null,            // {rows, sort} the list filter last handed the funnel
     funnelVer: 0,           // bumped by renderFunnel so the filter recomputes
     railIdle: true,         // the template ships the rail muted until an application is picked
@@ -59,7 +63,7 @@ window.JobsUI = window.JobsUI || {};
     cursor: null,           // arrow-key row id that is selected but still loading
     // render epochs: a section whose plain renderX() cleared and rebuilt its DOM is keyed on one
     ep: { intake: 0, research: 0, application: 0, closed: 0, prepQ: 0, pipe: 0, step: 0, iv: 0,
-          stories: 0, resumes: 0, qa: 0, review: 0, meta: 0 },
+          stories: 0, resumes: 0, qa: 0, meta: 0 },
     snap: { intakeResearch: null, research: null, app: null, closed: null },
     dialog: null,           // the open modal: {kind: "newapp"} or {kind: "resume", isBase}
     exReqs: [],             // pending refreshExpandables requests, served after the next commit
@@ -88,11 +92,7 @@ window.JobsUI = window.JobsUI || {};
     offer: "offer",
     rejected: "rejected",
     ignored: "ignored",
-    closed: "closed",
   };
-
-  // autopilot statuses that live in the ready-to-send view, never in the funnel list
-  const PIPELINE_INTERNAL_STATUSES = ["sourced", "cut", "ready", "approved", "submitting", "manual", "manual_only", "unconfirmed"];
 
   const STATUS_PIP = {
     intaking: "researching",
@@ -117,7 +117,7 @@ window.JobsUI = window.JobsUI || {};
     rejected: 4,
     ignored: 4,
   };
-  const CLOSED_STATUSES = ["rejected", "ignored", "closed"];
+  const CLOSED_STATUSES = ["rejected", "ignored"];
 
   const RESEARCH_CATEGORIES = [
     {
@@ -261,7 +261,9 @@ window.JobsUI = window.JobsUI || {};
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(body);
     }
-    return fetch(url, opts).then((res) => {
+    const saves = method !== "GET";
+    if (saves) hubRead.saving(true);
+    return fetch(url, opts).finally(() => { if (saves) hubRead.saving(false); }).then((res) => {
       if (res.status === 204) return null;
       if (!res.ok) {
         return res.text().catch(() => "").then((txt) => {
@@ -275,10 +277,26 @@ window.JobsUI = window.JobsUI || {};
       return null;
     });
   }
-  const apiGet = (u) => api("GET", u);
   const apiPost = (u, b) => api("POST", u, b);
-  const apiPatch = (u, b) => api("PATCH", u, b);
-  const apiDelete = (u) => api("DELETE", u);
+
+  // ── saving ────────────────────────────────────────────────────────────────────
+  // A row added here is "new-..." until the Hub numbers it. keyOf never changes: React keys and save lanes use it.
+  const made = {}, born = {};                // "new-..." -> number, and back
+  const real = (id) => made[id] ?? id;
+  const keyOf = (id) => born[id] ?? id;
+  const num = (v) => (String(v).startsWith("new-") ? v : +v);
+  const same = (a, b) => real(a) === real(b);
+  const isNew = (id) => String(real(id)).startsWith("new-");
+  function numbered(tmp, id) { made[tmp] = id; born[id] = tmp; }
+  // a row under a job saves on its own, unless the job itself was just added: then everything goes in the job's order
+  const lane = (app, own) => (born[app.id] || isNew(app.id) ? `job:${keyOf(app.id)}` : own);
+  const going = {};                          // job -> saves of it still on their way
+  const unsent = (id) => going[keyOf(id)] > 0;
+  function save(jobId, o) {
+    const k = keyOf(jobId);
+    going[k] = (going[k] || 0) + 1;
+    return window.hubSave(o).then((r) => { going[k] -= 1; return r; });
+  }
 
   // ── debounce ──────────────────────────────────────────────────────────────────
 
@@ -287,6 +305,7 @@ window.JobsUI = window.JobsUI || {};
     if (debouncers.has(key)) clearTimeout(debouncers.get(key).t);
     debouncers.set(key, { fn, t: setTimeout(() => { debouncers.delete(key); fn(); }, ms) });
   }
+  const savePending = () => debouncers.size > 0;
   // Run every pending save now. selectApp calls this before switching jobs: a save that
   // fired later would read the new S.current.id and write the old job's text into it.
   function flushDebounced() {
@@ -297,7 +316,11 @@ window.JobsUI = window.JobsUI || {};
 
   // ── date and score helpers ────────────────────────────────────────────────────
 
-  function todayIso() { return new Date().toISOString().slice(0, 10); }
+  // his day, not the UTC one (from 7 or 8 pm on, UTC is already tomorrow)
+  function todayIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
   // Staleness is computed server-side (jobs/db.py compute_staleness) because it needs
   // the process steps, which the funnel list payload does not otherwise carry. The old
   // client-side "updated > 7d" check fired on 14 of 15 rows: it measured the record's
@@ -311,8 +334,8 @@ window.JobsUI = window.JobsUI || {};
 
   function listingAge(dateStr) {
     if (!dateStr) return "—";
-    const d = Math.floor((Date.now() - new Date(dateStr)) / 86400000);
-    if (d < 0) return "—";
+    const d = Math.round((Date.parse(todayIso()) - Date.parse(dateStr.slice(0, 10))) / 86400000);
+    if (!(d >= 0)) return "—";
     if (d === 0) return "today";
     if (d === 1) return "1d ago";
     if (d < 30) return `${d}d ago`;
@@ -426,7 +449,7 @@ window.JobsUI = window.JobsUI || {};
   }
 
   /* props: id, cls (an extra class), surface, direct (a click enters edit, no pencil step), dynamic (built by a render
-     rather than the template: sized while detached, i.e. 0px, until its surface refreshes),
+     rather than the template: sized as it mounts, 0px while its surface is hidden until that refreshes),
      value + epoch (the record's text; a new epoch writes it into the box, like setVal),
      placeholder, label, style, onInput(read) (read() is the box's current text) */
   function ExTa(props) {
@@ -518,7 +541,7 @@ window.JobsUI = window.JobsUI || {};
       return () => { boxes.delete(handle.current); if (mm.unreg) mm.unreg(); };
     }, []);
     useLayoutEffect(() => {
-      if (props.dynamic && ta.current) ta.current.style.height = "0px";   // autoExpand() on a detached node
+      if (props.dynamic) autoExpand();   // 0px while its surface is hidden: the surface's refresh sizes it then
     }, []);
     // measure once the wrapper and the read-only state are in the DOM
     useLayoutEffect(() => {
@@ -593,7 +616,7 @@ window.JobsUI = window.JobsUI || {};
       };
     }
     function edit() {
-      app.current = String(S.current ? S.current.id : undefined);
+      app.current = String(S.current ? keyOf(S.current.id) : undefined);
       const bs = list.current;
       bs.forEach((h) => { h.enterCard(); });
       if (bs[0]) bs[0].focus();
@@ -601,8 +624,8 @@ window.JobsUI = window.JobsUI || {};
     }
     function finish(revert) {
       // never write one job's text into another
-      const same = String(S.current ? S.current.id : undefined) === app.current;
-      list.current.forEach((h) => { h.finishCard(revert && same); });
+      const sameJob = String(S.current ? keyOf(S.current.id) : undefined) === app.current;
+      list.current.forEach((h) => { h.finishCard(revert && sameJob); });
       setMode(false);
     }
     return (
@@ -652,9 +675,11 @@ window.JobsUI = window.JobsUI || {};
   const linesOf = (v) => (v || "").split("\n").map((x) => x.trim()).filter(Boolean);
 
   Object.assign(U, {
+    pdfjs,
     surfaceCls, linesOf,
-    S, bump, useStore, api, apiGet, apiPost, apiPatch, apiDelete, debounce, flushDebounced, toast,
-    STATUS_LABELS, PIPELINE_INTERNAL_STATUSES, STATUS_PIP, STATUS_RANK, CLOSED_STATUSES,
+    real, keyOf, num, same, isNew, numbered, lane, unsent, save,
+    S, bump, useStore, api, apiPost, debounce, savePending, flushDebounced, toast,
+    STATUS_LABELS, STATUS_PIP, STATUS_RANK, CLOSED_STATUSES,
     RESEARCH_CATEGORIES, QA_TYPE_LABELS, CLOSED_REASONS,
     todayIso, staleness, retroGap, listingAge, formatSalary, blendedScore,
     Modal, closeDialog, ExTa, Card, InlineEdit, refreshExpandables, serveExpandRequests,

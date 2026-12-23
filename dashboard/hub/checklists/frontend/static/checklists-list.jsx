@@ -1,83 +1,99 @@
-/* Checklists · 3 of 4 (React): selecting a checklist, the detail pane, and every item and
-   section action. Ported from app-render.js and app-events.js: same DOM and classes, same
-   request bodies in the same order. The plain page mutated activeChecklist in place and
-   re-rendered; here the same mutations run and bump() redraws. The two inline-editor
-   pairs (rename a title / section / item, add a section) are components instead of
-   replaceWith() calls, so a redraw can no longer drop one mid-edit. */
+/* Checklists · 3 of 4 (React): picking a checklist, the detail pane, and every item and section action. Each press
+   changes S at once and is confirmed behind (U.save); its undo is what a refusal puts back. The inline editors
+   (rename a title / section / item, add a section) are components, so a redraw cannot drop one mid-edit. */
 (() => {
   const { useState, useRef } = React;
   const U = window.ChecklistsUI;
-  const { API, BASE, S, D, InlineEdit, bump, toast, toastAction, confirmDialog, errMsg,
-          updateSidebarItem, reloadActiveChecklist } = U;
+  const { S, D, InlineEdit, bump, toastAction, confirmDialog, real, keyOf, isNew, rowsOf, rowOf, itemLane, save } = U;
 
-  // ── Select & load a checklist ─────────────────────────────────────────────────
+  // ── Picking a checklist ───────────────────────────────────────────────────────
 
   function selectChecklist(id) {
-    S.activeId = id;
-    localStorage.setItem(U.ACTIVE_KEY, String(id));
-    S.main = "loading"; // the sidebar shows the active highlight now, without waiting on the fetch
+    S.activeId = real(id);
+    if (!isNew(id)) localStorage.setItem(U.ACTIVE_KEY, String(S.activeId));
+    S.main = "loading"; // drawn only when the list was not opened before
+    U.readList(S.activeId);
     bump();
-    return API.get(`${BASE}/checklists/${id}`).then(cl => {
-      if (S.activeId !== id) return; // moved on before the read landed: drop it
-      S.active = cl;
-      S.main = "ready";
-      bump();
-    }, e => {
-      if (S.activeId !== id) return; // a newer selection owns the pane
-      S.main = "failed";
-      S.mainErr = errMsg(e);
-      bump();
-    });
   }
 
-  // Swap an item with its neighbor within its own section, then persist the new
-  // section order via the same `/items/reorder` endpoint the drag-drop path uses
-  // (find target = swap-only == smallest keyboard-reachable reorder step).
-  function moveItem(itemId, dir) {
-    const cid = S.active.id;
-    const items = S.active.items;
-    const item = items.find(i => i.id === itemId);
-    if (!item) return;
-    const section = item.section || "";
-    const secIds = items.filter(i => (i.section || "") === section).map(i => i.id);
-    const idx = secIds.indexOf(itemId);
-    const swapIdx = idx + dir;
-    if (swapIdx < 0 || swapIdx >= secIds.length) return; // already at the edge
+  // ── Order and sections ────────────────────────────────────────────────────────
 
-    const otherId = secIds[swapIdx];
-    const idxA = items.findIndex(i => i.id === itemId);
-    const idxB = items.findIndex(i => i.id === otherId);
-    [items[idxA], items[idxB]] = [items[idxB], items[idxA]];
-    bump();
+  const secOf = i => i.section || "";
+  const idsIn = (cid, section) => rowsOf(cid).filter(i => secOf(i) === section).map(i => i.id);
 
-    const newSecIds = items.filter(i => (i.section || "") === section).map(i => i.id);
-    API.post(`${BASE}/checklists/${cid}/items/reorder`, { ids: newSecIds }).catch(e => {
-      toast(`couldn't save reorder — ${errMsg(e)}`);
-      return reloadActiveChecklist();
-    });
+  // Puts one section's rows in this order, in the places its rows have in the list.
+  function arrange(cid, section, ids) {
+    const rows = ids.map(id => rowOf(cid, id)).filter(i => i && secOf(i) === section);
+    const cl = S.lists[real(cid)];
+    if (cl) cl.items = cl.items.map(i => (rows.includes(i) ? null : i)).map(i => i || rows.shift());
+  }
+  function setSection(cid, ids, section) {
+    ids.forEach(id => { const row = rowOf(cid, id); if (row) row.section = section; });
   }
 
-  // After an item has been moved in memory: persist its section change, the new section's
-  // order, and the order of the section it left (only when that still holds items).
-  function persistMove(cid, itemId, newSection, oldSection) {
-    const items = S.active.items;
-    const moved = newSection !== oldSection;
-    const reorder = section => {
-      const ids = items.filter(i => (i.section || "") === section).map(i => i.id);
-      return API.post(`${BASE}/checklists/${cid}/items/reorder`, { ids });
-    };
-    return (moved ? API.patch(`${BASE}/checklists/${cid}/items/${itemId}`, { section: newSection }) : Promise.resolve())
-      .then(() => reorder(newSection))
-      .then(() => {
-        if (moved && items.some(i => (i.section || "") === oldSection)) return reorder(oldSection);
-      })
-      .then(bump)
-      .catch(e => {
-        // the in-memory reorder already happened optimistically; a failed persist
-        // would leave the screen out of step with the DB, so re-pull the truth instead
-        toast(`couldn't save reorder — ${errMsg(e)}`);
-        return reloadActiveChecklist();
-      });
+  // Moves a row into a section, in the order given (ids, the row among them): its section, the new section's order,
+  // then the order of the section it left.
+  function moveRow(cid, id, section, ids) {
+    const row = rowOf(cid, id);
+    if (!row) return;
+    const from = secOf(row), label = `Move ${row.text}`;
+    const reorder = (list, more) => save(cid, { label, method: "POST", url: "/items/reorder", body: { ids: list }, ...more });
+    if (section !== from) {
+      save(cid, { label, url: `/items/${row.id}`, body: { section }, apply: () => setSection(cid, [id], section), undo: () => setSection(cid, [id], from) });
+    }
+    const was = idsIn(cid, section);
+    reorder(ids, { apply: () => arrange(cid, section, ids), undo: () => arrange(cid, section, was) });
+    const left = idsIn(cid, from);
+    if (section !== from && left.length) reorder(left);
+  }
+
+  // Swaps an item with its neighbor within its own section (the keyboard-reachable reorder step).
+  function stepItem(cid, id, dir) {
+    const section = secOf(rowOf(cid, id)), ids = idsIn(cid, section), at = ids.indexOf(real(id));
+    if (ids[at + dir] === undefined) return; // already at the edge
+    [ids[at], ids[at + dir]] = [ids[at + dir], ids[at]];
+    moveRow(cid, id, section, ids);
+  }
+
+  // ── Items ─────────────────────────────────────────────────────────────────────
+
+  function setField(cid, item, field, value, label) {
+    const id = item.id, was = item[field];
+    const set = v => { const row = rowOf(cid, id); if (row) row[field] = v; };
+    save(cid, { ...itemLane(cid, id), label, url: `/items/${id}`, body: { [field]: value }, again: true, apply: () => set(value), undo: () => set(was) });
+  }
+  const tick = (cid, item, on) => setField(cid, item, "checked", on ? 1 : 0, `${on ? "Tick" : "Untick"} ${item.text}`);
+
+  function addItem(cid, { text, section = "", qty = "", note = "" }) {
+    const id = hubSave.newId();
+    save(cid, {
+      label: `Add ${text}`, method: "POST", url: "/items", body: { text, section, qty, note }, makes: id,
+      apply: () => { rowsOf(cid).push({ id, text, section, qty, note, checked: 0 }); },
+      undo: () => dropRow(cid, id),
+      done: d => { const row = rowOf(cid, id); U.numbered(id, d.id); if (row) row.id = d.id; },
+    });
+    return rowOf(cid, id);
+  }
+  function dropRow(cid, id) {
+    const items = rowsOf(cid), at = items.indexOf(rowOf(cid, id));
+    if (at >= 0) items.splice(at, 1);
+    return at;
+  }
+
+  // Delete: no confirm dialog (cheaper on the happy path); the toast at the click offers to put it back.
+  function delItem(cid, item, anchor) {
+    let at = -1;
+    toastAction(`"${item.text}" deleted`, "undo", () => {
+      // ponytail: it lands at the end of its section, not its original position; full position
+      // restore needs an extra reorder call; upgrade if that's ever missed.
+      const back = addItem(cid, item);
+      if (item.checked && back) tick(cid, back, true);
+    }, anchor);
+    save(cid, {
+      ...itemLane(cid, item.id), label: `Delete ${item.text}`, method: "DELETE", url: `/items/${item.id}`,
+      apply: () => { at = dropRow(cid, item.id); },
+      undo: () => { if (at >= 0) rowsOf(cid).splice(at, 0, item); U.hideToast(); },
+    });
   }
 
   // ── One item row ──────────────────────────────────────────────────────────────
@@ -93,62 +109,13 @@
   function ItemRow({ item, idx, count, cid }) {
     const [editing, setEditing] = useState(false);
 
-    // the box flips at once; a failed save puts it back and says so
-    const toggle = e => {
-      const wasChecked = e.target.checked;
-      const items = S.active.items;
-      item.checked = wasChecked ? 1 : 0;
-      bump();
-      API.patch(`${BASE}/checklists/${cid}/items/${item.id}`, { checked: wasChecked ? 1 : 0 }).then(saved => {
-        const at = items.findIndex(i => i.id === item.id);
-        if (at >= 0) items[at] = saved;
-        updateSidebarItem();
-      }, err => {
-        item.checked = wasChecked ? 0 : 1; // revert so the box matches the DB
-        toast(`couldn't save check — ${errMsg(err)}`);
-        bump();
-      });
-    };
+    // where he clicked, taken now: the undo toast opens there
+    const del = e => delItem(cid, item, window.hubAnchor?.(e.nativeEvent) || null);
 
-    // Delete: no confirm dialog (cheaper on the happy path); instead a soft-delete-style
-    // undo via the toast, since the item is really gone from the DB the instant this fires.
-    const del = (e) => {
-      // where he clicked, taken now: the toast opens there after the request comes back
-      const anchor = window.hubAnchor ? window.hubAnchor(e?.nativeEvent ? e.nativeEvent : e) : null;
-      const items = S.active.items;
-      const at = items.findIndex(i => i.id === item.id);
-      if (at < 0) return;
-      const removed = items[at];
-      API.del(`${BASE}/checklists/${cid}/items/${item.id}`).then(() => {
-        const gone = items.findIndex(i => i.id === removed.id);
-        if (gone >= 0) items.splice(gone, 1);
-        updateSidebarItem();
-        toastAction(`"${removed.text}" deleted`, "undo", () => {
-          API.post(`${BASE}/checklists/${cid}/items`, { text: removed.text, section: removed.section || "" })
-            .then(restored => (removed.checked
-              ? API.patch(`${BASE}/checklists/${cid}/items/${restored.id}`, { checked: 1 }).then(() => { restored.checked = 1; return restored; })
-              : restored))
-            .then(restored => {
-              // ponytail: restore lands at the end of its section, not its original position;
-              // full position restore needs an extra reorder call; upgrade if that's ever missed.
-              if (S.active && S.active.id === cid) {
-                S.active.items.push(restored);
-                updateSidebarItem();
-              }
-            })
-            .catch(e => toast(`couldn't restore item — ${errMsg(e)}`));
-        }, anchor);
-      }, e => toast(`couldn't delete item — ${errMsg(e)}`));
-    };
-
-    // rename: PATCH {text}; empty or unchanged sends nothing
+    // empty or unchanged sends nothing
     const commit = text => {
-      const finish = () => { setEditing(false); bump(); };
-      if (!text || text === item.text) { finish(); return; }
-      API.patch(`${BASE}/checklists/${cid}/items/${item.id}`, { text })
-        .then(() => { item.text = text; })
-        .catch(e => toast(`couldn't rename item — ${errMsg(e)}`))
-        .then(finish);
+      setEditing(false);
+      if (text && text !== item.text) setField(cid, item, "text", text, `Rename ${item.text}`);
     };
 
     const onDragStart = e => {
@@ -166,7 +133,7 @@
       itemDragLast.cur = null;
     };
     const onDragOver = e => {
-      if (D.itemId === null || D.itemId === item.id) return;
+      if (D.itemId === null || real(D.itemId) === item.id) return;
       e.preventDefault();
       e.stopPropagation();
       const el = e.currentTarget;
@@ -192,40 +159,26 @@
       el.classList.remove("cl-item-drop-above", "cl-item-drop-below");
       itemDragLast.cur = null;
 
-      if (D.itemId === null || D.itemId === item.id) return;
-      const dragId = D.itemId;
+      if (D.itemId === null || real(D.itemId) === item.id) return;
+      const dragId = real(D.itemId);
       D.itemId = null; // a move to another section remounts the row, so its dragend would never reach this root
-      const items = S.active.items;
-      const fromIdx = items.findIndex(i => i.id === dragId);
-      const toIdx   = items.findIndex(i => i.id === item.id);
-      if (fromIdx < 0 || toIdx < 0) return;
-
-      const draggedItem = items[fromIdx];
-      const targetItem  = items[toIdx];
-      const newSection  = targetItem.section || "";
-      const oldSection  = draggedItem.section || "";
-
-      // Reorder in memory
-      items.splice(fromIdx, 1);
-      draggedItem.section = newSection;
-      const newToIdx = items.findIndex(i => i.id === item.id);
-      items.splice(insertBefore ? newToIdx : newToIdx + 1, 0, draggedItem);
-
-      persistMove(cid, dragId, newSection, oldSection);
+      const section = secOf(item), ids = idsIn(cid, section).filter(id => id !== dragId);
+      ids.splice(ids.indexOf(item.id) + (insertBefore ? 0 : 1), 0, dragId);
+      moveRow(cid, dragId, section, ids);
     };
 
     return (
       <div className={`hub-checklist-item cl-item${item.checked ? " checked" : ""}`} data-id={item.id} data-section={item.section || ""} draggable="true"
            onDragStart={onDragStart} onDragEnd={onDragEnd} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         <span className="cl-drag-handle cl-item-drag" title="Drag to reorder">⠿</span>
-        <input type="checkbox" checked={!!item.checked} data-id={item.id} aria-labelledby={`cl-item-text-${item.id}`} onChange={toggle} />
+        <input type="checkbox" checked={!!item.checked} data-id={item.id} aria-labelledby={`cl-item-text-${item.id}`} onChange={e => tick(cid, item, e.target.checked)} />
         {editing
           ? <InlineEdit className="cl-item-rename-input" initial={item.text} onCommit={commit} onCancel={() => setEditing(false)} />
           : <span className="hub-checklist-text cl-item-text" id={`cl-item-text-${item.id}`} title="Double-click to rename"
                   onDoubleClick={e => { e.stopPropagation(); setEditing(true); }}>{item.text}</span>}
         <div className="cl-item-move-group">
-          <button type="button" className="cl-item-move cl-item-move-up" data-id={item.id} aria-label="Move up" title="Move up" disabled={idx === 0} onClick={() => moveItem(item.id, -1)}>↑</button>
-          <button type="button" className="cl-item-move cl-item-move-down" data-id={item.id} aria-label="Move down" title="Move down" disabled={idx === count - 1} onClick={() => moveItem(item.id, 1)}>↓</button>
+          <button type="button" className="cl-item-move cl-item-move-up" data-id={item.id} aria-label="Move up" title="Move up" disabled={idx === 0} onClick={() => stepItem(cid, item.id, -1)}>↑</button>
+          <button type="button" className="cl-item-move cl-item-move-down" data-id={item.id} aria-label="Move down" title="Move down" disabled={idx === count - 1} onClick={() => stepItem(cid, item.id, 1)}>↓</button>
         </div>
         <button type="button" className="cl-item-del" data-id={item.id} title="Remove" onClick={del}>✕</button>
       </div>
@@ -240,12 +193,9 @@
     const submit = () => {
       const t = text.trim();
       if (!t) return;
-      API.post(`${BASE}/checklists/${cid}/items`, { text: t, section: name }).then(item => {
-        if (S.active && S.active.id === cid) S.active.items.push(item);
-        setText("");
-        updateSidebarItem();
-        ref.current?.focus();
-      }, e => toast(`couldn't add item — ${errMsg(e)}`));
+      addItem(cid, { text: t, section: name });
+      setText("");
+      ref.current?.focus();
     };
     return (
       <div className="cl-item cl-add-item-row">
@@ -274,43 +224,40 @@
       bump();
     };
 
+    // the section's place in the kept order; a refusal puts the order back as it was
+    const order = change => {
+      const st = (S.sections[real(cid)] ||= {}), was = st.order || [];
+      st.order = change(was);
+      U.saveSectionState();
+      return () => { (S.sections[real(cid)] ||= {}).order = was; U.saveSectionState(); };
+    };
+
     const delSection = () => {
-      const secItems = S.active.items.filter(i => (i.section || "") === name);
-      const finish = () => {
-        if (!S.sections[cid]) S.sections[cid] = {};
-        S.sections[cid].order = (S.sections[cid].order || []).filter(s => s !== name);
-        U.saveSectionState();
-        bump();
-      };
-      if (secItems.length === 0) { finish(); return; }
-      confirmDialog("delete section", `Delete "${name}" section? ${secItems.length} item(s) will be moved to unsectioned.`, { danger: true, confirmLabel: "delete" }).then(ok => {
+      const without = o => o.filter(s => s !== name);
+      if (!idsIn(cid, name).length) { order(without); bump(); return; }
+      confirmDialog("delete section", `Delete "${name}" section? ${idsIn(cid, name).length} item(s) will be moved to unsectioned.`, { danger: true, confirmLabel: "delete" }).then(ok => {
         if (!ok) return;
-        API.post(`${BASE}/checklists/${cid}/sections/delete`, { name, keep_items: true }).then(() => {
-          for (const item of S.active.items) {
-            if ((item.section || "") === name) item.section = "";
-          }
-          finish();
-        }, e => toast(`couldn't delete section — ${errMsg(e)}`));
+        const ids = idsIn(cid, name);
+        let back;
+        save(cid, {
+          label: `Delete the section ${name}`, method: "POST", url: "/sections/delete", body: { name, keep_items: true },
+          apply: () => { setSection(cid, ids, ""); back = order(without); },
+          undo: () => { setSection(cid, ids, name); back(); },
+        });
       });
     };
 
-    // rename: POST {from, to}; empty or unchanged sends nothing
-    const commit = newName => {
-      const finish = () => { setEditing(false); bump(); };
-      if (!newName || newName === name) { finish(); return; }
-      API.post(`${BASE}/checklists/${cid}/sections/rename`, { from: name, to: newName })
-        .then(() => {
-          for (const item of S.active.items) {
-            if ((item.section || "") === name) item.section = newName;
-          }
-          if (S.sections[cid]?.order) {
-            const idx = S.sections[cid].order.indexOf(name);
-            if (idx >= 0) S.sections[cid].order[idx] = newName;
-            U.saveSectionState();
-          }
-        })
-        .catch(e => toast(`couldn't rename section — ${errMsg(e)}`))
-        .then(finish);
+    // empty or unchanged sends nothing
+    const commit = to => {
+      setEditing(false);
+      if (!to || to === name) return;
+      const ids = idsIn(cid, name);
+      let back;
+      save(cid, {
+        label: `Rename the section ${name}`, method: "POST", url: "/sections/rename", body: { from: name, to },
+        apply: () => { setSection(cid, ids, to); back = order(o => o.map(s => (s === name ? to : s))); },
+        undo: () => { setSection(cid, ids, name); back(); },
+      });
     };
 
     // ── section header drag: reorder sections ──
@@ -367,19 +314,9 @@
       e.preventDefault();
       e.currentTarget.classList.remove("cl-section-body-drop");
 
-      const dragId = D.itemId;
+      const dragId = real(D.itemId);
       D.itemId = null; // see ItemRow's onDrop
-      const all = S.active.items;
-      const fromIdx = all.findIndex(i => i.id === dragId);
-      if (fromIdx < 0) return;
-
-      const draggedItem = all[fromIdx];
-      const oldSection  = draggedItem.section || "";
-      all.splice(fromIdx, 1);
-      draggedItem.section = name;
-      all.push(draggedItem);
-
-      persistMove(cid, dragId, name, oldSection);
+      moveRow(cid, dragId, name, [...idsIn(cid, name).filter(id => id !== dragId), dragId]);
     };
 
     return (
@@ -403,7 +340,7 @@
           {/* Move-up/down are the keyboard-reachable reorder path (drag-drop is mouse-only).
               Scoped to items only; groups/sections stay drag-only, per audit finding P3. */}
           <HubCollapse open={!collapsed}>
-            {items.map((item, idx) => <ItemRow key={item.id} item={item} idx={idx} count={items.length} cid={cid} />)}
+            {items.map((item, idx) => <ItemRow key={keyOf(item.id)} item={item} idx={idx} count={items.length} cid={cid} />)}
             <AddItemRow name={name} cid={cid} />
           </HubCollapse>
         </div>
@@ -456,45 +393,34 @@
     const sectionOrder = U.getSectionOrder(cid, cl.items);
     const hasUnsectioned = bySection[""] && bySection[""].length > 0;
 
-    // rename from the title: PATCH {name}; empty or unchanged sends nothing
-    const commitTitle = name => {
-      const entry = S.all.find(c => c.id === cid);
-      const finish = () => { setRenaming(false); bump(); };
-      if (!entry || !name || name === entry.name) { finish(); return; }
-      API.patch(`${BASE}/checklists/${cid}`, { name })
-        .then(() => {
-          entry.name = name;
-          S.active.name = name;
-        })
-        .catch(e => toast(`couldn't rename — ${errMsg(e)}`))
-        .then(finish);
-    };
+    const commitTitle = name => { setRenaming(false); U.renameList(cid, name); };
 
     const reset = () => {
-      const checkedCount = S.active.items.filter(i => i.checked).length;
-      const send = () => API.post(`${BASE}/checklists/${cid}/reset`, {})
-        .then(fresh => { if (S.activeId !== cid) return; S.active = fresh; updateSidebarItem(); })
-        .catch(e => toast(`couldn't reset — ${errMsg(e)}`));
-      if (checkedCount === 0) { send(); return; }
-      confirmDialog("reset checklist", `Uncheck all ${checkedCount} checked item(s)?`, { danger: true, confirmLabel: "reset" })
+      const send = () => {
+        const ids = cl.items.filter(i => i.checked).map(i => i.id);
+        const set = v => () => ids.forEach(id => { const row = rowOf(cid, id); if (row) row.checked = v; });
+        // ponytail: a tick still on its way when he resets goes beside this one, not before it, so the Hub could keep
+        // it ticked. The question he answers first gives it time to land; one lane per list would close the gap.
+        save(cid, { label: `Reset ${cl.name}`, method: "POST", url: "/reset", body: {}, apply: set(0), undo: set(1) });
+      };
+      if (checked === 0) { send(); return; }
+      confirmDialog("reset checklist", `Uncheck all ${checked} checked item(s)?`, { danger: true, confirmLabel: "reset" })
         .then(ok => { if (ok) send(); });
     };
 
     const delChecklist = () => {
-      confirmDialog("delete checklist", `Delete "${S.active.name}"? This can't be undone.`, { danger: true, confirmLabel: "delete" }).then(ok => {
+      confirmDialog("delete checklist", `Delete "${cl.name}"? This can't be undone.`, { danger: true, confirmLabel: "delete" }).then(ok => {
         if (!ok) return;
-        API.del(`${BASE}/checklists/${cid}`).then(() => {
-          S.all = S.all.filter(c => c.id !== cid);
-          S.activeId = S.all.length ? S.all[0].id : null;
-          S.active = null;
-          if (S.activeId) {
-            selectChecklist(S.activeId);
-          } else {
-            S.main = "empty";
-            S.emptyMsg = "No checklists yet. Create one below.";
-            bump();
-          }
-        }, e => toast(`couldn't delete checklist — ${errMsg(e)}`));
+        const entry = U.entryOf(cid), at = S.all.indexOf(entry);
+        save(cid, {
+          label: `Delete ${cl.name}`, method: "DELETE",
+          apply: () => {
+            S.all = S.all.filter(c => c !== entry);
+            if (S.activeId === real(cid)) U.pickFirst();
+          },
+          undo: () => { S.all.splice(at, 0, entry); if (S.activeId === null) selectChecklist(cid); },
+          done: () => { delete S.lists[real(cid)]; },
+        });
       });
     };
 
@@ -526,16 +452,15 @@
     );
   }
 
-  // The #cl-main pane: empty prompt, loading, load failure with retry, or the open checklist.
+  // The #cl-main pane: the open checklist, else loading, load failure with retry, or the empty prompt.
   function MainPane() {
+    if (S.active) return <Checklist key={keyOf(S.active.id)} />;
     if (S.main === "loading") return <div className="cl-loading">Loading…</div>;
     if (S.main === "failed") {
-      const id = S.activeId;
       return (
-        <div className="hub-error">Couldn't load checklist — {S.mainErr}<button type="button" className="hub-btn hub-error-retry" id="cl-select-retry" onClick={() => selectChecklist(id)}>retry</button></div>
+        <div className="hub-error">Couldn't load checklist: the Hub did not answer.<button type="button" className="hub-btn hub-error-retry" id="cl-select-retry" onClick={() => selectChecklist(S.activeId)}>retry</button></div>
       );
     }
-    if (S.main === "ready" && S.active) return <Checklist key={S.active.id} />;
     return (
       <div className="hub-empty-state cl-empty-state">
         <div className="cl-empty-icon">☑</div>

@@ -291,7 +291,7 @@ def _reap(conn, now, plans):
             "WHERE t.start_date >= ? AND t.start_date <= ? "
             "AND COALESCE(b.job, '') = '' AND b.late_warned_at IS NULL",
             (today.isoformat(), soon)).fetchall():
-        if current(t["doc"], t["destination"]):
+        if not (t["destination"] or "").strip() or current(t["doc"], t["destination"]):
             continue
         _ensure(conn, t["id"], now)
         conn.execute("UPDATE trip_briefing SET late_warned_at=? WHERE trip_id=?", (_iso(now), t["id"]))
@@ -305,7 +305,7 @@ def _due(conn, today) -> list[str]:
             "LEFT JOIN trip_briefing b ON b.trip_id=t.id "
             "WHERE COALESCE(b.job, '') = '' AND b.gave_up_at IS NULL"):
         start = _date(t["start_date"])
-        if start is None or start <= today:
+        if start is None or start <= today or not (t["destination"] or "").strip():
             continue
         if not current(t["doc"], t["destination"]):
             out.append((start, "build", t["id"]))

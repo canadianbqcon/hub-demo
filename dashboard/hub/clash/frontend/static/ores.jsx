@@ -18,20 +18,27 @@ const OR_FIELDS = [
 ];
 const OR_PASSES = ["Paid, Max Ore", "Paid, No Extra", "Free, Max Ore", "Free, No Extra"];
 
-function OrForm({ tag, s, gold, onSaved }) {
-  const [v, setV] = React.useState(s);
-  const [err, setErr] = React.useState("");
-  React.useEffect(() => setV(s), [s]);
-  const put = (k, val) => api("PUT", "/clash/api/ores", { tag, [k]: val }).then(() => { setErr(""); onSaved(); })
-    .catch((e) => { setErr(String(e.message || e)); setV(s); });
-  const num = (k) => (e) => setV({ ...v, [k]: e.target.value });
-  const commit = (k) => () => { const n = Number(v[k]); if (String(n) !== String(s[k])) put(k, Number.isInteger(n) ? n : v[k]); };
+function OrForm({ tag, s, gold, save }) {
+  const [edit, setEdit] = React.useState({});  // typed, not saved yet; everything else shows the saved value
+  const v = { ...s, ...edit };
+  // a save shows in the settings at once, and a read after it brings them all: drop only the edits they hold, keep the field he is typing in
+  React.useEffect(() => setEdit((o) => Object.fromEntries(Object.entries(o).filter(([k, x]) => String(x) !== String(s[k])))), [s]);
+  // the days and totals are the server's sums: they keep the last figure until its answer. Win and tie are checked together, so they go in order
+  const put = (k, val) => save({ item: `clash-ores:${tag}:${k.startsWith("war_") ? "war" : k}`, label: `Ores ${OR_FIELDS.flatMap((f) => f[1]).find((f) => f[0] === k)[1]}`,
+    method: "PUT", url: "/clash/api/ores", body: { tag, [k]: val }, again: true, change: (d) => ({ ...d, settings: { ...d.settings, [k]: val, unconfirmed: false } }) });
+  const type = (k, val) => setEdit((o) => ({ ...o, [k]: val }));
+  const num = (k) => (e) => type(k, e.target.value);
+  const commit = (k) => () => {
+    const n = Number(v[k]), val = Number.isInteger(n) ? n : v[k];
+    if (k in edit) type(k, val);
+    if (String(val) !== String(s[k])) put(k, val);
+  };
   return (
     <div className="or-form">
       {OR_FIELDS.map(([legend, fs]) => (
         <fieldset key={legend}><legend>{legend}</legend>
           {fs.map(([k, label, gi]) => k === "event_pass" ? (
-            <label key={k}>{label}<select value={v[k]} onChange={(e) => { setV({ ...v, [k]: e.target.value }); put(k, e.target.value); }}>
+            <label key={k}>{label}<select value={v[k]} onChange={(e) => { type(k, e.target.value); put(k, e.target.value); }}>
               {OR_PASSES.map((o) => <option key={o}>{o}</option>)}</select></label>
           ) : k === "extra_cwl_wars" ? (
             <label key={k} className="ck"><input type="checkbox" checked={!!v[k]} onChange={(e) => put(k, e.target.checked ? 1 : 0)} />{label}</label>
@@ -41,7 +48,6 @@ function OrForm({ tag, s, gold, onSaved }) {
           ))}
         </fieldset>))}
       <p className="or-gp">Gold Pass: <b>{gold ? "on" : "off"}</b> <small>from the village banner; turns the prospector on</small></p>
-      {err && <p className="gx-err">{err}</p>}
     </div>
   );
 }
@@ -115,7 +121,7 @@ function OresApp() {
         <OrHeroes pieces={pieces} />
         <section className="gx-slab g-clash">
           <details className="or-det"><summary>Income settings</summary>
-            <OrForm tag={d.account.tag} s={d.settings} gold={p.gold_pass} onSaved={w.load} /></details>
+            <OrForm key={d.account.tag} tag={d.account.tag} s={d.settings} gold={p.gold_pass} save={w.save} /></details>
           {locked.length > 0 && <p className="or-note"><b>Not unlocked, counted from level 1:</b> {locked.map((x) => x.name).join(", ")}</p>}
           {over.length > 0 && <p className="or-note"><b>Above the game data's cap, counted as 0:</b> {over.map((x) => x.name + (x.cap ? ` ${x.level}/${x.cap}` : " (hero not open at this Town Hall)")).join(", ")}</p>}
           {unknown.length > 0 && <p className="or-note"><b>Totals are partial:</b> {unknown.length} piece(s) not in the game data yet</p>}

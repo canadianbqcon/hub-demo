@@ -43,6 +43,7 @@ bp.record_once(lambda s: crew_read.catch_up_async())   # start-up pass for reads
 # but make the blueprint importable standalone too).
 if str(Path(__file__).resolve().parents[2]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from notify import out_of_sync  # noqa: E402
 from vault_path import vault_root  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -112,11 +113,15 @@ def _reconcile_deleted_trips() -> None:
             gone = gcal.event_is_gone(eid)
             if gone is None:
                 continue  # uncertain read — leave the row untouched
-            cur = trip.get("cal_status") or ""
-            if gone and cur != "deleted":
-                db.set_trip_cal_status(trip["id"], "deleted")
-            elif not gone and cur == "deleted":
+            cur, key = trip.get("cal_status") or "", f"trip:{trip['id']}"
+            if gone:
+                with out_of_sync.tried(key, trip["name"]):   # the notice on the page lists it
+                    raise out_of_sync.Failed("gone")
+                if cur != "deleted":
+                    db.set_trip_cal_status(trip["id"], "deleted")
+            elif cur == "deleted":
                 db.set_trip_cal_status(trip["id"], "")  # event came back — clear flag
+                out_of_sync.clear(key, "gone")
         _RECONCILE_STAMP.write_text(today)
     except Exception:  # noqa: BLE001
         logger.exception("trip reconcile failed")
@@ -310,9 +315,12 @@ def hallmark_asset(trip_id: int, ext: str):
 # bumping one is an edit here plus a restart of both servers.
 BOARD_SCRIPTS = (
     "/jsx/static/js/charts.jsx",
+    "/jsx/static/js/basemap.jsx?v=1",
+    "/jsx/static/js/food-view.jsx?v=3",
     "/jsx/trips/frontend/static/trips-cost.jsx?v=2",
-    "/jsx/trips/frontend/static/trips-core.jsx?v=3",
-    "/jsx/trips/frontend/static/trips-nav.jsx?v=11",
+    "/jsx/static/js/out-of-sync.jsx?v=3",
+    "/jsx/trips/frontend/static/trips-core.jsx?v=5",
+    "/jsx/trips/frontend/static/trips-nav.jsx?v=12",
     "/jsx/trips/frontend/static/trips-transit.jsx?v=3",
     "/jsx/trips/frontend/static/trips-money.jsx?v=4",
     "/jsx/trips/frontend/static/trips-daymap.jsx?v=1",
@@ -320,7 +328,7 @@ BOARD_SCRIPTS = (
     "/jsx/trips/frontend/static/trips-tickets.jsx?v=6",
     "/jsx/trips/frontend/static/trips-housing.jsx?v=5",
     "/jsx/trips/frontend/static/trips-crew.jsx?v=4",
-    "/jsx/trips/frontend/static/trips-context.jsx?v=3",
+    "/jsx/trips/frontend/static/trips-context.jsx?v=4",
     "/jsx/trips/frontend/static/trips-board.jsx?v=9",
     "/jsx/trips/frontend/static/trips-briefing.jsx?v=7",
     "/jsx/trips/frontend/static/trips-editors.jsx?v=1",
@@ -475,7 +483,7 @@ _food_ready = False
 # not `import *`, because that drops the underscore names tests and other
 # sections hold onto (e.g. trips_api.prefs_state, trips_api._code_root).
 from .api_trips import (  # noqa: E402,F401
-    _create_trip, _hide_home_addresses, _redact_for_guest, _redact_notes, _scoped,
+    _create_trip, _drop_event, _need_calendar, _guest_notes, _hide_home_addresses, _redact_for_guest, _redact_notes, _scoped,
     api_create_trip, api_delete_trip, api_get_trip, api_list_trips,
     api_trips_summary, api_update_trip, push_trip_effects,
 )
@@ -503,10 +511,11 @@ from .api_access import (  # noqa: E402,F401
     api_add_member, api_clear_gate_freeze, api_create_viewer, api_delete_member, api_deny_guest_code,
     api_guest_codes, api_patch_guest_code, api_roster, api_share_url, api_update_member,
     _ts, _run, _status_json, _parse_state, share_state, _outside_check, api_share_toggle, _toggle,
+    _write_hub_rows, write_hub_rows,
     json, request, shutil, subprocess,
 )
 from .api_prefs import (  # noqa: E402,F401
-    _denoise, _form_keys, _live_prefs,
+    _card_fields, _current_answers, _denoise, _form_keys, _live_prefs,
     api_claim_pref, api_pref_form, api_sync_prefs,
     api_trip_preferences, api_unmatched_prefs, form_links, preferences_page,
     sync_form_responses,

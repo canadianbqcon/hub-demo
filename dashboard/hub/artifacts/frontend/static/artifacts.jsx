@@ -111,7 +111,7 @@ function Index({ artifacts, tabs, current }) {
 
 function ArtifactsApp() {
   // artifacts: null while loading; error: message when the load failed
-  const [artifacts, setArtifacts] = useState(null);
+  const [artifacts, setArtifacts] = useState(() => window.hubRead.last("/artifacts/api/data")?.data.artifacts || null);
   const [error, setError] = useState(null);
   const [current, setCurrent] = useState(ALL);
   const railRef = useRef(null);
@@ -121,10 +121,21 @@ function ArtifactsApp() {
 
   useEffect(() => {
     document.querySelector(".body").setAttribute("data-react-mounted", "artifacts");
-    fetch("/artifacts/api/data")
-      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then(payload => setArtifacts(payload.artifacts || []))
-      .catch(err => setError(err.message));
+    let stop, shown = !!artifacts;
+    const read = () => {
+      stop?.();
+      stop = window.hubRead("/artifacts/api/data", (payload, { kept, failed, error: why }) => {
+        if (payload && !(kept && shown)) {
+          shown = true;
+          const next = payload.artifacts || [];
+          setArtifacts(old => JSON.stringify(old) === JSON.stringify(next) ? old : next);
+          setError(null);
+        } else if (failed && !shown) setError(why);
+      });
+    };
+    read();
+    const off = window.hubRead.back(read);
+    return () => { stop?.(); off(); };
   }, []);
 
   // first selection comes from the hash once the tabs exist; later hash edits follow it

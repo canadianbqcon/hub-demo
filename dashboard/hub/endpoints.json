@@ -53,12 +53,6 @@
   "DELETE /jobs/api/applications/<int:app_id>/research/<int:item_id>": {
     "class": "local-write"
   },
-  "DELETE /jobs/api/applications/<int:app_id>/resume-notes/<int:note_id>": {
-    "class": "local-write"
-  },
-  "DELETE /jobs/api/applications/<int:app_id>/skills/<int:skill_id>": {
-    "class": "local-write"
-  },
   "DELETE /jobs/api/applications/<int:app_id>/stories/<int:story_id>": {
     "class": "local-write"
   },
@@ -71,9 +65,6 @@
   "DELETE /jobs/api/resumes/<int:resume_id>": {
     "class": "local-write",
     "path-pinned": true
-  },
-  "DELETE /jobs/api/skills/<int:skill_id>": {
-    "class": "local-write"
   },
   "DELETE /jobs/api/stories/<int:story_id>": {
     "class": "local-write"
@@ -218,13 +209,6 @@
     "class": "integration",
     "why": "gmail oauth"
   },
-  "GET /api/gmail/message/<message_id>": {
-    "class": "integration",
-    "why": "gmail message fetch"
-  },
-  "GET /api/gmail/message/<message_id>/summarize": {
-    "class": "read"
-  },
   "GET /api/home": {
     "calls_out": true,
     "class": "read"
@@ -244,6 +228,9 @@
     "why": "google sheets oauth"
   },
   "GET /api/sheets/status": {
+    "class": "read"
+  },
+  "GET /api/tasks/completed": {
     "class": "read"
   },
   "GET /api/transit": {
@@ -313,40 +300,11 @@
   "GET /barback/": {
     "class": "read"
   },
-  "GET /barback/api/barback/run/<int:run_id>": {
-    "class": "read"
-  },
-  "GET /barback/api/barback/run/<int:run_id>/lowout": {
-    "class": "read"
-  },
-  "GET /barback/api/barback/run/<int:run_id>/sweep": {
-    "class": "read"
-  },
-  "GET /barback/static/<path:filename>": {
-    "class": "read",
-    "path-pinned": true
-  },
   "GET /batch/": {
-    "class": "read"
-  },
-  "GET /batch/api/batch/prep-day/active": {
-    "class": "read"
-  },
-  "GET /batch/api/batch/recipe/<int:recipe_id>": {
-    "class": "read"
-  },
-  "GET /batch/api/batch/recipes": {
-    "class": "read"
-  },
-  "GET /batch/api/batch/storage": {
     "class": "read"
   },
   "GET /batch/api/batch/storage/tree": {
     "class": "read"
-  },
-  "GET /batch/static/<path:filename>": {
-    "class": "read",
-    "path-pinned": true
   },
   "GET /blueprints/": {
     "class": "read"
@@ -472,9 +430,6 @@
   "GET /clash/api/patch": {
     "class": "read"
   },
-  "GET /clash/api/plan": {
-    "class": "read"
-  },
   "GET /clash/api/profile": {
     "class": "read"
   },
@@ -545,22 +500,6 @@
   "GET /console/": {
     "class": "read"
   },
-  "GET /console/api/permission/<rid>": {
-    "class": "integration",
-    "why": "drives live Claude terminals through herdr"
-  },
-  "GET /console/api/permission/open": {
-    "class": "integration",
-    "why": "drives live Claude terminals through herdr"
-  },
-  "GET /console/api/tab/<pane>/log": {
-    "class": "integration",
-    "why": "drives live Claude terminals through herdr"
-  },
-  "GET /console/api/tabs": {
-    "class": "integration",
-    "why": "drives live Claude terminals through herdr"
-  },
   "GET /console/static/<path:filename>": {
     "class": "read",
     "path-pinned": true
@@ -589,8 +528,15 @@
   "GET /finances/api/book/sync": {
     "class": "read"
   },
+  "GET /finances/api/book/event-charges": {
+    "class": "read"
+  },
   "GET /finances/api/book/transactions": {
     "class": "read"
+  },
+  "GET /finances/api/book/transactions/<uid>/events": {
+    "class": "integration",
+    "why": "live google calendar, no local copy"
   },
   "GET /finances/api/budget": {
     "class": "read"
@@ -837,9 +783,6 @@
     "class": "read",
     "path-pinned": true
   },
-  "GET /jobs/api/applications/<int:app_id>/skills": {
-    "class": "read"
-  },
   "GET /jobs/api/candidate-profile": {
     "class": "read"
   },
@@ -864,9 +807,6 @@
     "class": "read",
     "path-pinned": true
   },
-  "GET /jobs/api/skills": {
-    "class": "read"
-  },
   "GET /jobs/api/stories": {
     "class": "read"
   },
@@ -883,13 +823,6 @@
   },
   "GET /ledger/<path:rest>": {
     "class": "read"
-  },
-  "GET /ledger/i/<path:name>": {
-    "class": "read"
-  },
-  "GET /ledger/static/<path:filename>": {
-    "class": "read",
-    "path-pinned": true
   },
   "GET /login": {
     "class": "read"
@@ -988,6 +921,9 @@
   "GET /notify/api/list": {
     "class": "read"
   },
+  "GET /notify/api/out-of-sync": {
+    "class": "read"
+  },
   "GET /notify/go/<int:nid>": {
     "class": "read"
   },
@@ -1053,6 +989,18 @@
     "class": "read",
     "path-pinned": true
   },
+  "GET /saves/<sid>": {
+    "class": "read"
+  },
+  "GET /shell": {
+    "class": "read"
+  },
+  "GET /speed/api/entries": {
+    "class": "read"
+  },
+  "GET /speed/api/limits": {
+    "class": "read"
+  },
   "GET /stocks/": {
     "class": "read"
   },
@@ -1101,9 +1049,6 @@
     "class": "read"
   },
   "GET /trips/api/intakes": {
-    "class": "read"
-  },
-  "GET /trips/api/packing/<int:trip_id>": {
     "class": "read"
   },
   "GET /trips/api/prefs/account": {
@@ -1335,12 +1280,6 @@
   "PATCH /jobs/api/applications/<int:app_id>/process-steps/<int:step_id>": {
     "class": "local-write"
   },
-  "PATCH /jobs/api/applications/<int:app_id>/research/<int:item_id>": {
-    "class": "local-write"
-  },
-  "PATCH /jobs/api/applications/<int:app_id>/resume-notes/<int:note_id>": {
-    "class": "local-write"
-  },
   "PATCH /jobs/api/glossary/<int:term_id>": {
     "class": "local-write"
   },
@@ -1350,9 +1289,6 @@
   "PATCH /jobs/api/resumes/<int:resume_id>": {
     "class": "local-write",
     "path-pinned": true
-  },
-  "PATCH /jobs/api/skills/<int:skill_id>": {
-    "class": "local-write"
   },
   "PATCH /jobs/api/stories/<int:story_id>": {
     "class": "local-write"
@@ -1420,9 +1356,6 @@
   },
   "PATCH /trips/api/guest-codes/<int:code_id>": {
     "calls_out": true,
-    "class": "local-write"
-  },
-  "PATCH /trips/api/packing/<int:trip_id>/<int:cid>/items/<int:item_id>": {
     "class": "local-write"
   },
   "PATCH /trips/api/prefs/unmatched": {
@@ -1507,21 +1440,6 @@
   },
   "POST /automations/api/rules/<int:rid>/<verb>": {
     "calls_out": true,
-    "class": "local-write"
-  },
-  "POST /barback/api/barback/run": {
-    "class": "local-write"
-  },
-  "POST /barback/api/barback/run/<int:run_id>/clear": {
-    "class": "local-write"
-  },
-  "POST /batch/api/batch/prep-day": {
-    "class": "local-write"
-  },
-  "POST /batch/api/batch/prep-day/add": {
-    "class": "local-write"
-  },
-  "POST /batch/api/batch/prep-day/reset": {
     "class": "local-write"
   },
   "POST /batch/api/batch/storage/<kind>": {
@@ -1644,40 +1562,15 @@
     "class": "integration",
     "why": "drives live Claude terminals through herdr"
   },
-  "POST /console/api/permission": {
-    "class": "integration",
-    "why": "drives live Claude terminals through herdr"
-  },
-  "POST /console/api/permission/<rid>/answer": {
-    "class": "integration",
-    "why": "drives live Claude terminals through herdr"
-  },
-  "POST /console/api/tab/<pane>/close": {
-    "class": "integration",
-    "why": "drives live Claude terminals through herdr"
-  },
-  "POST /console/api/tab/<pane>/report": {
-    "class": "integration",
-    "why": "drives live Claude terminals through herdr"
-  },
-  "POST /console/api/tab/<pane>/send": {
-    "class": "integration",
-    "why": "drives live Claude terminals through herdr"
-  },
-  "POST /console/api/tab/<pane>/stop": {
-    "class": "integration",
-    "why": "drives live Claude terminals through herdr"
-  },
-  "POST /console/api/tabs/new": {
-    "class": "integration",
-    "why": "drives live Claude terminals through herdr"
-  },
   "POST /finances/api/book/link-account": {
     "class": "local-write"
   },
   "POST /finances/api/book/sync": {
     "class": "integration",
     "why": "simplefin bank sync plus anthropic categorize"
+  },
+  "POST /finances/api/book/event-seen": {
+    "class": "local-write"
   },
   "POST /finances/api/book/transactions/<uid>/split": {
     "class": "local-write"
@@ -1742,19 +1635,10 @@
   "POST /idleslayer/api/div/undo": {
     "class": "local-write"
   },
-  "POST /idleslayer/api/dp": {
-    "class": "local-write"
-  },
   "POST /idleslayer/api/gate": {
     "class": "local-write"
   },
   "POST /idleslayer/api/node": {
-    "class": "local-write"
-  },
-  "POST /idleslayer/api/prestige": {
-    "class": "local-write"
-  },
-  "POST /idleslayer/api/sp": {
     "class": "local-write"
   },
   "POST /idleslayer/api/ultra": {
@@ -1781,17 +1665,10 @@
   "POST /jobs/api/applications": {
     "class": "local-write"
   },
-  "POST /jobs/api/applications/<int:app_id>/ai-research": {
-    "class": "integration",
-    "why": "anthropic streaming"
-  },
   "POST /jobs/api/applications/<int:app_id>/answers": {
     "class": "local-write"
   },
   "POST /jobs/api/applications/<int:app_id>/approve": {
-    "class": "local-write"
-  },
-  "POST /jobs/api/applications/<int:app_id>/cover-letter": {
     "class": "local-write"
   },
   "POST /jobs/api/applications/<int:app_id>/interview-qa": {
@@ -1818,23 +1695,14 @@
   "POST /jobs/api/applications/<int:app_id>/resolve": {
     "class": "local-write"
   },
-  "POST /jobs/api/applications/<int:app_id>/resume-notes": {
-    "class": "local-write"
-  },
   "POST /jobs/api/applications/<int:app_id>/resumes": {
     "class": "local-write",
     "path-pinned": true
-  },
-  "POST /jobs/api/applications/<int:app_id>/skills": {
-    "class": "local-write"
   },
   "POST /jobs/api/applications/<int:app_id>/skip": {
     "class": "local-write"
   },
   "POST /jobs/api/applications/<int:app_id>/stories": {
-    "class": "local-write"
-  },
-  "POST /jobs/api/interview-qa/template": {
     "class": "local-write"
   },
   "POST /jobs/api/ready/approve-all": {
@@ -1848,9 +1716,6 @@
   "POST /jobs/api/resumes/base": {
     "class": "local-write",
     "path-pinned": true
-  },
-  "POST /jobs/api/skills": {
-    "class": "local-write"
   },
   "POST /jobs/api/stories": {
     "class": "local-write"
@@ -1932,6 +1797,13 @@
   "POST /notify/api/delete": {
     "class": "local-write"
   },
+  "POST /notify/api/out-of-sync/leave-off": {
+    "class": "local-write"
+  },
+  "POST /notify/api/out-of-sync/retry": {
+    "class": "integration",
+    "why": "writes to google calendar"
+  },
   "POST /notify/api/read": {
     "class": "local-write"
   },
@@ -2000,6 +1872,9 @@
   "POST /recipes/api/pantry": {
     "class": "read"
   },
+  "POST /speed/api/record": {
+    "class": "local-write"
+  },
   "POST /trips/api/crew-packing/<int:trip_id>/import": {
     "class": "local-write"
   },
@@ -2023,9 +1898,6 @@
     "class": "local-write"
   },
   "POST /trips/api/intakes/<int:intake_id>/reject": {
-    "class": "local-write"
-  },
-  "POST /trips/api/packing/<int:trip_id>/<int:cid>/reset": {
     "class": "local-write"
   },
   "POST /trips/api/prefs/card": {
@@ -2189,15 +2061,6 @@
   "PUT /apply/<path:rest>": {
     "class": "read"
   },
-  "PUT /barback/api/barback/run/item/<int:item_id>": {
-    "class": "local-write"
-  },
-  "PUT /batch/api/batch/prep-day/component/<int:cid>": {
-    "class": "local-write"
-  },
-  "PUT /batch/api/batch/storage": {
-    "class": "local-write"
-  },
   "PUT /batch/api/batch/storage/<kind>/<int:node_id>": {
     "class": "local-write"
   },
@@ -2214,9 +2077,6 @@
     "class": "local-write"
   },
   "PUT /clash/api/modifiers": {
-    "class": "local-write"
-  },
-  "PUT /clash/api/order": {
     "class": "local-write"
   },
   "PUT /clash/api/ores": {

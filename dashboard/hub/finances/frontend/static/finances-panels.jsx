@@ -100,22 +100,15 @@
 
     useEffect(() => {
       if (!active) return;
-      let live = true;
-      fetch("/finances/api/earnings").then(r => r.json()).then(e => { if (live) setEarn(e.earnings || []); })
-        .catch(err => { console.error("[spending] earnings fetch failed", err); if (live) setEarn([]); });
-      return () => { live = false; };
+      U.read("spend-earn", "/finances/api/earnings", e => setEarn(e.earnings || []), () => setEarn([]));
     }, [active]);
 
     useEffect(() => {
       if (!d || !year || year === cyear) return;
       if (byYear[year] && byYear[year] !== "failed") return;     // kept; a failed year retries when stepped to again
-      fetch(`/finances/api/spending?year=${year}`).then(r => r.ok ? r.json() : Promise.reject(new Error(String(r.status)))).then(r => {
-        if (!r.configured || !Array.isArray(r.transactions)) throw new Error("no data");
-        setByYear(p => Object.assign({}, p, { [year]: r }));
-      }).catch(err => {
-        console.error("[spending] year fetch failed", year, err);
-        setByYear(p => Object.assign({}, p, { [year]: "failed" }));
-      });
+      const put = r => setByYear(p => Object.assign({}, p, { [year]: r }));
+      U.read(`spend${year}`, `/finances/api/spending?year=${year}`,
+        r => put(r.configured && Array.isArray(r.transactions) ? r : "failed"), () => put("failed"));
     }, [d, year]);
 
     // every Earnings year from the book's first year on, newest first: a year before the book has no spending record
@@ -554,7 +547,7 @@
     useEffect(() => {
       if (!active || started.current) return;
       started.current = true;
-      fetch("/finances/api/spending").then(r => r.json()).then(data => {
+      U.read("spending", "/finances/api/spending", data => {
         if (!data.configured) {
           setErr(data.error
             ? "could not read the book \u2014 see the server log."
@@ -563,8 +556,7 @@
         }
         setErr(null);
         setD(data);
-      }).catch(e => {
-        console.error("[spending] fetch failed", e);
+      }, () => {
         started.current = false;   // a network blip should not brick the tab until reload
         setErr("could not load spending \u2014 reopen the tab to retry.");
       });
@@ -710,7 +702,7 @@
     // every render, and again (debounced) when the window resizes. A hidden tab measures 0;
     // it keeps the last real width and re-measures when it is shown again.
     useLayoutEffect(() => {
-      const w = wrapRef.current ? wrapRef.current.clientWidth : 0;
+      const w = d && wrapRef.current ? wrapRef.current.clientWidth : 0;   // nothing to size yet: asking lays the whole page out
       if (w && w !== cw) setCw(w);
     });
     useEffect(() => {
@@ -756,7 +748,7 @@
       const endX = (c) => {
         const pi = c.payoff_date ? monthIdx(c.payoff_date) : -1;
         if (c.never_pays_off || pi < 0) return x(n);
-        return x(pi) + (x(pi + 1) - x(pi)) * (c.payoff_frac ?? 1);
+        return x(pi) + (x(pi + 1) - x(pi)) * (Number.isFinite(c.payoff_frac) ? c.payoff_frac : 1);
       };
       // Two promos ending a few months apart put their labels on top of each other, so
       // each label takes the first row up where it clears the ones already placed and the
@@ -846,9 +838,12 @@
       if (timeline[n - 1].total <= 0.005 && d.totals.debt_free_frac != null) {
         pts[n][0] = x(n - 1) + (x(n) - x(n - 1)) * d.totals.debt_free_frac;
       }
-      const line = pts.map(([px, py]) => `${px},${py}`).join("L");
-      parts.push(<path className="total-area" d={`M${line}L${x(n)},${base}L${x(0)},${base}Z`} key="ta" />);
-      parts.push(<path className="total-line" d={`M${line}`} key="tl" />);
+      // Held figures are Infinity: the lanes keep the chart's size under its cover, the line waits for the live ones.
+      if (Number.isFinite(maxT)) {
+        const line = pts.map(([px, py]) => `${px},${py}`).join("L");
+        parts.push(<path className="total-area" d={`M${line}L${x(n)},${base}L${x(0)},${base}Z`} key="ta" />);
+        parts.push(<path className="total-line" d={`M${line}`} key="tl" />);
+      }
       parts.push(<text className="lane-name" x="0" y={narrow ? totalY - 2 : totalY + 18} key="tn">total owed</text>);
       parts.push(narrow
         ? <text className="lane-bal" x={W} y={totalY - 2} textAnchor="end" key="tb">{moneyC(d.totals.debt)}</text>
@@ -916,7 +911,7 @@
     const [text, setText] = useState("");          // the monthly-payment box
     const [scen, setScen] = useState(null);
     const [derived, setDerived] = useState(null);  // /api/budget, the chain behind the seeded figure
-    const D = useRef({ budget: null, derived: null, data: null, loaded: false, seq: 0, scenSeq: 0 }).current;
+    const D = useRef({ budget: null, derived: null, data: null, loaded: false }).current;   // live figures only
     const textRef = useRef("");
     const timer = useRef(null);
 
@@ -929,25 +924,20 @@
       const floor = Math.ceil(now / 50) * 50;
       const budgets = [now, ...[100, 200, 400, 700, 1000].map(x => floor + x)];
       const url = `/finances/api/debt/scenarios?budgets=${budgets.join(",")}`;
-      const seq = ++D.scenSeq;
-      return fetch(url).then(x => x.json()).then(r => {
-        if (seq !== D.scenSeq) return;   // a newer payment already answered
-        setScen(r.scenarios || []);
-      }).catch(e => { console.error("[debt] scenarios fetch failed", e); });
+      return U.read("scenarios", url, r => setScen(r.scenarios || []));
     }
 
     function loadDebt() {
-      const seq = ++D.seq;
       const q = new URLSearchParams();
       if (D.budget != null) q.set("budget", String(D.budget));
-      return fetch(`/finances/api/debt?${q}`).then(r => r.json()).then(d => {
-        if (seq !== D.seq) return;   // a newer request already answered
+      return U.read("debt", `/finances/api/debt?${q}`, (d, { kept }) => {
         if (d.error) { setErr(d.error); return; }
         if (!d.configured) {
           setErr("The book is not set up, so balances are unavailable. Sync the book and reload.");
           return;
         }
         setErr(null);
+        if (kept) { setData(d); return; }   // held figures are drawn, never sent back or seeded from
         D.data = d;
         // First load only. What he last typed wins, a monthly payment he set is a
         // decision, not a default to be overwritten every visit. Absent a saved
@@ -957,25 +947,20 @@
         // read back as his real capacity. If the derivation fails too, fall back to
         // the summed minimums, which is at least a true number.
         if (D.budget == null) {
-          return fetch("/finances/api/budget")
-            .then(r => (r.ok ? r.json() : null))
-            .catch(() => null)
-            .then(dv => {
-              D.derived = dv;
-              setDerived(dv);
-              D.budget = savedBudget() ?? D.derived?.budget ?? d.minimums_total;
-              textRef.current = String(D.budget);
-              setText(String(D.budget));
-              return loadDebt();
-            });
+          const seed = dv => {
+            D.derived = dv;
+            if (D.budget != null) return;
+            D.budget = savedBudget() ?? dv?.budget ?? d.minimums_total;
+            textRef.current = String(D.budget);
+            setText(String(D.budget));
+            loadDebt();
+          };
+          U.read("budget", "/finances/api/budget", (dv, how) => { setDerived(dv); if (!how.kept) seed(dv); }, () => seed(null));
+          return;
         }
         setData(d);
-        return loadScenarios();
-      }).catch(e => {
-        if (seq !== D.seq) return;
-        console.error("[debt] fetch failed", e);
-        setErr("could not load debt data \u2014 see the console.");
-      });
+        loadScenarios();
+      }, () => setErr("could not load debt data \u2014 see the console."));
     }
 
     useEffect(() => {
@@ -1242,16 +1227,13 @@
     const [open, setOpen] = useState(false);
     const [tick, setTick] = useState(0);            // bumps on each open, to scroll to it
     const started = useRef(false);
-    const asked = useRef(0);                         // newest detail request
     const detailRef = useRef(null);
 
     useEffect(() => {
       if (!active || started.current) return;
       started.current = true;
       setInited(true);
-      fetch("/stocks/api/stocks").then(r => r.json()).then(data => {
-        setRows(data);
-      }).catch(e => console.error("[stocks] watchlist fetch failed", e));
+      U.read("stocks", "/stocks/api/stocks", setRows);
     }, [active]);
 
     useEffect(() => {
@@ -1259,16 +1241,14 @@
     }, [tick]);
 
     function openDetail(ticker) {
-      const mine = ++asked.current;
-      fetch(`/stocks/api/stocks/${encodeURIComponent(ticker)}`).then(r => {
-        if (!r.ok) throw new Error("not found");
-        return r.json();
-      }).then(s => {
-        if (mine !== asked.current) return;   // another stock was picked while this loaded
+      let first = true;
+      U.read("stock", `/stocks/api/stocks/${encodeURIComponent(ticker)}`, s => {
         setDetail(s);
+        if (!first) return;                  // the live answer, or he came back: no jump
+        first = false;
         setOpen(true);
         setTick(t => t + 1);
-      }).catch(e => console.error("[stocks] detail fetch failed", e));
+      });
     }
 
     // one analysis date and one stale state for every row is said once, in a stamp, not per row

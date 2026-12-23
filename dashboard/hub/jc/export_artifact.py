@@ -18,7 +18,6 @@ from pathlib import Path
 HUB = Path("/app/dashboard/hub/jc/frontend")
 OUT = Path(sys.argv[1])
 src = urllib.request.urlopen("http://127.0.0.1:5002/jc/", timeout=10).read().decode()  # recipes live from work.db
-mapcss = (HUB / "static/map.css").read_text()
 VENDOR = HUB.parent.parent / "static/vendor"
 react = (VENDOR / "react.production.min.js").read_text() + "\n" + (VENDOR / "react-dom.production.min.js").read_text()
 sorrel = base64.b64encode((HUB / "static/sorrel.png").read_bytes()).decode()
@@ -55,9 +54,10 @@ def rsub(pat, new, s, flags=0):
 head_end = src.index("<style>:root{color-scheme:light}")
 s = '<!doctype html><html lang="en"><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1">\n<meta name="theme-color" content="#114038">\n' + src[head_end:]
 
-# 2. map.css inline; React and the page's two JSX files inline (map read-only off an embedded snapshot)
-s = re.sub(r"(/jc/static/map\.css)\?v=\d+", r"\1", s)  # the Hub restamps ?v= with the file's mtime
-s = cut(s, '<link rel="stylesheet" href="/jc/static/map.css">', "<style>\n" + mapcss + "\n</style>")
+# 2. map.css and jc.css inline; React and the page's two JSX files inline (map read-only off an embedded snapshot)
+s = re.sub(r"(/jc/static/(?:map|jc)\.css)\?v=\w+", r"\1", s)  # the Hub restamps ?v= with the file's mtime
+for name in ("map", "jc"):
+    s = cut(s, f'<link rel="stylesheet" href="/jc/static/{name}.css">', "<style>\n" + (HUB / f"static/{name}.css").read_text() + "\n</style>")
 jsx = re.findall(r'<script defer src="(/jsx/jc/frontend/static/(map|board)\.jsx)(?:\?v=\w+)?"></script>', s)
 assert [n for _, n in jsx] == ["map", "board"], "map.jsx then board.jsx tags not found: %r" % jsx
 s = rsub(r'<script defer src="/jsx/jc/frontend/static/map\.jsx(?:\?v=\w+)?"></script>',

@@ -53,15 +53,12 @@ body:has(.cd) { overflow: visible; height: auto; }
 .cd-row .hub-row-meat { flex: 1; min-width: 0; }
 .cd-ra { flex: 0 0 auto; }
 .cd-row .hub-row-sub { white-space: normal; overflow: visible; text-overflow: clip; }
-.cd-row .hub-row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }  /* a long queue label ends in an ellipsis, the full text is the title attribute */
-.cd-q-why { color: var(--fg-mute); }
-.cd-q-why.go { color: var(--good-ink); }
-.cd-more { margin: var(--s-2) 0 0; color: var(--fg-mute); font-size: var(--fs-footnote); }
+.cd-row .hub-row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cd-legs { display: inline-flex; gap: var(--s-1); vertical-align: middle; margin-right: var(--s-1); }
 .cd-leg { width: 10px; height: 10px; border-radius: var(--r-1, 3px); background: var(--fg-ghost); }
 .cd-leg.s-handed, .cd-leg.s-done { background: var(--good-dim); }
-.cd-leg.s-running, .cd-leg.s-claimed { background: var(--good); }
-.cd-leg.s-waiting { background: var(--line-strong); }
+.cd-leg.s-working { background: var(--good); }
+.cd-leg.s-queued { background: var(--line-strong); }
 
 /* phone */
 @media (max-width: 600px) {

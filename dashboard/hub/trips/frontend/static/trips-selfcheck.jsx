@@ -72,8 +72,7 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
     // `typeof` on an undeclared name is safe, which is the whole point here.
     // No form carries a yes/no field any more - the amenity flags came off the
     // rental form 2026-08-25 and the listing scraper is the only thing that
-    // writes them. unbool is now a pass-through and there is nothing left for it
-    // to convert; the NOT_TYPED tripwire below is what fires if one comes back.
+    // writes them; the NOT_TYPED tripwire below is what fires if one comes back.
     // ── THE SPLIT ───────────────────────────────────────────────────────────
     // A stay draws one of two forms, so a column that fell out of BOTH lists can
     // never be typed in again. Some are meant to be unreachable - the listing

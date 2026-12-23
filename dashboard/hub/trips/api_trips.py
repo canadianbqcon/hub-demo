@@ -11,10 +11,11 @@ from __future__ import annotations
 
 from flask import current_app, jsonify, request
 
-from wheel import offline
+from notify import out_of_sync
 
 from . import api as _api
 from . import db
+from .follow_up import follow_all, follow_up, rows_of
 
 
 def _scoped(trips: list[dict]) -> list[dict]:
@@ -34,7 +35,7 @@ def _scoped(trips: list[dict]) -> list[dict]:
     if previewing:
         # Hub has no TRIP_SCOPE of its own — it is the private port and shows
         # everything — so the preview supplies one for as long as it is on.
-        return [t for t in trips if t["id"] in db.trips_for_slug(previewing)]
+        return _guest_notes([t for t in trips if t["id"] in db.trips_for_slug(previewing)])
     scope = current_app.config.get("TRIP_SCOPE")
     if scope is None:
         if current_app.config.get("GUEST", False):
@@ -42,7 +43,14 @@ def _scoped(trips: list[dict]) -> list[dict]:
             return []
         return trips
     allowed = scope()
-    return [t for t in trips if t["id"] in allowed]
+    return _guest_notes([t for t in trips if t["id"] in allowed])
+
+
+def _guest_notes(trips: list[dict]) -> list[dict]:
+    """The trip's own notes, with account numbers out when a guest is reading."""
+    if not _api._guest_mode():
+        return trips
+    return [{**t, "notes": _redact_notes(t["notes"])} if isinstance(t.get("notes"), str) else t for t in trips]
 
 
 @_api.bp.route("/api/trips", methods=["GET"])
@@ -60,50 +68,55 @@ def api_trips_summary():
     return jsonify(_scoped(db.list_trips_summary()))
 
 
-def push_trip_effects(trip_id: int, deleted_event_id: str | None = None, create: bool = True,
-                      strict: bool = False) -> dict | None:
-    """Google Calendar work for one trip as it stands now; a failure is logged, never raised
-    (strict: raised too, and a calendar not signed in raises, so the offline worker retries).
+def _drop_event(event_id: str) -> None:
+    """Delete a calendar event, raising when Google refused (gcal only answers False)."""
+    out_of_sync.accepted(_api.gcal.delete_event(event_id), _api.gcal)
 
-    deleted_event_id: the trip is gone, remove its event. Otherwise the trip's event is updated, or
-    made when it has none and `create` is set. Used right after a save on the machine with the
-    wheel, and by the offline worker on the holder for a change that arrived from the other machine
-    (gcal._existing_event_id keeps a repeat from adding a second event). Returns the trip row.
-    """
+
+def _need_calendar() -> None:
     if not _api._cal_ready():
-        if strict:
-            raise RuntimeError("calendar not signed in")
-        return None
+        raise out_of_sync.Failed("signed-out")
+
+
+def push_trip_effects(trip_id: int, deleted_event_id: str | None = None, create: bool = True,
+                      name: str = "") -> dict | None:
+    """Google Calendar work for one trip as it stands now, tried once: a failure never raises, it goes
+    in the out-of-sync list (notify/out_of_sync.py).
+
+    deleted_event_id: the trip is going or gone (`name` says what it was), remove its event. Otherwise
+    the trip's event is updated, or made when it has none and `create` is set. Used right after a save
+    on the machine with the wheel, and by the offline worker on the holder for a change that arrived
+    from the other machine (gcal._existing_event keeps a repeat from adding a second event). Returns
+    the trip row.
+    """
     if deleted_event_id:
-        try:
-            _api.gcal.delete_event(deleted_event_id)
-        except Exception:
-            _api.logger.exception("delete_event failed")
-            if strict:
-                raise
+        with out_of_sync.tried(f"event:{deleted_event_id}", name):
+            _need_calendar()
+            _drop_event(deleted_event_id)
         return None
     trip = db.get_trip(trip_id)
-    if not trip or (not trip.get("cal_event_id") and not create):
+    dated = trip and trip.get("start_date") and trip.get("end_date")
+    if not trip or out_of_sync.left_off(f"trip:{trip_id}"):
         return trip
-    try:
+    if not trip.get("cal_event_id") and not (create and dated):
+        if not dated:   # no days and no event: an earlier failed try has nothing left to do
+            out_of_sync.clear(f"trip:{trip_id}")
+        return trip
+    with out_of_sync.tried(f"trip:{trip_id}"):
+        if not dated:
+            raise out_of_sync.Failed("no-dates")
+        _need_calendar()
         cal_event_id = _api.gcal.push_trip(trip)
-        if not trip.get("cal_event_id"):
+        if cal_event_id and not trip.get("cal_event_id"):
             db.set_trip_cal_event_id(trip_id, cal_event_id)
             trip["cal_event_id"] = cal_event_id
-    except Exception:
-        _api.logger.exception("push_trip failed")
-        if strict:
-            raise
     return trip
 
 
 def _create_trip(data) -> dict:
     """Create the trip row and push it to Google Calendar (a push failure is logged, the trip still returns)."""
     trip = db.create_trip(data)
-    if not data.get("cal_event_id") and not offline.writing():
-        pushed = push_trip_effects(trip["id"])
-        if pushed and pushed.get("cal_event_id"):
-            trip["cal_event_id"] = pushed["cal_event_id"]
+    follow_up("trips", None, trip)
     return trip
 
 
@@ -170,6 +183,7 @@ def _redact_for_guest(trip: dict) -> dict:
     """
     _hide_home_addresses(trip)
     trip.pop("flight_research", None)  # his own fare shopping, not the crew's
+    trip.update(_guest_notes([trip])[0])
     for table in _api._GUEST_TEXT_TABLES:
         rows = trip.get(table)
         if not isinstance(rows, list):
@@ -196,7 +210,7 @@ def api_get_trip(trip_id: int):
     if not trip:
         return jsonify({"error": "not found"}), 404
     # The one route that ships full rows, so the one place the numbers can leak.
-    # The landing-card query names its columns and never selects notes.
+    # (The list routes ship the trip's own notes too; _scoped redacts those.)
     if _api._guest_mode():
         trip = _redact_for_guest(trip)
     return jsonify(trip)
@@ -205,17 +219,17 @@ def api_get_trip(trip_id: int):
 @_api.bp.route("/api/trips/<int:trip_id>", methods=["PATCH"])
 def api_update_trip(trip_id: int):
     data = request.get_json(force=True, silent=True) or {}
+    before = db.get_trip(trip_id)
     trip = db.update_trip(trip_id, data)
     if not trip:
         return jsonify({"error": "not found"}), 404
-    if trip.get("cal_event_id") and not offline.writing():
-        push_trip_effects(trip_id, create=False)
+    follow_up("trips", before, trip)
     return jsonify(trip)
 
 
 @_api.bp.route("/api/trips/<int:trip_id>", methods=["DELETE"])
 def api_delete_trip(trip_id: int):
-    trip = db.get_trip(trip_id)
-    if trip and trip.get("cal_event_id") and not offline.writing():
-        push_trip_effects(trip_id, deleted_event_id=trip["cal_event_id"])
-    return jsonify({"ok": db.delete_trip(trip_id)})
+    was = rows_of(trip_id)   # the activities cascade away with the trip, and their event ids with them
+    ok = db.delete_trip(trip_id)
+    follow_all(trip_id, was)
+    return jsonify({"ok": ok})

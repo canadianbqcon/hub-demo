@@ -21,7 +21,7 @@ bp = Blueprint(
     url_prefix="/tft",
 )
 
-ORDER = ("gamedata", "meta", "academy", "me")  # gamedata first: meta and academy filter by its set
+ORDER = ("gamedata", "meta", "academy", "me")  # gamedata first: academy filters by its set
 _lock = threading.Lock()
 _queued, _worker = [], None  # names waiting or running; the worker thread, None when idle
 _busy = set()
@@ -82,7 +82,7 @@ def data():
     me = merge.mine(comps, body("me", "games") or [], gd)
     me["rank"] = body("me", "rank")
     resp = jsonify({
-        "comps": comps, "me": me, "gd": gd,
+        "comps": comps, "me": me, "gd": gd, "patch": body("meta", "patch"),
         "status": {n: {k: c[k] for k in ("last_success_at", "last_attempt_at", "error", "source_updated")}
                    for n, c in caches.items()},
     })

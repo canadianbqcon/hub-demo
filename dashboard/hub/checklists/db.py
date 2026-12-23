@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 import sqlite3
 from pathlib import Path
 
 from sqlite_helpers import connect as sqlite_connect, row as _row, row_strict as _row_strict, rows as _rows
+
+logger = logging.getLogger(__name__)
 
 _db_path: Path | None = None
 
@@ -70,6 +73,19 @@ def _conn():
     return sqlite_connect(_db_path, "checklists.db")
 
 
+
+
+# Called after any items or lists are deleted. A module that keeps rows pointing at item
+# ids (a trip's packing ticks) appends its own cleanup; no foreign key crosses two files.
+after_delete: list = []
+
+
+def _deleted() -> None:
+    for fn in after_delete:
+        try:
+            fn()
+        except Exception:  # the delete itself already landed
+            logger.exception("checklists: cleanup after a delete failed")
 
 
 class ProtectedChecklist(Exception):
@@ -167,6 +183,7 @@ def delete_checklist(cid: int) -> bool:
             cur = conn.execute("DELETE FROM checklists WHERE id=?", (cid,))
     except sqlite3.IntegrityError as e:
         raise ProtectedChecklist(str(e)) from e
+    _deleted()
     return cur.rowcount > 0
 
 
@@ -273,6 +290,7 @@ def delete_source_list(source: str) -> bool:
     with _conn() as conn:
         cur = conn.execute(
             "DELETE FROM checklists WHERE source=? AND protected=0", (source,))
+    _deleted()
     return cur.rowcount > 0
 
 
@@ -313,6 +331,7 @@ def clear_checked(cid: int) -> int:
         cur = conn.execute(
             "DELETE FROM checklist_items WHERE checklist_id=? AND checked=1", (cid,)
         )
+    _deleted()
     return cur.rowcount
 
 
@@ -379,6 +398,7 @@ def delete_item(cid: int, item_id: int) -> bool:
         cur = conn.execute(
             "DELETE FROM checklist_items WHERE id=? AND checklist_id=?", (item_id, cid)
         )
+    _deleted()
     return cur.rowcount > 0
 
 
@@ -402,6 +422,7 @@ def delete_section(cid: int, name: str, keep_items: bool = True) -> None:
                 "DELETE FROM checklist_items WHERE checklist_id=? AND section=?",
                 (cid, name),
             )
+    _deleted()
 
 
 def reorder_items(cid: int, ids: list[int]) -> None:

@@ -5,14 +5,12 @@ reads what the loop stored: a page load never waits on Google."""
 from __future__ import annotations
 
 import json
-import os
 import sys
 import threading
 import time
 import urllib.request
 from datetime import date, datetime
 
-_KEYS_DIR = os.path.expanduser("~/.config/vault-api")
 
 # Same Brooklyn pin as Home's air quality (today-weather.jsx AQ_URL)
 LAT, LON = 40.69, -73.99
@@ -25,9 +23,7 @@ _cache: tuple[str, dict] | None = None  # (day, reading); written only by the lo
 
 
 def _fetch() -> dict:
-    if _KEYS_DIR not in sys.path:  # at first fetch, not at Hub import (same as transit.py)
-        sys.path.insert(0, _KEYS_DIR)
-    from services import PLACES_API_KEY  # pyright: ignore[reportAttributeAccessIssue]
+    from services import PLACES_API_KEY
     req = urllib.request.Request(URL, headers={"X-Goog-Api-Key": PLACES_API_KEY})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
         return json.load(r)

@@ -4,7 +4,7 @@
    segment. Inline edits call onPatchDecision(field, nv), one hydrated field. */
 (() => {
 const U = window.PurchasesUI;
-const { papi, fmtMoney, bulletList, Editable, EditableSelect, failsFor, ReviewCard } = U;
+const { fmtMoney, bulletList, Editable, EditableSelect, failsFor, ReviewCard, keyOf, same, dropRow, saveDecision } = U;
 
 
 const { useState: aUseState } = React;
@@ -119,7 +119,7 @@ function rankOf(d, cid) {
   return (i >= 0 && c && c.match_score != null) ? i + 1 : null;
 }
 
-const overBudget = (d, c) => d.budget_max != null && c.all_in_price != null && c.all_in_price > d.budget_max;
+const overBudget = (d, c) => d.budget_max != null && Number.isFinite(c.all_in_price) && c.all_in_price > d.budget_max;
 
 function DecidePlate({ d, c, rank, setModal }) {
   const { BarTrack, ShareStrip } = window.HubCharts;
@@ -147,7 +147,7 @@ function DecidePlate({ d, c, rank, setModal }) {
           <div className="dc-fig">
             <span className="dc-fig-l">All-in</span>
             <b className={`dc-fig-n${over ? " is-over" : ""}`}>{c.all_in_price != null ? money(c.all_in_price) : "n/a"}</b>
-            {d.budget_max != null && c.all_in_price != null
+            {d.budget_max != null && Number.isFinite(c.all_in_price)
               ? <span className={`dc-fig-s${over ? " is-over" : ""}`}>{money(Math.abs(c.all_in_price - d.budget_max))}{over ? " over budget" : " under budget"}</span>
               : null}
           </div>
@@ -228,7 +228,7 @@ function DecideRows({ d, rows, rankOf, onLead }) {
   );
 }
 
-function DecideDetail({ d, c, refresh, setModal }) {
+function DecideDetail({ d, c, setModal }) {
   const pc = (d.pros_cons || []).filter(p => p.candidate_id === c.id);
   const prices = (d.price_points || []).filter(p => p.candidate_id === c.id);
   const reviews = (d.reviews || []).filter(r => r.candidate_id === c.id);
@@ -237,9 +237,12 @@ function DecideDetail({ d, c, refresh, setModal }) {
   const delCand = () => setModal({
     type: "confirm", title: "Delete this candidate?",
     body: "This removes the candidate along with its scores, prices, specs, and reviews.",
-    onConfirm: async () => { await papi("DELETE", `/api/decisions/${d.id}/candidates/${c.id}`); await refresh(); },
+    onConfirm: () => saveDecision(d, x => ({ ...x, candidates: dropRow(x.candidates, c.id) }),
+      { label: `Delete ${c.name}`, method: "DELETE", url: `/api/decisions/${d.id}/candidates/${c.id}` },
+      (p) => ({ candidate_count: p.candidate_count - 1 })),
   });
-  const delReview = async (rid) => { await papi("DELETE", `/api/decisions/${d.id}/reviews/${rid}`); await refresh(); };
+  const delReview = (rid) => saveDecision(d, x => ({ ...x, reviews: dropRow(x.reviews, rid) }),
+    { label: `Delete a review of ${c.name}`, method: "DELETE", url: `/api/decisions/${d.id}/reviews/${rid}` });
   const head = (title, action) => (
     <div className="dc-dh"><h3 className="dc-dt">{title}</h3>{action}</div>
   );
@@ -295,7 +298,7 @@ function DecideDetail({ d, c, refresh, setModal }) {
   );
 }
 
-function CandidatesSection({ d, refresh, setModal }) {
+function CandidatesSection({ d, setModal }) {
   const [sel, setSel] = aUseState({ did: null, id: null });
   const [editFor, setEditFor] = aUseState(null);
   const rank = (cid) => rankOf(d, cid);
@@ -308,18 +311,18 @@ function CandidatesSection({ d, refresh, setModal }) {
     return 0;
   });
   const winner = d.verdict_candidate_id ? d.candidates.find(c => c.id === d.verdict_candidate_id) : null;
-  const picked = sel.did === d.id ? d.candidates.find(c => c.id === sel.id) : null;
+  const picked = sel.did != null && same(sel.did, d.id) ? d.candidates.find(c => same(c.id, sel.id)) : null;
   const lead = picked || winner || d.candidates.find(c => c.id === d.ladder_pick) || order[0] || null;
   const onLead = (id) => setSel({ did: d.id, id });
 
-  if (editFor === d.id) {
+  if (editFor != null && same(editFor, d.id)) {
     return (
       <div className="pe-tab dc-edit">
         <div className="dc-tools">
           <span className="dc-dim">Edit scores</span>
           <button type="button" className="hub-btn" onClick={() => setEditFor(null)}>Back to candidates</button>
         </div>
-        <ScoreEditor d={d} refresh={refresh} setModal={setModal} />
+        <ScoreEditor d={d} setModal={setModal} />
       </div>
     );
   }
@@ -335,7 +338,7 @@ function CandidatesSection({ d, refresh, setModal }) {
             {order.length > 1 ? <DecideRows d={d} rows={order.filter(x => x.id !== lead.id)} rankOf={rank} onLead={onLead} /> : null}
           </div>
         </div>
-        <DecideDetail d={d} c={lead} refresh={refresh} setModal={setModal} />
+        <DecideDetail d={d} c={lead} setModal={setModal} />
       </>
     );
   const tools = (
@@ -369,15 +372,23 @@ function ProConPill({ p }) {
 
 /* ── compare: the match scoring grid + specs matrix ──────────────────────────── */
 
-function ScoreEditor({ d, refresh, setModal }) {
+function ScoreEditor({ d, setModal }) {
   if (!d.candidates.length || !d.criteria.length) {
     return <div className="pe-tab"><div className="empty-hint">Needs a candidate and a priority</div></div>;
   }
   const cellFor = (cid, crid) => (d.candidate_scores || []).find(x => x.candidate_id === cid && x.criterion_id === crid) || {};
-  const setScore = async (cid, crid, val) => {
-    if (val == null) await papi("DELETE", `/api/candidates/${cid}/scores/${crid}`).catch(() => {});
-    else await papi("POST", `/api/candidates/${cid}/scores`, { criterion_id: crid, score: val });
-    await refresh();
+  // match, rank and ladder are the server's: they keep the old figure until the re-read
+  const setScore = (cand, cr, val) => {
+    const mine = (s) => same(s.candidate_id, cand.id) && same(s.criterion_id, cr.id);
+    // the note goes along: a score sent without it clears it
+    const notes = cellFor(cand.id, cr.id).notes || "";
+    saveDecision(d, x => {
+      const rest = x.candidate_scores.filter(s => !mine(s)), was = x.candidate_scores.find(mine);
+      return { ...x, candidate_scores: val == null ? rest : [...rest, { notes, ...was, candidate_id: cand.id, criterion_id: cr.id, score: val }] };
+    }, val == null
+      ? { label: `Clear ${cand.name} on ${cr.name}`, method: "DELETE", url: `/api/candidates/${cand.id}/scores/${cr.id}` }
+      : { label: `Score ${cand.name} on ${cr.name}`, method: "POST", url: `/api/candidates/${cand.id}/scores`,
+          body: { criterion_id: cr.id, score: val, notes }, again: true });
   };
   return (
     <div className="pe-tab">
@@ -391,7 +402,7 @@ function ScoreEditor({ d, refresh, setModal }) {
             <tr>
               <th className="sg-corner">Priority <span className="sg-w">· weight</span></th>
               {d.candidates.map(c => (
-                <th key={c.id} className="sg-cand">
+                <th key={keyOf(c.id)} className="sg-cand">
                   {c.name}
                   {/* name only: in a 130px column head the "fails:" prefix
                       pushed the chip past the last column's edge, and the red
@@ -403,14 +414,14 @@ function ScoreEditor({ d, refresh, setModal }) {
           </thead>
           <tbody>
             {d.criteria.map(cr => (
-              <tr key={cr.id}>
+              <tr key={keyOf(cr.id)}>
                 <td className="sg-crit">
                   <span className={`crit-dot prio-${cr.priority}`} />
                   {cr.name}<span className="sg-w"> ·{cr.weight ?? 3}</span>
                 </td>
                 {d.candidates.map(c => (
-                  <td key={c.id} className="sg-cell">
-                    <ScoreCell value={cellFor(c.id, cr.id).score ?? null} onSave={v => setScore(c.id, cr.id, v)}
+                  <td key={keyOf(c.id)} className="sg-cell">
+                    <ScoreCell value={cellFor(c.id, cr.id).score ?? null} onSave={v => setScore(c, cr, v)}
                       cand={c.name} crit={cr.name} note={cellFor(c.id, cr.id).notes || null} />
                   </td>
                 ))}
@@ -559,9 +570,12 @@ function trackingLabel(carrier, number) {
   const name = { ups: "UPS", usps: "USPS", dhl: "DHL", fedex: "FedEx", ontrac: "OnTrac" }[c] || (c && c[0].toUpperCase() + c.slice(1));
   return c ? `Track on ${name} ↗` : "Track ↗";
 }
-Object.assign(window, { trackingUrl, trackingLabel, CARRIER_OPTIONS });
+/* What an order row takes from the picked candidate. */
+const pickOrderFields = (c) => ({ item: c.name, vendor: c.vendor || "", url: c.url || "",
+  image_url: c.image_url || "", return_policy: c.return_policy || "" });
+Object.assign(window, { trackingUrl, trackingLabel, CARRIER_OPTIONS, pickOrderFields });
 
-function OwnedItem({ d, winner, refresh, setModal }) {
+function OwnedItem({ d, winner, setModal }) {
   const specs = (d.specs || []).filter(s => s.candidate_id === winner.id);
   const { price, ccy, vendor } = candPrice(d, winner);
   // The parcel's facts live on the decision's order row, not on the decision , 
@@ -569,18 +583,12 @@ function OwnedItem({ d, winner, refresh, setModal }) {
   // the thing is. Migration 007 moved them; the old decision columns are dead.
   const o = d.order;
   const track = o ? trackingUrl(o.carrier, o.tracking_number) : null;
-  const patchOrder = async (field, nv) => {
-    await papi("PATCH", `/api/orders/${o.id}`, { [field]: nv });
-    await refresh();
-  };
-  const openOrder = async () => {
-    await papi("POST", "/api/orders", {
-      decision_id: d.id, item: winner.name, vendor: winner.vendor || "",
-      url: winner.url || "", image_url: winner.image_url || "",
-      return_policy: winner.return_policy || "", source: "decision", ship_status: "ordered",
-    });
-    await refresh();
-  };
+  // the total is also the amount paid on the rail row
+  const patchOrder = (field, nv) => U.patchOrder(o, { [field]: nv }, undefined, field === "total"
+    ? { projects: (l) => l.map(p => (same(p.id, d.project_id) ? { ...p, paid: nv } : p)) } : undefined);
+  const openOrder = () => U.addOrder({
+    decision_id: d.id, ...pickOrderFields(winner), source: "decision", ship_status: "ordered",
+  }, d);
   // Warranty and returns are prose here, not values, a paragraph of Trustpilot
   // caveat in the identity line pushed the vendor and the price off their own
   // row. They are facts about the object, so they go in the fact table.
@@ -691,7 +699,7 @@ function OwnedItem({ d, winner, refresh, setModal }) {
    nothing. Once a winner exists (or the stage is decided) the owned item leads
    the segment and the reflection shows. */
 
-function VerdictTab({ d, onPatchDecision, refresh, setModal }) {
+function VerdictTab({ d, onPatchDecision, setModal }) {
   const winner = d.verdict_candidate_id ? d.candidates.find(c => c.id === d.verdict_candidate_id) : null;
   if (!winner && d.stage !== "decided") return null;
   const reflection = [
@@ -700,7 +708,7 @@ function VerdictTab({ d, onPatchDecision, refresh, setModal }) {
   ];
   return (
     <div className="pe-tab">
-      {winner && <OwnedItem d={d} winner={winner} refresh={refresh} setModal={setModal} />}
+      {winner && <OwnedItem d={d} winner={winner} setModal={setModal} />}
       <div className={`pe-section-head${winner ? " is-second" : ""}`}>
         <h2 className="section-title">Reflection</h2>
         <div className="section-meta">Fill in once you have lived with it</div>

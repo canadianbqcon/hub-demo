@@ -146,6 +146,9 @@ def _redact(payload) -> None:
     """Blank account numbers (and flight notes) out of notes the way the guest
     board does (api_trips._redact_for_guest), in place."""
     tables, fields, _ = _redaction()
+    for f in fields:
+        if isinstance(payload["trip"].get(f), str):
+            payload["trip"][f] = _shown("trip", f, payload["trip"][f])
     for sec in tables:
         for r in payload["sections"].get(sec, []):
             for f in fields:
@@ -162,7 +165,7 @@ def _shown(sec, field, live):
 def _unredact(sec, field, v, live):
     """A note sent back exactly as prefill redacted it is the live note unchanged."""
     tables, fields, _ = _redaction()
-    if not (sec in tables and field in fields and isinstance(live, str)):
+    if not ((sec == "trip" or sec in tables) and field in fields and isinstance(live, str)):
         return v
     shown = _shown(sec, field, live)
     if v == shown:
@@ -188,7 +191,7 @@ def clean(conn, trip_id, payload) -> dict:
         raise IntakeError(400, "payload shape is wrong")
     live = current_payload(conn, trip_id)
     tkinds = _kinds(conn, "trips")
-    trip = {f: _val(trip_in[f], tkinds[f], f, live["trip"].get(f))
+    trip = {f: _val(_unredact("trip", f, trip_in[f], live["trip"].get(f)), tkinds[f], f, live["trip"].get(f))
             for f in _TRIP_FIELDS if f in trip_in}
     sections = {}
     for sec in SECTIONS:
@@ -305,11 +308,33 @@ def _researching(conn, trip_id, guest_key) -> list[dict]:
         (trip_id, guest_key))]
 
 
+def _drop_gone(conn, trip_id, payload, base):
+    """Both sides without the rows deleted from the trip since the page loaded: the
+    guest cannot have changed a row that is gone. A key in neither still fails in clean."""
+    def rows_of(p, sec):
+        v = (p.get("sections") or {}).get(sec) if isinstance(p, dict) and isinstance(p.get("sections"), dict) else None
+        return v if isinstance(v, list) else []
+
+    def key(r):
+        return r.get("key") if isinstance(r, dict) else None
+
+    live = current_payload(conn, trip_id)["sections"]
+    for sec in SECTIONS:
+        gone = ({key(r) for r in rows_of(base, sec) if str(key(r) or "").startswith("db:")}
+                - {r["key"] for r in live[sec]})
+        if gone:
+            payload, base = ({**p, "sections": {**p["sections"], sec: [r for r in rows_of(p, sec) if key(r) not in gone]}}
+                             if rows_of(p, sec) else p for p in (payload, base))
+    return payload, base
+
+
 def submit(conn, trip_id, guest_key, payload, base=None) -> int:
     """`base` is the live trip as the guest's page loaded it (intake_page). The
     diff runs against it, so a stale page never reverts or deletes what changed
     since: rows it never saw are left alone, and its old values feed apply's
     stale check. Without one, the diff runs against the trip as it is now."""
+    if base is not None:
+        payload, base = _drop_gone(conn, trip_id, payload, base)
     cleaned = clean(conn, trip_id, payload)
     if base is not None:
         rows = [r for v in ((base.get("sections") or {}).values() if isinstance(base, dict) else [])
@@ -576,8 +601,8 @@ def _research_write(conn, intake_id, rows) -> tuple[int, str]:
             if not _HTTP.match(str(row["url"])):
                 raise IntakeError(400, f"row {i}: url must start with http:// or https://")
             guest = wanted[row["key"]]
-            out = {f: guest[f] for f in _GUEST_KEEPS if not _blank(guest.get(f))}
-            out.update({f: v for f, v in row.items() if f != "key"})
+            out = {f: v for f, v in row.items() if f != "key"}
+            out.update({f: guest[f] for f in _GUEST_KEEPS if not _blank(guest.get(f))})
             if not isinstance(out["tags"], str):
                 out["tags"] = json.dumps(out["tags"])
             clean_rows.append(out)

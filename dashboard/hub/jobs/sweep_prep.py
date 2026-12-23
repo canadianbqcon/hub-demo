@@ -34,20 +34,22 @@ for _p in (str(_JOBS_DIR.parent.parent), str(_JOBS_DIR.parent)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from jobs import db, resume_files, sweep_sources  # noqa: E402
+from jobs import db, form_schema, resume_files, sweep_sources  # noqa: E402
 from vault_path import vault_root  # noqa: E402
 
 _CHOICE_TYPES = {"multi_value_single_select", "select", "radio"}
 _MULTI_TYPES = {"multi_value_multi_select", "checkbox_group"}
-_DECLINE_WORDS = ("decline", "prefer not", "don't wish", "do not wish", "do not want",
-                  "don't want", "not to disclose", "not to answer", "not to say")
 
 
-def _decline_option(field: dict) -> str:
-    for o in field.get("options") or []:
-        if any(w in (o.get("label") or "").lower() for w in _DECLINE_WORDS):
-            return str(o.get("value", ""))
-    return ""
+def _standing_answer(field: dict, sent, source: str):
+    """What to store for a self-ID question. One with options, or a lone tick box,
+    always takes the standing answer. A text box has nothing to pick from: a pronoun
+    box gets he/him from the sweep, any other keeps what was sent."""
+    if field.get("options") or field.get("field_type") == "input_checkbox":
+        return _demographic_option(field)
+    if source == "sweep" and "pronoun" in (field.get("label") or "").lower():
+        return "he/him"
+    return sent
 
 
 def _demographic_option(field: dict) -> str:
@@ -61,7 +63,7 @@ def _demographic_option(field: dict) -> str:
             return str(o.get("value", ""))
         if "pronoun" in what and lab.startswith("he/him"):
             return str(o.get("value", ""))
-    return _decline_option(field)
+    return form_schema.decline_option(field)
 
 
 def check_answer(field: dict, value) -> str | None:
@@ -93,7 +95,9 @@ def save_answers(app_id: int, answers: dict, source: str = "sweep") -> list[str]
             errors.append(f"field {key}: not a field of application {app_id}")
             continue
         if field.get("is_demographic"):
-            value = _demographic_option(field)  # standing answer, whatever was sent
+            value = _standing_answer(field, value, source)
+        if value == []:
+            value = ""  # nothing picked is unanswered, never a stored "[]"
         why = check_answer(field, value) if value != "" else None
         if why:
             errors.append(f"field {key} ({field['label'][:40]}): {why}")

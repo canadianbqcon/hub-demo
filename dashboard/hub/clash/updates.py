@@ -233,29 +233,37 @@ def _stated(text: str):
     return v or None
 
 
+NOTE_DAYS = 60  # an older post is about levels the package has had for long, or a passing mention
+
+
 def from_release_notes(c, now: str) -> int:
-    """Unconfirmed rows for a unit and level a classified post names that the current package lacks.
-    Returns rows added; a name and level already stored is left alone."""
-    idx = gamedata._index()
-    by_name = {e["name"].lower(): {lvl["level"] for lvl in e.get("levels", [])} for e in idx.values()}
+    """Unconfirmed rows for the levels a recent classified post names, of units the package knows, that the package
+    lacks. Rows that no longer qualify go. Returns rows added; a name and level already stored is left alone."""
+    by_name = {e["name"].lower(): {lvl["level"] for lvl in e.get("levels", [])} for e in gamedata._index().values()}
     ver = gamedata.version().split()[0]
+    want: dict = {}
+    for r in c.execute("SELECT unit, text FROM patch_change JOIN blog_post USING (slug) "
+                       "WHERE posted_on >= date(?, ?) ORDER BY slug, pos", (now, f"-{NOTE_DAYS} days")).fetchall():
+        names = [r["unit"]]
+        if names[0].lower().startswith("super "):
+            names.append(names[0][6:])  # a super troop runs at its base troop's level, so its levels are the base's
+        names += [n[:-1] for n in names if n.lower().endswith("s")]  # "Walls" is the package's Wall
+        unit = next((n for n in names if n.lower() in by_name), None)
+        if unit is None:
+            continue
+        for lv in sorted({int(x) for x in _LEVEL.findall(r["text"])} - by_name[unit.lower()]):
+            want.setdefault((unit.lower(), lv), (unit, r["text"]))
+    for r in c.execute("SELECT id, name, level FROM gamedata_change WHERE source='release-notes'").fetchall():
+        if (r["name"].lower(), r["level"]) not in want:
+            c.execute("DELETE FROM gamedata_change WHERE id=?", (r["id"],))
     added = 0
-    for r in c.execute("SELECT unit, text FROM patch_change ORDER BY slug, pos").fetchall():
-        unit = r["unit"]
-        base = unit[6:] if unit.lower().startswith("super ") else None
-        if unit.lower() not in by_name and base and base.lower() in by_name:
-            unit = base  # a super troop runs at its base troop's level, so its levels are the base's
-        for lv in sorted({int(x) for x in _LEVEL.findall(r["text"])}):
-            have = by_name.get(unit.lower())
-            if have is not None and lv in have:
-                continue
-            if c.execute("SELECT 1 FROM gamedata_change WHERE name=? COLLATE NOCASE AND level=?", (unit, lv)).fetchone():
-                continue
-            new = _stated(r["text"])
-            c.execute("INSERT INTO gamedata_change (data_id, level, kind, name, new_json, from_version, source, confirmed, created_at) "
-                      "VALUES (NULL,?,?,?,?,?,'release-notes',0,?)",
-                      (lv, "new_level" if have is not None else "new_item", unit, json.dumps(new) if new else None, ver, now))
-            added += 1
+    for (_, lv), (unit, text) in want.items():
+        if c.execute("SELECT 1 FROM gamedata_change WHERE name=? COLLATE NOCASE AND level=?", (unit, lv)).fetchone():
+            continue
+        new = _stated(text)
+        c.execute("INSERT INTO gamedata_change (data_id, level, kind, name, new_json, from_version, source, confirmed, created_at) "
+                  "VALUES (NULL,?,'new_level',?,?,?,'release-notes',0,?)", (lv, unit, json.dumps(new) if new else None, ver, now))
+        added += 1
     return added
 
 
@@ -394,7 +402,6 @@ def cut_running(now: str) -> list[dict]:
             new = lv["buildTime"]
             if lv.get("peek") or not new or (db.parse(u["finishes_at"]) - t0).total_seconds() <= new:
                 continue
-            fin = (t0 + timedelta(seconds=new)).strftime(db.FMT)
-            db.edit_finish(c, u["id"], fin, keep_boosts=True)
+            fin = db.edit_finish(c, u["id"], (t0 + timedelta(seconds=new)).strftime(db.FMT), keep_boosts=True)
             out.append({"id": u["id"], "tag": u["tag"], "data_id": u["data_id"], "from": u["finishes_at"], "to": fin})
     return out

@@ -1,19 +1,20 @@
 /* food-view.jsx — the /food area view as a component, mounted by two surfaces.
-   React port of food-view.js; the plain file stays until its last consumer converts.
 
-   <HubUI.FoodView els data api navigate onSelect compact /> owns the rail, the list,
+   <HubUI.FoodView els data api inPlace onSelect closeRef compact /> owns the rail, the list,
    the map and the place detail and nothing about where they live: the caller hands it
    the elements to draw into (it portals into each) and a way to fetch one place.
 
      /food        elements from its own page shell, child areas are links to /food/<slug>.
-     trips board  elements from the trips shell, child areas filter in place (navigate).
+     trips board  elements from the trips shell, child areas filter in place (inPlace).
 
    els      {rail, head, list, map, detail, sidePane} DOM elements
    data     {area, children, places, portal?} straight off either endpoint
    api      {place(slug) -> place with .evidence}
-   navigate optional fn(childSlugOrName); present = the caller handles child areas
+   inPlace  a child area filters this view instead of linking to /food/<slug>, which the public
+            mirror does not have
+   closeRef optional ref, set to the function that closes the open place
    onSelect optional fn(slug|null), fired when the detail opens or closes
-   compact  the rail is a slot inside someone else's nav (see food-view.js)
+   compact  the rail is a slot inside someone else's nav 
    A new `data` is a new view: the caller remounts with a key, as mount() used to.
 
    Read-only, on both. There is no POST here and there is not meant to be one. */
@@ -530,7 +531,7 @@ window.HubUI = window.HubUI || {};
 
   /* --------------------------------------------------------------- view --- */
 
-  function FoodView({ els, data, api, navigate, onSelect, compact }) {
+  function FoodView({ els, data, api, inPlace, onSelect, closeRef, compact }) {
     const area = data.area;
     const children = data.children || [];
     const places = data.places || [];
@@ -544,6 +545,7 @@ window.HubUI = window.HubUI || {};
     const [place, setPlace] = useState(null);
     const [err, setErr] = useState(null);
     const [map, setMap] = useState(null);
+    const asked = useRef({ n: 0, busy: false });   // the newest place asked for
 
     // Handlers read the newest props/state through this, so Leaflet and document
     // listeners registered once never see a stale closure.
@@ -572,7 +574,10 @@ window.HubUI = window.HubUI || {};
     // exactly this subtree.
     useEffect(() => {
       Object.values(els).forEach((e) => { e?.classList.add("fview-own"); });
-      return () => { Object.values(els).forEach((e) => { e?.classList.remove("fview-own"); }); };
+      return () => {
+        asked.current.n++;   // a place still loading must not report itself to a page that moved on
+        Object.values(els).forEach((e) => { e?.classList.remove("fview-own"); });
+      };
     }, [els]);
 
     /* ---- map ---- */
@@ -694,7 +699,7 @@ window.HubUI = window.HubUI || {};
       if (mk) map.setView(mk.getLatLng(), Math.max(map.getZoom(), 15), { animate: true });
     }, [place]);
 
-    /* ---- overlay hover: delegated, 220ms leave delay (see food-view.js) ---- */
+    /* ---- overlay hover: delegated, 220ms leave delay ---- */
     live.current.showOverlay = showOverlay;
     live.current.clearOverlay = clearOverlay;
     useEffect(() => {
@@ -730,26 +735,40 @@ window.HubUI = window.HubUI || {};
 
     /* ---- detail ---- */
     function showPlace(slug) {
+      const n = ++asked.current.n;
+      asked.current.busy = true;
+      setErr(null);
       return live.current.api.place(slug).then((p) => {
+        if (n !== asked.current.n) return;   // he clicked another, or closed it
+        asked.current.busy = false;
         // The list rows carry these counts as columns; the detail already has the whole
         // ledger in hand, so it counts what it is about to render.
         const lit = p.evidence.filter((e) => e.cohort === "literate");
         setSelected(slug);
         setPlace(Object.assign({}, p, { literate_count: lit.length, evidence_count: p.evidence.length }));
         if (live.current.onSelect) live.current.onSelect(slug);
-      }, (e) => { console.error(e); setErr(e); });
+      }, (e) => {
+        console.error(e);
+        if (n !== asked.current.n) return;
+        asked.current.busy = false;
+        setErr(e);
+      });
     }
     live.current.showPlace = showPlace;
 
     function backToList() {
+      asked.current.n++;
+      asked.current.busy = false;
+      setErr(null);
       setSelected(null);
       setPlace(null);
       if (live.current.onSelect) live.current.onSelect(null);
     }
     live.current.backToList = backToList;
+    if (closeRef) closeRef.current = backToList;
 
     useEffect(() => {
-      const onKey = (e) => { if (e.key === "Escape" && live.current.selected) live.current.backToList(); };
+      const onKey = (e) => { if (e.key === "Escape" && (live.current.selected || asked.current.busy)) live.current.backToList(); };
       document.addEventListener("keydown", onKey);
       return () => { document.removeEventListener("keydown", onKey); };
     }, []);
@@ -770,6 +789,14 @@ window.HubUI = window.HubUI || {};
       specific: (v) => upd({ specific: v }),
       depth: (v) => upd({ minDepth: v }),
     };
+
+    const navigate = inPlace ? (key) => {
+      const c = children.find((x) => x.slug === key || x.name === key);
+      if (!c) return;
+      // a borough has no neighborhood filter of its own: everything shows, and the map's overlay carries where it is
+      upd({ hood: c.member?.neighborhood || (c.level === "neighborhood" ? c.name : "") });
+      setView("places");
+    } : null;
 
     const st = { places, children, scene, filters: railF, view, compact: !!compact, navigate };
     const shown = places.filter((p) => matches(p, filters));
@@ -803,7 +830,7 @@ window.HubUI = window.HubUI || {};
       );
       listEl = <div className="results"><Results shown={shown} places={places} area={area} selected={selected} onOpen={showPlace} /></div>;
     }
-    if (err) listEl = <div className="hub-error">could not load this place. {String(err.message || err)}</div>;
+    if (err) listEl = <React.Fragment><div className="hub-error">could not load this place. {String(err.message || err)}</div>{listEl}</React.Fragment>;
 
     return (
       <React.Fragment>

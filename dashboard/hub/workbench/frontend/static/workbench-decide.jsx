@@ -1,5 +1,5 @@
 /* workbench body, part 2 (React): the sign-off writes (decide, option pick/fork/delete), the option-set
-   cards, the stage track and carousel, the order lock and the marks walk-through. Ported from
+   cards, the build head, the order lock and the marks walk-through. Ported from
    workbench.js lines 144-370 and 479-612 and 912-963: same DOM, classes and request bodies.
    The doc hash rides every write as rendered_sha256, exactly as the plain page sent it (the server
    passes it to store.record as expected_sha256). Needs workbench-docs.jsx first (UI.S, the cards) and
@@ -9,8 +9,6 @@
   const { useState, useRef, useLayoutEffect } = React;
   const { S, API, setStatus, hold, PlateCard, ActBtn, CardStrip, VerdictPill, DocCards } = UI;
 
-  const JSON_HEADERS = { "Content-Type": "application/json" };
-  const msgOf = (e) => String((e?.message) || e);
 
   /* mark 053022 #1: a fix note is lines, not a paragraph. "+ " gained, "- " lost or a cost, "~ " neutral (moved,
      unchanged, how it works); any other line is plain prose above the list. Drawn as one tile split in three,
@@ -28,9 +26,10 @@
      "(Recommended)" marks Claude's pick. The server reads them once (dashboard/numbered_choices.py) and
      sends `choices` [{n, label, text, full, rec}] with the topic or mark; nothing here parses them. */
 
-  function AskChoices({ choices, onSend }) {
+  // target: the item's hold target, where a half-written note is kept (wb-drafts.js)
+  function AskChoices({ choices, target, onSend }) {
     const [pick, setPick] = useState(null);
-    const [note, setNote] = useState("");
+    const [note, setNote] = useState(() => UI.drafts.get(target, "note"));
     const t = note.trim();
     return <div className="wb-pick">
       <div className="wb-pick-list" role="radiogroup" aria-label="your answer">
@@ -41,7 +40,7 @@
         </button>)}
       </div>
       <textarea className="hub-input wb-pick-note" rows={2} placeholder="notes (optional)…" value={note}
-        onChange={(e) => { setNote(e.target.value); }} />
+        onChange={(e) => { setNote(e.target.value); UI.drafts.set(target, "note", e.target.value); }} />
       <div className="hub-btn-row"><button type="button" className="hub-btn hub-btn--accent" disabled={pick == null && !t}
         onClick={() => { onSend(pick == null ? t : `${pick}${t ? `, ${t}` : ""}`); }}>send answer</button></div>
     </div>;
@@ -65,28 +64,51 @@
         </section>)}</div> : null}</div>;
   }
 
-  /* POST an interview answer (those send at once; every other write is a server hold, UI.hold).
-     fetch rejects only when no response came back: on this box that is the Hub
-     restarting (other sessions restart it often; it takes ~10 s to listen again). A write that hit
-     that gap used to revert with one line in the status bar, which read as the pick resetting
-     (2026-11-11, league-overlay-card F). So it retries every 2 s for a minute before giving up.
-     An HTTP error is an answer, never retried. */
-  const RETRY_MS = 2000, RETRY_FOR_MS = 60000;
-
-  function post(url, body, label) {
-    const t0 = Date.now();
-    const once = () => fetch(url, { method: "POST", headers: JSON_HEADERS, keepalive: new Blob([JSON.stringify(body)]).size < 60000, body: JSON.stringify(body) })   // Chrome refuses a keepalive over 64 KiB (198)
-      .catch(() => {
-        if (Date.now() - t0 >= RETRY_FOR_MS) throw new Error(`the Hub did not answer for a minute; ${label} not recorded`);
-        setStatus(`the Hub is restarting; ${label} will send when it is back…`);
-        return new Promise((ok) => { setTimeout(ok, RETRY_MS); }).then(once);
-      });
-    return once();
+  /* Send an interview answer: the card changes in the same tick and hubSave sends it behind (every other write is
+     a server hold, UI.hold). change(t) gives the topic as the answer leaves it; a refusal puts back only what this
+     answer changed, so an answer to another point stays. refused(why, stale) runs after that; the queue's own card
+     beside the bell already says it was not saved. */
+  let lastAnswer = 0;
+  function sendAnswer(d, t, body, change, back, refused) {
+    if (Date.now() - lastAnswer < 300) return false;   // the second half of a double click, now over the next point
+    lastAnswer = Date.now();
+    S.busy++;
+    let ended = false;
+    const at = { slug: d.build, key: "interview" };
+    // the ledger row and his earlier words come from the Hub, once nothing of his is still on its way
+    const fresh = () => { if (!S.busy) UI.reloadInterview(at).then(() => { UI.refresh(at, `${t.title} recorded`); }); };
+    const redrawn = (fn) => () => UI.patchTopic(d.build, t.key, fn);
+    hubSave({
+      item: `workbench-topic:${d.build}:${t.key}`, label: t.title, url: `${API}/interview/answer`, method: "POST",
+      body: Object.assign({ build: d.build, key: t.key }, body), apply: redrawn(change), undo: redrawn(back),
+      done: () => { if (ended) fresh(); },   // a Retry that went through
+    }).then((r) => {
+      ended = true;
+      UI.idle();
+      if (r.ok) { UI.drafts.sent(`topic:${d.build}:${t.key}`, body); fresh(); return; }
+      const why = r.data?.error || "";
+      if (window.hubHolds) window.hubHolds.refresh().catch(() => {});
+      UI.reloadInterview(at);
+      if (refused) refused(why, STALE.test(why));
+    });
+    return true;
   }
+
+  /* What an answer does to a topic, as store.interview_state reads it back. */
+  const topicFrom = (t, points) => {
+    const sts = points.map((p) => p.state);
+    return Object.assign({}, t, { points: points, words: null, state: sts.includes("open") ? "open" : sts.includes("answered") ? "answered" : "confirmed" });
+  };
+  const withPoint = (sha, state, words) => (t) =>
+    // a point answered on a skipped topic takes the skip off it, so its other points are open again
+    topicFrom(t, t.points.map((p) => (p.sha256 === sha ? Object.assign({}, p, { state: state, words: words })
+      : t.state === "waived" ? Object.assign({}, p, { state: "open", words: null }) : p)));
+  const withCard = (state, words) => (t) => Object.assign({}, t, { state: state, words: words,
+    points: (t.points || []).map((p) => Object.assign({}, p, { state: state, words: null })) });
 
   // ── writes ───────────────────────────────────────────────────────────────
 
-  /* The ledger row a write will record, drawn once the Hub took it. It sits in S.pend, which every
+  /* The ledger row a write will record, drawn at the press. It sits in S.pend, which every
      ledger load re-appends, until its write settles: the server's row then replaces it.
      Returns [settle, revert]; revert takes it back after an undo or a refused write. */
   function provisional(row) {
@@ -119,7 +141,7 @@
     return b;
   };
 
-  // the cards a delete or fork drops leave the grid once the Hub took it; the returned function puts them back
+  // the cards a delete or fork drops leave the grid at the press; the returned function puts them back
   function hideCards(letters) {
     const els = letters.map((L) => document.getElementById(`opt-${L.toLowerCase()}`)).filter(Boolean);
     els.forEach((el) => { el.hidden = true; });
@@ -139,7 +161,7 @@
     return hold(`delete ${letters.join(", ")}`,
       () => ({ url: `${API}/option/delete`, body: { set: set.slug, letters, titles: titlesOf(set, letters), sha256: set.sha256 } }),
       () => { const back = hideCards(letters); if (drawn) drawn(); return back; },
-      (m) => { set.sha256 = m.answer.after; return m.answer.after; }, at)
+      (m) => { set.sha256 = m.answer.after; forget(set); return m.answer.after; }, at)
       .then((sha) => { set.pending--; return sha; });
   }
 
@@ -155,17 +177,23 @@
 
   // ── step fetches and the order lock ──────────────────────────────────────
 
-  /* A step's current document or option set, memoised per stage open so the track,
-     the lock and the card share one request each. A failure is not kept, so retry refetches. */
-  function fetchStep(s) {
-    const memo = S.memo;
-    if (s.kind === "interview" && s.error) return Promise.resolve(null);  // malformed: the card names s.error
-    if (memo[s.key]) return memo[s.key];
-    const url = s.kind === "interview" ? `${API}/interview?build=${encodeURIComponent(s.slug)}` : s.kind === "checklist" ? `${API}/checklist?slug=${encodeURIComponent(s.slug)}` : s.kind === "design" ? `${API}/option?set=${encodeURIComponent(s.key)}` : `${API}/doc?path=${encodeURIComponent(s.path)}`;
-    return (memo[s.key] = fetch(url).then((r) => {
-      if (!r.ok) throw new Error(s.key);
-      return r.json();
-    }).catch((e) => { delete memo[s.key]; throw e; }));
+  const interviewUrl = (slug) => `${API}/interview?build=${encodeURIComponent(slug)}`;
+  // a set whose cards changed must not come back from memory with the old ones
+  const forget = (set) => { Object.keys(S.docs).forEach((k) => { if (S.docs[k].path === set.path) delete S.docs[k]; }); };
+
+  /* A step's document, set, list or interview: what this page last had, else this browser's last copy, then
+     the live one (hubRead). onData(d): null when it could not be read. A page that has something to show skips
+     the kept copy (it can predate his last press) and a failed read (it would draw an error over a good page). */
+  function readStep(s, onData) {
+    if (s.kind === "interview" && s.error) { onData(null); return; }  // malformed: the card names s.error
+    const url = s.kind === "interview" ? interviewUrl(s.slug) : s.kind === "checklist" ? `${API}/checklist?slug=${encodeURIComponent(s.slug)}` : s.kind === "design" ? `${API}/option?set=${encodeURIComponent(s.key)}` : `${API}/doc?path=${encodeURIComponent(s.path)}`;
+    const had = S.docs[url];
+    if (had) onData(had);
+    hubRead(url, (d, { kept }) => {
+      if (had && (kept || !d)) return;
+      if (d) S.docs[url] = d;
+      onData(d);
+    });
   }
 
   function fetchLedger() {
@@ -240,26 +268,23 @@
   function focusFrame(fr) { window.WBStage.focusFrame(fr); }
 
   function OptionCards({ set, step, st, at, locked: orderLocked, lockNote }) {
-    const strip = UI.useStrip(["back"]);
     const bodyRef = useRef(null);
     const totalRef = useRef(0);
-    const pickedRef = useRef(undefined);
-    if (pickedRef.current === undefined) {
-      let picked = null;
-      S.history.forEach((r) => {
-        // only an approval is a pick: a send-back on a review card read "approved" and locked it
-        if (r.kind === "design" && r.verdict === "approved" && r.doc_path === set.path &&
-            (!picked || r.seq > picked.seq)) picked = r;
-      });
-      pickedRef.current = picked;
-    }
-    const picked = pickedRef.current;
+    // read each time it draws: a click no longer rebuilds the cards (workbench.jsx redraw)
+    let picked = null;
+    S.history.forEach((r) => {
+      // only an approval is a pick: a send-back on a review card read "approved" and locked it
+      if (r.kind === "design" && r.verdict === "approved" && r.doc_path === set.path &&
+          (!picked || r.seq > picked.seq)) picked = r;
+    });
+    const target = `set:${set.slug}`;
     // an approval is final: a picked set takes no fork, delete, send back or second pick
     // a closed set is finished too: a send-back there reaches no one (2026-11-13, hub-notify-stacks)
     const closed = !!UI.latestRow && UI.isClosed(UI.latestRow("design", set.path)?.verdict, "design");
     // picked in the drawer or another tab, still held: no second pick here (run 10 finding 88)
-    const heldHere = UI.heldBy(`set:${set.slug}`);
+    const heldHere = UI.heldBy(target);
     const locked = orderLocked || !!picked || closed || heldHere;
+    const strip = UI.useStrip(["back"], target, !locked);
     const lockRef = useRef(locked);
     lockRef.current = locked;
     // one card is a before/after review, not a choice: no letters, ticks, fork or delete, just approve / send back
@@ -279,6 +304,8 @@
     const kept = () => Array.prototype.filter.call(grid().querySelectorAll(".opt"), (o) => !o.hidden && !o.dataset.aside)
       .map((o) => o.dataset.letter).sort((a, b) => idxOf(a) - idxOf(b));
     const curRef = useRef(null);     // letter on screen
+    // a note is kept under its option's title: letters move when the set is rewritten
+    const noteKey = (L) => `note:${(set.titles || [])[idxOf(L)] || L}`;
     const recentRef = useRef([]);    // letters shown, most recent first: the frame budget
     const asset = (p) => `${API}/option/asset?set=${encodeURIComponent(set.slug)}&path=${encodeURIComponent(p)}&v=${encodeURIComponent(set.v || "")}`;
     const cardOf = (L) => grid().querySelector(`.opt[data-letter="${L}"]`);
@@ -313,6 +340,7 @@
         }
       }
       curRef.current = L;
+      (S.optAt = S.optAt || {})[set.slug] = noteKey(L);   // a rewritten set comes back on the option he was on
       const rec = recentRef.current;
       recentRef.current = [L].concat(rec.filter((x) => x !== L));
       recentRef.current.splice(3).forEach((x) => { blankFrames(cardOf(x)); });
@@ -446,7 +474,7 @@
       if (!p.hidden) { p.hidden = true; return; }
       fillForkLists(p);
       const ta = p.querySelector("textarea");
-      ta.value = kept().map((L) => {
+      ta.value = UI.drafts.get(target, "fork") || kept().map((L) => {
         const v = cardOf(L).querySelector("[data-note]").value.replace(/\s+/g, " ").trim();
         return v ? `${L}: ${v}` : "";
       }).filter(Boolean).join("\n");
@@ -491,7 +519,7 @@
       return hold(`fork ${keep.join(", ")}`,
         () => ({ url: `${API}/decide`, body: Object.assign(setBody(set, "sent_back", comment, null), { drop: { letters: drop, titles: titlesOf(set, drop) } }) }),
         () => { const back = hideCards(drop); if (bodyRef.current) { show(keep[0]); syncStrip(); } return back; },
-        (m) => { set.sha256 = m.answer.drop.after; UI.reopen(at, `fork ${keep.join(", ")} recorded`); return true; }, at)
+        (m) => { set.sha256 = m.answer.drop.after; forget(set); UI.reopen(at, `fork ${keep.join(", ")} recorded`); return true; }, at)
         .then((r) => {
           set.pending--;
           if (!r && bodyRef.current) { syncPend(); syncStrip(); }
@@ -553,6 +581,7 @@
           `<div class="opt-acts"><button type="button" class="hub-btn hub-btn--danger" data-del="${L}">delete ${L}</button>` +
           `<button type="button" class="hub-btn" data-fork="${L}">fork ${L}</button>` +
           `<button type="button" class="hub-btn hub-btn--accent" data-pick="${L}">pick ${L}</button></div>`;
+        foot.firstChild.value = UI.drafts.get(target, noteKey(L));
         opt.appendChild(foot);
         wrapStage(opt);
       });
@@ -648,9 +677,9 @@
             bar.appendChild(b);
           });
           row.appendChild(bar);
-          setState(opt, states[0]);
         }
         if (!head && row.firstChild) wrap.parentNode.insertBefore(row, wrap);
+        if (states.length > 1) setState(opt, states[0]);   // after the row is in the card, or its first tab is never lit
       });
       // a check with exactly one before and one after section: one side at a time, or both (spec item 8).
       // data-side-view on the card is the shown side ("before" | "after" | "both"); Task 7 hangs more controls on the row.
@@ -738,7 +767,7 @@
         // letters are positions and re-letter after a delete or fork, so the pick also
         // records the card's title: that is what /workbench builds from (workbench cli.py)
         const h = p?.closest(".opt").querySelector(".opt-title");
-        // prefixed lines, so the CLI can tell them from other writers' comments (import_rig);
+        // prefixed lines, so the CLI can tell them from the old Option Rig's imported comments;
         // the note box beside the button rides along as one line
         if (p && !lockRef.current && !set.pending) {
           const note = p.closest(".opt").querySelector("[data-note]").value.replace(/\s+/g, " ").trim();
@@ -749,7 +778,13 @@
         }
       };
       g.addEventListener("click", onClick);
-      const off = [() => g.removeEventListener("click", onClick)];
+      const onType = (e) => { if (e.target.matches("[data-note]")) UI.drafts.set(target, noteKey(e.target.dataset.note), e.target.value); };
+      const onSent = (e) => {
+        if (e.detail.target === target) g.querySelectorAll("[data-note]").forEach((n) => { if (noteKey(n.dataset.note) === e.detail.box) n.value = ""; });
+      };
+      g.addEventListener("input", onType);
+      document.addEventListener("hub:draftsent", onSent);
+      const off = [() => { g.removeEventListener("click", onClick); g.removeEventListener("input", onType); document.removeEventListener("hub:draftsent", onSent); }];
       if (setSide) {
         const onSideKey = (e) => {
           if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
@@ -796,6 +831,7 @@
           if (e.target.closest("[data-forkgo]")) { forkKeptGo(); syncBar(); }
           else if (e.target.closest("[data-forkcancel]")) fpClose();
         });
+        fp.querySelector("textarea").addEventListener("input", (e) => { UI.drafts.set(target, "fork", e.target.value); });
         fp.addEventListener("keydown", (e) => {
           if (e.key === "Escape") { e.preventDefault(); fpClose(); }
           else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); forkKeptGo(); syncBar(); }
@@ -884,13 +920,23 @@
         rig.addEventListener("touchstart", onStart, { passive: true });
         rig.addEventListener("touchend", onEnd);
         off.push(() => { document.removeEventListener("keydown", onKey); rig.removeEventListener("touchstart", onStart); rig.removeEventListener("touchend", onEnd); bar.remove(); fp.remove(); sp.remove(); cv.remove(); });
-        show(picked && cardOf(picked.choice) ? picked.choice : "A");
+        const ks = kept(), was = S.optAt?.[set.slug];
+        show(picked && cardOf(picked.choice) ? picked.choice
+          : ks.find((L) => noteKey(L) === was) || ks.find((L) => UI.drafts.get(target, noteKey(L))) || "A");
       }
       return () => {
         off.forEach((f) => { f(); });
         observers.forEach((o) => { o.disconnect(); });
       };
     }, []);
+
+    // the pick can land after the cards were drawn, or be undone: mark its card and bring it up
+    useLayoutEffect(() => {
+      const L = picked?.choice || null;
+      grid().querySelectorAll(".opt").forEach((o) => { o.classList.toggle("picked", o.dataset.letter === L); });
+      if (review || !L || !cardOf(L)) return;
+      if (inCmp()) { curRef.current = L; exitCompare(); } else if (curRef.current !== L) show(L);
+    }, [picked?.choice]);
 
     // the order lock also gates the Pick buttons and note boxes the decoration added
     useLayoutEffect(() => {
@@ -929,7 +975,7 @@
     };
 
     return (
-      <PlateCard title={step.title || step.slug} sum={st.sub + (picked?.choice ? ` · picked ${picked.choice}` : "")}
+      <PlateCard title={step.title || step.slug} sum={st.sub + (picked?.choice ? ` · picked ${picked.choice}` : "")} why={st.why}
                  html={htmlRef.current} bodyRef={bodyRef}
                  strip={<CardStrip strip={strip} defs={defs} />}
                  acts={review ? [
@@ -951,34 +997,27 @@
     answered: ["answered", "hub-pill is-good"], waived: ["skipped", "hub-pill is-warn"] };
   const StatePill = ({ s }) => { const p = IV_STATE[s] || [s, "hub-pill hub-pill--dashed"]; return <span className={p[1]}>{p[0]}</span>; };
 
-  /* One topic: Confirm / Answer / Skip (or choice buttons + Skip), each posting once to /interview/answer. The draft lives in this
+  /* One topic: Confirm / Answer / Skip (or choice buttons + Skip), each sent once (sendAnswer). The draft lives in this
      card (keyed by topic key), so a reload of the interview never touches the other cards' boxes. */
-  function TopicCard({ t, build, reload }) {
-    const strip = UI.useStrip(["answer"]);
-    const [busy, setBusy] = useState(false);
+  function TopicCard({ t, d }) {
+    const build = d.build;
+    const strip = UI.useStrip(["answer"], `topic:${build}:${t.key}`);
     const [changed, setChanged] = useState(false);
     const [editing, setEditing] = useState(false);
     const held = UI.heldBy(`topic:${build}:${t.key}`);   // answered in the drawer or another tab, sending (finding 88)
     function send(action, words) {
-      if (busy || held) return;
-      setBusy(true); setChanged(false);
-      setStatus(`recording ${t.title}…`);
+      if (held) return;
       // seen: off an open card, so the Hub refuses it if another tab answered first; a Change on a settled card sends none (run 24, 177)
-      post(`${API}/interview/answer`, { build: build, key: t.key, sha256: t.sha256, action: action, words: words || "", seen: t.state === "open" ? "open" : undefined }, t.title).then(landed409).then((r) => {
-        if (r.status === 409) return why409(r).then((why) => {
-          if (why) return reload(`${t.title} not recorded: ${why}`);
-          // the topic moved under him: his words stay in the box, the card reloads to the new text
-          setChanged(true);
-          if (action === "answer") strip.show("answer", null);
-          return reload(`${t.title} changed; reloaded, nothing recorded`);
+      const sent = sendAnswer(d, t, { sha256: t.sha256, action: action, words: words || "", seen: t.state === "open" ? "open" : undefined },
+        withCard({ confirm: "confirmed", answer: "answered", waive: "waived" }[action], action === "answer" ? words : null), () => t,
+        (why, stale) => {
+          // his words go back in the box, under the topic as it reads now
+          setChanged(stale);
+          if (action === "answer") { strip.setVal("answer", words); if (!(t.choices || []).length) strip.show("answer", null); }
         });
-        if (!r.ok) return r.json().catch(() => ({})).then((e) => { throw new Error(e.error || "failed"); });
-        return r.json().then(() => {
-          if (action === "answer") strip.hide(() => strip.setVal("answer", ""));   // emptied once the strip has shrunk shut
-          setEditing(false);
-          return reload(`${t.title} recorded`);
-        });
-      }).catch((e) => { setStatus(msgOf(e)); }).then(() => { setBusy(false); });
+      if (!sent) return;
+      setChanged(false); setEditing(false);
+      if (action === "answer") strip.hide(() => strip.setVal("answer", ""));   // emptied once the strip has shrunk shut
     }
     const defs = {
       answer: {
@@ -997,12 +1036,12 @@
       const s = String(w), i = s.indexOf(","), c = choices.find((x) => x.n === (i < 0 ? s : s.slice(0, i)));
       return c ? `${c.n}. ${c.full}${i < 0 ? "" : s.slice(i)}` : s;
     };
-    const waive = <ActBtn key="w" label="Skip" disabled={busy || held || t.state === "waived"} onClick={() => { send("waive"); }} />;
-    const acts = settled ? [<ActBtn key="e" label="Change" disabled={busy} onClick={() => { setEditing(true); }} />]
+    const waive = <ActBtn key="w" label="Skip" disabled={held || t.state === "waived"} onClick={() => { send("waive"); }} />;
+    const acts = settled ? [<ActBtn key="e" label="Change" onClick={() => { setEditing(true); }} />]
       : choices.length ? [waive]
       : [
-          <ActBtn key="c" label="Confirm" cls="hub-btn--accent" disabled={busy || held || t.state === "confirmed"} onClick={() => { send("confirm"); }} />,
-          <ActBtn key="a" label="Answer" disabled={busy || held} onClick={(e) => {
+          <ActBtn key="c" label="Confirm" cls="hub-btn--accent" disabled={held || t.state === "confirmed"} onClick={() => { send("confirm"); }} />,
+          <ActBtn key="a" label="Answer" disabled={held} onClick={(e) => {
             if (!strip.vals.answer && t.words) strip.setVal("answer", t.words);
             strip.show("answer", e.currentTarget);
           }} />,
@@ -1022,7 +1061,7 @@
             (his "where is my cards for quotes", 2026-12-10); his words are the quote above, so they are not printed twice */}
         {facts.map(reworded).map((rw, i) => rw ? <Rewrite key={i} rw={rw.said === rounds.quote ? { ...rw, said: null } : rw} /> : null)}
         {facts.some((a) => !reworded(a)) ? <ul className="wb-iv-ans">{facts.filter((a) => !reworded(a)).map((a, i) => <li key={i}>{linked(a)}</li>)}</ul> : null}
-        {choices.length && !settled ? <AskChoices choices={choices} onSend={(w) => { send("answer", pickWords(w)); }} /> : null}
+        {choices.length && !settled ? <AskChoices choices={choices} target={`topic:${build}:${t.key}`} onSend={(w) => { send("answer", pickWords(w)); }} /> : null}
         {t.state === "answered" && t.words ? <figure className="wb-said ivx-ans"><figcaption>Your answer</figcaption><blockquote>{t.words}</blockquote></figure> : null}
       </PlateCard>
     );
@@ -1128,54 +1167,32 @@
      Keyed on the hash alone, every copy opened the first one and the rest could never be answered (2026-12-07). */
   const ptId = (t, p) => `${t.key}\n${p.sha256}`;
 
-  /* A 409 is the topic moving under him only when the server says it changed; any other (held on another
-     page, answered per point) reads the server's reason and refreshes the holds so the lock shows (run 16).
-     Resolves null for a change, else the reason. */
-  // a retried post whose first try landed answers "already recorded": his answer is in, so it takes
-  // the success path (run 28 finding 200)
-  const landed409 = (r) => (r.status !== 409 ? r : r.clone().json().catch(() => ({}))
-    .then((e) => (/ is already recorded; nothing new to send$/.test(e.error || "") ? new Response("{}", { status: 200 }) : r)));
-  // only the route's two stale texts reload as "changed"; a key or reason that merely contains
-  // "changed" stays a refusal with its reason (run 28 finding 200)
+  // the route's two texts for a topic that moved under him; any other refusal has its own reason (run 28 finding 200)
   const STALE = /^this topic changed, reload$| changed since it was rendered, reload the page$/;
-  const why409 = (r) => r.json().catch(() => ({})).then((e) => {
-    if (STALE.test(e.error || "")) return null;
-    if (window.hubHolds) window.hubHolds.refresh().catch(() => {});
-    return e.error || "refused";
-  });
   /* words live in InterviewCards so a 409 reload (new point hash) keeps them in the box */
-  function FocusCard({ t, p, i, flat, build, reload, go, words, setWords }) {
-    const [busy, setBusy] = useState(false);
+  function FocusCard({ t, p, i, flat, d, go, back, words, setWords }) {
+    const build = d.build;
     const n = t.points.length, k = flat.findIndex((x) => ptId(x.t, x.p) === ptId(t, p)), rw = reworded(p.text);
     const held = UI.heldBy(`topic:${build}:${t.key}`);   // as TopicCard (finding 88)
     function send(action) {
-      if (busy || held) return;
-      if (action === "answer" && !words.trim()) { setStatus("write your words first, or press Confirm"); return; }
-      setBusy(true);
-      setStatus(`recording ${t.title}…`);
-      post(`${API}/interview/answer`, { build: build, key: t.key, points: [{ sha256: p.sha256, action: action, words: words.trim() }], seen: p.state === "open" ? "open" : undefined }, t.title).then(landed409).then((r) => {
-        if (r.status === 409) return why409(r).then((why) => reload(why ? `${t.title} not recorded: ${why}` : `${t.title} changed; reloaded, nothing recorded`));
-        if (!r.ok) return r.json().catch(() => ({})).then((e) => { throw new Error(e.error || "failed"); });
-        return r.json().then(() => {
-          const nx = flat.slice(k + 1).concat(flat.slice(0, k)).find((x) => x.p.state === "open");
-          go(nx ? ptId(nx.t, nx.p) : null);
-          return reload(`${t.title} recorded`);
-        });
-      }).catch((e) => { setStatus(msgOf(e)); }).then(() => { setBusy(false); });
+      if (held) return;
+      const w = action === "answer" ? words.trim() : "";
+      if (action === "answer" && !w) { setStatus("write your words first, or press Confirm"); return; }
+      const id = ptId(t, p);
+      if (!sendAnswer(d, t, { points: [{ sha256: p.sha256, action: action, words: words.trim() }], seen: p.state === "open" ? "open" : undefined },
+        withPoint(p.sha256, w ? "answered" : "confirmed", w || null),
+        (now) => (t.state === "waived" ? t : topicFrom(now, now.points.map((q) => (q.sha256 === p.sha256 ? p : q)))),
+        () => { back(id, words); })) return;
+      const nx = flat.slice(k + 1).concat(flat.slice(0, k)).find((x) => x.p.state === "open");
+      go(nx ? ptId(nx.t, nx.p) : null);
     }
     const arrow = (lbl, label, d) => <button type="button" className="hub-btn" aria-label={label} disabled={flat.length < 2}
       onClick={() => { const x = flat[(k + d + flat.length) % flat.length]; go(ptId(x.t, x.p)); }}>{lbl}</button>;
     const waive = () => {
-      if (busy || held) return;
-      setBusy(true);
+      if (held) return;
       // seen only off an untouched card: a Skip over points already answered is a choice made over them, like a Change (run 25, 180)
-      post(`${API}/interview/answer`, { build: build, key: t.key, sha256: t.sha256, action: "waive", seen: t.state === "open" && t.points.every((q) => q.state === "open") ? "open" : undefined }, t.title)
-        .then(landed409).then((r) => {
-          if (r.status === 409) return why409(r).then((why) => reload(why ? `${t.title} not recorded: ${why}` : `${t.title} changed; reloaded, nothing recorded`));  // as send() does
-          if (!r.ok) return r.json().catch(() => ({})).then((e) => { throw new Error(e.error || "failed"); });
-          return reload(`${t.title} skipped`);
-        })
-        .catch((e) => { setStatus(msgOf(e)); }).then(() => { setBusy(false); });
+      sendAnswer(d, t, { sha256: t.sha256, action: "waive", seen: t.state === "open" && t.points.every((q) => q.state === "open") ? "open" : undefined },
+        withCard("waived", null), () => t);
     };
     return (
       <PlateCard title={t.title} sum={ptSum(t)} extra="ivx-one" bodyClass="wb-card-body wb-doc"
@@ -1196,9 +1213,9 @@
         {/* Confirm / Send back / Skip (marks 134836 #2-4; his "just say skip" on #3): Skip records the whole topic as not
             applying to this build; it deletes nothing, and Change on the settled card reopens it */}
         <div className="hub-btn-row">
-          <button type="button" className="hub-btn hub-btn--accent" disabled={busy || held} onClick={() => { send("confirm"); }}>Confirm</button>
-          <button type="button" className="hub-btn" disabled={busy || held} onClick={() => { send("answer"); }}>Send back</button>
-          <button type="button" className="hub-btn" disabled={busy || held || t.state === "waived"} onClick={waive}>Skip</button>
+          <button type="button" className="hub-btn hub-btn--accent" disabled={held} onClick={() => { send("confirm"); }}>Confirm</button>
+          <button type="button" className="hub-btn" disabled={held} onClick={() => { send("answer"); }}>Send back</button>
+          <button type="button" className="hub-btn" disabled={held || t.state === "waived"} onClick={waive}>Skip</button>
         </div>
         {held ? <p className="wb-lock-note">answered on another page · sending</p> : null}
       </PlateCard>
@@ -1209,8 +1226,8 @@
      (the fresh step, since a reload may have found the file broken after this stage opened). */
   function InterviewCards({ d, step, at }) {
     const [focus, setFocus] = useState(undefined);  // undefined = first open point, null = none, else a ptId
-    const [draft, setDraft] = useState("");
-    const go = (id) => { setDraft(""); setFocus(id); };  // moving to another point clears the box; a 409 reload does not
+    const [draft, setDraft] = useState(null);   // null = what he left on this point (wb-drafts.js), else what is in the box
+    const go = (id) => { setDraft(null); setFocus(id); };  // each point keeps its own words; a 409 reload keeps the box as it is
     if (!d) {
       const fresh = (UI.buildOf(step.slug)?.steps || []).find((x) => x.kind === "interview") || step;
       return (
@@ -1220,12 +1237,14 @@
         </PlateCard>
       );
     }
-    const reload = (msg) => UI.reloadInterview(at).then(() => UI.refresh(at, msg));
+    // a refused answer brings its point and his words back, unless he is writing on another by then
+    const back = (id, words) => { setDraft((now) => { if (!now) setFocus(id); return now || words; }); };
     const pts = d.topics.filter(isPts);
     const flat = [];
     pts.forEach((t) => { t.points.forEach((p, i) => { flat.push({ t, p, i }); }); });
     // a stale focus (point text changed under a 409) falls back to the first open point
     const cur = focus === null ? null : (flat.find((x) => ptId(x.t, x.p) === focus) || flat.find((x) => x.p.state === "open") || null);
+    const ptAt = cur && `topic:${d.build}:${cur.t.key}`, ptBox = cur && `p:${cur.p.sha256}`;
     const ptOpen = flat.filter((x) => x.p.state === "open").length;
     const sum = d.points_total > 0 ? `${d.points_open} of ${d.points_total} points open` : `${d.open} of ${d.total} open`;
     return (
@@ -1252,9 +1271,9 @@
             </ul>
           </PlateCard>
         ) : null}
-        {cur ? <FocusCard key={cur.t.key} t={cur.t} p={cur.p} i={cur.i} flat={flat} build={d.build} reload={reload} go={go} words={draft} setWords={setDraft} /> : null}
+        {cur ? <FocusCard key={cur.t.key} t={cur.t} p={cur.p} i={cur.i} flat={flat} d={d} go={go} back={back} words={draft ?? UI.drafts.get(ptAt, ptBox)} setWords={(w) => { UI.drafts.set(ptAt, ptBox, w); setDraft(w); }} /> : null}
         {d.topics.map((t) => {
-          if (!isPts(t)) return <TopicCard key={t.key} t={t} build={d.build} reload={reload} />;
+          if (!isPts(t)) return <TopicCard key={t.key} t={t} d={d} />;
           if (t.points.some((p) => p.state === "open") && t.state !== "waived") return null;
           return (
             <PlateCard key={t.key} title={t.title} sum={ptSum(t)} bodyClass="wb-card-body wb-doc"
@@ -1327,16 +1346,17 @@
   }
 
   /* The cards of a drawn stage: the order-lock note first, then the doc cards or the option set.
-     lock is local so a retry that flips it only re-renders this stage. */
+     a retry's lock is local, so it only re-renders this stage. */
   function StageCards({ stage }) {
-    const [lock, setLock] = useState(stage.lock);
+    const [retry, setRetry] = useState(null);   // a retry's answer, until the page brings a newer lock
+    const lock = retry?.over === stage.lock ? retry.lock : stage.lock;
     const { step, cur, at, d } = stage;
     return (
       <React.Fragment>
         <div className="wb-lock-note" hidden={!lock.locked}>
           {lock.note}
           {lock.failed ? <React.Fragment>{" "}<ActBtn label="retry" onClick={() => {
-            lockFor(stage.build, step).then((l2) => { if (stage.gen === S.gen) setLock(l2); });
+            lockFor(stage.build, step).then((l2) => { if (stage.gen === S.gen) setRetry({ over: stage.lock, lock: l2 }); });
           }} /></React.Fragment> : null}
         </div>
         {step.kind === "interview" ? <InterviewCards d={d} step={step} at={at} />
@@ -1345,48 +1365,6 @@
           ? <OptionCards set={d} step={step} st={cur} at={at} locked={lock.locked} lockNote={lock.note} />
           : <DocCards d={d} step={step} st={cur} at={at} locked={lock.locked} />}
       </React.Fragment>
-    );
-  }
-
-  // ── stage track and carousel ─────────────────────────────────────────────
-
-  function StageTrack({ track }) {
-    const { stages, key, slug } = track;
-    return (
-      <React.Fragment>
-        {UI.GROUPS.map(([g, label]) => {
-          const members = stages.filter((x) => UI.groupOf(x) === g);
-          if (!members.length) return null;
-          const s = UI.groupSummary(members), active = members.some((x) => x.key === key && !x.disabled);
-          return (
-            <button type="button" key={g} data-key={g} disabled={!!s.disabled}
-                    className={["hub-tab", s.done && "is-done", s.now && "is-now", active && "active"].filter(Boolean).join(" ")}
-                    onClick={s.to ? () => { UI.selectBuild(slug, members.some((x) => x.key === key) ? key : s.to, true); } : undefined}>
-              <span className="hub-e3p-stage-dot" aria-hidden="true"></span>
-              <span className="wb-stage-t">{label}</span>
-              <span className="hub-e3p-stage-sub wb-stage-sub">{s.sub}</span>
-            </button>
-          );
-        })}
-      </React.Fragment>
-    );
-  }
-
-  // options with more than one set: step through them here
-  function Carousel({ track, hist }) {
-    const sets = track ? track.stages.filter((x) => UI.groupOf(x) === "options" && !x.disabled) : [];
-    const at = track ? sets.findIndex((x) => x.key === track.key) : -1;
-    const hidden = hist || at < 0 || sets.length < 2;
-    if (at < 0 || sets.length < 2) return <div className="wb-opt-car" id="optCar" hidden></div>;
-    const cur = sets[at];
-    const go = (to) => (to ? () => { UI.selectBuild(track.slug, to.key, true); } : undefined);
-    return (
-      <div className="wb-opt-car" id="optCar" hidden={hidden}>
-        <button type="button" className="hub-btn wb-car-arrow" aria-label="previous option set" disabled={!sets[at - 1]} onClick={go(sets[at - 1])}>‹</button>
-        <span className="wb-car-t"><span className={`wb-pip ${cur.done ? "is-approved" : "is-waiting"}`}></span><span className="wb-car-name" title={cur.label}>{cur.label}</span></span>
-        <span className="wb-car-count">{`${at + 1} of ${sets.length}`}</span>
-        <button type="button" className="hub-btn wb-car-arrow" aria-label="next option set" disabled={!sets[at + 1]} onClick={go(sets[at + 1])}>›</button>
-      </div>
     );
   }
 
@@ -1434,7 +1412,7 @@
 
   /* The option-set page's head (wb-build-head pick, Question as the title): the open step's question is the title,
      the build and the step's place in it sit in the eyebrow with step arrows, the meta as the walk head's chips,
-     and Spec / Options / Plan as its full-width bar. It stands in for the stage tiles and the set carousel. */
+     and Spec / Options / Plan as its full-width bar. */
   function BuildHead({ track, name }) {
     const { stages, key, slug } = track, open = stages.filter((x) => !x.disabled);
     const i = open.findIndex((x) => x.key === key), cur = open[i];
@@ -1501,7 +1479,7 @@
   }
 
   function WalkCard({ session, m }) {
-    const strip = UI.useStrip(["back", "opts"]);
+    const strip = UI.useStrip(["back", "opts"], `mark:${session}:${m.n}`, m.status === "fixed" && !(m.choices || []).length && !S.markHeld[`${session}:${m.n}`]);
     // once answered the plate shows the result in place of its buttons
     // fixed: his buttons; sent back: his words; still open: nothing to answer until Claude fixes it
     const asked = <span className="hub-pill">options requested</span>;
@@ -1555,7 +1533,7 @@
       s.src = m.play;
       d.body.appendChild(s);
     };
-    // the answer shows on the card once the Hub took it; undo or a refused write puts the buttons back
+    // the answer shows on the card at the press; undo or a refused write puts the buttons back
     const send = (verdict, reply) => {
       const was = [result, said];
       hold(`mark ${m.n} ${{ close: "close", options: "make options" }[verdict] || "send back"}`,
@@ -1605,7 +1583,7 @@
         {/* earlier rounds sit under the quote as stacked sheets with an "N earlier" chip (SaidStack, shared with the interview card) */}
         <SaidStack quote={quote || "(no comment)"} earlier={earlier} by={m.by === "claude" ? "Claude marked" : null} />
         {m.fix_note ? <FixNote label={held ? "Claude asks:" : "What changed:"} text={m.fix_note} asks={held ? m.ask || [] : null} /> : null}
-        {held && !result && !elsewhere && choices.length ? <AskChoices choices={choices} onSend={(t) => { send("send_back", t); }} /> : null}
+        {held && !result && !elsewhere && choices.length ? <AskChoices choices={choices} target={`mark:${hk}`} onSend={(t) => { send("send_back", t); }} /> : null}
         {elsewhere && !result ? <p className="wb-lock-note">answered on another page · sending</p> : null}
         {views.length > 1 ? (
           <div className="hub-tabs hub-tabs--segmented wb-walk-tabs" role="tablist">
@@ -1625,6 +1603,6 @@
   }
 
   Object.assign(UI, {
-    decide, decideSet, deleteCards, fetchStep, fetchLedger, lockFor, StageCards, StageTrack, Carousel, WalkCard, WalkHead, BuildHead, walkPages, walkState, walkShown, WALK_RANK,
+    decide, decideSet, deleteCards, readStep, interviewUrl, fetchLedger, lockFor, StageCards, WalkCard, WalkHead, BuildHead, walkPages, walkState, walkShown, WALK_RANK,
   });
 })();

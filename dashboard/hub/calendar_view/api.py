@@ -7,7 +7,9 @@ import logging
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import httplib2
 from flask import Blueprint, jsonify, make_response, render_template, request
+from google.auth.exceptions import GoogleAuthError
 from googleapiclient.errors import HttpError
 
 import gcal
@@ -94,9 +96,19 @@ def _rebinding_guard():
         return jsonify({"error": "the calendar only answers on the local or Tailscale address"}), 403
 
 
+def _unclear(e: Exception) -> dict:
+    """{"unclear": True} for a write Google may have done all the same (it timed out, answered 5xx, or left a half
+    done split), so the page shows what Google has instead of offering it again. A plain no when nothing was sent:
+    a read before the write failed, or Google was never reached."""
+    if not gcal.wrote.get() or isinstance(e, httplib2.ServerNotFoundError | GoogleAuthError | ConnectionRefusedError):
+        return {}
+    return {"unclear": True} if (series.http_status(e) or 500) >= 500 else {}
+
+
 def _json_errors(fn):
     """Every failure becomes JSON {"error"}, never an HTML 500 (R3)."""
     def wrapped(*a, **kw):
+        gcal.wrote.set(False)
         try:
             return fn(*a, **kw)
         except Refused as e:
@@ -106,14 +118,14 @@ def _json_errors(fn):
         except series.HasEdits as e:
             return jsonify({"error": str(e)}), 409
         except series.Stranded as e:
-            return jsonify({"error": str(e)}), 502
+            return jsonify({"error": str(e), **_unclear(e)}), 502
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
         except HttpError as e:
-            return jsonify({"error": str(e)}), _status(e)
+            return jsonify({"error": str(e), **_unclear(e)}), _status(e)
         except Exception as e:  # noqa: BLE001
             logger.exception("calendar route %s failed", fn.__name__)
-            return jsonify({"error": "calendar request failed"}), _status(e)
+            return jsonify({"error": "calendar request failed", **_unclear(e)}), _status(e)
     wrapped.__name__ = fn.__name__
     return wrapped
 
@@ -283,9 +295,25 @@ def api_place(place_id):
 @bp.route("/api/events/<event_id>")
 @_json_errors
 def api_get(event_id):
+    """One event. With ?anywhere=1 an event that is not on its calendar any more is looked for on his others
+    (Google keeps its id when he moves it) and comes back with _row, the page's own row for it, on its calendar of now."""
     cal_id = request.args.get("calendar_id", "primary")
-    _calendar(cal_id)
-    return jsonify(gcal.get_event(event_id, cal_id))
+    if not request.args.get("anywhere"):
+        _calendar(cal_id)
+        return jsonify(gcal.get_event(event_id, cal_id))
+    cals = [c for c in gcal._calendars() if c.get("accessRole") != "freeBusyReader"]
+    # ponytail: one read per calendar until it is found, fine for his handful; batch them if a gone event is slow
+    for c in sorted(cals, key=lambda c: not (c["id"] == cal_id or (cal_id == "primary" and c.get("primary")))):
+        try:
+            ev = gcal.get_event(event_id, c["id"])
+        except HttpError as e:
+            if series.http_status(e) in (404, 410):
+                continue
+            raise  # an outage never reads as a deleted event
+        if ev.get("status") != "cancelled":
+            labels = gcal._label_colors(gcal._get_service(), c["id"])
+            return jsonify({**ev, "_row": gcal.event_row(ev, c, labels, gcal.current_tz_name())})
+    raise Refused(404, "this event is on none of his calendars")
 
 
 @bp.route("/api/events", methods=["POST"])

@@ -1,7 +1,7 @@
 """Short names for the build list: one Haiku call names every uncached build title
 in 2 to 4 words (the terminal-title idea), cached in vault data/workbench/short-titles.json
-keyed by the full title, so each title costs one call ever. No key or a failed call
-returns only what is cached and the page keeps its own trimmed title.
+keyed by the full title, so each title is asked once ever; one whose name came back too
+long twice is kept as "" and never asked again. No key or a failed call returns only what is cached and the page keeps its own trimmed title.
 
 Self-check: python3 names.py
 """
@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import sys
 from pathlib import Path
 
@@ -47,7 +48,7 @@ def _load(path: Path) -> dict:
 
 def _save(path: Path, cache: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(3)}.tmp")  # two saves at once: one file each
     tmp.write_text(json.dumps(cache, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
     os.replace(tmp, path)
 
@@ -104,8 +105,10 @@ def short_names(titles, root=None, ask=_ask) -> dict:
             missing = [t for t in missing if t not in got]
             if not missing:
                 break
-        _save(path, cache)
-    return {t: cache[t] for t in titles if t in cache}
+        if names:   # answered twice and still too long: remember that, or every page load asks again
+            cache.update(dict.fromkeys(missing, ""))
+        _save(path, {**_load(path), **cache})   # keep what another tab saved while the model was answering
+    return {t: cache[t] for t in titles if cache.get(t)}
 
 
 if __name__ == "__main__":
@@ -129,5 +132,11 @@ if __name__ == "__main__":
             return [None if len(tries) == 1 and t == "Eta" else t for t in ts]
         assert short_names(["Eta", "Iota"], d, retry) == {"Eta": "Eta", "Iota": "Iota"}
         assert tries == [["Eta", "Iota"], ["Eta"]]                  # the retry asks only the long one
+        asked = []
+        def long(ts):
+            asked.append(ts)
+            return [None] * len(ts)
+        assert short_names(["Theta"], d, long) == {} == short_names(["Theta"], d, long)
+        assert asked == [["Theta"], ["Theta"]]                      # two tries once, then never again
         assert short_names(["x" * 400, 5], d, fake) == {}           # junk input is dropped
     print("ok")

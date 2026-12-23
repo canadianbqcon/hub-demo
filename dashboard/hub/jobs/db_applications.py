@@ -15,7 +15,7 @@ from .db_core import _conn, _row, _today
 # nothing: it flagged research rows that were never in play, and measured the
 # record's last edit rather than the process's last movement.
 #
-# The current step is the lowest-ordered one not yet complete. Its type says whose
+# The current step is the lowest-ordered one neither complete nor skipped. Its type says whose
 # court the ball is in:
 #   submitted / assessment          -> HIS move (apply, finish the take-home)
 #   screen / interview / panel      -> THEIR move (waiting to hear back)
@@ -51,7 +51,7 @@ def compute_staleness(app: dict, steps: list[dict], today: str) -> dict | None:
     if app.get("status") not in _LIVE_STATUSES or app.get("closed_date"):
         return None
 
-    pending = [s for s in steps if s.get("status") != "complete"]
+    pending = [s for s in steps if s.get("status") not in ("complete", "skipped")]
     if not pending:
         return None
     step = min(pending, key=lambda s: (s.get("step_order", 0), s.get("id", 0)))
@@ -112,12 +112,26 @@ def compute_retro_gap(app: dict) -> dict | None:
     }
 
 
+# The sweep's own statuses. Those rows live on the Ready to send page, never in the job
+# list. Named here rather than listing the visible ones, so a status nobody planned for
+# still shows up (under Other) instead of vanishing.
+_SWEEP_STATUSES = (
+    "sourced", "cut", "ready", "approved", "submitting", "manual", "manual_only", "unconfirmed",
+)
+
+
 def list_applications(today: str | None = None) -> list[dict]:
+    """The job list: every application except the sweep's own rows."""
     from datetime import date
 
     today = today or date.today().isoformat()
     with _conn() as conn:
-        rows = conn.execute("SELECT * FROM applications ORDER BY updated DESC").fetchall()
+        rows = conn.execute(
+            "SELECT * FROM applications "
+            f"WHERE status IS NULL OR status NOT IN ({', '.join('?' * len(_SWEEP_STATUSES))}) "
+            "ORDER BY updated DESC",
+            _SWEEP_STATUSES,
+        ).fetchall()
         steps_by_app: dict[int, list[dict]] = {}
         for r in conn.execute(
             "SELECT * FROM application_process_steps ORDER BY step_order, id"
@@ -362,6 +376,11 @@ def next_approved() -> dict | None:
     return _row(row) if row else None
 
 
+def list_submitting() -> list[int]:
+    with _conn() as conn:
+        return [r[0] for r in conn.execute("SELECT id FROM applications WHERE status = 'submitting'")]
+
+
 def claim_for_submit(app_id: int) -> bool:
     """approved -> submitting. The conditional UPDATE is the claim: SQLite's
 
@@ -404,18 +423,21 @@ def set_submit_result(app_id: int, status: str, log: str, screenshot: str | None
     return cur.rowcount == 1
 
 
-def mark_sent(app_id: int) -> bool:
-    """manual_only / manual -> applied, stamping date_applied and freezing the
+# Everything he can still send by hand. Not approved or submitting: the worker has those.
+_UNSENT_STATUSES = ("intaking", "researching", "applying", "ready", "manual", "manual_only")
 
-    answers that actually went. False (and no write) if the row wasn't in
-    either status -- the you-submit path has no "submitting" claim to race,
-    so this is the whole check.
+
+def mark_sent(app_id: int) -> bool:
+    """He sent it himself: applied, date_applied stamped, the answers that went frozen.
+
+    False (and no write) when the row was already sent or is with the submit worker.
     """
     with _conn() as conn:
         cur = conn.execute(
             "UPDATE applications SET status = 'applied', date_applied = date('now', 'localtime'), "
-            "updated = date('now', 'localtime') WHERE id = ? AND status IN ('manual_only', 'manual')",
-            (app_id,),
+            "updated = date('now', 'localtime') "
+            f"WHERE id = ? AND status IN ({', '.join('?' * len(_UNSENT_STATUSES))})",
+            (app_id, *_UNSENT_STATUSES),
         )
         if cur.rowcount == 1:
             freeze_answers(conn, app_id)
@@ -423,7 +445,7 @@ def mark_sent(app_id: int) -> bool:
 
 
 def resolve_unconfirmed(app_id: int, outcome: str) -> bool:
-    """unconfirmed -> applied or closed, the only two truthful outcomes once he's
+    """unconfirmed -> applied, or ignored with a closed date, the only two outcomes once he's
 
     checked his email by hand. Any other outcome value is refused.
     """
@@ -438,7 +460,7 @@ def resolve_unconfirmed(app_id: int, outcome: str) -> bool:
             )
         else:
             cur = conn.execute(
-                "UPDATE applications SET status = 'closed', closed_date = date('now', 'localtime'), "
+                "UPDATE applications SET status = 'ignored', closed_date = date('now', 'localtime'), "
                 "updated = date('now', 'localtime') WHERE id = ? AND status = 'unconfirmed'",
                 (app_id,),
             )
@@ -485,6 +507,12 @@ def save_form_fields(app_id: int, fields: list[dict]) -> list[dict]:
 
 def get_form(app_id: int) -> list[dict]:
     """form_fields for this application, each with its answer (None if unanswered)."""
+    return get_forms([app_id])[app_id]
+
+
+def get_forms(app_ids: list[int]) -> dict[int, list[dict]]:
+    """get_form for many applications in one query; an id with no form gets []."""
+    out: dict[int, list[dict]] = {i: [] for i in app_ids}
     with _conn() as conn:
         rows = conn.execute(
             """SELECT ff.id, ff.application_id, ff.ord, ff.label, ff.name, ff.field_type,
@@ -492,19 +520,26 @@ def get_form(app_id: int) -> list[dict]:
                       a.value AS answer, a.draft AS draft, a.rewritten AS rewritten
                FROM form_fields ff
                LEFT JOIN answers a ON a.form_field_id = ff.id
-               WHERE ff.application_id = ?
+               WHERE ff.application_id IN (SELECT value FROM json_each(?))
                ORDER BY ff.ord, ff.id""",
-            (app_id,),
+            (json.dumps(app_ids),),
         ).fetchall()
-    out = []
     for r in rows:
         d = dict(r)
         try:
             d["options"] = json.loads(d.get("options_json") or "[]")
         except (TypeError, ValueError):
             d["options"] = []
-        out.append(d)
+        out[d["application_id"]].append(d)
     return out
+
+
+def get_statuses(app_ids: list[int]) -> dict[int, str]:
+    with _conn() as conn:
+        return dict(conn.execute(
+            "SELECT id, status FROM applications WHERE id IN (SELECT value FROM json_each(?))",
+            (json.dumps(app_ids),),
+        ).fetchall())
 
 
 # ── Frozen record (migration 008) ────────────────────────────────────────────

@@ -8,13 +8,9 @@
 <base href="/forge/">
 <!-- Same preflight as the other surfaces: the data goes out beside the
      stylesheets rather than three serial round trips behind them. -->
+<script src="/forge/static/forge-read.js?v=1"></script>
 <script>
-  (function () {
-    window.__FORGE = {
-      me: fetch('api/me').then(function (r) { return r.json(); })
-            .catch(function (e) { return { error: String(e) }; }),
-    };
-  }());
+  window.__FORGE = forgeReads({ me: ['api/me', {}] });
 </script>
 <script>
 /* Forge is one theme: the Hub's Liquid Glass bar and wallpaper, retinted Rift by the
@@ -26,10 +22,9 @@ document.documentElement.setAttribute("data-surface", "dark");
 <link rel="stylesheet" href="/static/vendor/fonts/fonts.css?v=3">
 <link rel="stylesheet" href="/static/css/base.css?v=6">
 <link rel="stylesheet" href="/static/css/components.css?v=6">
-<link rel="stylesheet" href="/static/css/themes/cobalt.css?v=2">
 <link rel="stylesheet" href="/static/css/themes/liquid.css?v=12">
 <link rel="stylesheet" href="static/forge-base.css">
-<link rel="stylesheet" href="static/stats-history.css?v=9">
+<link rel="stylesheet" href="static/stats-history.css?v=10">
 
 <style>
   /* His own record, the third top-level surface.
@@ -173,8 +168,8 @@ document.documentElement.setAttribute("data-surface", "dark");
 <script defer src="/hub-modules.js"></script><script defer src="/static/js/theme-switch.js?v=43"></script><script defer src="/jsx/static/js/topbar.jsx"></script>
 <!-- defer keeps document order: forge-bar.jsx (ForgeUI.Bar) before the page body -->
 <script defer src="/jsx/static/js/charts.jsx"></script>
-<script defer src="/jsx/forge/frontend/static/forge-bar.jsx?v=5"></script>
-<script defer src="/jsx/forge/frontend/static/stats-page.jsx?v=11"></script>
+<script defer src="/jsx/forge/frontend/static/forge-bar.jsx?v=8"></script>
+<script defer src="/jsx/forge/frontend/static/stats-page.jsx?v=13"></script>
 <script>
 // load fallback: if the React body never mounted, say so instead of leaving a blank page
 window.addEventListener("load", function () {

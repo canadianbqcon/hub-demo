@@ -117,10 +117,10 @@ def archive_memo_file(filepath: str) -> None:
     path = Path(filepath)
     done_dir = path.parent / "done"
     done_dir.mkdir(exist_ok=True)
-    path.rename(done_dir / path.name)
     audio = path.with_suffix(".m4a")
     if audio.exists():
         audio.rename(done_dir / audio.name)
+    path.rename(done_dir / path.name)  # last: while it is still here, a failed move can be tried again
 
 
 def format_memo_text(row: dict) -> str:

@@ -22,13 +22,12 @@ function computeTodayView({ now, schedule, wx, tasks, cards, snapshots, selected
     ...(tasks || []).filter((t) => !t.done && t.due_target).map((t) => ({ key: `t${t.id}`, label: t.title || t.name, desc: t.description || "", d: BL.dayOffset(selIso, BL.taskDay(t)) })),
     ...(cards || []).filter((c) => c.due_in_days != null).map((c) => ({ key: `c${c.name}`, label: c.name, d: c.due_in_days - BL.dayOffset(tIso, selIso) })),
   ].filter((x) => x.d >= 1 && x.d <= 14).sort((a, b) => a.d - b.d);
-  // the next day in the coming week with prep on its calendar, and the next place to be
+  // the next day in the coming week with prep on its calendar
   const ahead = BL ? Array.from({ length: 7 }, (_, i) => {
     const iso = BL.addDays(selIso, i + 1), evs = eventsForDay(schedule, iso);
-    return { d: i + 1, prep: BL.aggregateLabels(evs).prep, out: evs.find((e) => (e.location || "").trim() && !e.rolled) };
+    return { d: i + 1, prep: BL.aggregateLabels(evs).prep };
   }) : [];
   const nextPrep = ahead.find((a) => a.prep.length) || null;
-  const nextOutDay = ahead.find((a) => a.out) || null;
   const snap = (snapshots?.[selIso]) || null;
   const dayWx = ((wx?.byDate?.[selIso]) || snap) || null;
   const wlabel = dayWx ? (WMO_LABEL[dayWx.code] || "") : "";
@@ -75,23 +74,11 @@ function computeTodayView({ now, schedule, wx, tasks, cards, snapshots, selected
   const selDate = new Date(`${selIso}T00:00:00`);
   const { doy, daysInYear } = BL ? BL.dayOfYear(selDate) : { doy: 0, daysInYear: 0 };
 
-  // Day navigation. Forward stops at the +7 forecast horizon; backward is
-  // unbounded over the durable record (any earlier day with a frozen snapshot).
-  const offset = BL ? BL.dayOffset(tIso, selIso) : 0;
-  const prevHasSnap = !!(snapshots && BL && snapshots[BL.addDays(selIso, -1)]);
-  const canPrev = offset > -7 || prevHasSnap;
-  const canNext = offset < 7;
-  const navLabel =
-    offset === 0 ? "today" :
-    offset === -1 ? "yesterday" :
-    offset === 1 ? "tomorrow" :
-    weekdays[selDate.getDay()];
-
   return {
     BL, tIso, selIso, isToday, events, agg, due, snap, dayWx, wlabel, rail, nowFrac,
-    bringItems, prepItems, soon, nextPrep, nextOutDay,
+    bringItems, prepItems, soon, nextPrep,
     precip, leaveMin, returnMin, leaveRead, returnRead, week, wx,
-    weekdays, months, selDate, doy, daysInYear, canPrev, canNext, navLabel,
+    weekdays, months, selDate, doy, daysInYear,
     hasSnap: (d) => !!(snapshots?.[d]),
   };
 }
@@ -99,7 +86,7 @@ function computeTodayView({ now, schedule, wx, tasks, cards, snapshots, selected
 /* Week strip at the top of the today panel: seven day chips between two arrows
    that roll the week back or forward. Forward stops at the week holding today;
    a chip past the +7 forecast horizon, or older than a week with no frozen
-   snapshot, is disabled (the canPrev / canNext bounds). Today's chip reads
+   snapshot, is disabled. Today's chip reads
    "today" and keeps its accent dot. */
 function WeekStrip({ view, onSelectDay }) {
   const BL = view?.BL;
@@ -109,7 +96,7 @@ function WeekStrip({ view, onSelectDay }) {
   if (!BL) return null;
   const start = BL.addDays(tIso, page * 7);
   const days = Array.from({ length: 7 }, (_, i) => BL.addDays(start, i));
-  // Same bounds as computeTodayView's canPrev / canNext.
+  // Forward to the +7 forecast horizon, back a week or to any day with a frozen snapshot.
   const reachable = (d) => { const o = BL.dayOffset(tIso, d); return o <= 7 && (o >= -7 || hasSnap(d)); };
   // The arrows step the selected day, not the week (2026-10-20 mark); the strip
   // follows the selection into the next week through the effect above.
@@ -151,4 +138,4 @@ function WeekStrip({ view, onSelectDay }) {
   );
 }
 
-Object.assign(window, { useNycWeather, todayBriefingSummary, computeTodayView, WeekStrip });
+Object.assign(window, { computeTodayView, WeekStrip });

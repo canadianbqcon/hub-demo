@@ -44,26 +44,6 @@
 
   &.wrap { max-width: 1500px; margin: 0 auto; padding: var(--s-6) var(--s-5) 90px; display: grid; gap: var(--s-5); }
 
-  .lede { display: grid; gap: var(--s-1-5); max-width: 74ch; }
-  .lede h2 { margin: 0; font-size: var(--t-lg); font-weight: 600; letter-spacing: -0.015em; }
-  .lede p { margin: 0; color: var(--dim); font-size: var(--t-sm); text-wrap: pretty; }
-
-  /* how the patch broke down, before you read any of it */
-  .tally { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-  .tally span {
-    display: inline-flex; align-items: baseline; gap: var(--s-2);
-    padding: var(--s-1) var(--s-3);
-    font-size: var(--t-xs);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--raised);
-    color: var(--dim);
-  }
-  .tally b { font: 600 var(--t-sm)/1 var(--mono); font-variant-numeric: tabular-nums; }
-  .tally .buff   b { color: var(--buff); }
-  .tally .nerf   b { color: var(--nerf); }
-  .tally .rework b { color: var(--rework); }
-
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2-5) var(--s-4); }
   .tabs { display: flex; flex-wrap: wrap; gap: var(--s-1-5); }
   .tabs button {
@@ -248,7 +228,6 @@
   .phead p { margin: 0; }
   .phead-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--s-2-5) var(--s-6); }
   .phead-main { display: grid; gap: var(--s-1-5); min-width: 0; }
-  .phead-kicker { font: 600 var(--t-xs)/1.2 var(--font); letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
   .phead h2 { margin: 0; font-size: var(--fs-large-title, 2rem); font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; color: var(--ink); }
   .phead-date { font-size: var(--t-sm); color: var(--dim); }
   .phead-src { font-size: var(--t-sm); font-weight: 600; color: var(--accent); text-decoration: none; white-space: nowrap; }

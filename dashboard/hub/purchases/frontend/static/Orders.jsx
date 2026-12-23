@@ -9,7 +9,7 @@
    reaches the pane without lifting the order list into purchases.jsx. */
 (() => {
 const U = window.PurchasesUI;
-const { papi, fmtMoney, Editable, EditableSelect } = U;
+const { papi, fmtMoney, Editable, EditableSelect, real, keyOf, same, edited, save, dropRow, addRow } = U;
 
 
 const { useState: oUseState, useEffect: oUseEffect, useCallback: oUseCallback,
@@ -82,7 +82,7 @@ const closesSoon = (o) => isOpenReturn(o) && o.return_days_left <= 7;
 
 /* ── the store the rail and the pane share ─────────────────────────────── */
 const OrdersStore = {
-  s: { orders: [], filter: "all", scanning: false },
+  s: { orders: hubRead.last("/purchases/api/orders")?.data || [], filter: "all", scanning: false },
   subs: new Set(),
   actions: {},
   set(p) { this.s = { ...this.s, ...p }; this.subs.forEach(f => { f(); }); },
@@ -94,7 +94,60 @@ function useOrdersStore() {
     OrdersStore.subs.add(f);
     return () => { OrdersStore.subs.delete(f); };
   }, []);
-  return OrdersStore.s;
+  return { ...OrdersStore.s, orders: edited("orders", OrdersStore.s.orders) };
+}
+U.watchEdits(() => OrdersStore.set({}));
+
+// the last copy first, then the live list; the read before it is dropped
+let stopOrders = () => {};
+function readOrders() {
+  stopOrders();
+  stopOrders = hubRead("/purchases/api/orders", (list, { kept, error }) => {
+    if (list && !(kept && OrdersStore.s.orders.length)) OrdersStore.set({ orders: list });
+    OrdersStore.set({ err: list ? null : error });
+  });
+}
+
+/* ── the order saves ── */
+// an order that hangs off a decision waits in that decision's line
+const orderLane = (o) => (o.decision_id ? `decision:${keyOf(o.decision_id)}` : `order:${keyOf(o.id)}`);
+// a row with a press in it, plus the server's own rules the page can know: the arrival date and which warnings end
+function patched(o, fields) {
+  const n = { ...o, ...fields };
+  const stamp = { delivered: "delivered_on", returned: "returned_on" }[fields.ship_status];
+  if (stamp && !String(n[stamp] || "").trim()) n[stamp] = todayIso();
+  if (n.trouble) n.trouble = n.trouble.filter(t => t.kind === "unmatched"
+    ? !("notes" in fields) || String(n.notes || "").includes(UNMATCHED_LINE)
+    : !("ship_status" in fields) || OPEN_STATUSES.includes(n.ship_status));
+  return n;
+}
+const orderChanges = (id, change) => ({
+  orders: (list) => list.map(r => (same(r.id, id) ? change(r) : r)),
+  decision: (d) => (d.order && same(d.order.id, id) ? { ...d, order: change(d.order) } : d),
+});
+// shown: what only the screen takes (the picked charge); more: other changes, such as the rail's row
+function patchOrder(o, body, shown, more) {
+  save({ item: orderLane(o), label: `Change ${o.item}`, method: "PATCH", url: `/api/orders/${o.id}`, body, again: true,
+    changes: { ...orderChanges(o.id, r => patched(r, { ...body, ...shown })), ...more } });
+}
+// a new order, in the list at once and, when it comes from a decision, on that decision
+function addOrder(body, d) {
+  const makes = hubSave.newId();
+  const row = patched({ vendor: "", url: "", image_url: "", order_number: "", ordered_on: "", total: null, currency: "USD",
+    carrier: "", tracking_number: "", eta: "", delivered_on: "", delivery_address: "", return_days: null, return_by: "",
+    returned_on: "", return_policy: "", notes: "", ...body, id: makes, created: todayIso(), decision_name: d?.name,
+    return_by_effective: body.return_by || "", return_days_left: null, charge_uid: null, charge: { status: "wait" },
+    trouble: [] }, { ship_status: body.ship_status });
+  const changes = { orders: (list) => addRow(list, row, true) };
+  if (d) changes.decision = (x) => (same(x.id, d.id) ? { ...x, order: row } : x);
+  save({ item: d ? `decision:${keyOf(d.id)}` : `order:${makes}`, label: `Add ${body.item}`, method: "POST",
+    url: "/api/orders", body, makes, changes });
+}
+function removeOrder(o) {
+  save({ item: orderLane(o), label: `Delete ${o.item}`, method: "DELETE", url: `/api/orders/${o.id}`, changes: {
+    orders: (list) => dropRow(list, o.id),
+    decision: (d) => (d.order && same(d.order.id, o.id) ? { ...d, order: null } : d),
+  } });
 }
 
 const FILTERS = [
@@ -322,6 +375,7 @@ function chargeLine(o) {
     case "pinned-missing": return { mark: "bad", short: "Pinned charge missing", quiet: true };
     case "none": return { mark: o.charge_uid === "" ? "off" : "bad", short: o.charge_uid === "" ? "Marked no charge" : "No charge found", quiet: true };
     case "nothing-to-match": return { mark: "off", short: "Nothing to match", quiet: true };
+    case "wait": return { mark: "off", short: "", quiet: true };   // saved, the book has not been asked yet
     default: return { mark: "off", short: "Book unavailable", quiet: true };
   }
 }
@@ -345,9 +399,12 @@ function ChargeCard({ o, onPatch }) {
     try { setChoices(await papi("GET", `/api/orders/${o.id}/charges`)); }
     catch (e) { console.error("[orders] charge list failed", e); setCerr("Couldn't list charges from the book."); }
   };
-  const choose = async (uid) => {
-    try { await onPatch(o.id, { charge_uid: uid }); setPicking(false); }
-    catch (e) { setCerr(/: 409 /.test(e.message) ? "Another order holds that charge" : "Not saved"); }
+  const choose = (uid) => {
+    const c = choices?.find(x => x.uid === uid);
+    // "use automatic" keeps what is shown until the book answers
+    const charge = uid === "" ? { status: "none" } : c ? { ...c, status: "pinned" } : null;
+    onPatch(o.id, { charge_uid: uid }, charge ? { charge } : undefined);
+    setPicking(false);
   };
   const kv = (k, v) => (v ? <div className="ord-field"><span className="ord-field-k">{k}</span><span className="ord-field-v">{v}</span></div> : null);
   const r = ch.refund;
@@ -372,7 +429,7 @@ function ChargeCard({ o, onPatch }) {
               : o.total == null ? "Needs a total" : "Needs an order date"}</span>
           </div>
         )}
-        {ch.status !== "unavailable" ? (
+        {ch.status !== "unavailable" && ch.status !== "wait" ? (
           <div className="ord-charge-actions">
             <button type="button" className="hub-btn" aria-expanded={picking} onClick={togglePick}>{picking ? "Close" : "Change"}</button>
           </div>
@@ -512,7 +569,7 @@ function FinishedRow({ m, isOpen, onToggle, openProps }) {
   const arrived = done ? (isoOk(o.delivered_on) ? dayLabel(o.delivered_on) + (took != null ? ` · ${took}d` : "") : "Delivered")
     : o.ship_status === "returned" ? "Returned" : "Cancelled";
   const ret = returnLine(o);
-  const retText = o.returned_on ? `Returned ${dayLabel(o.returned_on)}` : !o.return_by_effective ? "No return window"
+  const retText = o.returned_on ? `Returned ${dayOrRaw(o.returned_on)}` : !o.return_by_effective ? "No return window"
     : o.return_days_left == null ? `Return by ${dayOrRaw(o.return_by_effective)}`
     : o.return_days_left < 0 ? `Closed ${dayOrRaw(o.return_by_effective)}`
     : o.return_days_left === 0 ? "Last day" : `${nDays(o.return_days_left)} left`;
@@ -549,44 +606,35 @@ function FinishedRow({ m, isOpen, onToggle, openProps }) {
 // 640ms (was 560): the card and the Nike card travel ~700px, and the shorter run peaked at ~85px per frame
 const ORD_MOVE = 640, ORD_EASE = "cubic-bezier(.4, 0, .2, 1)";
 
-function OrdersTab({ setModal, reloadKey }) {
-  const { orders, filter } = useOrdersStore();
+function OrdersTab({ setModal }) {
+  const { orders, filter, err } = useOrdersStore();
   const [openId, setOpenId] = oUseState(null);
-  const [err, setErr] = oUseState(null);
   const today = todayIso();
 
-  const load = oUseCallback(async () => {
-    try { OrdersStore.set({ orders: await papi("GET", "/api/orders") }); setErr(null); }
-    catch (e) { console.error("[orders] load failed", e); setErr(String(e)); }
-  }, []);
-  oUseEffect(() => { load(); }, [load, reloadKey]);
+  // opened, or come back to
+  oUseEffect(() => { readOrders(); return hubRead.back(readOrders); }, []);
 
-  const patch = oUseCallback(async (id, body) => {
-    await papi("PATCH", `/api/orders/${id}`, body);
-    await load();
-  }, [load]);
+  const patch = (id, body, shown) => {
+    const o = orders.find(x => same(x.id, id));
+    if (o) patchOrder(o, body, shown);
+  };
 
   const remove = (o) => setModal({
     type: "confirm", title: `Delete "${o.item}"?`,
     body: "This removes the order and its email links. The decision it came from is untouched.",
     confirmLabel: "Delete order",
-    onConfirm: async () => { await papi("DELETE", `/api/orders/${o.id}`); setOpenId(null); await load(); },
+    onConfirm: () => { removeOrder(o); setOpenId(null); },
   });
 
   const scan = async () => {
     OrdersStore.set({ scanning: true });
     try {
       const r = await papi("POST", "/api/orders/scan", { days: 45 });
-      await load();
-      const made = r.created?.length || 0, fixed = r.updated?.length || 0;
-      const blank = (r.created || []).filter(c => c.needs_tracking).length;
-      window.__pToast?.("ok",
-        made || fixed
-          ? `${made} new, ${fixed} updated${blank ? `, ${blank} still need a tracking number` : ""}`
-          : `Nothing new in ${r.scanned} emails`);
+      readOrders();
+      window.__pToast?.(r.failed && r.failed === r.scanned ? "err" : "ok", r.outcome);
     } catch (e) {
       console.error("[orders] scan failed", e);
-      window.__pToast?.("err", "Couldn't read your order email.");
+      window.__pToast?.("err", e.reply || "Couldn't read your order email.");
     } finally { OrdersStore.set({ scanning: false }); }
   };
   oUseEffect(() => { OrdersStore.actions.scan = scan; });
@@ -596,7 +644,7 @@ function OrdersTab({ setModal, reloadKey }) {
   const shown = models.filter(m => pass(m.o));
   // the opened card goes first: it spans the lane, so left in place it dropped below its row-mates (mark 100649 #1)
   const cards = shown.filter(m => m.open)
-    .sort((a, b) => (b.id === openId) - (a.id === openId) || (b.ordered || "").localeCompare(a.ordered || ""));
+    .sort((a, b) => same(b.id, openId) - same(a.id, openId) || (b.ordered || "").localeCompare(a.ordered || ""));
   const finished = shown.filter(m => !m.open)
     .sort((a, b) => (b.o.delivered_on || b.o.ordered_on || b.o.created || "").localeCompare(a.o.delivered_on || a.o.ordered_on || a.o.created || ""));
   const inTransit = models.filter(m => m.open).length;
@@ -632,7 +680,7 @@ function OrdersTab({ setModal, reloadKey }) {
       rect: el.getBoundingClientRect(),
       copy: el.dataset.id === String(id) || el.classList.contains("is-open") ? el.cloneNode(true) : null }])
       .concat([["lanes", { rect: host.getBoundingClientRect() }]])) : null;
-    setOpenId(cur => (cur === id ? null : id));
+    setOpenId(cur => (same(cur, id) ? null : id));
   };
   oUseLayoutEffect(() => {
     const from = flipFrom.current, host = lanesRef.current;
@@ -737,7 +785,7 @@ function OrdersTab({ setModal, reloadKey }) {
       <div className="pe-split hub-t3p-split" data-split="orders">
         {/* data-sb-out: the liquid scroll bar sits in the gap past the cards, not over their right column (mark 095430 #1) */}
         <div className="pe-focus-body hub-t3p-list-col hub-t3p-list" data-sb-out="">
-          {err ? <div className="empty-hint">Couldn't load your orders. <button type="button" className="hub-btn" onClick={load}>Retry</button></div> : null}
+          {err ? <div className="empty-hint">Couldn't load your orders. <button type="button" className="hub-btn" onClick={readOrders}>Retry</button></div> : null}
           {!err && !shown.length ? (
             <div className="research-null">
               <div className="research-null-what">{orders.length ? "Nothing in this filter" : "No orders yet"}</div>
@@ -748,7 +796,7 @@ function OrdersTab({ setModal, reloadKey }) {
             <>
               <p className="ord-cap">On the way <b className="hub-num">{cards.length}</b></p>
               <div className="ord-lanes" ref={lanesRef} data-own-motion="">
-                {cards.map(m => <OpenCard key={m.id} m={m} today={today} isOpen={openId === m.id}
+                {cards.map(m => <OpenCard key={keyOf(m.id)} m={m} today={today} isOpen={same(openId, m.id)}
                   onToggle={toggle(m.id)} openProps={openProps} />)}
               </div>
             </>
@@ -761,7 +809,7 @@ function OrdersTab({ setModal, reloadKey }) {
                   <span /><span>Item</span><span>Seller</span><span>Arrived</span><span>Return window</span>
                   <span className="hub-num">Paid</span><span>Charge</span>
                 </div>
-                {finished.map(m => <FinishedRow key={m.id} m={m} isOpen={openId === m.id} onToggle={toggle(m.id)} openProps={openProps} />)}
+                {finished.map(m => <FinishedRow key={keyOf(m.id)} m={m} isOpen={same(openId, m.id)} onToggle={toggle(m.id)} openProps={openProps} />)}
               </div>
             </>
           ) : null}
@@ -771,5 +819,5 @@ function OrdersTab({ setModal, reloadKey }) {
   );
 }
 
-Object.assign(U, { ORDER_STATUSES, returnLine, OrdersRail, OrdersTab });
+Object.assign(U, { ORDER_STATUSES, returnLine, OrdersRail, OrdersTab, OrdersStore, readOrders, patchOrder, addOrder });
 })();

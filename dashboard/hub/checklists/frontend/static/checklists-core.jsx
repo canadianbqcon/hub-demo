@@ -1,26 +1,13 @@
-/* Checklists · 1 of 4 (React): the API wrapper, storage keys, toast + themed confirm, and the
-   shared mutable state every other file reads. Ported from app-core.js.
-   Creates window.ChecklistsUI; the other three files assign into it and declare nothing at
-   top level. The plain page re-rendered by hand after each mutation; here the mutations are
-   unchanged and bump() asks the App to draw again. The toast and the confirm dialog stay
-   imperative on the template's #cl-toast / #confirmScrim, which sit outside the React root. */
+/* Checklists · 1 of 4 (React): the shared state, how the page saves and reads, storage keys, the undo toast and the
+   themed confirm. Creates window.ChecklistsUI; the other three files assign into it and declare nothing at top level.
+   Every press changes S at once and goes to the Hub through save() below (hubSave, CLAUDE-hub-offline.md), and
+   bump() asks the App to draw again. The toast and the confirm dialog stay imperative on the template's #cl-toast /
+   #confirmScrim, which sit outside the React root. */
 window.ChecklistsUI = window.ChecklistsUI || {};
 (() => {
   const { useState, useEffect, useRef } = React;
   const U = window.ChecklistsUI;
-
-  // 204 (section delete) has no body: resolve null instead of failing r.json() into a false error toast
-  const API = {
-    get:    url => fetch(url).then(r => r.json()),
-    post:   (url, body) => fetch(url, { method: "POST",   headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(r => r.ok ? (r.status === 204 ? null : r.json()) : r.json().then(e => Promise.reject(e))),
-    patch:  (url, body) => fetch(url, { method: "PATCH",  headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(r => r.ok ? (r.status === 204 ? null : r.json()) : r.json().then(e => Promise.reject(e))),
-    // a failed DELETE (404/500) never rejects on its own, so the ok-check is what makes the
-    // try/catch around each API.del() reachable
-    del:    url => fetch(url, { method: "DELETE" }).then(r => r.ok ? r : Promise.reject(new Error(`${r.status} ${r.statusText}`))),
-  };
-
-  // human-readable text for a thrown value; never lets a raw object leak into a toast
-  function errMsg(e) { return (e?.message) ? e.message : String(e); }
+  const BASE = "/checklists/api";
 
   function esc(s) {
     return String(s ?? "")
@@ -54,20 +41,63 @@ window.ChecklistsUI = window.ChecklistsUI || {};
   }
 
   // ── Shared state ──────────────────────────────────────────────────────────────
-  // `boot` and `main` are the loading / ready / failed states of the two panes; a pane draws
-  // its data only when ready. activeId is the selection, active the loaded checklist, and a
-  // response for a list that is no longer selected is dropped (see selectChecklist).
+  // `boot` and `main` are the loading / ready / failed states of the two panes. lists holds every checklist opened so
+  // far, so going back to one shows it at once; active is the one that is picked, null while it is not here yet.
   const S = {
-    boot: "loading", bootErr: "",
+    boot: "loading",
     all: [],
+    lists: {},
     activeId: null,
-    active: null,
-    main: "empty", mainErr: "", emptyMsg: "Select a checklist to get started.",
+    get active() { return S.lists[S.activeId] || null; },
+    main: "empty", emptyMsg: "Select a checklist to get started.",
     // sidebar persistent state (localStorage)
     sidebar: { groupOrder: [], groupLabels: {}, itemOrder: {}, collapsed: {} },
     // section order per checklist (localStorage): { [checklistId]: { order: string[], collapsed: {} } }
     sections: {},
   };
+
+  // ── New rows ──────────────────────────────────────────────────────────────────
+  // A list or an item added here is called "new-..." until the Hub has numbered it. An id a press held on to can be
+  // either name, so rows are looked up through real(), and React keys use keyOf(), which never changes.
+  const made = {}, born = {};               // "new-..." -> number, and back
+  const real = id => made[id] ?? id;
+  const keyOf = id => born[id] ?? id;
+  const isNew = id => String(real(id)).startsWith("new-");
+  function numbered(tmp, id) { made[tmp] = id; born[id] = tmp; }
+
+  const entryOf = cid => S.all.find(c => c.id === real(cid));
+  const rowsOf = cid => S.lists[real(cid)]?.items || [];
+  const rowOf = (cid, id) => rowsOf(cid).find(i => i.id === real(id));
+
+  // ── Saving ────────────────────────────────────────────────────────────────────
+  // Saves of one list go in order. A tick, a new text or a delete of an item the Hub already knew has an order of its
+  // own, so ticking down a list sends all of them at once and one refusal does not undo the others.
+  const itemLane = (cid, id) => (isNew(id) || born[id] ? {} : { item: `checklist-item:${id}` });
+
+  // url is the part after the list's own address; the sidebar's count and the page are redrawn after each step
+  function save(cid, { url = "", apply, undo, done, ...o }) {
+    const then = fn => data => { fn?.(data); recount(cid); };
+    return hubSave({
+      item: `checklist:${keyOf(cid)}`, method: "PATCH", ...o,
+      url: `${BASE}/checklists${o.makes === cid ? "" : `/${real(cid)}`}${url}`,
+      apply: then(apply), undo: then(undo), done: then(done),
+    });
+  }
+
+  // keep the sidebar pill's counts in step with the list, and draw
+  function recount(cid) {
+    const entry = entryOf(cid), cl = S.lists[real(cid)];
+    if (entry && cl) { entry.total = cl.items.length; entry.checked = cl.items.filter(i => i.checked).length; }
+    bump();
+  }
+
+  function renameList(cid, name) {
+    const was = entryOf(cid)?.name;
+    if (was === undefined || !name || name === was) return;
+    const set = v => { [entryOf(cid), S.lists[real(cid)]].forEach(c => { if (c) c.name = v; }); };
+    save(cid, { label: `Rename ${was}`, body: { name }, again: true, apply: () => set(name), undo: () => set(was) });
+  }
+
   // drag state
   const D = { clId: null, groupKey: null, sectionName: null, itemId: null };
 
@@ -83,30 +113,25 @@ window.ChecklistsUI = window.ChecklistsUI || {};
     }, []);
   }
 
-  // ── Failure surfacing: toast + themed confirm (replaces bare awaits / native confirm()) ──
+  // ── Undo toast + themed confirm ───────────────────────────────────────────────
 
-  let toastTimer = null;
-  function toast(msg) {
-    const t = document.getElementById("cl-toast");
-    t.innerHTML = esc(msg);
-    t.hidden = false;
-    if (window.hubPlace) window.hubPlace(t, null);  // back to its bottom spot if an undo toast moved it
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
-  }
-  // same as toast() but with an inline action button, held open longer
+  // an undo offer: a line with one button, open for five seconds
   // anchor (hubAnchor, taken in the click handler): the toast opens at the click, else at the bottom
+  let toastTimer = null;
+  function hideToast() {
+    clearTimeout(toastTimer);
+    document.getElementById("cl-toast").hidden = true;
+  }
   function toastAction(msg, label, fn, anchor) {
     const t = document.getElementById("cl-toast"), t0 = Date.now();
     t.innerHTML = `${esc(msg)} <button class="hub-btn cl-toast-undo" id="cl-toast-action">${esc(label)}</button>`;
     t.hidden = false;
     if (window.hubPlace) window.hubPlace(t, anchor || null);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.hidden = true; }, 5000);
+    toastTimer = setTimeout(hideToast, 5000);
     document.getElementById("cl-toast-action").onclick = () => {
       if (Date.now() - t0 < 350) return;  // the tail of a double-click on the delete
-      clearTimeout(toastTimer);
-      t.hidden = true;
+      hideToast();
       fn();
     };
   }
@@ -161,26 +186,40 @@ window.ChecklistsUI = window.ChecklistsUI || {};
     });
   }
 
-  // Reconcile the open checklist from the server; used after a persisted write
-  // fails partway through an optimistic reorder, so the UI can't drift from the DB.
-  // (promise chains throughout this surface, not async/await: babel's async helper would be a
-  // second top-level global in every file that uses it, which jsx_globals_check refuses)
-  function reloadActiveChecklist() {
-    if (!S.active) return Promise.resolve();
-    const cid = S.active.id;
-    return API.get(`${U.BASE}/checklists/${cid}`)
-      .then(cl => { if (S.activeId !== cid) return; S.active = cl; updateSidebarItem(); })
-      .catch(e => toast(`couldn't refresh — ${errMsg(e)}`))
-      .then(bump);
+  // ── Reading ───────────────────────────────────────────────────────────────────
+  // Both reads draw the browser's last copy first, then the live answer (hubRead). A last copy never replaces what is
+  // already here, and an answer never undoes a press: hubRead holds it until the page's saves have landed.
+  // (promise chains and callbacks throughout this surface, not async/await: babel's async helper would be a second
+  // top-level global in every file that uses it, which jsx_globals_check refuses)
+  let stopAll = null, stopOne = null;
+  function readAll() {
+    stopAll?.();
+    stopAll = hubRead(`${BASE}/checklists`, (all, { kept, failed }) => {
+      const first = S.boot !== "ready";
+      if (!first && (kept || failed)) return;
+      if (!all) S.boot = "failed";
+      else {
+        S.all = all;
+        S.boot = "ready";
+        if (first || !entryOf(S.activeId)) U.pickStart();   // or the open list was deleted on the phone
+      }
+      bump();
+    });
   }
-
-  // keep the sidebar pill's counts in step with the open checklist
-  function updateSidebarItem() {
-    const cl = S.active;
-    if (!cl) return;
-    const entry = S.all.find(c => c.id === cl.id);
-    if (entry) { entry.total = cl.items.length; entry.checked = cl.items.filter(i => i.checked).length; }
-    bump();
+  function readList(cid) {
+    stopOne?.();
+    if (isNew(cid)) return;
+    stopOne = hubRead(`${BASE}/checklists/${cid}`, (cl, { kept, failed }) => {
+      if (cl && !((kept || failed) && S.lists[cid])) S.lists[cid] = cl;
+      if (!S.lists[cid]) S.main = "failed";
+      recount(cid);
+    });
+  }
+  // the page stays alive behind others, and the phone or a trip page may have changed a list since
+  function refresh() {
+    if (document.hidden || S.boot === "loading") return;
+    readAll();
+    if (S.activeId !== null) readList(real(S.activeId));
   }
 
   // The inline editor every rename and add-row shares: focus + select on mount, Enter commits
@@ -206,9 +245,9 @@ window.ChecklistsUI = window.ChecklistsUI || {};
 
   Object.assign(U, {
     InlineEdit,
-    API, BASE: "/checklists/api",
     STORAGE_KEY: "cl_sidebar_state", SECTION_STORAGE_KEY: "cl_section_state", ACTIVE_KEY: "cl_active_id",
-    errMsg, esc, slugifyGroup, prettifyKey, S, D, bump, useStore,
-    toast, toastAction, confirmDialog, reloadActiveChecklist, updateSidebarItem,
+    esc, slugifyGroup, prettifyKey, S, D, bump, useStore,
+    real, keyOf, isNew, numbered, entryOf, rowsOf, rowOf, itemLane, save, renameList, readAll, readList, refresh,
+    toastAction, hideToast, confirmDialog,
   });
 })();

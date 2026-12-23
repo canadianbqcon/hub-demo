@@ -18,6 +18,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
@@ -31,7 +32,6 @@ from pathlib import Path
 faulthandler.enable(all_threads=True)
 faulthandler.register(signal.SIGUSR1, all_threads=True)
 
-from werkzeug.serving import WSGIRequestHandler, make_server
 from flask import (
     Flask,
     abort,
@@ -63,15 +63,13 @@ for _p in (str(_DASHBOARD), str(_HUB_DIR)):
 sys.path.insert(0, str(_DASHBOARD))
 sys.path.insert(0, str(_HUB_DIR))  # inserted last → ends up first
 
-# load dashboard/.env (same file used by port 5001)
-_env_file = _DASHBOARD / ".env"
-if _env_file.exists():
-    for _line in _env_file.read_text().splitlines():
-        _line = _line.strip()
-        if _line and not _line.startswith("#") and "=" in _line:
-            _k, _, _v = _line.partition("=")
-            os.environ.setdefault(_k.strip(), _v.strip())
+import envfile  # dashboard/.env, read before config is imported
+envfile.load()
+if __name__ == "__main__" and envfile.sign_in_elsewhere():
+    raise SystemExit("Refusing to start: DASHBOARD_EXPOSED is set outside dashboard/.env, where the Console program "
+                     "does not see it, so one of the two would ask for the password and the other not. Set it in dashboard/.env.")
 
+import serve  # first of the Hub's own: it takes over systemd's sockets and stamps the start time
 import sqlite_helpers
 import briefing_snapshot
 import config
@@ -81,6 +79,7 @@ import gdrive
 import gmail
 import gsheets
 import scheduler as skill_scheduler
+import shell
 import conductor
 import tasks
 import wheel
@@ -90,8 +89,6 @@ from wheel import offline as wheel_offline
 import transit
 import wx_extras
 
-from barback import api as barback_api
-from barback import db as barback_db
 from batch_prep import api as batch_prep_api
 from batch_prep import db as batch_prep_db
 from jc import api as jc_api
@@ -103,12 +100,13 @@ from vault_map import db as vault_map_db
 from capabilities import api as capabilities_api
 from blueprints import api as blueprints_api
 from notify import api as notify_api
+from speed import api as speed_api
 from conductor import api as conductor_api
 from machines import bp as machines_bp
 from merges import api as merges_api
 from artifacts import api as artifacts_api
 from viewer import api as viewer_api
-from console import api as console_api
+from console import page as console_page
 from forge import api as forge_api
 from workbench import api as workbench_api
 from marks import api as marks_api
@@ -165,6 +163,22 @@ app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
 # already been fixed on disk. See wiki/problems/hub-backend-edit-needs-restart.
 
 
+@app.before_request
+def _start_clock():
+    g.t0 = time.monotonic()
+
+
+@app.after_request
+def _server_timing(resp):
+    """Tell the browser how long the Hub worked and how long this Hub has been listening, so static/js/hub-timing.js
+    can say whether a slow moment was the server, a restart or the network. Registered first, so it runs last
+    and the figure covers every other hook."""
+    now = time.monotonic()
+    resp.headers["Server-Timing"] = (f'hub;dur={(now - g.get("t0", now)) * 1000:.1f}, '
+                                     f'boot;desc="{serve.BOOT_ID}", up;dur={(now - (serve.listening or serve.STARTED)) * 1000:.0f}')
+    return resp
+
+
 @app.teardown_request
 def _release_sqlite(_exc):
     """Hand back this request's SQLite connections.
@@ -196,11 +210,10 @@ def _no_cache_static(resp):
     # Force browsers to re-fetch JS/CSS every load so an edit is never masked by a
     # stale cached asset. Match on the ENDPOINT, not the path: the hub app
     # (dashboard/api.py) checks request.path.startswith("/static/"), which only
-    # catches root static and would MISS blueprint assets — batch_prep serves
-    # batch.js at /batch/static/, jobs at /jobs/static/. Flask names the
-    # root static endpoint "static" and every blueprint's "<bp>.static", so the
-    # suffix test below covers all of them. This is the bug behind the stale
-    # batch.js that served old code after edits.
+    # catches root static and would MISS blueprint assets, such as jobs at
+    # /jobs/static/. Flask names the root static endpoint "static" and every
+    # blueprint's "<bp>.static", so the suffix test below covers all of them.
+    # This is the bug behind the page scripts that served old code after edits.
     # See wiki/problems/vesper-template-cache-stale-html.
     # no-cache, NOT no-store: both forbid serving a stale asset without asking,
     # but no-store also forbids KEEPING it, so every load re-downloaded the whole
@@ -481,32 +494,29 @@ _HEAD_TAGS = (
     # edge; the bar pads itself by --safe-t (theme-switch.js) to clear the clock.
     b'\n<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'
 )
-# Split from the links above 2026-09-18: the trips templates declare their own
-# manifest and so were skipped whole, which left a phone that only ever opens
-# /trips with no worker at all. The links stay conditional, the scripts do not.
-_HEAD_SCRIPTS = (
-    # Starts the page's data GETs during parse instead of after the deferred JSX
-    # runs; see the file header. Plain src so _stamp_asset_versions versions it
-    # and the browser holds it immutable: no round trip after the first load.
-    b'\n<script src="/static/js/early-fetch.js"></script>'
-    # The manifest above only makes the Hub launchable from a home screen; without
-    # a worker, launching it off the tailnet gets the browser's error page. One
-    # registration from any page covers the whole origin, so it rides along here
-    # rather than in 24 template heads. See static/js/sw.js.
-    b'\n<script>if("serviceWorker" in navigator)'
-    b'navigator.serviceWorker.register("/sw.js");</script>'
-    # Save the field pages ahead of time. The worker only keeps what the phone has
-    # actually loaded, so a page never opened online was a browser error page in
-    # the field, and "remember to open every tab first" is not a plan (2026-09-18,
-    # Lost Lands, no signal inside the venue). Any Hub page opened online loads
-    # each _OFFLINE_WARM page once in a hidden frame; the frame runs the page for
-    # real, so its scripts, styles and api calls all pass through the worker and
-    # are kept, with no url list to fall out of step. `top===self` stops a warmed
-    # page warming in turn, and the signed-out /login page skips it (every frame
-    # would 302 back to login). Still network-first: nothing here is ever preferred
-    # over a live answer.
-    # ponytail: fixed page list, 30 min throttle per browser, fixed 90s frame life. Derive the list from
-    # the upcoming trip if a second field page ever needs it.
+# The money fields of each read, so no page draws an old balance. See money_fields.json,
+# static/js/hub-read.js and CLAUDE-hub-offline.md.
+def held_patterns(held: dict) -> list:
+    """Route rules as patterns the browser can match: /stocks/api/stocks/<ticker> fits any ticker."""
+    return [[shell.rule_pattern(rule), fields] for rule, fields in held.items()]
+
+
+_HELD = json.dumps(held_patterns(json.loads((_HUB_DIR / "money_fields.json").read_text())["held"]))
+
+# Save the field pages ahead of time. The worker only keeps what the phone has
+# actually loaded, so a page never opened online was a browser error page in
+# the field, and "remember to open every tab first" is not a plan (2026-09-18,
+# Lost Lands, no signal inside the venue). Any Hub page opened online loads
+# each _OFFLINE_WARM page once in a hidden frame; the frame runs the page for
+# real, so its scripts, styles and api calls all pass through the worker and
+# are kept, with no url list to fall out of step. `top===self` stops a warmed
+# page warming in turn, and the signed-out /login page skips it (every frame
+# would 302 back to login). Still network-first: nothing here is ever preferred
+# over a live answer.
+# ponytail: fixed page list, 30 min throttle per browser, fixed 90s frame life. Derive the list from
+# the upcoming trip if a second field page ever needs it.
+# In the Hub's outer page the frames are not the top window, so that page carries this script itself (shell.py).
+_WARM_SCRIPT = (
     b'\n<script>if("serviceWorker" in navigator&&top===self&&location.pathname!="/login")'
     # 8s after load, not at it: React pages fetch their data after the load event,
     # and two hidden trips pages (~45 requests and map tiles) racing those fetches
@@ -525,6 +535,33 @@ _HEAD_SCRIPTS = (
     b'setTimeout(function(){fs.forEach(function(f){f.remove()});'
     b'try{localStorage[k]=n}catch(e){}},9e4)'
     b'})},8e3)});</script>'
+)
+
+# Split from the links above 2026-09-18: the trips templates declare their own
+# manifest and so were skipped whole, which left a phone that only ever opens
+# /trips with no worker at all. The links stay conditional, the scripts do not.
+_HEAD_SCRIPTS = (
+    # A page inside the Hub's outer page hands itself over before any of its own code; see static/js/hub-shell.js.
+    b'\n<script>try{if(parent!==self&&parent.hubShellAdopt)parent.hubShellAdopt(self)}catch(e){}</script>'
+    # Starts the page's data GETs during parse instead of after the deferred JSX
+    # runs; see the file header. Plain src so _stamp_asset_versions versions it
+    # and the browser holds it immutable: no round trip after the first load.
+    b'\n<script src="/static/js/early-fetch.js"></script>'
+    # Times page opens and presses for the slow list. After early-fetch, so it sees
+    # the page's own requests and not the replayed ones.
+    b'\n<script src="/static/js/hub-timing.js"></script>'
+    # Opens a page from its last copy, money blanked. After hub-timing, which it reports to.
+    b'\n<script>window.HUB_HELD=' + _HELD.encode() + b'</script>'
+    b'\n<script src="/static/js/hub-read.js"></script>'
+    # One way to save: the screen first, the Hub behind. After early-fetch, whose plain fetch it sends through.
+    b'\n<script src="/static/js/hub-save.js"></script>'
+    # The manifest above only makes the Hub launchable from a home screen; without
+    # a worker, launching it off the tailnet gets the browser's error page. One
+    # registration from any page covers the whole origin, so it rides along here
+    # rather than in 24 template heads. See static/js/sw.js.
+    b'\n<script>if("serviceWorker" in navigator)'
+    b'navigator.serviceWorker.register("/sw.js");</script>'
+    + _WARM_SCRIPT
 )
 
 
@@ -643,8 +680,14 @@ from home_data import (  # noqa: E402
 @app.after_request
 def _drop_home_copies(resp):
     # Any Hub write may change what Home shows (a calendar edit, a task), so the
-    # held Home copies are dropped and the next load fetches live.
-    if request.method not in ("GET", "HEAD", "OPTIONS") and resp.status_code < 400:
+    # held Home copies are dropped and the next load fetches live. Not for this machine's
+    # own state (tabs, theme) or the snapshot Home posts after every load: neither changes
+    # the calendar or the money.
+    if request.method in ("GET", "HEAD", "OPTIONS") or resp.status_code >= 400 or request.url_rule is None:
+        return resp
+    rule = request.url_rule.rule
+    if (rule != "/api/briefing/snapshot"
+            and wheel_routes.class_of(rule, request.endpoint) != wheel_routes.PER_MACHINE):
         _invalidate_home()
     return resp
 
@@ -674,8 +717,6 @@ CS2_DB = VAULT / "data" / "cs2.db"
 FOOD_DB = VAULT / "data" / "food.db"
 NEWS_DB = VAULT / "data" / "news.db"
 NEWS_CACHE_DB = VAULT / "data" / "news-cache.db"
-GLANCE_INDEX = VAULT / "data" / "job-glances-index.json"
-GLANCE_DIR = VAULT / "wiki" / "notes" / "job-glances"
 # Work-planner markdown paths live in tasks.py now (it owns the planner mirror).
 
 PORT = int(os.environ.get("HUB_PORT", 5002))
@@ -734,6 +775,7 @@ app.register_blueprint(inventory_api.bp)
 app.register_blueprint(blueprints_api.bp)
 app.register_blueprint(blueprints_api.legacy_bp)
 app.register_blueprint(notify_api.bp)
+app.register_blueprint(speed_api.bp)
 app.register_blueprint(wheel_api.bp)
 app.register_blueprint(conductor_api.bp)
 app.register_blueprint(machines_bp)
@@ -742,7 +784,7 @@ app.register_blueprint(merges_api.bp)
 # artifacts reads data/artifacts.json via vault_root() directly — no init() needed.
 app.register_blueprint(artifacts_api.bp)
 app.register_blueprint(viewer_api.bp)
-app.register_blueprint(console_api.bp)
+app.register_blueprint(console_page.bp)
 # forge likewise reads data/forge-stats.json + data/forge-sets.json directly.
 app.register_blueprint(forge_api.bp)
 
@@ -751,15 +793,17 @@ app.register_blueprint(forge_api.bp)
 app.register_blueprint(workbench_api.bp)
 app.register_blueprint(marks_api.bp)
 
-wheel.boot(barback_db.init, WORK_DB)
-app.register_blueprint(barback_api.bp)
+
+@app.get("/barback/")
+def _old_barback():
+    """The old bar-back checklist page, a tab of /jc/ since 2026-11-09: bookmarks and the phone's shortcut still land."""
+    return redirect("/jc/#barback", code=308)
+
 
 wheel.boot(batch_prep_db.init, WORK_DB)
 app.register_blueprint(batch_prep_api.bp)
 
-# The juniper & co umbrella — one page, three tabs, both blueprints above as
-# its payloads. Registered after them because its page pulls their static
-# assets; /batch/ and /barback/ now 308 into it.
+# The juniper & co page; /batch/ and /barback/ 308 into it.
 app.register_blueprint(jc_api.bp)
 
 wheel.boot(trips_db.init, TRIPS_DB)
@@ -900,9 +944,9 @@ def _require_password():
     p = request.path
     # /sw.js too: _HEAD_SCRIPTS registers it on every page, login included, and
     # _HEAD_TAGS links the manifest there.
-    if (p in ("/login", "/sw.js", "/static/assets/manifest.webmanifest")
-            or p.startswith("/public/") or p in public_area.PUBLIC_EXACT
-            or console_api.hook_exempt(request.method, p)):  # the Claude permission hook has no cookie; loopback-only routes
+    # /shell holds no data, and the worker keeps it whether or not anyone is signed in.
+    if (p in ("/login", "/shell", "/sw.js", "/static/assets/manifest.webmanifest")
+            or p.startswith("/public/") or p in public_area.PUBLIC_EXACT):
         return None
     if session.get("authed"):
         return None
@@ -911,6 +955,11 @@ def _require_password():
     if request.method == "GET" and "text/html" in request.headers.get("Accept", ""):
         return redirect(url_for("login"))
     return Response("Authentication required.", 401)
+
+
+import saves  # noqa: E402
+saves.register(app)  # after the two guards above, see saves.register
+shell.register(app, _WARM_SCRIPT.decode())
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -1068,7 +1117,8 @@ def service_worker():
     no-store because this is the one file a stale copy would pin every other file
     behind: the browser would keep running an old worker's caching rules forever.
     """
-    resp = make_response((_HUB_DIR / "static" / "js" / "sw.js").read_text())
+    lists = f"self.HUB_HELD={_HELD};\nself.HUB_SHELL={json.dumps(shell.patterns())};\n"
+    resp = make_response(lists + (_HUB_DIR / "static" / "js" / "sw.js").read_text())
     resp.headers["Content-Type"] = "application/javascript; charset=utf-8"
     resp.headers["Cache-Control"] = "no-store, max-age=0, must-revalidate"
     return resp
@@ -1152,7 +1202,7 @@ def api_update_or_delete_event(event_id):
     if not gcal.is_authenticated():
         return jsonify({"error": "not authenticated"}), 401
     if request.method == "DELETE":
-        ok = gcal.delete_event(event_id)
+        ok = gcal.delete_event(event_id, request.args.get("calendar_id") or "primary")
         return jsonify({"ok": ok}), (200 if ok else 500)
     data = request.get_json()
     calendar_id = data.get("calendar_id", "primary")
@@ -1161,15 +1211,15 @@ def api_update_or_delete_event(event_id):
     # didn't send — notably colorId, which would strip the event's Tomato (task)
     # marker and unlink it from its task row. patch only touches the sent fields.
     gcal.snap_event_body(event_body)  # 5-min grid for schedule-editor drags/edits
+    src = data.get("from_calendar_id") or calendar_id
+    if src != calendar_id:
+        try:
+            gcal.move_event(event_id, src, calendar_id)
+        except Exception:
+            app.logger.exception("move_event failed")
+            return jsonify({"error": "Google refused to move this event to that calendar. Nothing was changed."}), 502
     result = gcal.patch_event(event_id, event_body, calendar_id)
     return jsonify({"id": result["id"]})
-
-
-@app.route("/api/gmail/message/<message_id>")
-def api_gmail_message(message_id):
-    if not gmail.is_authenticated():
-        return jsonify({"error": "not authenticated"}), 401
-    return jsonify(gmail.fetch_message_body(message_id))
 
 
 # ── Google OAuth sign-in flows ──────────────────────────────────────────────────
@@ -1192,6 +1242,7 @@ def api_calendar_auth():
             "Download JSON → rename to credentials.json</p>",
             400,
         )
+    session["cal_back"] = request.args.get("back", "")   # the page whose notice sent him here
     redirect_uri = request.url_root.rstrip("/") + "/api/calendar/callback"
     return redirect(gcal.get_auth_url(redirect_uri))
 
@@ -1199,9 +1250,9 @@ def api_calendar_auth():
 @app.route("/api/calendar/callback")
 def api_calendar_callback():
     ok, err = gcal.handle_callback(request.url)
-    if ok:
-        gcal.fetch_events()
-        return redirect("/")
+    back = session.pop("cal_back", "")
+    if ok:   # a path on this Hub only: "//host", "/\\host" and "/<tab>/host" all leave it in a browser
+        return redirect(back if re.fullmatch(r"/([\w-][\w/.-]*)?", back) else "/")
     return f"Authentication failed: {err}", 400
 
 
@@ -1329,93 +1380,10 @@ def api_sheets_callback():
     return f"Google Sheets authentication failed: {err}", 400
 
 
-def _glance_body_lines(lines: list[str]) -> list[str]:
-    """Lines after the frontmatter block (if any)."""
-    start = 0
-    if lines and lines[0].strip() == "---":
-        for i in range(1, len(lines)):
-            if lines[i].strip() == "---":
-                start = i + 1
-                break
-    return lines[start:]
-
-
-def _glance_field(body: str, name: str) -> str:
-    m = re.search(rf"\*\*{re.escape(name)}:\*\*\s*(.+)", body)
-    return m.group(1).strip() if m else ""
-
-
-def _glance_section_bullets(body_lines: list[str], section_name: str) -> list[str]:
-    result = []
-    in_section = False
-    for line in body_lines:
-        if f"**{section_name}:**" in line:
-            in_section = True
-            continue
-        if in_section:
-            if re.match(r"\*\*.+:\*\*", line.strip()):
-                break
-            stripped = line.strip().lstrip("-").strip()
-            if stripped:
-                result.append(stripped)
-    return result
-
-
-def _glance_links(body_lines: list[str]) -> list[dict]:
-    links = []
-    in_links = False
-    for line in body_lines:
-        if "**Links:**" in line:
-            in_links = True
-            continue
-        if in_links:
-            if re.match(r"\*\*.+:\*\*", line.strip()):
-                break
-            m = re.search(r"\[([^\]]+)\]\(([^)]+)\)", line)
-            if m:
-                links.append({"label": m.group(1), "url": m.group(2)})
-    return links
-
-
-def _parse_glance(text: str) -> dict:
-    """Parse a job-glance markdown file into structured dashboard data."""
-
-    body_lines = _glance_body_lines(text.splitlines())
-    body = "\n".join(body_lines)
-
-    reply_raw = _glance_field(body, "Reply needed").lower()
-    return {
-        "tldr": _glance_field(body, "TL;DR"),
-        "role": _glance_field(body, "Role"),
-        "applied": _glance_field(body, "Applied"),
-        "last_activity": _glance_field(body, "Last activity"),
-        "reply_needed": reply_raw in ("yes", "true", "1"),
-        "points": _glance_section_bullets(body_lines, "Key points"),
-        "links": _glance_links(body_lines),
-    }
-
-
-@app.route("/api/gmail/message/<message_id>/summarize")
-def api_gmail_summarize(message_id):
-    if not GLANCE_INDEX.exists():
-        return jsonify({"error": "no glance available — run /email to generate"}), 404
-    try:
-        index = json.loads(GLANCE_INDEX.read_text(encoding="utf-8"))
-    except Exception:
-        app.logger.exception("glance index unreadable: %s", GLANCE_INDEX)
-        return jsonify({"error": "glance index unreadable"}), 500
-    glance_slug = index.get(message_id)
-    if not glance_slug:
-        return jsonify({"error": "no glance available for this message"}), 404
-    glance_path = GLANCE_DIR / f"{glance_slug}.md"
-    if not glance_path.exists():
-        return jsonify(
-            {"error": "glance file not found — may have been removed after closure"}
-        ), 404
-    try:
-        return jsonify(_parse_glance(glance_path.read_text(encoding="utf-8")))
-    except Exception as exc:
-        return jsonify({"error": f"glance parse error: {exc}"}), 500
+@app.route("/api/tasks/completed")
+def api_tasks_completed():
+    # The planner's completed tab. 1.3 MB on 2026-12-22, so it is not part of /api/home.
+    return jsonify(tasks.list_completed())
 
 
 @app.route("/api/tasks/complete", methods=["POST"])
@@ -1556,6 +1524,7 @@ if __name__ == "__main__":
         jobs_submitter.start_worker()
         threading.Thread(target=_inventory_scan_loop, daemon=True, name="inventory-scan").start()
         wx_extras.start()  # pollen: fetched once a day (billed Google call); /api/wx-extras only reads it
+        console_page.start(PORT)  # keeps the Console program on port 5004 running
     # held Workbench writes (workbench/holds.py): in a sandbox too, they only reach this Hub's own routes
     workbench_api.holds.start(app)  # the same module the routes use (api.py imports it bare)
     if EXPOSED:
@@ -1567,29 +1536,8 @@ if __name__ == "__main__":
         print(
             "Exposed mode ON — password required on every request (Hub stays editable for the authenticated user)."
         )
-    # threaded=True so concurrent requests don't queue behind one another (the home
-    # route blocks on external API calls; a single worker would serialize page loads).
     jsx_build.warm()
     mail_api.warm()
     news_api.warm()
     clash_gamedata.warm()
-    # Two things made every page load from Windows pay ~200ms PER REQUEST, measured
-    # 2026-09-04 with curl.exe against this port: (1) Windows resolves `localhost`
-    # to ::1 first and the server only listened on IPv4, so each new connection
-    # sat in the IPv6 attempt before falling back; (2) the dev server answered
-    # every response with `Connection: close`, so all ~20 requests a page makes
-    # opened a new connection and paid that wait again. HTTP/1.1 turns on
-    # keep-alive, and a second listener on ::1 answers the IPv6 attempt at once.
-    # The IPv6 socket is V6ONLY so it can share the port with the IPv4 one, and
-    # the IPv4 one stays because WSL's relay hangs 127.0.0.1 when only :: listens.
-    WSGIRequestHandler.protocol_version = "HTTP/1.1"
-    v6 = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
-    v6.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    v6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-    v6.bind(("::", PORT))
-    v6.listen(128)
-    threading.Thread(
-        target=make_server("::", PORT, app, threaded=True, fd=v6.fileno()).serve_forever,
-        daemon=True,
-    ).start()
-    app.run(host="0.0.0.0", port=PORT, debug=False, threaded=True)  # noqa: S104 -- LAN/Tailscale-only dashboard, intended reachable from every interface
+    serve.run(app, PORT)  # threaded, IPv4 and IPv6, and a clean stop (serve.py)

@@ -46,15 +46,8 @@
 .wp-facts { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-7); padding: var(--s-3) var(--s-4) var(--s-4); font-size: var(--fs-footnote); }
 .wp-facts p { display: flex; flex-direction: column; gap: var(--s-0-5); }
 .wp-facts b { font-size: var(--fs-body); font-weight: 700; }
-.wp-scroll { overflow-x: auto; padding: 0 var(--s-4) var(--s-4); }
-.wp-tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-footnote); min-width: 520px; }
-.wp-tbl th { text-align: left; color: var(--fg-dim); font-weight: 500; padding: var(--s-1-5) var(--s-2); border-bottom: 1px solid var(--line-strong); }
-.wp-tbl td { padding: var(--s-2) var(--s-2); border-bottom: 1px solid var(--line); }
-.wp-tbl .num { text-align: right; }
 .wp-gone { color: #f0a53a; font-weight: 600; }
-.wp-score { display: flex; gap: var(--s-5); align-items: baseline; padding: var(--s-3) var(--s-4) var(--s-1); font-size: var(--fs-footnote); color: var(--fg-dim); }
-.wp-score b { font-size: var(--fs-title); color: var(--fg); }
-@media (max-width: 600px) { .wp-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); } .wp-scroll { padding: 0 var(--s-2) var(--s-3); } }
+@media (max-width: 600px) { .wp-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); } }
 /* Light surface: the dark --gfill base made the picked card and the hero navy under dark text (peer report 2026-11-14); same recipe as gaming.css's light .gx-slab. */
 [data-surface="light"] .wp-accts button.sel, [data-surface="light"] .wp-hero { background: linear-gradient(150deg, rgb(var(--gh1) / .16), rgb(var(--gh3) / .20) 70%), rgb(255 255 255 / .78); }
 [data-surface="light"] .wp-hero .wp-facts p { background: rgb(255 255 255 / .6); }

@@ -6,10 +6,10 @@ everything in the bottom half is underweighted at read time. Nothing was reworde
 
 ## The plan page: what you bring, how you level, where you walk, who you ban
 
-Step three, `#step3`, rendered entirely by `static/loadout.js` and styled by
-`static/loadout.css`. Both are shared with the saved-build overlay, which renders
-the same shapes read-only through `planHTML()` — one shape read in two places is
-one shape; two renderers typed in two files are two shapes a week later.
+Step three, `#step3`, rendered by `static/loadout.jsx` and styled by
+`static/loadout.css`. The plan's shape, rules and tables live in `static/loadout.js`,
+which the saved-build overlay (`build-overlay.jsx`) reads too for its read-only copy.
+The ban list is `null` until a good read, and nothing is saved over it before that.
 
 Same rule as the rune page above it: **authored and displayed, never exported.**
 The client imports item sets and nothing else, so a summoner pair, a skill order
@@ -109,7 +109,7 @@ Four things that are settled and cost real time to establish:
   runes and items that did land.
 
 Both bakes write into files the API **already serves** (`/api/stats`,
-`/api/lolalytics`), so this feature needed no new endpoint. `forge.html` passes
-the two nodes and its own formatters into `mountPlan()` rather than `loadout.js`
-copying them — a second `fmtWpa` in a second file is a second answer to "is +0.5
+`/api/lolalytics`), so this feature needed no new endpoint. `loadout.jsx` takes the
+two nodes and the formatters off the builder's store (`ForgeUI.state`) rather than
+copying them: a second `fmtWpa` in a second file is a second answer to "is +0.5
 good" the first week one of them changes.

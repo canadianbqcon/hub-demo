@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import time
+from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
 
@@ -63,23 +65,31 @@ _ptr: tuple = (None, 0.0, None)  # (db path, read at, generation folder name or 
 _peek_m: float = 0  # overlay file mtime, refreshed with the pointer (0 = none)
 
 
+@lru_cache(maxsize=32)
+def _warn(msg: str) -> None:
+    """Log a line once per process: root() runs every few seconds."""
+    logging.getLogger(__name__).warning(msg)
+
+
 def root() -> Path:
-    """Current generation: the newest gamedata_generation row's folder beside GAMEDATA, else GAMEDATA itself.
+    """Current generation: the newest gamedata_generation row whose folder is beside GAMEDATA, else GAMEDATA itself.
     The pointer is re-read at most every POINTER_TTL seconds, so a new generation lands without a restart."""
     global _ptr
     from . import db  # ponytail: lazy import, db is only needed once the Hub has a store
     path, at, name = _ptr
     if path != db._db_path or time.monotonic() - at > POINTER_TTL:
-        name = None
+        was, name = name if path == db._db_path else None, None
         if db._db_path is not None and db._db_path.exists():
-            c = sqlite3.connect(str(db._db_path))
             try:
-                row = c.execute("SELECT path FROM gamedata_generation ORDER BY id DESC LIMIT 1").fetchone()
-                name = row[0] if row and (GAMEDATA.parent / row[0]).is_dir() else None
-            except sqlite3.OperationalError:  # no table yet
-                pass
-            finally:
-                c.close()
+                with closing(sqlite3.connect(str(db._db_path))) as c:
+                    rows = [r[0] for r in c.execute("SELECT path FROM gamedata_generation ORDER BY id DESC")]
+                name = next((n for n in rows if (GAMEDATA.parent / n).is_dir()), None)
+                if rows and name != rows[0]:  # the folders are not in git, the store travels between machines
+                    _warn(f"clash game data folder {rows[0]} is missing, reading {name or GAMEDATA.name}")
+            except sqlite3.OperationalError as e:
+                if "no such table" not in str(e):  # locked or a disk error: keep the generation already in use
+                    name = was
+                    _warn(f"clash game data pointer not read, keeping {name or GAMEDATA.name}: {e}")
         if name != _ptr[2]:
             _icons.cache_clear()  # the new generation's art may have landed after start
         _ptr = (db._db_path, time.monotonic(), name)
@@ -214,24 +224,6 @@ def unlocked_by(data_id: int) -> tuple[int, int] | None:
         if n and (tf is None or d.get(tf) == tv):
             return _slug(slug)["dataId"], n
     return None
-
-
-def patch_squads(root: Path) -> int:
-    """One-off: write squadBarracksLevelRequired on level 1 of each squad file that lacks it (the live generation
-    cannot be rebuilt). SB level is the one whose townHallRequired equals the squad's level 1 hall. Returns files written."""
-    sb = json.loads((Path(root) / "home/army-buildings/squad-barracks.json").read_text(encoding="utf-8"))
-    by_th = {lvl["townHallRequired"]: lvl["level"] for lvl in sb["levels"] if lvl.get("townHallRequired")}
-    n = 0
-    for f in sorted((Path(root) / "home/troops").glob("*-squad.json")):
-        d = json.loads(f.read_text(encoding="utf-8"))
-        l1 = next(lvl for lvl in d["levels"] if lvl["level"] == 1)
-        if "squadBarracksLevelRequired" in l1:
-            continue
-        l1["squadBarracksLevelRequired"] = by_th[l1["townHallRequired"]]
-        f.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
-        n += 1
-    _load.cache_clear()
-    return n
 
 
 def _geared(out: dict) -> None:

@@ -34,12 +34,14 @@
   const startOf = (r) => (r.latest_scan && r.latest_scan.started_at) || "";
   const byRecent = (a, b) => (startOf(a) < startOf(b) ? 1 : startOf(a) > startOf(b) ? -1 : b.id - a.id);
   // the server cuts the ribbon steps from the days on or after this viewer's today, the same days the ribbon draws
-  const scanGet = (id) => api("GET", "/scans/" + id + "?today=" + localISO(new Date()));
+  const scanPath = (id) => "/scans/" + id + "?today=" + localISO(new Date());
 
   async function api(method, path, body) {
     const opt = { method, headers: {} };
     if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
     const r = await fetch(API + path, opt);
+    // a started scan or a made trip leaves the kept copies old
+    if (method !== "GET" && path !== "/price-day") { hubRead.saving(true); hubRead.saving(false); }
     let j = null;
     try { j = await r.json(); } catch (_e) { /* keep null */ }
     if (!r.ok) {
@@ -48,6 +50,30 @@
       throw e;
     }
     return j;
+  }
+
+  // A live read that also keeps this browser's copy for the next open. The 2 s poll of a running scan reads plainly.
+  let polls = false;
+  const read = (path) => (polls ? api("GET", path) : new Promise((ok, no) => {
+    hubRead(API + path, (d, m) => {
+      if (m.kept && !m.failed) return;
+      if (!m.failed) { ok(d); return; }
+      const e = new Error(m.error);
+      if (m.error === "not found") e.status = 404;
+      no(e);
+    });
+  }));
+  // what the last copies say about one route, in the shape a pass writes; {} when a part is missing
+  function drawOf(route) {
+    const last = (path) => hubRead.last(API + path)?.data, scan = (s) => s && last(scanPath(s.id));
+    const detail = route && last("/routes/" + route.id), scans = detail?.scans || [], cur = scan(scans[0]) || null;
+    if (!detail || scans.length && !cur) return {};
+    const done = scans.filter((s) => s.status === "done");
+    const meta = cur && (cur.status === "done" || cur.status === "pricing") ? scans[0] : done[0];
+    const shown = meta === scans[0] ? cur : scan(meta);
+    if (meta && !shown) return {};
+    const pv = meta && done.find((s) => s.id < meta.id), pvScan = scan(pv);
+    return { detail, cur, shown: shown || null, at: meta ? meta.started_at : "", prev: pvScan ? { scan: pvScan, at: pv.started_at } : null };
   }
 
   /* One cell per day from the scan's first day to the end of the 12th month. A priced day is "p"; an
@@ -172,22 +198,22 @@
 
   function App() {
     const { BarTrack, MonthRibbon } = window.HubCharts;
-    const [routes, setRoutes] = useState(null);
+    // the first draw: the newest route as its last copies have it. form stays null, so a newer route still opens itself
+    const [kept] = useState(() => { const rs = hubRead.last(API + "/routes")?.data?.routes; return rs ? { routes: rs, ...drawOf(rs[0]) } : {}; });
+    const [routes, setRoutes] = useState(kept.routes || null);
     const [form, setForm] = useState(null);  // null: not picked yet, the newest route is open
-    const [delErr, setDelErr] = useState("");
     const [quote, setQuote] = useState(null); // {total, left} | {error}
     const [left, setLeft] = useState(null);
     const [plan, setPlan] = useState(null); // searches a month on the SerpApi plan, from the same account read
-    const [detail, setDetail] = useState(null);
-    const [cur, setCur] = useState(null);
-    const [shown, setShown] = useState(null);
-    const [shownAt, setShownAt] = useState("");
-    const [prev, setPrev] = useState(null);
+    const [detail, setDetail] = useState(kept.detail || null);
+    const [cur, setCur] = useState(kept.cur || null);
+    const [shown, setShown] = useState(kept.shown || null);
+    const [shownAt, setShownAt] = useState(kept.at || "");
+    const [prev, setPrev] = useState(kept.prev || null);
     const [pick, setPick] = useState(null);
     const [msg, setMsg] = useState("");
     const [starting, setStarting] = useState(false);
     const [confirmDel, setConfirmDel] = useState(false);
-    const [deleting, setDeleting] = useState(false);
     const [from$, setFrom$] = useState({}); // route id -> lowest month fare, "from $X" in the rail
     const [qTick, setQTick] = useState(0);
     const [drawer, setDrawer] = useState(false);
@@ -223,7 +249,7 @@
     const readScan = useCallback((id) => {
       const k = id + "|" + localISO(new Date());  // the ribbon cuts move with the viewer's day
       if (!doneScans.current[k]) {
-        doneScans.current[k] = scanGet(id).then(
+        doneScans.current[k] = read(scanPath(id)).then(
           (j) => { if (active(j)) delete doneScans.current[k]; return j; },
           (e) => { delete doneScans.current[k]; throw e; });
       }
@@ -243,7 +269,7 @@
       inFlight.current += 1;
       let rs = null, err = "", r = null;
       try {
-        const all = (await api("GET", "/routes")).routes;
+        const all = (await read("/routes")).routes;
         // the open route missing from the list: deleted in another tab, a reply read before it existed, or
         // older than the list's 500 newest ids. Only its own 404 drops it; a 200 keeps it as that reply says
         // (and is the pass's route read); any other answer keeps its last row, so a stale list never closes it.
@@ -251,7 +277,7 @@
         let keep = null, got = null;
         if (was && n > wroteRoutes.current && !deleted.current.has(was) && !all.some((x) => x.id === was)) {
           keep = (routesRef.current || []).find((x) => x.id === was) || null;
-          await api("GET", "/routes/" + was).then(
+          await read("/routes/" + was).then(
             (j) => { got = j; const { scans, awards, ...row } = j; keep = { ...row, latest_scan: (scans || [])[0] || null }; },
             (e) => { if (e.status === 404) { dropRoute(was); keep = null; } });
         }
@@ -264,7 +290,7 @@
           r = openOf(rs, formRef.current);
           if (r && openId.current === r.id) {  // not open yet (a route a Scan just made, the newest after a delete): its switch effect reads it
             // a check that failed (not 404) is read again here: a one-off blip shows no error (run 27 #2)
-            const d = got && got.id === r.id ? got : await api("GET", "/routes/" + r.id);
+            const d = got && got.id === r.id ? got : await read("/routes/" + r.id);
             const scans = d.scans || [];
             const c = scans.length ? await readScan(scans[0].id) : null;
             const done = scans.filter((s) => s.status === "done");
@@ -304,7 +330,8 @@
       };
       document.addEventListener("visibilitychange", back);
       window.addEventListener("focus", back);
-      return () => { document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); };
+      window.addEventListener("hub-reread", refresh);
+      return () => { document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); window.removeEventListener("hub-reread", refresh); };
     }, []);
 
     // "from $X" for each route whose latest scan is done; one read per scan, kept
@@ -321,8 +348,15 @@
     }, [routes]);
 
     // another route opened (a typed "14" opens the 1-day route, then the 14-day one): clear, then refresh
+    // what its last copies hold shows meanwhile; the route the page opened on is drawn already
+    const drawn = useRef(route ? route.id : null);
     useEffect(() => {
-      setDetail(null); setCur(null); setShown(null); setPrev(null); setPick(null); setConfirmDel(false); setDelErr("");
+      const id = route ? route.id : null;
+      if (drawn.current === id) return;
+      drawn.current = id;
+      const c = drawOf(route);
+      setDetail(c.detail || null); setCur(c.cur || null); setShown(c.shown || null); setShownAt(c.at || ""); setPrev(c.prev || null);
+      setPick(null); setConfirmDel(false);
       if (route) refresh();
     }, [route ? route.id : null]);
 
@@ -339,15 +373,16 @@
       return () => { live = false; clearTimeout(t); };
     }, [f.from, f.to, f.days, qTick]);
 
-    // the balance is re-read once scans end, and a delete refused for a running scan no longer applies
+    // the balance is re-read once scans end
     const wasActive = useRef(false);
     useEffect(() => {
       if (anyActive) wasActive.current = true;
-      else if (wasActive.current) { wasActive.current = false; setQTick((n) => n + 1); setDelErr(""); }
+      else if (wasActive.current) { wasActive.current = false; setQTick((n) => n + 1); }
     }, [anyActive]);
     // refresh every 2 s while any scan runs (the pass that sees one end draws its result), and after a
     // failed pass until one lands; a tick while a pass is out skips, so slow reads never pile up
     const polling = anyActive || !!readErr;
+    polls = polling;
     useEffect(() => {
       if (!polling) return undefined;
       const t = setInterval(() => { if (!inFlight.current) refresh(); }, 2000);
@@ -364,14 +399,16 @@
         .then(() => setStarting(false));
     };
     const remove = () => {
-      const id = route.id;
-      setDeleting(true); setDelErr("");
-      api("DELETE", "/routes/" + id)
-        .catch((e) => { if (e.status !== 404) throw e; })  // 404: another tab deleted it, the same outcome
-        .then(() => dropRoute(id),  // gone now, whatever any read in flight says
-          (e) => { if (openId.current === id) setDelErr(e.message); })  // a refusal re-reads too: a 409 means a scan runs somewhere
-        .then(() => { if (openId.current === id) setConfirmDel(false); return refresh(); })  // he moved on: the new route's confirm is his
-        .then(() => setDeleting(false));
+      const row = route, id = row.id;
+      hubSave({
+        item: "research-route:" + id, label: "Delete " + row.origin + " to " + row.dest, url: API + "/routes/" + id, method: "DELETE",
+        apply() { setConfirmDel(false); dropRoute(id); },
+        undo() {
+          deleted.current.delete(id);
+          setRoutes((o) => [...(o || []), row].sort(byRecent));
+          if (!formRef.current) setForm(formOf(row));  // he picked nothing else meanwhile
+        },
+      }).then(refresh);  // a refusal re-reads too: it can mean a scan runs somewhere
     };
 
     // drawer (phone): the rail, the scrim and the top-bar toggle
@@ -464,8 +501,8 @@
             <h1>{route ? route.origin + " → " + route.dest : "New route"}</h1>
             <span className="hub-text-muted">{(route ? route.trip_days : f.days.trim() || "?")}-day round trip {"·"} economy, 1 adult</span>
             {route ? (confirmDel
-              ? <span className="rx-del"><button type="button" className="hub-btn hub-btn--danger" disabled={anyActive || deleting} onClick={remove}>Delete route and its scans</button><button type="button" className="hub-btn" onClick={() => { setConfirmDel(false); setDelErr(""); }}>Keep</button></span>
-              : <span className="rx-del"><button type="button" className="hub-btn" disabled={anyActive} onClick={() => { setConfirmDel(true); setDelErr(""); }}>Delete route</button></span>) : null}
+              ? <span className="rx-del"><button type="button" className="hub-btn hub-btn--danger" disabled={anyActive} onClick={remove}>Delete route and its scans</button><button type="button" className="hub-btn" onClick={() => { setConfirmDel(false); }}>Keep</button></span>
+              : <span className="rx-del"><button type="button" className="hub-btn" disabled={anyActive} onClick={() => { setConfirmDel(true); }}>Delete route</button></span>) : null}
           </div>
           <div className="rx-form">
             <label className="hub-field"><span>From</span><input className="hub-input" value={f.from} placeholder="NYC" onChange={setF("from")} /></label>
@@ -481,7 +518,6 @@
             </div>
           ) : null}
           {msg ? <p className="rx-bad">{msg}</p> : null}
-          {delErr ? <p className="rx-bad">{delErr}</p> : null}
           {readErr ? <p className="rx-bad">{readErr}</p> : null}
           {mk && mk.trip ? <p className="rx-day-m">Made {mk.trip.name || "trip " + mk.trip.id} <a className="hub-btn" href={"/trips/" + mk.trip.id}>Open trip</a></p> : null}
           {failedMsg ? <p className="rx-bad">last scan failed: {failedMsg}</p> : null}

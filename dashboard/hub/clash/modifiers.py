@@ -2,7 +2,7 @@
 import json
 import math
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 
 
@@ -26,6 +26,10 @@ def tier(value):
 THIS_SEASON = "season = strftime('%Y-%m', 'now', '-8 hours')"
 
 
+def _season(t):
+    return (t - timedelta(hours=8)).strftime("%Y-%m")
+
+
 def tiers(c, account):
     """{facility: tier} for this season only."""
     return {r[0]: r[1] for r in c.execute(f"SELECT facility, tier FROM modifier WHERE tag = ? AND {THIS_SEASON}", (account,))}  # noqa: S608  # only code constants are interpolated, values bound
@@ -45,10 +49,12 @@ def effective(c, item, at, account, tab=None):
     Cuts multiply: product of (1 - cut/100), separately for time and cost. The Gold Pass tier cuts both (his word
     2026-11-16: "the gold pass boosts applies to costs not just timers"). Rounding is the game's (Clash wiki,
     Season Challenges, "Builder and Research Boosts"; his in-game 7d 13h 59m on a 9d 12h upgrade at 20%,
-    2026-12-08): see cut_secs; cost fractions round up. Events are rounded the same way (assumed, not checked)."""
+    2026-12-08): see cut_secs; cost fractions round up. The tier stops at the season's end: a start after the 1st has
+    no pass until he picks that season's. Events are rounded the same way (assumed, not checked)."""
     tiers, evs = tab or table(c, account)
     t = k = Fraction(1)
-    if tier_ := tiers.get(item["facility"]):
+    tier_ = tiers.get(item["facility"])
+    if tier_ and _season(datetime.fromisoformat(at)) <= _season(datetime.now(timezone.utc)):
         t = k = 1 - Fraction(str(tier_)) / 100
     for e in evs:
         if (e["starts_at"] <= at < e["ends_at"] and item["resource"] in e["resources"] and item["cls"] not in e["excludes"]
@@ -157,12 +163,14 @@ def usual_windows(y, m):
 
 
 def sync_release_notes(c):
-    """Idempotent: one event row per parseable jam post (INSERT OR IGNORE on the unique name; the seeded Hammer Jam wins)."""
+    """Idempotent: one event row per parseable jam post . A row of that name whose window overlaps
+    wins (the seeded Hammer Jam, a repeat run); a later year's jam is its own row."""
     for p in c.execute("SELECT slug, title, posted_on FROM blog_post WHERE classify_state = 'done'").fetchall():
         text = "\n".join(r[0] for r in c.execute("SELECT text FROM patch_change WHERE slug = ? UNION ALL "
                                                  "SELECT text FROM patch_note WHERE slug = ?", (p[0], p[0])))
         e = parse_jam(p[1], text, p[2])
-        if e:
+        if e and not c.execute("SELECT 1 FROM event WHERE name=? AND starts_at < ? AND ends_at > ?",
+                               (e["name"], e["ends_at"], e["starts_at"])).fetchone():
             c.execute("INSERT OR IGNORE INTO event (name, starts_at, ends_at, time_cut, cost_cut, resources, excludes, th_min, source)"
                       " VALUES (?,?,?,?,?,?,'[]',0,?)", (e["name"], e["starts_at"], e["ends_at"], e["time_cut"], e["cost_cut"],
                                                          json.dumps(e["resources"]), e["source"]))

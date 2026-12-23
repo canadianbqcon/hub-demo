@@ -34,6 +34,8 @@ from .api_intake import _cross_site  # the same JSON + Sec-Fetch-Site guard, one
 _TS_WIN = "/mnt/c/Program Files/Tailscale/tailscale.exe"
 _PUBLIC_BACKEND = "http://127.0.0.1:5003"   # the public mirror, funnelled on :8443
 _HUB_BACKEND = "http://127.0.0.1:5002"      # the Hub itself, tailnet-only on :443
+_CONSOLE_PATH = "/console/api"              # and the Console program's page routes, on the same row
+_CONSOLE_BACKEND = "http://127.0.0.1:5004/console/api"
 _PREFLIGHT = "/app/bin/web-preflight.py"
 _SHARE_LOCK = threading.Lock()
 
@@ -86,6 +88,43 @@ def share_state() -> dict:
     """{state: on|off|unknown, url, serve443}, read straight out of Tailscale
     rather than stored, so a manual /share off is reflected on the next click."""
     return _parse_state(_status_json())
+
+
+def _write_hub_rows(data, lost: bool = False) -> list[str]:
+    """What went wrong, [] when nothing did. The only writer of the Hub's two :443 rows, page and Console together,
+    so neither write drops the other. Call with _SHARE_LOCK held. lost: the page row was ours a moment ago."""
+    if data is None:
+        return ["could not read the Tailscale rows"]
+    web = data.get("Web") or {}
+    key = next((k for k in web if k.endswith(":443")), None)
+    rows = (web.get(key) or {}).get("Handlers") or {}
+    page = (rows.get("/") or {}).get("Proxy")
+    if (data.get("AllowFunnel") or {}).get(key):  # 443 is open to the internet: never the Console there
+        if _CONSOLE_PATH in rows and _run([_ts(), "serve", "--https=443", f"--set-path={_CONSOLE_PATH}", "off"], 8)[0] != 0:
+            return ["the :443 row is public and the Console path could not be taken off it"]
+        return ["the :443 row is public, the Console path is off"]
+    warn = []
+    if page is None and lost:
+        if _run([_ts(), "serve", "--bg", "--https=443", _HUB_BACKEND], 8)[0] != 0:
+            return ["the Hub's :443 row is missing and could not be restored"]
+    elif page != _HUB_BACKEND:
+        return []
+    if (rows.get(_CONSOLE_PATH) or {}).get("Proxy") != _CONSOLE_BACKEND:
+        rc, _, err = _run([_ts(), "serve", "--bg", "--https=443", f"--set-path={_CONSOLE_PATH}", _CONSOLE_BACKEND], 8)
+        if rc != 0:
+            warn.append("the Console's :443 path could not be written: %s" % err.strip()[:200])
+    return warn
+
+
+def write_hub_rows() -> list[str] | None:
+    """Put the Console path back beside the Hub's own :443 row when it is missing or wrong. None: a share change
+    is running, try later."""
+    if not _SHARE_LOCK.acquire(blocking=False):
+        return None
+    try:
+        return _write_hub_rows(_status_json())
+    finally:
+        _SHARE_LOCK.release()
 
 
 def _outside_check(url: str) -> bool:
@@ -156,9 +195,7 @@ def _toggle(on: bool) -> dict:
     if data is None:
         warn.append("could not read the Hub's :443 row after the change")
     elif before["serve443"] == _HUB_BACKEND and after["serve443"] is None:
-        rc, _, _ = _run([ts, "serve", "--bg", "--https=443", _HUB_BACKEND], 8)
-        warn.append("the Hub's :443 row went missing and was restored" if rc == 0
-                    else "the Hub's :443 row is missing and could not be restored")
+        warn += _write_hub_rows(data, lost=True) or ["the Hub's :443 row went missing and was restored"]
     elif before["serve443"] not in (None, _HUB_BACKEND) or after["serve443"] not in (None, _HUB_BACKEND):
         warn.append("the :443 row points at %s, left alone" % (after["serve443"] or before["serve443"]))
     if not on:

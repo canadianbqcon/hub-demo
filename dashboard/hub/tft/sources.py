@@ -8,6 +8,7 @@ import base64
 import fcntl
 import io
 import json
+import logging
 import os
 import re
 import sys
@@ -25,6 +26,8 @@ from forge import opgg_me  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from vault_path import vault_root  # noqa: E402
 
+logger = logging.getLogger(__name__)
+
 DATA = vault_root() / "data"
 PATHS = {n: DATA / f"tft-{n}.json" for n in ("meta", "academy", "me", "gamedata")}
 TTL = {"meta": 21600, "academy": 21600, "me": 600, "gamedata": 86400}
@@ -32,9 +35,7 @@ BACKOFF_MIN, BACKOFF_MAX = 600, 21600
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 ME_URL = "https://tactics.tools/player/na/CanadianBacon/PORK"
 ACADEMY_URL = "https://tftacademy.com/api/tierlist/comps"
-CDRAGON_URL = "https://raw.communitydragon.org/latest/cdragon/tft/en_us.json"
 DD = "https://ddragon.leagueoflegends.com"
-DD_KINDS = ("tft-champion", "tft-item", "tft-augments", "tft-trait")
 QUEUE = 1100
 
 
@@ -62,79 +63,77 @@ def _str(v, what):
     return v
 
 
-def _set_of(team_code):
-    m = re.search(r"TFTSet(\d+)", team_code or "")
-    return int(m.group(1)) if m else None
+def _each(rows, one, what):
+    """one(row) for every row, leaving out the ones it refuses: a comp in an odd shape costs that comp, not the
+    list. Raises when most are refused, since then the source has changed its format."""
+    rows, out, err = _list(rows, what), [], None
+    for r in rows:
+        try:
+            out.append(one(r))
+        except (AttributeError, KeyError, TypeError, ValueError) as e:
+            err = e
+    if len(out) * 2 <= len(rows):
+        raise ValueError(f"{len(rows) - len(out)} of {len(rows)} {what} unreadable: {err!r}")
+    if err is not None:
+        logger.warning("tft: %d of %d %s unreadable, last: %r", len(rows) - len(out), len(rows), what, err)
+    return out
 
 
 # ---- pure parsers: raw source answer -> (data, set, source_updated) ----
 
+def _comp(d):
+    units, st = _list(d["units"], "units"), d["stat"]["label"]
+    if not units:
+        raise ValueError(f"comp {d.get('id')} has no units")
+    return {
+        "id": _str(d["id"], "id"),
+        "name": _str(d["name"]["en_US"], "name"),
+        "opTier": _str(d["stat"]["opTier"], "opTier"),
+        "top4": _num(st["top4Rate"], "top4"),
+        "avg": _num(st["avgPlacement"], "avg"),
+        "carry": next((u["key"] for u in units if u.get("isCore")), None),  # OP.GG lists the comp's namesake first
+        "final": [{"k": _str(u["key"], "unit key"), "i": _list(u.get("items") or [], "items"),
+                   "core": bool(u.get("isCore")), "s": u.get("tier")} for u in units],
+    }
+
+
 def parse_meta(raw, cur=None):
-    comps, sets = [], set()
-    for d in _list(raw["data"], "data"):
-        s = _set_of(d.get("teamCode"))
-        if cur is not None and s is not None and s != cur:
-            continue
-        units = _list(d["units"], "units")
-        if not units:
-            raise ValueError(f"comp {d.get('id')} has no units")
-        deck = d["stat"]["deck"]
-        ranked = [u for u in units if isinstance(u.get("priority"), int)]
-        carry = min(ranked, key=lambda u: u["priority"])["key"] if ranked else None
-        comps.append({
-            "id": _str(d["id"], "id"),
-            "name": _str(d["name"]["en_US"], "name"),
-            "opTier": _str(d["stat"]["opTier"], "opTier"),
-            "top4": _num(deck["top4Rate"], "top4"),
-            "avg": _num(deck["avgPlacement"], "avg"),
-            "pick": _num(deck["pickRate"], "pick"),
-            "games": _num(deck["totalCount"], "games"),
-            "carry": carry,
-            "final": [{"k": _str(u["key"], "unit key"), "i": [x for x in _list(u["items"], "items") if x],
-                       "core": bool(u.get("isCore")), "p": u.get("priority"), "s": u.get("tier"),
-                       "cell": u.get("cell")} for u in units],
-            "early": [u["characterId"] for u in _list(d["early"]["units"], "early")],
-            "mid": [u["characterId"] for u in _list(d["middle"]["units"], "middle")],
-            "traits": _list(d["traits"], "traits"),
-        })
-        if s is not None:
-            sets.add(s)
-    if not comps:
-        raise ValueError("no comps")
-    return {"comps": comps}, max(sets) if sets else cur, raw.get("metadata", {}).get("gameStatDateTime")
+    comps = _each(raw["data"], _comp, "comps")
+    md = raw["metadata"]
+    patch = _str(md["patch"], "patch")  # "19.2b": the live set, then its patch
+    return {"comps": comps, "patch": patch}, int(patch.split(".")[0]), md.get("gameStatDateTime")
+
+
+def _guide(g):
+    final = _list(g["finalComp"], "finalComp")
+    if not final:
+        raise ValueError(f"guide {g.get('id')} has no units")
+    return {
+        "id": _str(g["id"], "id"),
+        "title": _str(g["title"], "title"),
+        "tier": _str(g["tier"], "tier"),
+        "style": g.get("style"),
+        "diff": g.get("difficulty"),
+        "main": (g.get("mainChampion") or {}).get("apiName"),
+        "updated": _str(g["updated"], "updated"),
+        "early": [{"k": e["apiName"]} for e in _list(g["earlyComp"], "earlyComp")],
+        "final": [{"k": _str(u["apiName"], "unit key"), "i": _list(u["items"], "items"), "s": _num(u["stars"], "stars"),
+                   "b": u.get("boardIndex")} for u in final],
+        "aug": [a["apiName"] for a in _list(g["augments"], "augments")],
+        "carousel": [c["apiName"] for c in _list(g["carousel"], "carousel")],
+        "tips": [{"stage": t["stage"], "tip": t["tip"]} for t in _list(g["tips"], "tips")],
+    }
 
 
 def parse_academy(raw, cur=None):
-    comps, sets = [], set()
-    for g in _list(raw["guides"], "guides"):
-        if cur is not None and g.get("set") != cur:
-            continue
-        final = _list(g["finalComp"], "finalComp")
-        if not final:
-            raise ValueError(f"guide {g.get('id')} has no units")
-        comps.append({
-            "id": _str(g["id"], "id"),
-            "title": _str(g["title"], "title"),
-            "tier": _str(g["tier"], "tier"),
-            "style": g.get("style"),
-            "diff": g.get("difficulty"),
-            "main": (g.get("mainChampion") or {}).get("apiName"),
-            "updated": _str(g["updated"], "updated"),
-            "early": [{"k": e["apiName"]} for e in _list(g["earlyComp"], "earlyComp")],
-            "final": [{"k": _str(u["apiName"], "unit key"), "i": _list(u["items"], "items"), "s": _num(u["stars"], "stars")}
-                      for u in final],
-            "aug": [a["apiName"] for a in _list(g["augments"], "augments")],
-            "carousel": [c["apiName"] for c in _list(g["carousel"], "carousel")],
-            "tips": [{"stage": t["stage"], "tip": t["tip"]} for t in _list(g["tips"], "tips")],
-        })
-        for k in ("mainAugment", "mainItem"):
-            if g.get(k):
-                comps[-1][k] = g[k]
-        sets.add(g.get("set"))
-    if not comps:
+    """One set's guides: the live set's (cur), or the newest the site has when it carries none of those."""
+    guides = _list(raw["guides"], "guides")
+    sets = {g["set"] for g in guides if isinstance(g.get("set"), int)}
+    if not sets:
         raise ValueError("no guides")
-    sets.discard(None)
-    return {"comps": comps}, max(sets) if sets else cur, max(c["updated"] for c in comps)
+    s = cur if cur in sets else max(sets)
+    comps = _each([g for g in guides if g.get("set") == s], _guide, "guides")
+    return {"comps": comps}, s, max(c["updated"] for c in comps)
 
 
 def parse_me(raw, cur=None):
@@ -151,10 +150,7 @@ def parse_me(raw, cur=None):
         games.append({
             "id": _str(g["id"], "id"),
             "t": int(_num(g["dateTime"], "dateTime")) // 1000,
-            "patch": g.get("patch"),
-            "queue": g["queueId"],
             "place": _num(info["placement"], "placement"),
-            "level": _num(info["level"], "level"),
             "units": [{"k": _str(u["id"], "unit id"), "s": u.get("tier"), "i": _list(u.get("items2") or [], "items2")}
                       for u in _list(info["units"], "units")],
         })
@@ -175,40 +171,35 @@ def _rank(info):
             "lp": lp if isinstance(lp, (int, float)) and not isinstance(lp, bool) else 0}
 
 
-def _is_component(item):
-    """A basic component of this set: no recipe, DA_Component_ prefix. A recipe-based rule also
-    picks up the legacy TFT_Item_* basics. ponytail: set 18's prefix; a rename empties the pool,
-    which parse_gamedata turns into a refresh error rather than a blank tray."""
-    return item["apiName"].startswith("DA_Component_") and not item.get("composition")
-
-
-def _icon(ver, kind, file):
+def _icon(ver, kind, rec):
+    file = rec["image"]["full"] if rec else None
     if not file or file.startswith("Missing-"):
         return None
     return f"{DD}/cdn/{ver}/img/{kind}/{file}"
 
 
+def _of_set(key, n):
+    """DA_Jhin19, DA_19_Ahri and DA_Seraphine19_Indie are set 19's."""
+    return re.search(rf"(?<!\d){n}(?!\d)", key) is not None
+
+
 def parse_gamedata(raw, cur=None):
-    """raw = {"cdragon": {set, champions, traits, items, augments}, "ddragon": {ver, <kind>: {key: file}}}"""
-    cd, dd = raw["cdragon"], raw["ddragon"]
-    ver = _str(dd["ver"], "ver")
-    n = _num(cd["set"], "set")
-    champs = {c["apiName"]: {"n": c["name"], "c": c["cost"], "traits": c.get("traits") or [],
-                             "icon": _icon(ver, "tft-champion", dd["tft-champion"].get(c["apiName"]))}
-              for c in _list(cd["champions"], "champions")}
-    traits = {t["apiName"]: {"n": t["name"], "bp": [e["minUnits"] for e in t.get("effects") or []],
-                             "icon": _icon(ver, "tft-trait", dd["tft-trait"].get(t["apiName"]))}
-              for t in _list(cd["traits"], "traits")}
-    items = {i["apiName"]: {"n": i["name"], "r": i.get("composition") or [],
-                            "icon": _icon(ver, "tft-item", dd["tft-item"].get(i["apiName"])),
-                            "comp": _is_component(i)}
-             for i in _list(cd["items"], "items")}
-    augs = {a["apiName"]: {"n": a["name"], "icon": _icon(ver, "tft-augment", dd["tft-augments"].get(a["apiName"]))}
-            for a in _list(cd["augments"], "augments")}
-    if not champs or not items or not any(v["comp"] for v in items.values()):
+    """raw = {"items": OP.GG's item list {set, data}, "ddragon": {ver, <kind>: {key: record}}}"""
+    og, dd = raw["items"], raw["ddragon"]
+    ver, n = _str(dd["ver"], "ver"), _num(og["set"], "set")
+    champs = {k: {"n": _str(c["name"], "champion name"), "c": _num(c["tier"], "tier"), "icon": _icon(ver, "tft-champion", c)}
+              for k, c in dd["tft-champion"].items() if _of_set(k, n)}
+    rows = _list(og["data"], "items")
+    comps = {i["name"]: i["apiName"] for i in rows if i.get("category") == "component"}  # recipes name their components
+    items = {k: {"n": i["name"], "r": [], "icon": _icon(ver, "tft-item", i)} for k, i in dd["tft-item"].items()}
+    for i in rows:
+        k = i["apiName"]
+        items[k] = {"n": i["name"], "r": [comps[c] for c in i.get("composition") or []],
+                    "icon": _icon(ver, "tft-item", dd["tft-item"].get(k))}
+    augs = {k: {"n": a["name"], "icon": _icon(ver, "tft-augment", a)} for k, a in dd["tft-augments"].items()}
+    if not champs or not comps:
         raise ValueError("empty game data")
-    return ({"set": n, "ver": ver, "champs": champs, "traits": traits, "items": items, "augs": augs,
-             "components": [k for k, v in items.items() if v["comp"]]}, n, ver)
+    return {"set": n, "ver": ver, "champs": champs, "items": items, "augs": augs, "components": list(comps.values())}, n, ver
 
 
 # ---- fetchers: network -> raw ----
@@ -226,33 +217,20 @@ def _fetch_me():
 
 
 def _fetch_gamedata():
-    full = json.loads(_get(CDRAGON_URL))
-    n = max(int(m.group(1)) for s in full["setData"] if (m := re.fullmatch(r"TFTSet(\d+)", s.get("mutator") or "")))
-    s = next(s for s in full["setData"] if s["mutator"] == f"TFTSet{n}")
-    sd = full["sets"][str(n)]
-    by = {i["apiName"]: i for i in full["items"]}
-    comps = [k for k, i in by.items() if _is_component(i)]
-    items = [by[k] for k in dict.fromkeys(list(s["items"]) + comps) if k in by and not by[k].get("isAugment")]
-    augs = [by[k] for k in s["augments"] if k in by]
-    cd = {"set": n, "champions": [c for c in sd["champions"] if c["apiName"].startswith("DA_")],
-          "traits": sd["traits"], "items": items, "augments": augs}
-    # Data Dragon's newest version can already carry the next set's art while the game and
-    # CommunityDragon are still on this one (16.23.1 held only set 19 ids while set 18 was
-    # live, so every champion icon came back null). Take the newest version that has this
-    # set's champions. ponytail: looks back 5 versions; a set lag past that raises.
-    ids = {c["apiName"] for c in cd["champions"]}
+    items = json.loads(opgg_me.rpc("tft_list_item_combinations"))
+    n = items["set"]
+    # Data Dragon can carry the next set's champions, and only those, weeks before it goes live (16.23.1 did for
+    # set 19), so take the newest version that has the live set's. ponytail: looks back 5 versions, past that raises.
     for ver in json.loads(_get(f"{DD}/api/versions.json"))[:5]:
-        data = json.loads(_get(f"{DD}/cdn/{ver}/data/en_US/tft-champion.json"))["data"]
-        if ids & {v["id"] for v in data.values()}:
-            break
-    else:
-        raise ValueError(f"no recent Data Dragon version has set {n} champions")
-    dd = {"ver": ver}
-    for kind in DD_KINDS:
-        if kind != "tft-champion":
-            data = json.loads(_get(f"{DD}/cdn/{ver}/data/en_US/{kind}.json"))["data"]
-        dd[kind] = {v["id"]: v["image"]["full"] for v in data.values()}
-    return {"cdragon": cd, "ddragon": dd}
+        champs = _dd(ver, "tft-champion")
+        if any(_of_set(k, n) for k in champs):
+            return {"items": items, "ddragon": {"ver": ver, "tft-champion": champs,
+                                                **{k: _dd(ver, k) for k in ("tft-item", "tft-augments")}}}
+    raise ValueError(f"no recent Data Dragon version has set {n} champions")
+
+
+def _dd(ver, kind):
+    return {v["id"]: v for v in json.loads(_get(f"{DD}/cdn/{ver}/data/en_US/{kind}.json"))["data"].values()}
 
 
 # ---- champion art: baked to 96 px, once per game version ----
@@ -363,6 +341,7 @@ def _refresh(name, path, force, fetch, parse, cur):
             except Exception as e:
                 c["error"] = f"{type(e).__name__}: {e}"
                 c["next_retry_at"] = now + int(min(prev * 2, BACKOFF_MAX))
+                logger.warning("tft %s refresh failed: %s", name, c["error"])
             _write(path, c)
             return c
 
@@ -371,8 +350,8 @@ def _cur():
     return _read(PATHS["gamedata"])["set"]
 
 
-def meta(path=None, force=False, cur=None):
-    return _refresh("meta", path, force, _fetch_meta, parse_meta, cur or _cur())
+def meta(path=None, force=False):
+    return _refresh("meta", path, force, _fetch_meta, parse_meta, None)
 
 
 def academy(path=None, force=False, cur=None):
@@ -394,7 +373,7 @@ def load(name, path=None):
 
 
 def refresh_all(force=False):
-    # gamedata first: meta and academy drop comps from other sets by its set number
+    # gamedata first: it says which set is live, and academy keeps that set's guides
     return {"gamedata": gamedata(force=force), "meta": meta(force=force),
             "academy": academy(force=force), "me": me(force=force)}
 

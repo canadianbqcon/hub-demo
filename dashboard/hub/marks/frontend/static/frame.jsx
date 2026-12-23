@@ -84,7 +84,7 @@ window.MarksFrameUI = window.MarksFrameUI || {};
     let stream = null, vid = null, capOn = false;
     let session = document.body.getAttribute("data-session") || null;
     const marks = [], queue = [];
-    let drag = null, note = null, flushing = null;
+    let drag = null, note = null, flushing = null, retry = 0;
     let rejected = 0, lastUrl = "/", exitArmed = false, grabbing = 0, leaving = null;
     // over a live page the count carries across a followed link (marks.js clears it on a fresh entry)
     let nextN = 1;
@@ -203,16 +203,16 @@ window.MarksFrameUI = window.MarksFrameUI || {};
           path = shapePath(m.kind, v);
           at = v[m.kind === "link" ? v.length - 1 : 0];
         } else box = r;
-        out.push({ key: i, path, box, label: m.n || "•", at });
+        out.push({ key: i, path, box, label: m.failed ? "!" : m.n || "•", at });
       });
       return out;
     }
     // marks taken but not yet on disk: still being shot, or queued for upload
     const pending = () => grabbing + queue.length;
     function status() {
-      if (!pending()) exitArmed = false;
+      if (!pending() && !rejected) exitArmed = false;
       // Exit pressed while saving over a live page: the layer is hidden, and the real exit runs once the queue is empty
-      if (leaving && !pending()) { clearInterval(leaving); leaving = null; exit(); return; }
+      if (leaving && !pending()) { clearInterval(leaving); leaving = null; exit(true); return; }
       bump();
     }
 
@@ -283,8 +283,13 @@ window.MarksFrameUI = window.MarksFrameUI || {};
       });
     }
 
-    // ---- upload: sequential. A 4xx refusal drops that one mark, except 401 (login expired) and
-    // 429, which stay queued like a Hub outage; 413 resends it without its shots (server re-renders) ----
+    // ---- upload: sequential. A 4xx refusal takes that one mark out of the queue (its pin stays, as "!", and it
+    // goes again with the next saved mark or an Exit press), except 401 (login expired) and 429, which stay queued like a Hub outage; 413 resends it without its shots (server re-renders) ----
+    // refused marks go back in the queue; only his own press does this, never the retry timer
+    function again() {
+      marks.forEach((m) => { if (m.failed) { m.failed = false; queue.push(m); } });
+      rejected = 0;
+    }
     function flush() {
       if (flushing) return flushing;
       flushing = (function next() {
@@ -299,14 +304,17 @@ window.MarksFrameUI = window.MarksFrameUI || {};
         return post("/marks/api/mark", fd).then((j) => {
           if (j.status === 413 && m.shots) { m.shots = null; m.meta.capture = "rerender"; return next(); }
           queue.shift();
-          if (j.status) { rejected++; marks.splice(marks.indexOf(m), 1); }
+          if (j.status) { rejected++; m.failed = true; }
           else {
             session = j.session || session; m.n = j.n; nextN = j.n + 1;
             try { if (fr.live) sessionStorage.setItem("mk.next", nextN); } catch { /* storage blocked */ }
           }
           status(); return next();
         });
-      })().catch(() => { /* Hub down: stay queued, retry on next save or Exit */ }).then(() => { flushing = null; status(); });
+      })().catch(() => { /* Hub down: stay queued */ }).then(() => {
+        flushing = null; status();
+        if (queue.length && !retry) retry = setTimeout(() => { retry = 0; flush(); }, 5000);
+      });
       return flushing;
     }
 
@@ -468,22 +476,24 @@ window.MarksFrameUI = window.MarksFrameUI || {};
       m.page = { x: r.x + o.x, y: r.y + o.y, w: r.w, h: r.h }; m.pts = s.pts?.map(pg);
       const an = anchorOf(r);
       if (an) m.anchor = Object.assign(an, { r, pts: s.pts });
-      grabbing++; status();
+      marks.push(m); grabbing++; status(); // its pin is up at the press, before the shot
       grab(r, s, clip).then((shots) => {
         if (shots) { meta.capture = "tab"; }
         m.shots = shots; grabbing--;
-        marks.push(m); queue.push(m); flush(); status();
+        again(); queue.push(m); flush(); status();
       });
     }
 
     // ---- Exit and keys ----
     // a mark still saving holds Exit: the button asks "Exit anyway?" and a second Exit drops it.
     // The question clears itself once everything lands
-    function exit() {
+    // auto: the queue emptied after an Exit he already pressed
+    function exit(auto) {
+      if (auto !== true && rejected && !exitArmed) { again(); flush(); status(); }
       // over a live Hub page the saves carry on in the background: hide now, finish the exit when they land
       // (2026-11-03 mark: "the saves stop me, can you just save in the background"). A Hub outage retries every 5s.
       if (pending() && fr.live) { if (!leaving) { leaving = setInterval(flush, 5000); flush(); } bump(); return; }
-      if (pending() && !exitArmed) { exitArmed = true; flush(); status(); return; }
+      if ((pending() || rejected) && !exitArmed) { exitArmed = true; flush(); status(); return; }
       // origin-anchored: a framed path like "//evil.com" must not become a protocol-relative URL
       stopCap();
       const u = curUrl();
@@ -518,7 +528,7 @@ window.MarksFrameUI = window.MarksFrameUI || {};
       } catch { /* cross-origin page: pins stay hidden */ }
     }
     // a followed link unloads the live page itself: hold it while a mark is still saving
-    const holdUnload = (e) => { if (pending()) e.preventDefault(); };
+    const holdUnload = (e) => { if (pending() || rejected) e.preventDefault(); };
     if (fr.live) addEventListener("beforeunload", holdUnload);
     // the live page outlives the layer: take its listeners back off on Exit
     function detach() {
@@ -532,10 +542,10 @@ window.MarksFrameUI = window.MarksFrameUI || {};
       onDown, onMove, onUp, onWheel, startCap, exit, key, pickTool, onFrameLoad, detach,
       setInp(el) { if (note) note.inp = el; },
       snap() {
-        const saved = marks.length - queue.length, n = pending(); // refused marks were already taken out of marks
+        const n = pending(), saved = marks.length - n - rejected;
         const saving = n > 0 && (grabbing > 0 || !!flushing);
         return { tool, drag, hover, linkPick, note, capOn, exitArmed, saving, n, away: !!leaving,
-          count: n ? `${n} unsaved` : `${saved} saved${rejected ? `, ${rejected} refused` : ""}`,
+          count: n ? `${n} unsaved` : `${saved} saved${rejected ? `, ${rejected} not saved` : ""}`,
           warn: !saving && (n > 0 || rejected > 0), saved: savedMarks() };
       },
     };

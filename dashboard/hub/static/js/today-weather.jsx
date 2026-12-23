@@ -150,36 +150,4 @@ function useNycWeather() {
   return React.useMemo(() => (wx ? { ...wx, ...extras } : null), [wx, extras]);
 }
 
-/* ---------------- TodayBriefing ----------------
-   Home morning-prep content for the AlwaysSeeTab. Aggregates across all of
-   today's events. Every /api/home access is null-guarded (progressive load). */
-// Events for a specific day key ("YYYY-MM-DD"); [] when that day isn't in the
-// window. Drives the day-navigable briefing.
-
-/* One glyph per weather family (clear, cloudy, fog, wet, frozen, violent), the art
-   the trips weather tab draws. ponytail: copied from trips-context.jsx WX_ART,
-   which lives in that module's closure; lift both into one shared file if a third
-   page wants them. `night` swaps the clear-sky glyphs for their moon. */
-const WX_ART = {
-  sun:   `<circle cx="12" cy="12" r="4.4"/><path d="M12 3.2V5.4M12 18.6V20.8M3.2 12H5.4M18.6 12H20.8M5.8 5.8 7.4 7.4M16.6 16.6 18.2 18.2M18.2 5.8 16.6 7.4M7.4 16.6 5.8 18.2"/>`,
-  part:  `<circle cx="9" cy="8.6" r="3.3"/><path d="M9 2.6V4.2M3 8.6H4.6M4.9 4.5 6 5.6M13.1 4.5 12 5.6"/><path d="M8.6 20.4A3.5 3.5 0 0 1 8.6 13.4A5.3 5.3 0 0 1 18.6 14.9A3 3 0 0 1 18.6 20.4Z"/>`,
-  cloud: `<path d="M7.4 19.6A4 4 0 0 1 7.9 11.7A6 6 0 0 1 19.2 13.4A3.2 3.2 0 0 1 18.6 19.6Z"/>`,
-  fog:   `<path d="M7.6 13.4A3.4 3.4 0 0 1 8.1 6.4A5.4 5.4 0 0 1 18.4 7.9A2.9 2.9 0 0 1 17.9 13.4Z"/><path d="M4.4 16.8H19.6M6.8 20H17.2"/>`,
-  rain:  `<path d="M7.6 14.4A3.6 3.6 0 0 1 8.1 7.1A5.6 5.6 0 0 1 18.7 8.6A3 3 0 0 1 18.2 14.4Z"/><path d="M8.8 17.2 7.6 20.6M13 17.2 11.8 20.6M17.2 17.2 16 20.6"/>`,
-  snow:  `<path d="M7.6 13.6A3.6 3.6 0 0 1 8.1 6.3A5.6 5.6 0 0 1 18.7 7.8A3 3 0 0 1 18.2 13.6Z"/><path d="M8.6 17.2v2.6M7.4 18.5h2.4M15.4 17.2v2.6M14.2 18.5h2.4M12 19.4v2.4M10.9 20.6h2.2"/>`,
-  storm: `<path d="M7.6 13.6A3.6 3.6 0 0 1 8.1 6.3A5.6 5.6 0 0 1 18.7 7.8A3 3 0 0 1 18.2 13.6Z"/><path d="M13.4 15.4 10 19.2h3.2L11.4 22.4"/>`,
-  moon:  `<path d="M20.2 14.6A8.6 8.6 0 0 1 9.4 3.8A8.6 8.6 0 1 0 20.2 14.6Z"/>`,
-  pmoon: `<path d="M14.6 9.6A5.2 5.2 0 0 1 8.2 3.2A5.2 5.2 0 1 0 14.6 9.6Z"/><path d="M8.4 20.4A3.5 3.5 0 0 1 8.4 13.4A5.3 5.3 0 0 1 18.4 14.9A3 3 0 0 1 18.4 20.4Z"/>`,
-};
-function WxGlyph({ code, night }) {
-  if (code == null) return null;
-  const c = Number(code);
-  const k = c === 0 ? (night ? "moon" : "sun") : c <= 2 ? (night ? "pmoon" : "part") : c === 3 ? "cloud"
-    : c <= 48 ? "fog"
-    : (c >= 71 && c <= 77) || c === 85 || c === 86 || c === 56 || c === 57 || c === 66 || c === 67 ? "snow"
-    : c >= 95 ? "storm"
-    : c >= 51 ? "rain" : "cloud";
-  return <svg className={`wxg is-${k}`} viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: WX_ART[k] }} />;
-}
-
-Object.assign(window, { WMO_LABEL, useNycWeather, WxGlyph });
+Object.assign(window, { WMO_LABEL, useNycWeather });

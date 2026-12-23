@@ -4,12 +4,39 @@
 
 body.console { font-family: var(--font-body); }
 
-.cn-page .hub-t3p-tab { flex-direction: column; align-items: flex-start; gap: var(--s-1); }
-/* rail: the status pill, then the herdr label under it, in every row (side by side, they wrapped in some rows and not others) */
-.cn-page .cn-rail-sub { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); font-size: var(--fs-caption); color: var(--fg-dim); min-width: 0; overflow-wrap: anywhere; }
-.cn-page .cn-rail-sub .hub-pill { flex: none; }
+/* status: an 8px pip and its word, on the rows and beside the open tab's title */
+.cn-page .cn-st { display: inline-flex; align-items: baseline; gap: var(--s-2); min-width: 0; font-size: var(--fs-footnote); line-height: 16px; color: var(--fg-dim); white-space: nowrap; }
+.cn-page .cn-pip { flex: none; align-self: center; width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; }
+.cn-page :is(.is-working, .is-opening) > .cn-pip { background: var(--accent); animation: cn-pip 1.8s ease-in-out infinite; }
+.cn-page .is-waiting > .cn-pip { background: var(--warn); }
+.cn-page .is-finished > .cn-pip { background: var(--good); }
+.cn-page .is-did > .cn-pip { background: var(--alert); }
+.cn-page .is-idle > .cn-pip { border: 1.5px solid var(--fg-faint); }
+.cn-page .cn-st.is-waiting { color: var(--warn-ink); }
+.cn-page .cn-time { font-size: var(--fs-footnote); line-height: 16px; color: var(--fg-dim); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+@keyframes cn-pip { 50% { opacity: .6; } }
+@media (prefers-reduced-motion: reduce) { .cn-page :is(.is-working, .is-opening) > .cn-pip { animation: none; } }
+
+/* rail: the more a tab needs him, the more room it gets (Workbench console-tab-list, "Bigger when it needs you"):
+   waiting is a large amber block, working two lines, finished and idle one quiet line */
+.cn-page .hub-nav-rail .cn-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-2); row-gap: var(--s-1); align-items: baseline; width: 100%; min-height: 0; flex: none; padding: var(--s-2) var(--s-3); border: 0; border-radius: var(--r-3, 14px); text-align: left; cursor: pointer; }
+.cn-page .hub-nav-rail .cn-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cn-page .hub-nav-rail .cn-row-n { grid-column: 1 / -1; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-subhead); line-height: 20px; color: var(--fg); }
+.cn-page .cn-row-ask { grid-column: 1 / -1; font-size: var(--fs-footnote); line-height: 16px; color: var(--fg); }
+.cn-page .hub-nav-rail .cn-row.is-waiting { margin-bottom: var(--s-2); padding: var(--s-3); background: color-mix(in oklab, var(--warn) 16%, transparent); }
+.cn-page .hub-nav-rail .cn-row.is-waiting:is(:hover, .active) { background: color-mix(in oklab, var(--warn) 26%, transparent); }
+.cn-page .hub-nav-rail .is-waiting .cn-row-n { white-space: normal; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 22px; font-weight: 600; }
+.cn-page .hub-nav-rail .cn-row:is(.is-finished, .is-idle) { padding-block: var(--s-1-5); }
+.cn-page .hub-nav-rail .cn-row:is(.is-finished, .is-idle) .cn-row-n { grid-column: 1; font-size: var(--fs-footnote); line-height: 18px; color: var(--fg-dim); }
+.cn-page .hub-nav-rail .cn-row.is-working + :is(.is-finished, .is-idle) { margin-top: var(--s-2); }
+@media (max-width: 900px) {  /* the list is the whole first screen: thumb-height rows */
+  .cn-page .hub-nav-rail .cn-row { min-height: 44px; padding-inline: var(--s-4); align-content: center; }
+  .cn-page .hub-nav-rail .cn-row.is-waiting { padding-inline: var(--s-4); }
+  .cn-page .hub-nav-rail .cn-new { min-height: 44px; }
+  .cn-page .hub-nav-rail .cn-row:is(:hover, .active) { border: 0; }
+}
 .cn-page .cn-rail-note { margin: var(--s-2) var(--s-1); font-size: var(--fs-footnote); color: var(--fg-dim); }
-.cn-page .cn-new { width: 100%; margin-bottom: var(--s-2); }
+.cn-page .cn-new { flex: none; width: 100%; margin-bottom: var(--s-2); }
 
 /* head */
 .cn-page .cn-head { flex-direction: row; justify-content: space-between; align-items: baseline; gap: var(--s-2); }
@@ -23,36 +50,52 @@ body.console { font-family: var(--font-body); }
 /* the thread scrolls; the composer is a footer under it, never laid over it. The Hub's liquid theme pads
    .hub-t3p-list for its floating status bar, so these two rules out-rank it. */
 body.console .cn-page .cn-list { display: flex; flex-direction: column; overflow: hidden; padding: 0; gap: 0; }
-.cn-page .cn-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: var(--s-3); }
-.cn-page .cn-thread { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+/* one reading column, centred: replies, step runs, report cards, tables, your bubbles' right edge and the message box
+   all share its two edges. Side padding is 20 both sides, the room the liquid scrollbar takes, so the centre holds. */
+.cn-page { --cn-w: 960px; --cn-side: var(--s-5); --cn-plan-w: 0px; }
+.cn-page .cn-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: var(--s-5) var(--cn-side); }
+.cn-page .cn-thread { display: flex; flex-direction: column; gap: var(--s-5); min-width: 0; max-width: var(--cn-w); margin-inline: auto; }
 .cn-page .cn-thread > * { flex: none; }
 .cn-page .cn-md > :first-child { margin-top: 0; }
-.cn-page .cn-md p { margin: 0 0 var(--s-2); }
+.cn-page .cn-md p { margin: 0 0 var(--s-3); }
 .cn-page .cn-md p:last-child, .cn-page .cn-md > :last-child { margin-bottom: 0; }
-.cn-page .cn-md ul, .cn-page .cn-md ol { margin: 0 0 var(--s-2); padding-left: var(--s-5); }
-.cn-page .cn-md li ul, .cn-page .cn-md li ol { margin: var(--s-1) 0 0; }
-.cn-page .cn-md li + li { margin-top: var(--s-1); }
+.cn-page .cn-md ul, .cn-page .cn-md ol { margin: 0 0 var(--s-3); padding-left: var(--s-5); }
+.cn-page .cn-md li :is(ul, ol, p, pre.cn-code, .cn-table-wrap, blockquote) { margin: var(--s-1-5) 0 0; }
+.cn-page :is(.cn-md, .cn-q-subs, .cn-q-ans) li + li { margin-top: var(--s-1-5); }
 .cn-page .cn-md li ul > li { list-style: circle; color: var(--fg-dim); }
-.cn-page .cn-md :is(h2, h3) { margin: var(--s-3) 0 var(--s-1); font-size: var(--fs-subhead); font-weight: 600; }
-.cn-page .cn-md hr { border: 0; border-top: 1px solid var(--line-soft); margin: var(--s-3) 0; }
-.cn-page .cn-md blockquote { margin: 0 0 var(--s-2); padding-left: var(--s-3); border-left: 2px solid var(--line); color: var(--fg-dim); }
+.cn-page .cn-md :is(h2, h3) { margin: var(--s-5) 0 var(--s-2); font-size: var(--fs-subhead); font-weight: 600; }
+.cn-page .cn-md hr { border: 0; border-top: 1px solid var(--line-soft); margin: var(--s-5) 0; }
+.cn-page .cn-md blockquote { margin: 0 0 var(--s-3); padding-left: var(--s-3); border-left: 2px solid var(--line); color: var(--fg-dim); }
 .cn-page .cn-md code { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--fs-footnote); padding: 0 var(--s-1); border-radius: var(--r-1); background: color-mix(in oklab, var(--fg) 8%, transparent); overflow-wrap: anywhere; }
-.cn-page .cn-md pre.cn-code { margin: 0 0 var(--s-2); padding: var(--s-2) var(--s-3); overflow-x: auto; border-radius: var(--r-2); background: color-mix(in oklab, var(--bg) 60%, transparent); font-size: var(--fs-footnote); line-height: 1.45; }
+.cn-page .cn-md pre.cn-code { margin: 0 0 var(--s-3); padding: var(--s-3) var(--s-4); overflow-x: auto; border-radius: var(--r-2); background: color-mix(in oklab, var(--bg) 60%, transparent); font-size: var(--fs-footnote); line-height: 1.45; }
 .cn-page .cn-md pre.cn-code code { padding: 0; background: none; font-size: inherit; overflow-wrap: normal; }
-.cn-page .cn-table-wrap { overflow-x: auto; margin: 0 0 var(--s-2); }
-.cn-page .cn-table { width: auto; border-collapse: collapse; font-size: var(--fs-footnote); }
-.cn-page .cn-table th, .cn-page .cn-table td { padding: var(--s-1-5) var(--s-3) var(--s-1-5) 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line-soft); }
+.cn-page .cn-table-wrap { overflow-x: auto; margin: 0 0 var(--s-3); }
+/* break-word, not the reply's anywhere: a column never gets narrower than its longest word (it cut "Topic" to "Top / ic") */
+.cn-page .cn-table { width: 100%; border-collapse: collapse; font-size: var(--fs-footnote); }
+body.console .cn-page .cn-table :is(th, td, code, a) { overflow-wrap: break-word; hyphens: manual; }  /* body.console: out-ranks the shared phone rule for .hub-table */
+.cn-page .cn-table th, .cn-page .cn-table td { padding: var(--s-2) var(--s-3); text-align: left; vertical-align: top; border-bottom: 1px solid var(--line-soft); }
 .cn-page .cn-table th { font-weight: 600; color: var(--fg-dim); }
-.cn-page .cn-link { color: var(--accent); text-underline-offset: 2px; overflow-wrap: anywhere; }
+.cn-page { --cn-accent-t: color-mix(in oklab, var(--accent) 66%, var(--fg)); --cn-alert-t: color-mix(in oklab, var(--alert) 66%, var(--fg)); }  /* the accent as text: plain it is 3.3 to 4.4:1 here */
+.cn-page .cn-link { color: var(--cn-accent-t); text-underline-offset: 2px; overflow-wrap: anywhere; }
 .cn-page .cn-at { font-size: var(--fs-caption); color: var(--fg-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cn-page .cn-claude { font-size: var(--fs-subhead); line-height: 1.5; max-width: 58ch; min-width: 0; overflow-wrap: anywhere; }
+.cn-page .cn-claude { font-size: var(--fs-subhead); line-height: 1.5; min-width: 0; overflow-wrap: anywhere; }
 .cn-page .cn-other { font-size: var(--fs-caption); color: var(--fg-dim); overflow-wrap: anywhere; }
 .cn-page .cn-older { text-align: center; }
+/* where one tab handed its work to the next: a line across, the file's name on it */
+.cn-page .cn-handed { display: flex; align-items: center; gap: var(--s-3); font-size: var(--fs-caption); color: var(--fg-dim); }
+.cn-page .cn-handed::before, .cn-page .cn-handed::after { content: ""; flex: 1 1 var(--s-5); height: 1px; background: var(--line); }
+.cn-page .cn-handed > span { min-width: 0; overflow-wrap: anywhere; text-align: center; }
 
 /* your message: a right-aligned bubble with its time under it */
-.cn-page .cn-bubble p { white-space: pre-line; }
+.cn-page .cn-md p { white-space: pre-line; }
 .cn-page .cn-you { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-1); }
-.cn-page .cn-bubble { max-width: 70%; min-width: 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-4) var(--r-4) var(--r-1) var(--r-4); background: color-mix(in oklab, var(--accent) 22%, var(--bg-elev)); font-size: var(--fs-subhead); overflow-wrap: anywhere; }
+.cn-page .cn-bubble { max-width: 75%; min-width: 0; padding: var(--s-2-5) var(--s-4); border-radius: var(--r-4) var(--r-4) var(--r-1) var(--r-4); background: color-mix(in oklab, var(--accent) 22%, var(--bg-elev)); font-size: var(--fs-subhead); line-height: 1.5; overflow-wrap: anywhere; }
+.cn-page .cn-you.is-out .cn-bubble { background: color-mix(in oklab, var(--accent) 12%, var(--bg-elev)); }  /* on its way: lighter until the conversation file has it */
+/* the newest word being written: a thin mark after it, in whatever block it landed */
+.cn-page .cn-draft.is-last .cn-md > :is(p, h2, h3, blockquote):last-child::after,
+.cn-page .cn-draft.is-last .cn-md > :is(ul, ol):last-child > li:last-child::after,
+.cn-page .cn-draft.is-last .cn-md > pre.cn-code:last-child > code::after { content: ""; display: inline-block; width: 2px; height: 1em; margin-left: var(--s-0-5); vertical-align: text-bottom; background: var(--accent); }
+.cn-page .cn-ends { min-width: 0; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }  /* what Close would end */
 .cn-page .cn-more { margin-top: var(--s-1-5); cursor: pointer; }
 .cn-page .cn-imgs { display: flex; gap: var(--s-1); margin-top: var(--s-1-5); }
 
@@ -61,7 +104,8 @@ body.console .cn-page .cn-list { display: flex; flex-direction: column; overflow
 .cn-page .cn-run > summary::-webkit-details-marker, .cn-page .cn-step > summary::-webkit-details-marker { display: none; }
 .cn-page .cn-run > summary::before, .cn-page .cn-step > summary::before { content: "▸"; font-size: var(--fs-caption); width: var(--s-2-5); flex: none; }
 .cn-page .cn-run[open] > summary::before, .cn-page .cn-step[open] > summary::before { content: "▾"; }
-.cn-page .cn-run { padding: var(--s-1-5) var(--s-3); border-radius: var(--r); background: color-mix(in oklab, var(--fg) 4%, transparent); max-width: 58ch; min-width: 0; }
+.cn-page .cn-run { padding: var(--s-2) var(--s-4); border-radius: var(--r-3); background: color-mix(in oklab, var(--fg) 5%, transparent); min-width: 0; }
+.cn-page .cn-run > summary { margin-block: calc(-1 * var(--s-2)); padding-block: var(--s-2); }  /* the whole band takes the press */
 .cn-page .cn-run[open] { display: flex; flex-direction: column; gap: var(--s-1); }
 .cn-page .cn-run-n { color: var(--fg); font-weight: 600; }
 .cn-page .cn-step { padding-left: var(--s-3); min-width: 0; }
@@ -69,18 +113,19 @@ body.console .cn-page .cn-list { display: flex; flex-direction: column; overflow
 .cn-page .cn-step-d { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cn-page .cn-step-st { font-size: var(--fs-caption); }
 .cn-page .cn-step-st.is-ok { color: var(--good-ink); }
-.cn-page .cn-step-st.is-err { color: var(--alert); }
+.cn-page .cn-step-st.is-err { color: var(--cn-alert-t); }
 .cn-page .cn-step-out { margin: var(--s-1) 0 var(--s-1) var(--s-4); padding: var(--s-2); max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: var(--fs-caption); border-radius: var(--r-2); background: color-mix(in oklab, var(--bg) 60%, transparent); }
 
 /* report: notes, then one row per question, the send control spans the footer */
-.cn-page .cn-report { container-type: inline-size; display: flex; flex-direction: column; gap: var(--s-3); margin-top: var(--s-3); padding: var(--s-3); border-radius: var(--r-3); background: color-mix(in oklab, var(--fg) 5%, transparent); }
+.cn-page .cn-report { container-type: inline-size; display: flex; flex-direction: column; gap: var(--s-4); margin-top: var(--s-4); padding: var(--s-4); border-radius: var(--r-3); background: color-mix(in oklab, var(--fg) 5%, transparent); }
 .cn-page .cn-report.is-live { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--warn) 50%, transparent); }
 .cn-page .cn-notes { font-size: var(--fs-footnote); }
-.cn-page .cn-notes-l, .cn-page .cn-q-t { display: block; font-weight: 600; font-size: var(--fs-subhead); margin-bottom: var(--s-1); }
-.cn-page .cn-qs { display: flex; flex-direction: column; gap: var(--s-3); }
-.cn-page .cn-q { display: flex; flex-direction: column; gap: var(--s-1); padding-top: var(--s-3); border-top: 1px solid var(--line-soft); }
+.cn-page .cn-notes-l, .cn-page .cn-q-t { display: block; font-weight: 600; font-size: var(--fs-subhead); margin-bottom: var(--s-1-5); }
+.cn-page .cn-qs { display: flex; flex-direction: column; gap: var(--s-4); }
+.cn-page .cn-q { display: flex; flex-direction: column; gap: var(--s-1); padding-top: var(--s-4); border-top: 1px solid var(--line-soft); }
+.cn-page .cn-qs:first-child > .cn-q:first-child { padding-top: 0; border-top: 0; }  /* nothing above it to divide from */
 .cn-page .cn-q-rest { font-size: var(--fs-footnote); }
-.cn-page .cn-q-subs, .cn-page .cn-q-ans { margin: 0; padding-left: var(--s-4); font-size: var(--fs-footnote); color: var(--fg-dim); }
+.cn-page .cn-q-subs, .cn-page .cn-q-ans { margin: 0; padding-left: var(--s-5); font-size: var(--fs-footnote); color: var(--fg-dim); }
 .cn-page .cn-q-ctl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-2); align-items: center; margin-top: var(--s-1-5); }
 .cn-page .cn-q-ctl .hub-btn-row { min-width: 0; }
 .cn-page .cn-q-ctl .hub-btn { max-width: 100%; }
@@ -88,7 +133,6 @@ body.console .cn-page .cn-list { display: flex; flex-direction: column; overflow
 .cn-page .cn-q-ctl.is-pick { grid-template-columns: minmax(0, 1fr); }
 .cn-page .cn-q-ctl.is-pick .hub-btn-row { flex-direction: column; align-items: stretch; }
 .cn-page .cn-q-ctl.is-pick .hub-btn { height: auto; min-height: var(--ctl-h, 36px); padding: var(--s-1-5) var(--s-4); border-radius: var(--s-5); white-space: normal; text-align: left; line-height: 1.3; }
-.cn-page .cn-pick.is-on { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 .cn-page .cn-note { width: 100%; box-sizing: border-box; height: var(--ctl-h, 32px); min-width: 0; padding: 0 var(--s-3); border-radius: var(--r-pill, 999px); border: 1px solid var(--line); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-footnote); }
 .cn-page .cn-q-wb .cn-q-t { margin: 0; }
 .cn-page .cn-send-answers { width: 100%; }
@@ -96,25 +140,130 @@ body.console .cn-page .cn-list { display: flex; flex-direction: column; overflow
 /* a narrow card (a phone, a half window): the buttons take a full row, the note box the one under it */
 @container (max-width: 520px) {
   .cn-page .cn-q-ctl { grid-template-columns: minmax(0, 1fr); }
-  .cn-page .cn-q-ctl:not(.is-pick) .hub-btn-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+  .cn-page .cn-q-ctl:not(.is-pick) .hub-btn { flex: 1 1 120px; }  /* one left over on the last line fills it */
 }
 
 /* permission card */
 .cn-page .cn-perm { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--warn) 60%, transparent); }
+/* in the order the characters are stored: right-to-left letters would move the signs around them */
+.cn-page :is(.cn-perm-d, .cn-perm-cmd) { direction: ltr; unicode-bidi: bidi-override; }
 .cn-page .cn-perm-d { margin: 0 0 var(--s-2); font-size: var(--fs-subhead); }
 .cn-page .cn-perm-cmd { margin: 0 0 var(--s-2); padding: var(--s-2) var(--s-3); white-space: pre-wrap; word-break: break-all; font-size: var(--fs-footnote); border-radius: var(--r-2); background: color-mix(in oklab, var(--bg) 60%, transparent); }
 .cn-page .cn-perm-why { margin: 0; font-size: var(--fs-caption); color: var(--fg-dim); }
 .cn-page .cn-perm-act { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: var(--s-3); }  /* Allow + Deny split it; Deny alone spans it */
 
 /* composer: pinned to the foot of the column */
-.cn-page .cn-compose { flex: none; display: flex; flex-direction: column; gap: var(--s-2); margin: 0 var(--s-3) var(--s-3); padding: var(--s-3); border-radius: var(--r-card, 16px); background: var(--bg-elev); }
-.cn-page .cn-compose textarea { width: 100%; box-sizing: border-box; resize: none; border: 1px solid var(--line); border-radius: var(--r-3); padding: var(--s-2) var(--s-3); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-subhead); }
-.cn-page .cn-compose .hub-btn-row { justify-content: flex-end; }
+.cn-page .cn-compose { flex: none; position: relative; z-index: 2; isolation: isolate; display: flex; flex-direction: column; margin: 0 max(var(--cn-side), calc((100% - var(--cn-w)) / 2)) var(--s-5); padding: var(--s-2) var(--s-3) var(--s-3); border-radius: var(--r-card, 16px); }
+/* the glass is a layer of its own: on the box itself it would stop the panels above it from frosting the thread */
+.cn-page .cn-compose::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--bg-elev); transition: box-shadow var(--dur-fast, 120ms) ease-out; }
+.cn-page .cn-compose textarea { width: 100%; box-sizing: border-box; resize: none; field-sizing: content; min-height: calc(2lh + var(--s-5)); max-height: calc(9lh + var(--s-5)); border: 0; outline: 0; padding: var(--s-2-5) var(--s-1); background: none; color: var(--fg); font: inherit; font-size: var(--fs-subhead); }
+.cn-page .cn-ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* top edge: replies on the left, what ends the session on the right; words on the glass, no fills, over one hairline */
+.cn-page .cn-acts { display: flex; align-items: center; margin: 0 calc(-1 * var(--s-1)); padding-bottom: var(--s-1-5); background: linear-gradient(var(--line-soft, var(--line)) 0 0) no-repeat 50% 100% / calc(100% - 2 * var(--s-2)) 1px; }
+/* what runs now: one line each over the control bar, every time in one column; past eight they scroll in place */
+.cn-page .cn-live { box-sizing: content-box; flex: none; max-height: calc(8 * 32px); overflow-y: auto; margin: 0 calc(-1 * var(--s-1)) var(--s-1-5); padding-bottom: var(--s-1-5); background: linear-gradient(var(--line-soft, var(--line)) 0 0) no-repeat 50% 100% / calc(100% - 2 * var(--s-2)) 1px; }
+.cn-page .cn-live-row { display: grid; grid-template-columns: var(--s-3) 72px minmax(0, 6fr) minmax(0, 5fr) 52px; column-gap: var(--s-2-5); align-items: baseline; width: 100%; box-sizing: border-box; height: 32px; margin: 0; padding: var(--s-1-5) var(--s-2); border: 0; border-radius: var(--r-4); background: none; color: var(--fg); font: inherit; font-size: var(--fs-footnote); line-height: 20px; text-align: left; cursor: pointer; }
+.cn-page .cn-live-row:hover { background: color-mix(in oklab, var(--fg) 6%, transparent); }
+.cn-page .cn-live-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cn-page .cn-live-row > .cn-pip { justify-self: center; }
+.cn-page .cn-live-k { font-size: var(--fs-caption); color: var(--fg-dim); white-space: nowrap; }
+.cn-page :is(.cn-live-n, .cn-live-last) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-page .cn-live-last { font-size: var(--fs-caption); color: var(--fg-dim); }
+.cn-page .cn-live-last.is-mono { font-family: var(--font-mono, ui-monospace, monospace); }
+.cn-page .cn-live-h { display: none; padding: var(--s-1) var(--s-2) 0; font-size: var(--fs-caption); line-height: 16px; color: var(--fg-dim); }
+.cn-page .cn-live-out { box-sizing: border-box; height: 128px; max-height: none; margin: 0 var(--s-2) var(--s-1-5); line-height: 1.5; color: var(--fg); }
+.cn-page .cn-acts-gap { flex: 1 1 auto; }
+.cn-page .cn-act { display: inline-flex; align-items: center; gap: var(--s-1-5); height: 32px; padding: 0 var(--s-2); border: 0; border-radius: 999px; background: none; color: var(--fg-dim); font: inherit; font-size: var(--fs-footnote); font-weight: 500; white-space: nowrap; cursor: pointer; transition: color var(--dur-fast, 120ms) ease-out, background var(--dur-fast, 120ms) ease-out; }
+.cn-page .cn-act .cn-ico { width: 14px; height: 14px; }
+.cn-page .cn-act.is-yes { color: var(--cn-accent-t); font-weight: 600; }
+.cn-page .cn-act:hover, .cn-page .cn-act[aria-expanded="true"] { background: var(--lq-fill, var(--bg-hover)); color: var(--fg); }
+/* foot: attach and the model button left, Stop and Send right */
+.cn-page .cn-foot { display: flex; align-items: center; gap: var(--s-2); }
+.cn-page .cn-round, .cn-page .cn-dial { box-sizing: border-box; height: 36px; border: 0; border-radius: 999px; background: var(--lq-fill, var(--bg-hover)); color: var(--fg); font: inherit; cursor: pointer; transition: background var(--dur-fast, 120ms) ease-out, opacity var(--dur-fast, 120ms) ease-out; }
+.cn-page .cn-round { display: inline-grid; place-items: center; width: 36px; flex: none; padding: 0; }
+.cn-page .cn-round:hover, .cn-page .cn-dial:hover, .cn-page .cn-dial[aria-expanded="true"] { background: var(--lq-fill-hover, var(--bg-hover)); }
+.cn-page .cn-send, .cn-page .cn-send:hover { background: var(--accent); color: var(--on-accent); }
+.cn-page .cn-send .cn-ico { stroke-width: 2; }
+.cn-page .cn-stop i { width: 11px; height: 11px; border-radius: var(--r-1); background: var(--alert); }
+.cn-page .cn-dial { display: inline-flex; align-items: center; gap: var(--s-1-5); padding: 0 var(--s-3); font-size: var(--fs-footnote); white-space: nowrap; }
+.cn-page .cn-dial-m { font-weight: 600; }
+.cn-page :is(.cn-dial > :is(.cn-meter, .cn-dial-m, .cn-dial-e), .cn-file) { transition: opacity var(--dur-fast, 120ms) ease-out; }
+.cn-page :is(.cn-dial.is-late > :is(.cn-meter, .cn-dial-m, .cn-dial-e), .cn-file.is-late) { opacity: .55; }  /* picked, and still on its way to the tab */
+.cn-page .cn-dial-e, .cn-page .cn-dial .cn-ico { color: var(--fg-dim); }
+.cn-page .cn-dial .cn-ico { width: 12px; height: 12px; }
+.cn-page .cn-meter { display: inline-flex; align-items: flex-end; gap: var(--s-0-5); height: 14px; margin-right: var(--s-0-5); }
+.cn-page .cn-meter i { width: 3px; height: 4px; border-radius: var(--r-1); background: color-mix(in oklab, var(--fg) 26%, transparent); transition: background 240ms ease-out; }
+.cn-page .cn-meter i:nth-child(2) { height: 6px; } .cn-page .cn-meter i:nth-child(3) { height: 9px; } .cn-page .cn-meter i:nth-child(4) { height: 11px; } .cn-page .cn-meter i:nth-child(5) { height: 14px; }
+.cn-page .cn-meter i.is-lit { background: var(--accent); }
+.cn-page :is(.cn-act, .cn-round, .cn-seg > button):disabled { opacity: .45; cursor: default; pointer-events: none; }
+.cn-page :is(.cn-act, .cn-round, .cn-dial, .cn-seg > button):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* the panels: frosted, grown out of their button; always mounted, so they close by the same motion they open with */
+.cn-page .cn-pop-at { position: relative; display: inline-flex; }
+.cn-page .cn-pop { position: absolute; bottom: calc(100% + var(--s-2)); z-index: 3; box-sizing: border-box; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-card, 16px); background: var(--bg-elev); opacity: 0; visibility: hidden; transform: scale(.94) translateY(6px); transition: transform 260ms var(--lq-spread, ease-out), opacity 160ms ease-out, visibility 0s 260ms; }
+.cn-page .cn-pop.is-open { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.cn-page .cn-pop--dial { left: 0; width: 320px; transform-origin: 20% 100%; }
+.cn-page .cn-pop--clear { right: 0; width: 264px; transform-origin: 88% 100%; }
+.cn-page .cn-pop p { margin: 0; white-space: normal; }
+.cn-page .cn-pop-q { font-size: var(--fs-subhead); font-weight: 600; }
+.cn-page .cn-pop .cn-pop-d { margin-top: var(--s-0-5); font-size: var(--fs-footnote); color: var(--fg-dim); }
+.cn-page .cn-pop-act { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); margin-top: var(--s-3); }
+.cn-page .cn-pop-ask { box-sizing: border-box; min-height: 136px; display: flex; flex-direction: column; justify-content: center; padding: var(--s-1); }
+/* the four models in one switch with a sliding glass thumb, then effort as a slider he drags */
+.cn-page .cn-seg { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); height: 36px; padding: var(--s-0-5); border-radius: 999px; background: var(--lq-tile, var(--bg-hover)); box-sizing: border-box; }
+.cn-page .cn-seg > button { position: relative; padding: 0; border: 0; border-radius: 999px; background: none; color: var(--fg-dim); font: inherit; font-size: var(--fs-footnote); font-weight: 500; cursor: pointer; transition: color 160ms ease-out; }
+.cn-page .cn-seg > button:is(:hover, .is-on) { color: var(--fg); }
+.cn-page .cn-seg > button.is-on { font-weight: 600; }
+.cn-page .cn-seg-thumb { position: absolute; top: var(--s-0-5); bottom: var(--s-0-5); left: var(--s-0-5); width: calc((100% - 2 * var(--s-0-5)) / 4); border-radius: 999px; background: var(--lq-fill-hover, var(--bg-elev)); box-shadow: var(--lq-chip-sh); transform: translateX(calc(100% * var(--at))); transition: transform 320ms var(--lq-spread, ease-out); }
+.cn-page .cn-slide-h { display: flex; align-items: baseline; justify-content: space-between; margin: var(--s-4) var(--s-1) var(--s-2); font-size: var(--fs-footnote); color: var(--fg-dim); }
+.cn-page .cn-slide-h b { min-height: 1lh; font-size: var(--fs-body); font-weight: 600; color: var(--fg); }
+.cn-page .cn-slide { position: relative; height: 36px; border-radius: 999px; background: var(--lq-tile, var(--bg-hover)); overflow: clip; }
+.cn-page .cn-slide-dots { position: absolute; inset: 0 var(--s-4); display: flex; align-items: center; justify-content: space-between; }
+.cn-page .cn-slide-dots i { width: 4px; height: 4px; border-radius: 50%; background: color-mix(in oklab, var(--fg) 38%, transparent); }
+.cn-page .cn-slide-fill { position: absolute; inset: 0 auto 0 0; width: calc(36px + (100% - 36px) * var(--at) / 4); border-radius: 999px; background: linear-gradient(90deg, color-mix(in oklab, var(--accent) 40%, transparent), var(--accent)); transition: width var(--dur-base) var(--lq-spread, ease-out); }
+.cn-page .cn-slide-fill::after { content: ""; position: absolute; right: 3px; top: 3px; width: 30px; height: 30px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+.cn-page .cn-slide input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: grab; touch-action: none; }
+.cn-page .cn-slide input:active { cursor: grabbing; }
+.cn-page .cn-slide input:disabled { cursor: default; }
+.cn-page .cn-slide:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cn-page .cn-slide-ends { display: flex; justify-content: space-between; margin: var(--s-1-5) var(--s-1) 0; font-size: var(--fs-caption); color: var(--fg-dim); }
+@media (prefers-reduced-motion: reduce) { .cn-page .cn-pop, .cn-page .cn-pop.is-open { transform: none; transition: none; } .cn-page :is(.cn-seg-thumb, .cn-slide-fill) { transition: none; } }
+/* words left in the terminal's box: what they are over one line of them, Send and Edit at the right */
+.cn-page .cn-inbox { display: flex; align-items: center; gap: var(--s-1); margin: var(--s-2) calc(-1 * var(--s-1)) 0; padding: var(--s-1-5) var(--s-1) var(--s-1-5) var(--s-2); border-radius: var(--r-4); background: color-mix(in oklab, var(--fg) 6%, transparent); }
+.cn-page .cn-inbox-w { flex: 1 1 0; min-width: 0; display: grid; margin-right: var(--s-1); }
+.cn-page .cn-inbox-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-footnote); }
 .cn-page .cn-files { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .cn-page .cn-file { display: inline-flex; align-items: center; gap: var(--s-1-5); }
 .cn-page .cn-file-x { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .cn-page :is(.cn-note, .cn-compose textarea)::placeholder { color: var(--fg-dim); opacity: 1; }
-.cn-page .cn-err { font-size: var(--fs-footnote); color: var(--alert); overflow-wrap: anywhere; }
+.cn-page .cn-noopen { display: grid; gap: var(--s-3); justify-items: start; }
+.cn-page .cn-noopen p { margin: 0; }
+.cn-page .cn-err { font-size: var(--fs-footnote); color: var(--cn-alert-t); overflow-wrap: anywhere; }
+.cn-page .cn-compose > .cn-err { padding: 0 var(--s-1) var(--s-2); }
+
+/* usage: the plan's two limits as dials under the checklist (phone: in the top bar), one tab's context beside Send, its
+   folder under the title. --lvl is the reading's colour, set by the page. */
+.cn-page :is(.cn-limit, .cn-ctx) { --lvl-t: color-mix(in oklab, var(--lvl, var(--fg-dim)) 66%, var(--fg)); font-variant-numeric: tabular-nums; }
+.cn-page .hub-t3p-side:has(> .cn-dials) { gap: var(--s-2-5); }
+.cn-page .cn-dials { flex: none; display: grid; gap: var(--s-4); margin-top: auto; padding: var(--s-4); border-radius: var(--r-5, 24px); background: var(--lq-card, var(--bg-elev)); box-shadow: var(--lq-card-sh, none); }
+.cn-page .cn-limit { display: flex; align-items: center; gap: var(--s-4); }
+.cn-page .cn-limit-t { display: grid; gap: var(--s-0-5); font-size: var(--fs-footnote); color: var(--fg-dim); }
+.cn-page .cn-limit-t b { font-size: var(--fs-subhead); font-weight: 600; color: var(--fg); }
+.cn-page .cn-ring { position: relative; display: inline-grid; place-items: center; flex: none; width: 64px; height: 64px; }
+.cn-page .cn-ring svg { position: absolute; inset: 0; rotate: -90deg; fill: none; stroke-width: 4; stroke-linecap: round; }
+.cn-page .cn-ring circle { stroke: color-mix(in oklab, var(--fg) 16%, transparent); }
+.cn-page .cn-ring .is-lit { stroke: var(--lvl); }
+.cn-page .cn-ring > b { font-size: var(--fs-body); font-weight: 600; color: var(--lvl-t); }
+.cn-page .cn-ring small { font-size: var(--fs-caption); }
+.cn-page .cn-limits { display: none; }
+.cn-page .cn-ctx { flex: none; display: grid; gap: var(--s-1-5); width: 208px; margin-right: var(--s-3); }
+.cn-page .cn-ctx-h { display: flex; align-items: baseline; gap: var(--s-1-5); font-size: var(--fs-caption); line-height: 14px; white-space: nowrap; }
+.cn-page .cn-ctx-n { color: var(--fg-dim); }
+.cn-page .cn-ctx-h b { margin-left: auto; font-weight: 600; color: var(--lvl-t); }
+.cn-page .cn-ctx-bar { height: 4px; border-radius: var(--r-1); overflow: hidden; background: color-mix(in oklab, var(--fg) 16%, transparent); }
+.cn-page .cn-ctx-bar > i { display: block; width: var(--v); height: 100%; border-radius: inherit; background: var(--lvl); }
+.cn-page .cn-meta { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-3); }
+.cn-page .cn-folder { display: inline-flex; align-items: baseline; gap: var(--s-1-5); color: var(--fg); }
+.cn-page .cn-folder .cn-ico { align-self: center; width: 14px; height: 14px; color: var(--fg-dim); }
 
 /* checklist strip: his spacing rules. Card padding 16 on all four sides, so the dot's left edge is the heading's
    and no text comes nearer than 16 to the card's right edge; a step is a 12px dot column plus the text,
@@ -138,9 +287,34 @@ body.console :is(.cn-plan, .cn-perm).hub-plate-card > .hub-section-head { paddin
 /* the current step's band reaches 8px past the padded width, inside the card's padding, and takes no layout space */
 .cn-page .cn-plan-list > li.is-cur::before { content: ""; position: absolute; inset: calc(-1 * var(--s-1-5)) calc(-1 * var(--s-2)); border-radius: var(--r-2); background: color-mix(in oklab, var(--accent) 14%, transparent); pointer-events: none; }
 
+/* room for a short cell on one line ("Spider-Man", a tick and its word) */
+@media (min-width: 901px) {
+  .cn-page .cn-table :is(th, td):not(:first-child) { min-width: 104px; }
+}
+
+/* two cards side by side, rounded and inset as on mail: the conversation, and a narrow checklist as tall as its steps
+   that scrolls inside its own frame. Square, touching columns ran their rims into each other at the corner.
+   The title clears the top bar where it sits once scrolled (10px lower) and starts on the thread's left edge. */
+@media (min-width: 901px) {
+  /* title, status and Close tab span the thread: left edge to left edge, right to right */
+  .cn-page .cn-head { padding: calc(var(--s-2-5) + var(--s-4)) max(calc(var(--cn-plan-w) + var(--s-2-5) + var(--cn-side)), calc((100% + var(--cn-plan-w) - var(--cn-w)) / 2)) var(--s-3) max(calc(var(--s-2-5) + var(--cn-side)), calc((100% - var(--cn-plan-w) - var(--cn-w)) / 2)); }
+  [data-theme="liquid"] body.console .cn-split > .hub-t3p-list-col { margin: 0 var(--s-2-5) var(--s-2-5); border: 0; border-radius: var(--r-5, 24px); overflow: clip; }
+  [data-theme="liquid"] body.console .cn-split > .hub-t3p-side { padding: 0 var(--s-2-5) var(--s-2-5) 0; }
+  [data-theme="liquid"] body.console .cn-split .hub-detail-rail { flex: 0 1 auto; min-height: 0; padding: 0; border-radius: var(--r-5, 24px); background: var(--lq-card); box-shadow: var(--lq-card-sh); }
+  [data-theme="liquid"] body.console .cn-split .hub-detail-rail-inner { padding: 0; }
+  [data-theme="liquid"] body.console .cn-split .cn-plan.hub-plate-card { border-radius: inherit; background: none; box-shadow: none; }
+}
+@media (min-width: 1200px) {
+  .cn-page { --cn-plan-w: clamp(320px, 14vw, 360px); }
+  /* the card is as wide as its column needs, and card + checklist sit centred as a pair: on a 2844 screen the card ran 1,250px wider than its text */
+  .cn-page .cn-split { grid-template-columns: minmax(0, calc(var(--cn-w) + 2 * var(--cn-side) + 2 * var(--s-2-5))) var(--cn-plan-w); justify-content: center; }
+}
+
 /* the 901-1199 band stacks the list over the strip (origin); give the thread most of the height */
 @media (min-width: 901px) and (max-width: 1199px) {
   .cn-page .hub-t3p-side { overflow-y: auto; }
+  .cn-page .cn-dials { grid-template-columns: 1fr 1fr; }
+  [data-theme="liquid"] body.console .cn-split > .hub-t3p-side { padding-left: var(--s-2-5); }
 }
 
 /* phone: the rail is the first screen, an open tab fills the width with a back control,
@@ -151,19 +325,85 @@ body.console :is(.cn-plan, .cn-perm).hub-plate-card > .hub-section-head { paddin
   body.console[data-cn-view="list"] .hub-t3p-pane { display: none; }
   .cn-page .cn-back { display: inline-flex; flex: none; }
   .cn-page .cn-plan-btn { display: inline-flex; }
-  .cn-page .cn-head { align-items: center; }
-  .cn-page .cn-title .hub-text-muted { display: none; }
+  .cn-page .cn-head { align-items: center; flex-wrap: wrap; }
+  .cn-page .cn-title { order: 3; flex: 1 0 100%; }  /* its own row: beside three buttons it was 51px wide */
+  .cn-page .cn-title .hub-text-muted:not(.cn-meta), .cn-page .cn-meta-t { display: none; }
+  /* the limits sit in the top bar, on the list and in a tab; the shared phone rule would squeeze and fade that slot */
+  .cn-page .topbar-l > .crumb-block { flex: 1 1 0; min-width: 0; }
+  .cn-page .topbar-l > .crumb-block ~ .cn-limits { flex: none; display: flex; gap: var(--s-2); margin-right: var(--s-3); overflow: visible; -webkit-mask: none; mask: none; }
+  .cn-page .topbar-l > .crumb-block ~ .pin-tog { order: 1; }
+  .cn-page .cn-limits .cn-ring { width: 32px; height: 32px; }
+  .cn-page .cn-limits .cn-ring > b { font-size: var(--fs-caption); }
+  .cn-page .cn-limits :is(.cn-limit-t, small) { display: none; }
+  .cn-page .cn-dials, .cn-page .cn-ctx-n { display: none; }
+  .cn-page .cn-ctx { flex: 0 1 84px; width: auto; min-width: 0; margin-right: var(--s-1); }
+  /* Stop takes a fifth place in the row: the effort word goes (its bars stay) */
+  .cn-page .cn-foot:has(.cn-stop) .cn-dial-e { display: none; }
   .cn-page .cn-title h1 { font-size: var(--fs-subhead); font-family: var(--font); font-weight: 600; }
   .cn-page .cn-head-r .hub-pill { display: none; }
   .cn-page .hub-t3p-side { display: none; }
   .cn-page .cn-split.is-plan-open .hub-t3p-side { display: flex; }
   .cn-page .cn-split.is-plan-open .hub-detail-rail { overflow: visible; }
-  .cn-page .cn-claude, .cn-page .cn-run { max-width: none; }
+  .cn-page { --cn-side: var(--s-3); }
   .cn-page .cn-bubble { max-width: 85%; }
-  body.console .cn-page .cn-list { overflow: visible; flex: 1 0 auto; }
+  /* five words across the top edge need the icons' room; a panel runs the message box's full width */
+  .cn-page .cn-act .cn-ico { display: none; }
+  .cn-page .cn-live { max-height: calc(5 * 40px + 2 * 20px); }
+  .cn-page .cn-live-row { grid-template-columns: var(--s-3) minmax(0, 1fr) 52px; column-gap: var(--s-2); height: 40px; align-content: center; }
+  .cn-page .cn-live-row > :is(.cn-live-k, .cn-live-last) { display: none; }
+  .cn-page .cn-live-h { display: block; }
+  .cn-page .cn-acts .cn-pop-at, .cn-page .cn-dial-at { position: static; }
+  .cn-page .cn-pop--dial, .cn-page .cn-pop--clear { left: 0; right: 0; width: auto; bottom: calc(100% + var(--s-2)); }
   /* a short thread still puts the composer at the foot of the screen */
   .cn-page .cn-split:not(.is-plan-open) { grid-template-rows: 1fr; align-content: stretch; }
   .cn-page .cn-scroll { overflow: visible; flex: 1 0 auto; }
-  /* the document scrolls here, so the composer sticks above the Hub's phone dock */
-  .cn-page .cn-compose { position: sticky; bottom: calc(var(--dock-h, 0px) + var(--s-2)); margin-bottom: var(--s-2); box-shadow: 0 -6px 18px color-mix(in oklab, var(--bg) 70%, transparent); }
+  body.console .cn-page .cn-list { overflow: clip; flex: 1 0 auto; }  /* hidden makes it a scroll box: the composer stuck to it, 148px up, not to the screen */
+  /* the document scrolls here, so the composer sticks above the Hub's phone dock; --dock-h already
+     holds 15px of air, so 8 comes off it: at + 8 a line of the thread showed through the gap */
+  /* the card is as tall as the whole conversation here: a sheen stretched over 30,000px made every tile redraw it
+     (12 ms a tile, 0.2 without), and typing late. Both corners keep theirs, 480px tall */
+  [data-theme="liquid"] body.console .cn-split > .hub-t3p-list-col { background-size: 100% 480px; background-position: 0 0, 0 100%, 0 0; background-repeat: no-repeat; }
+  .cn-page .cn-compose { position: sticky; bottom: calc(var(--dock-h, 0px) - var(--s-2)); margin-bottom: var(--s-2); }
+}
+
+/* liquid glass (mark 170230 #1, round 2, "should look like liquid glass"). The conversation column is the card, so what
+   sits on it follows the Hub's nested rule: a floating chip (--lq-chip), never a second card wash or a flat grey slab.
+   Only the message box is real frosted glass: it is the one control that floats, and it sits outside the scroller. */
+[data-theme="liquid"] body.console .cn-report,
+[data-theme="liquid"] body.console .cn-run { background: var(--lq-chip); box-shadow: var(--lq-chip-sh); }
+[data-theme="liquid"] body.console .cn-report { padding: var(--s-5); gap: var(--s-5); border-radius: var(--r-4, 16px); }
+[data-theme="liquid"] body.console .cn-report.is-live { box-shadow: var(--lq-chip-sh), inset 0 0 0 1px color-mix(in oklab, var(--warn) 45%, transparent); }
+[data-theme="liquid"] body.console .cn-run { border-radius: var(--s-5); }
+[data-theme="liquid"] body.console .cn-run:not([open]):hover { background: var(--lq-chip-hi); }
+/* your bubble: accent-tinted glass, lit from the top left like every card */
+[data-theme="liquid"] body.console .cn-bubble { border-radius: var(--s-5) var(--s-5) var(--s-1-5) var(--s-5); background: linear-gradient(135deg, rgba(255,255,255,.12), transparent 40%), color-mix(in srgb, var(--accent) 34%, transparent); box-shadow: inset 1px 1px 0 rgba(255,255,255,.16), inset -1px -1px 0 var(--lq-rim-br), 0 5px 12px -3px rgba(0,0,0,.3); }
+[data-theme="liquid"][data-surface="light"] body.console .cn-bubble { background: linear-gradient(135deg, rgba(255,255,255,.5), transparent 40%), color-mix(in srgb, var(--accent) 20%, transparent); box-shadow: var(--lq-chip-sh); }
+/* a table is one rounded chip: quiet head, hairline rows, none under the last */
+[data-theme="liquid"] body.console .cn-table-wrap { border-radius: var(--r-4, 16px); background: var(--lq-chip); box-shadow: var(--lq-chip-sh); }
+[data-theme="liquid"] body.console .cn-table :is(thead, thead tr, th) { background: none; }
+[data-theme="liquid"] body.console .cn-table thead { background: var(--lg-vib); }
+[data-theme="liquid"] body.console .cn-table :is(th, td) { padding: var(--s-2-5) var(--s-3); border-bottom: 1px solid var(--line-soft); }
+[data-theme="liquid"] body.console .cn-table :is(th, td):first-child { padding-left: var(--s-4); }
+[data-theme="liquid"] body.console .cn-table :is(th, td):last-child { padding-right: var(--s-4); }
+[data-theme="liquid"] body.console .cn-table tbody tr:last-child td { border-bottom: 0; }
+[data-theme="liquid"] body.console .cn-report .cn-table-wrap { background: none; box-shadow: inset 0 0 0 1px var(--line-soft); }
+[data-theme="liquid"] body.console :is(.cn-md pre.cn-code, .cn-step-out, .cn-perm-cmd) { border-radius: var(--r-3); background: var(--lq-tile); }
+/* the message box: thick glass, its field a clear fill with a concentric corner (24 - 12) */
+[data-theme="liquid"] body.console .cn-compose { border-radius: var(--r-5, 24px); }
+[data-theme="liquid"] body.console .cn-compose::before { background: linear-gradient(135deg, rgba(255,255,255,.08), transparent 35%), var(--lg-thick-fill); box-shadow: var(--lq-card-sh), var(--lq-bar-shade); }
+@media (max-width: 900px) { [data-theme="liquid"] body.console .cn-compose::before { background-color: var(--bg-elev); } }  /* the thread runs under it here: no blur, so no see-through */
+[data-theme="liquid"] body.console .cn-compose:has(textarea:focus)::before { box-shadow: var(--lq-card-sh), var(--lq-bar-shade), inset 0 0 0 1px color-mix(in oklab, var(--accent) 55%, transparent); }
+[data-theme="liquid"] body.console .cn-pop { border: 0; border-radius: var(--r-5, 24px); background: linear-gradient(135deg, rgba(255,255,255,.07), transparent 45%), color-mix(in oklab, var(--bg-elev) 92%, transparent); -webkit-backdrop-filter: blur(40px) saturate(180%); backdrop-filter: blur(var(--lq-frost-blur)) saturate(180%); box-shadow: var(--lg-ov-rim), var(--lq-menu-shade); }
+[data-theme="liquid"] body.console .cn-note { border-color: transparent; background: var(--lq-tile); }
+/* no blur on the message box and no fade on the thread: both made every key press redraw what is behind them (48 ms with
+   the fade, 24 without it, measured 2026-12-22) */
+/* balance on wide screens (Fable analysis, mark 170230 #1): the status pill is Close tab's height; past 1800 the text goes
+   up one step, so a reply line holds about 116 characters instead of 131 */
+@media (min-width: 901px) {
+  body.console .cn-page .cn-head-r .hub-pill { box-sizing: border-box; height: 36px; padding-inline: var(--s-3); }
+}
+@media (min-width: 1800px) {
+  .cn-page :is(.cn-claude, .cn-bubble, .cn-compose textarea) { font-size: var(--fs-body); }
+  .cn-page :is(.cn-notes, .cn-q-rest, .cn-q-subs, .cn-q-ans, .cn-table) { font-size: var(--fs-subhead); }
+  .cn-page :is(.cn-notes-l, .cn-q-t) { font-size: var(--fs-body); }
 }

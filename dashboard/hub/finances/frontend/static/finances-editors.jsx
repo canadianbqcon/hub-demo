@@ -2,15 +2,16 @@
    the owed tab (money other people owe him, data/owed.db). Ported from finances.js lines 634-704
    and 1651-2091. The plain page bound one delegated listener to the owed panel and read rows back
    out of the DOM; here each button carries its own handler, but every request keeps the plain
-   body, method and order, and the native prompt / confirm / clipboard / window.open calls are the
+   body and method, and the native prompt / confirm / clipboard / window.open calls are the
    same. Forms are controlled and call preventDefault. The handles form stays disabled until the
    owed list has loaded (its rows and its "what changed" check come from that list), and every
-   (re)load of the list redraws the lists from fresh state, as the plain page's innerHTML did.
+   load he asks for draws the lists afresh. A press is laid over the loaded answer by U.save (owedChange
+   says what it does to it) and the list is read again once it has landed.
    Assigns into window.FinancesUI; declares nothing else at top level. */
 (() => {
   const { useState, useEffect, useRef } = React;
   const U = window.FinancesUI;
-  const { moneyC, plural, owedDate, postJSON } = U;
+  const { moneyC, plural, owedDate, postJSON } = U;   // postJSON: questions only, they change nothing
 
   // ── Manual entry form (earnings tab) ────────────────────────────────────────
 
@@ -54,22 +55,22 @@
         return;
       }
 
-      fetch("/finances/api/manual", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(fd),
-      }).then(res => {
-        if (res.ok) {
-          setF(BLANK_MANUAL);
-          return onSaved();
-        }
-        return res.json().catch(() => ({})).then(body => {
-          setErr(body.error || "save failed \u2014 check the values and try again.");
-        });
-      }).catch(e => {
-        console.error("manual submit failed:", e);
-        setErr("network error \u2014 check your connection and try again.");
+      // again: the Hub files it by source and period, so a second send lands on the same row. Its money reads
+      // Infinity until the re-read, so no total on the page is ever summed from what he typed.
+      const same = e => e.source === fd.source && e.period_start === fd.period_start && e.period_end === fd.period_end;
+      const sent = U.save({
+        on: ["periods", "totals"], item: `earning:${fd.source}`, label: `Pay from ${U.sourceLabel(fd.source)}`, again: true, say: setErr,
+        url: "/finances/api/manual", method: "POST", body: fd,
+        change: (d, name) => {
+          if (name === "totals") return hubRead.hold("/finances/api/totals", d);
+          const row = { id: d.earnings.find(same)?.id ?? "new", source: fd.source, source_type: fd.source_type, period_start: fd.period_start,
+                        period_end: fd.period_end, gross: Infinity, net: Infinity, hours: fd.hours ?? null, notes: fd.notes || "", shifts: [] };
+          return Object.assign({}, d, { earnings: [row, ...d.earnings.filter(e => !same(e))].sort((a, b) => b.period_end.localeCompare(a.period_end)) });
+        },
       });
+      if (!sent) return;
+      setF(BLANK_MANUAL);
+      onSaved();
     }
 
     return (
@@ -134,6 +135,79 @@
     { k: "out", t: "You owe them", f: l => l.dir === -1 },
   ];
   const owedSum = ls => Math.round(ls.reduce((t, l) => t + l.due, 0) * 100) / 100;
+
+  // ── What a press does to the owed answer ──
+  // Lines move, counts are counted again, and every total the move touches reads Infinity (a shimmer) until the
+  // Hub's own number is in: the page never adds money up for a save.
+  const OWED_ALL = ["outstanding", "requested", "unrequested", "recovered", "you_owe", "net"];
+  const OWED_ASKED = ["requested", "unrequested"];   // asked or not: what is owed stays the same
+  const isOpen = l => l.status === "open" || l.status === "requested";
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  // the Hub's own order: oldest first, no date last
+  const byAge = (a, b) => !a.incurred - !b.incurred || cmp(a.incurred || "", b.incurred || "") || cmp(a.person, b.person) || cmp(Number(a.id) || Infinity, Number(b.id) || Infinity);
+  const owedLists = d => [...d.people.map(p => p.lines), d.settled, d.unassigned];
+  const owedLine = (d, id) => owedLists(d).flat().find(l => U.real(l.id) === U.real(id));
+
+  // fn({ d, take, put }) works on a copy: take(id) lifts a line out of the list it is in, put(line) files it by its
+  // status. It returns the names of the totals it changes (none for a text or a date).
+  function owedChange(d0, fn) {
+    const d = structuredClone(d0), moved = [];
+    const take = id => {
+      const l = owedLine(d, id);
+      if (!l) return null;
+      const ls = owedLists(d).find(x => x.includes(l));
+      ls.splice(ls.indexOf(l), 1);
+      moved.push({ person: l.person, grp: l.grp });
+      return l;
+    };
+    const put = l => {
+      moved.push({ person: l.person, grp: l.grp });
+      if (l.status === "paid") { d.settled.push(l); d.settled.sort((a, b) => cmp(b.settled || "", a.settled || "") || byAge(a, b)); return; }
+      if (!isOpen(l)) { d.unassigned.push(l); d.unassigned.sort(byAge); return; }
+      let p = d.people.find(x => x.person === l.person);
+      if (!p) {
+        p = { person: l.person, total: l.dir === -1 ? -Infinity : Infinity, lines: [] };
+        const at = d.people.findIndex(x => x.total < (l.dir === -1 ? -l.due : l.due));   // biggest balance first
+        d.people.splice(at < 0 ? d.people.length : at, 0, p);
+      }
+      p.lines.push(l);
+      p.lines.sort(byAge);
+    };
+    const keys = fn({ d, take, put }) || [];
+    const who = new Set(moved.map(m => m.person)), grps = new Set(moved.map(m => m.grp)), whole = keys.includes("net");
+    d.people = d.people.filter(p => p.lines.length);
+    if (keys.length) d.people.forEach(p => {
+      if (!who.has(p.person)) return;
+      p.held = true;                       // its sums by status
+      if (whole) p.total = p.total < 0 ? -Infinity : Infinity;
+    });
+    const live = d.people.flatMap(p => p.lines), ins = live.filter(l => l.dir !== -1), outs = live.filter(l => l.dir === -1);
+    const n = {};
+    ins.forEach(l => { if (l.grp) n[l.grp] = (n[l.grp] || 0) + 1; });
+    Object.keys(n).forEach(grp => { if (!d.groups.some(g => g.grp === grp)) d.groups.push({ grp, total: Infinity }); });
+    d.groups = d.groups.filter(g => n[g.grp]);
+    d.groups.forEach(g => { g.people = n[g.grp]; if (whole && grps.has(g.grp)) g.total = Infinity; });
+    const heads = ls => new Set(ls.map(l => l.person)).size;
+    Object.assign(d.totals, { people: heads(ins), lines: ins.length, you_owe_people: heads(outs), you_owe_lines: outs.length });
+    keys.forEach(k => { d.totals[k] = Infinity; });
+    // a waiting payment offers its person's open lines
+    (d.incoming || []).forEach(x => {
+      const was = x.candidates || [];
+      x.candidates = ins.filter(l => l.person === x.matched_person)
+        .map(l => Object.assign({}, l, { suggested: was.find(c => U.real(c.id) === U.real(l.id))?.suggested }));
+    });
+    return d;
+  }
+
+  // One save on the owed tab. One lane per person: an ask, a payment, an edit and an add of one person must not cross.
+  function owedSave(person, label, say, change, send) {
+    say("");
+    return U.save(Object.assign({ on: ["owed"], item: `owed:${(person || "").trim().toLowerCase()}`, label, say, change: d => owedChange(d, change) }, send));
+  }
+  const owedUnpay = l => {                 // what a payment had put on the line goes back to the payment
+    Object.assign(l, { status: "open", settled: null, method: null });
+    if (l.paid_in) l.due = l.paid_in = Infinity;
+  };
   const OWED_DAY = 864e5;
   // days since the oldest money-in line, the "how long has this sat" read in the people list
   const owedAge = p => {
@@ -146,7 +220,7 @@
   const owedTip = l => [l.what,
     l.grp ? `Event: ${l.grp}` : "",
     l.paid_out != null && Math.abs(l.paid_out - l.amount) > 0.005 ? `Share of ${moneyC(l.paid_out)}` : "",
-    l.paid_in > 0.005 ? `${moneyC(l.paid_in)} of ${moneyC(l.amount)} paid` : "",
+    l.paid_in > 0.005 && l.paid_in < Infinity ? `${moneyC(l.paid_in)} of ${moneyC(l.amount)} paid` : "",
     l.note || ""].filter(Boolean).join("\n");
 
   // per-line icons (stroke, currentColor)
@@ -175,8 +249,7 @@
       const save = () => {
         const amt = Number(ed.amount);
         if (!ed.what.trim() || !(amt > 0)) { ops.err("a line needs a what and an amount above zero."); return; }
-        ops.patch(r.id, { what: ed.what.trim(), amount: amt, incurred: ed.incurred || null });
-        setEd(null);
+        if (ops.patch(r, { what: ed.what.trim(), amount: amt, incurred: ed.incurred || null })) setEd(null);
       };
       const key = e => { if (e.key === "Enter") save(); if (e.key === "Escape") setEd(null); };
       return (
@@ -242,23 +315,21 @@
   function HandlesForm({ d, send }) {
     const known = d ? (d.handles || {}) : {};
     const people = d ? [...new Set([...d.people.map(p => p.person), ...d.settled.map(r => r.person)])].sort() : [];
-    const [vals, setVals] = useState(() => {
-      const o = {};
-      people.forEach(n => { o[n] = known[n] || ""; });
-      return o;
-    });
+    const [typed, setTyped] = useState({});        // only what he typed; every other row shows what is stored
+    const val = n => typed[n] ?? (known[n] || "");
     return (
       <form id="owed-handles-form" onSubmit={ev => {
         ev.preventDefault();
         // Only what he actually typed is sent, and only where it differs from what is stored.
-        send(people.map(n => ({ person: n, venmo: vals[n].trim() })).filter(r => r.venmo !== (known[r.person] || "")));
+        send(people.map(n => ({ person: n, venmo: val(n).trim().replace(/^@+/, "") })).filter(r => r.venmo !== (known[r.person] || "")));
+        setTyped({});
       }}>
         <div className="owed-handle-rows" id="owed-handle-rows">{people.map(n => (
           <label className="owed-handle-row" key={n}>
             <span className="owed-handle-who">{n}</span>
             <span className="owed-handle-at">@</span>
-            <input name={n} value={vals[n]} placeholder={guessHandle(n)} spellCheck={false} autoComplete="off"
-                   onChange={e => { const v = e.target.value; setVals(prev => Object.assign({}, prev, { [n]: v })); }} />
+            <input name={n} value={val(n)} placeholder={guessHandle(n)} spellCheck={false} autoComplete="off"
+                   onChange={e => { const v = e.target.value; setTyped(prev => Object.assign({}, prev, { [n]: v })); }} />
           </label>))}</div>
         <div className="form-actions">
           <button type="submit" disabled={!d}>save handles</button>
@@ -271,15 +342,18 @@
   // picked is visible before it is applied rather than after.
   // A matched payment sits at the top of that person's pane; one with no open debt under its name
   // stays in the money in band.
-  function PayCard({ p, owedErr, reload }) {
-    const [picked, setPicked] = useState(() => new Set((p.candidates || []).filter(l => l.suggested).map(l => l.id)));
+  function PayCard({ p, ops }) {
+    const [ticks, setTicks] = useState({});        // line -> what he ticked or cleared himself; the rest follow the suggestion
     const cands = p.candidates || [];
-    const sum = owedSum(cands.filter(l => picked.has(l.id)));
+    const ticked = l => ticks[U.keyOf(l.id)] ?? !!l.suggested;
+    const picked = cands.filter(ticked);
+    const sum = owedSum(picked);
     // What is still free on this payment: less than its amount once a reopened line handed some back.
     const left = p.left ?? p.amount;
+    const known = Number.isFinite(sum) && Number.isFinite(left);     // held: how far off it is waits for the Hub too
     const even = Math.abs(sum - left) < 0.005;
     // Short is fine (it deducts, in tick order). Lead with which way it is off, then what that leaves.
-    const msg = !cands.length ? "no open debt under this name" : !sum ? "tick the lines this covers"
+    const msg = !cands.length ? "no open debt under this name" : !sum ? "tick the lines this covers" : !known ? moneyC(Infinity)
       : even ? "covers exactly" : sum > left
         ? <React.Fragment><b>{`Payment ${moneyC(sum - left)} short`}</b>{` · ${moneyC(sum - left)} stays owed`}</React.Fragment>
         : <React.Fragment><b>{`Payment ${moneyC(left - sum)} over`}</b>{` · ${moneyC(left - sum)} stays unassigned`}</React.Fragment>;
@@ -292,24 +366,21 @@
           <b className="owed-pay-amt">{moneyC(left)}{left < p.amount - 0.005 ? <span className="owed-pay-meta">{` left of ${moneyC(p.amount)}`}</span> : null}</b>
         </header>
         {cands.length ? <ul className="owed-picks">{cands.map(l => {
-          const on = picked.has(l.id);
-          return <li key={l.id}><label className={`owed-pick${on ? " is-on" : ""}`}><input type="checkbox" value={l.id} checked={on}
-            onChange={() => setPicked(prev => { const n = new Set(prev); n.has(l.id) ? n.delete(l.id) : n.add(l.id); return n; })} />
+          const on = ticked(l);
+          return <li key={U.keyOf(l.id)}><label className={`owed-pick${on ? " is-on" : ""}`}><input type="checkbox" value={l.id} checked={on}
+            onChange={() => setTicks(prev => Object.assign({}, prev, { [U.keyOf(l.id)]: !on }))} />
             <span className="owed-when">{owedDate(l.incurred) || "no date"}</span>
             <span className="owed-pick-what">{l.what}</span>
             <span className="owed-pick-amt">{moneyC(l.due)}</span></label></li>;
         })}</ul> : null}
         <footer className="owed-pay-foot">
           <span className="owed-pay-sum">{cands.length ? <b>{`${moneyC(sum)} of ${moneyC(left)}`}</b> : null}
-            <span className={!cands.length || (sum && !even) ? "is-off" : ""}>{msg}</span></span>
+            <span className={!cands.length || (sum && known && !even) ? "is-off" : ""}>{msg}</span></span>
           <span className="owed-pay-btns">
             <button type="button" className="hub-btn" data-pay="ignore"
-                    onClick={() => postJSON(`/finances/api/owed/payments/${p.id}`, { status: "ignored" }, "PATCH").then(reload)}>Not a repayment</button>
-            {cands.length ? <button type="button" className="hub-btn hub-btn--accent" data-pay="apply" disabled={!picked.size} onClick={() => {
-              const ids = cands.filter(l => picked.has(l.id)).map(l => Number(l.id));
-              if (!ids.length) { owedErr("tick the lines this payment covers first."); return; }
-              postJSON(`/finances/api/owed/payments/${p.id}/apply`, { owed_ids: ids }).then(reload);
-            }}>{`Apply to ${plural(picked.size, "line")}`}</button> : null}
+                    onClick={() => ops.ignore(p)}>Not a repayment</button>
+            {cands.length ? <button type="button" className="hub-btn hub-btn--accent" data-pay="apply" disabled={!picked.length}
+                                    onClick={() => ops.apply(p, picked.map(l => l.id))}>{`Apply to ${plural(picked.length, "line")}`}</button> : null}
           </span>
         </footer>
       </article>
@@ -335,7 +406,7 @@
   function OwedPanel({ active }) {
     const [d, setD] = useState(null);
     const [err, setErr] = useState({ text: "", ok: false, hidden: true });
-    const [seq, setSeq] = useState(0);             // every load redraws the lists
+    const [seq, setSeq] = useState(0);             // every load he asks for draws the lists afresh
     const [addOpen, setAddOpen] = useState(false);
     const [hOpen, setHOpen] = useState(false);
     const [form, setForm] = useState(BLANK_OWED);
@@ -345,7 +416,7 @@
     const [rowOpen, setRowOpen] = useState(null);  // the one line whose actions are open
     const [narrow, setNarrow] = useState(() => window.innerWidth < 760);
     const [secOpen, setSecOpen] = useState({ unassigned: false, settled: false, payments: false });
-    const O = useRef({ loaded: false, touched: false, data: null, loadSeq: 0, focus: null }).current;
+    const O = useRef({ loaded: false, touched: false, data: null, focus: null }).current;
     const personRef = useRef(null);
     const rootRef = useRef(null);
     const splitRef = useRef(null);
@@ -379,7 +450,7 @@
         if (el?.dataset.person && !narrow) setSel(el.dataset.person);
       }
       if (el) el.focus();
-    }, [seq]);
+    }, [d]);
     const keepFocus = ev => {
       const k = ev.currentTarget.closest("[data-bandkey]")?.dataset.bandkey;
       if (k) O.focus = { key: k, order: (O.data?.people || []).map(p => p.person) };
@@ -388,13 +459,15 @@
     const owedErr = (msg, ok) => setErr({ text: msg || "", ok: !!ok, hidden: !msg });
 
     function loadOwed() {
-      const mine = ++O.loadSeq;
-      return fetch("/finances/api/owed").then(r => r.json()).then(data => {
-        if (mine !== O.loadSeq) return;   // a newer read already answered
-        setErr(prev => Object.assign({}, prev, { hidden: true }));
+      let first = true;
+      return U.read("owed", "/finances/api/owed", (data, { again }) => {
+        const asked = first && !again;
+        first = false;
+        if (asked) setErr(prev => Object.assign({}, prev, { hidden: true }));
         O.data = data;
         setD(data);
-        setSeq(s => s + 1);
+        // a redraw he did not ask for (a save, or he came back) never takes the row he is typing in
+        if (asked) setSeq(s => s + 1);
         // Open on its own only while the queue is short enough to act on in one look.
         const inc = data.incoming || [];
         // A payment waiting on a match opens its person on the first read of the session.
@@ -402,8 +475,7 @@
         if (!O.picked && waiting && !readOwedOpen().length) setSel(waiting.matched_person);
         O.picked = true;
         if (!O.touched) setIncOpen(inc.length > 0 && inc.length <= 3);
-      }).catch(e => {
-        console.error("[owed] fetch failed", e);
+      }, () => {
         setErr(prev => ({ text: "could not load what you're owed \u2014 reopen the tab to retry.", ok: prev.ok, hidden: false }));
       });
     }
@@ -414,13 +486,8 @@
       loadOwed();
     }, [active]);
 
-    function owedPatch(id, patch) {
-      return fetch(`/finances/api/owed/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
-      }).then(() => loadOwed()).catch(e => console.error("[owed] update failed", e));
-    }
+    const save = (person, label, change, send) => owedSave(person, label, owedErr, change, send);
+    const patch = (r, label, body, change) => save(r.person, label, change, { url: `/finances/api/owed/${r.id}`, method: "PATCH", body, again: true });
 
     // Neither Venmo nor Zelle can be sent a request by an API, so "ask" builds a
     // prefilled charge link and he taps send. The note it writes carries a tag
@@ -428,28 +495,28 @@
     // lets the money that arrives settle the right line without anyone matching a
     // name and an amount by eye.
     function owedAsk(ids, person) {
-      return postJSON("/finances/api/owed/request", { ids }).then(d1 => {
-        if (d1.error) { owedErr(d1.error); return; }
-        let next = Promise.resolve(d1);
-        if (!d1.handle) {
-          const h = window.prompt(`Venmo handle for ${person}?\n\nLeave blank to open Venmo and pick them there.`, "");
-          if (h?.trim()) {
-            next = postJSON("/finances/api/owed/handle", { person, venmo: h.trim() })
-              .then(() => postJSON("/finances/api/owed/request", { ids, mark: false }));
-          }
-        }
-        return next.then(dd => {
-          window.open(dd.venmo_url, "_blank", "noopener");
-          return loadOwed();
-        });
-      }).catch(e => console.error("[owed] ask failed", e));
+      const open = r => { window.open(r.venmo_url, "_blank", "noopener"); };
+      save(person, `Ask ${person}`, ({ take, put }) => {
+        ids.forEach(id => { const l = take(id); if (l) put(Object.assign(l, l.status === "open" ? { status: "requested" } : null)); });
+        return OWED_ASKED;
+      }, { url: "/finances/api/owed/request", method: "POST", body: { ids: ids.map(U.real) }, again: true, done: r => {
+        const h = r.handle ? "" : window.prompt(`Venmo handle for ${person}?\n\nLeave blank to open Venmo and pick them there.`, "");
+        if (!h?.trim()) { open(r); return; }
+        saveHandle(person, h).then(a => (a.ok ? postJSON("/finances/api/owed/request", { ids: r.ids, mark: false }) : r))
+          .then(q => open(q.venmo_url ? q : r)).catch(e => console.error("[owed] ask failed", e));
+      } });
+    }
+    function saveHandle(person, typed) {
+      const venmo = typed.trim().replace(/^@+/, "");
+      return save(person, `Venmo Handle for ${person}`, ({ d }) => { d.handles[person] = venmo || null; },
+                  { url: "/finances/api/owed/handle", method: "POST", body: { person, venmo }, again: true });
     }
 
     // Zelle has no link format at all, a request only exists inside the Chase app ,
     // so the most this can do is hand him the exact memo to paste, tag included, so
     // the return trip still matches automatically.
     function owedZelle(ids, person) {
-      return postJSON("/finances/api/owed/request", { ids, mark: false }).then(d1 => {
+      return postJSON("/finances/api/owed/request", { ids: ids.map(U.real), mark: false }).then(d1 => {
         if (d1.error) { owedErr(d1.error); return; }
         const text = `${d1.amount.toFixed(2)} \u2014 ${d1.note}`;
         let wrote;
@@ -474,35 +541,89 @@
       const what = line ? line.querySelector(".owed-what, td:nth-child(2)").textContent.trim() : "this line";
       if (!window.confirm(`Delete "${what}"? Marking it paid keeps the record; deleting does not.`)) return;
       keepFocus(ev);
-      fetch(`/finances/api/owed/${id}`, { method: "DELETE" }).then(loadOwed).catch(e => console.error("[owed] delete failed", e));
+      const r = owedLine(O.data, id);
+      if (!r) return;
+      save(r.person, `Delete ${r.what}`, ({ take }) => (isOpen(take(id) || {}) ? OWED_ALL : []),
+           { url: `/finances/api/owed/${r.id}`, method: "DELETE" });
     }
 
     function act(ev, id, a) {
       keepFocus(ev);
-      if (a === "request") {
-        const line = O.data.people.flatMap(p => p.lines).find(l => String(l.id) === String(id));
-        owedAsk([Number(id)], line ? line.person : "");
-        return;
-      }
-      owedPatch(id, { status: a });
+      const r = owedLine(O.data, id);
+      if (!r) return;
+      if (a === "request") { owedAsk([id], r.person); return; }
+      const asked = r.status === "requested";
+      patch(r, a === "paid" ? `Mark ${r.what} Paid` : asked ? `Back to Never Asked: ${r.what}` : r.status === "paid" ? `Reopen ${r.what}` : `Claim ${r.what}`,
+        { status: a }, ({ d, take, put }) => {
+          const l = take(id);
+          if (!l) return [];
+          if (a === "paid") put(Object.assign(l, { status: a, settled: l.settled || new Date().toLocaleDateString("en-CA") }));
+          else if (l.status !== "paid") put(Object.assign(l, { status: a }));
+          else {
+            // the payments that had settled it get their money back and wait in money in again
+            (d.payments || []).filter(x => (x.lines || []).some(y => y.owed_id === l.id))
+              .forEach(x => Object.assign(x, { lines: x.lines.filter(y => y.owed_id !== l.id), left: Infinity, status: "unapplied" }));
+            owedUnpay(l);
+            put(l);
+          }
+          return a === "open" && asked ? OWED_ASKED : OWED_ALL;
+        });
     }
 
-    const ops = { act, del, err: owedErr, patch: (id, body) => owedPatch(id, body) };
+    // the edited line: a new amount leaves what is still due to the Hub when part of it was paid
+    const editLine = (r, body) => patch(r, `Edit ${r.what}`, body, ({ take, put }) => {
+      const l = take(r.id);
+      if (!l) return [];
+      const same = body.amount === l.amount;
+      put(Object.assign(l, body, same ? null : { due: l.paid_in ? Infinity : body.amount }));
+      return same ? [] : OWED_ALL;
+    });
+    const ops = { act, del, err: owedErr, patch: editLine };
+
+    // A payment that came in. inHeld: the sum in money in's title waits for the Hub too.
+    const payPerson = p => p.matched_person || p.person;
+    const payOps = {
+      ignore: p => save(payPerson(p), `Not a Repayment: ${p.person}`, ({ d }) => {
+        d.inHeld = true;
+        d.incoming = d.incoming.filter(x => x.id !== p.id);
+        d.payments.forEach(x => { if (x.id === p.id) x.status = "ignored"; });
+      }, { url: `/finances/api/owed/payments/${p.id}`, method: "PATCH", body: { status: "ignored" }, again: true }),
+      apply: (p, ids) => save(payPerson(p), `Payment From ${p.person}`, ({ d, take, put }) => {
+        d.inHeld = true;
+        d.incoming = d.incoming.filter(x => x.id !== p.id);
+        d.payments.forEach(x => { if (x.id === p.id) Object.assign(x, { status: "applied", left: Infinity }); });
+        ids.forEach(id => { const l = take(id); if (l) put(Object.assign(l, { due: Infinity, paid_in: Infinity })); });
+        return OWED_ALL;
+      }, { url: `/finances/api/owed/payments/${p.id}/apply`, method: "POST", body: { owed_ids: ids.map(U.real) } }),
+      undo: p => save(owedLine(O.data, p.lines[0].owed_id)?.person || p.person, `Undo Payment From ${p.person}`, ({ d, take, put }) => {
+        d.inHeld = true;
+        d.payments.forEach(x => {
+          if (x.id !== p.id) return;
+          x.lines.forEach(y => {
+            const l = take(y.owed_id);
+            if (l) put(Object.assign(l, l.status === "paid" ? { status: "open", settled: null, method: null } : null, { due: Infinity, paid_in: Infinity }));
+          });
+          Object.assign(x, { lines: [], left: Infinity, status: "unapplied" });
+        });
+        return OWED_ALL;
+      }, { url: `/finances/api/owed/payments/${p.id}/apply`, method: "DELETE" }),
+    };
 
     // The picked person: name and net, the three-way split, the whole-balance asks, any payment
     // waiting to be matched to them, then their lines grouped by status.
     function personDetail(p) {
       const ins = p.lines.filter(l => l.dir !== -1);
-      const never = owedSum(ins.filter(l => l.status !== "requested"));
-      const asked = owedSum(ins.filter(l => l.status === "requested"));
-      const out = owedSum(p.lines.filter(l => l.dir === -1));
+      const sum = ls => (p.held && ls.length ? Infinity : owedSum(ls));     // held: a save of theirs is not in yet
+      const never = sum(ins.filter(l => l.status !== "requested"));
+      const asked = sum(ins.filter(l => l.status === "requested"));
+      const out = sum(p.lines.filter(l => l.dir === -1));
       const stat = (k, label, v) => (
         <div className={`owed-stat is-${k}${v ? "" : " is-zero"}`} key={k}><span>{label}</span><b>{v ? moneyC(v) : "none"}</b></div>);
       const handle = d.handles[p.person];
       return (
         <div className="owed-detail" data-bandkey={p.person} data-person={p.person}>
           {(d.incoming || []).filter(x => x.matched_person === p.person).map(x =>
-            <PayCard p={x} owedErr={owedErr} reload={loadOwed} key={`${x.id}:${seq}`} />)}
+            <PayCard p={x} ops={payOps} key={`${x.id}:${seq}`} />)}
           <div className="owed-dhead">
             <div className="owed-dname"><h3>{p.person}</h3>{handle ? <span className="owed-handle">@{handle}</span> : null}</div>
             <div className="owed-dnet"><span>{p.total < 0 ? "you owe, net" : "owes you, net"}</span>
@@ -518,8 +639,8 @@
             if (!ls.length) return null;
             return (
               <div className={`owed-grp is-${g.k}`} key={g.k}>
-                <h4><span>{`${g.t} · ${ls.length}`}</span><b>{moneyC(g.k === "out" ? -owedSum(ls) : owedSum(ls))}</b></h4>
-                <ul className="owed-lines">{ls.map(r => <OwedRow r={r} key={`${r.id}:${seq}`} open={rowOpen === r.id} setOpen={setRowOpen} ops={ops} />)}</ul>
+                <h4><span>{`${g.t} · ${ls.length}`}</span><b>{moneyC(g.k === "out" ? -sum(ls) : sum(ls))}</b></h4>
+                <ul className="owed-lines">{ls.map(r => <OwedRow r={r} key={`${U.keyOf(r.id)}:${seq}`} open={U.real(rowOpen) === r.id} setOpen={setRowOpen} ops={ops} />)}</ul>
               </div>);
           })}
           {payHistory(p)}
@@ -547,7 +668,7 @@
         const r = byId.get(oid);
         const done = !r || r.status === "paid" || r.due <= 0.005;
         if (!done) return it.ps.map(s => ({ ...s, k: `i${oid}p${s.pid}`, what: it.what, part: "partial",
-          tip: [`${moneyC(s.amt)} of ${moneyC(r.amount)}, ${moneyC(r.due)} still owed`, s.note && `“${s.note}”`].filter(Boolean).join(" · ") }));
+          tip: [r.due < Infinity && `${moneyC(s.amt)} of ${moneyC(r.amount)}, ${moneyC(r.due)} still owed`, s.note && `“${s.note}”`].filter(Boolean).join(" · ") }));
         const ps = [...it.ps].sort((a, b) => (a.when || "").localeCompare(b.when || ""));
         return [{ k: `i${oid}`, what: it.what, when: ps[ps.length - 1].when, amt: ps.reduce((t, s) => t + s.amt, 0),
           how: [...new Set(ps.map(s => s.how))].join(", ") + (ps.length > 1 ? ` · ${ps.length} payments` : ""),
@@ -564,7 +685,7 @@
       if (!rows.length) return null;
       return (
         <div className="owed-grp is-paid" key="paid">
-          <h4><span>{`Payment history · ${rows.length}`}</span><b>{moneyC(rows.reduce((t, r) => t + r.amt, 0))}</b></h4>
+          <h4><span>{`Payment history · ${rows.length}`}</span><b>{moneyC(p.held ? Infinity : rows.reduce((t, r) => t + r.amt, 0))}</b></h4>
           <ul className="owed-lines">{rows.map(r => (
             <li className="owed-line is-hist" key={r.k} title={r.tip || (r.note ? `“${r.note}”` : undefined)}>
               <span className="owed-when">{owedDate(r.when) || "date unknown"}</span>
@@ -576,13 +697,10 @@
     }
 
     function sendHandles(rows) {
-      // one POST per changed row, in order, then the list reloads and the verdict lands after
-      let chain = Promise.resolve();
-      rows.forEach(r => { chain = chain.then(() => postJSON("/finances/api/owed/handle", r)); });
-      chain.then(() => loadOwed()).then(() => {
-        owedErr(rows.length ? `${plural(rows.length, "handle")} saved.` : "nothing changed.", true);
-        setHOpen(false);
-      }).catch(e => console.error("[owed] handles failed", e));
+      // one save per changed row
+      rows.forEach(r => saveHandle(r.person, r.venmo));
+      if (!rows.length) owedErr("nothing changed.", true);
+      setHOpen(false);
     }
 
     function submitDebt(ev) {
@@ -590,28 +708,25 @@
       // every field in form order, as typed: blank optional inputs go out as "" strings
       const body = { person: form.person, what: form.what, amount: form.amount, incurred: form.incurred,
                      paid_out: form.paid_out, grp: form.grp, note: form.note };
-      fetch("/finances/api/owed", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      }).then(res => {
-        if (!res.ok) {
-          return res.json().catch(() => ({})).then(b => {
-            setErr(prev => ({ text: b.error || "could not save that.", ok: prev.ok, hidden: false }));
-          });
-        }
-        setErr(prev => Object.assign({}, prev, { hidden: true }));
-        setForm(BLANK_OWED);
-        setAddOpen(false);
-        return loadOwed();
-      }).catch(e => console.error("[owed] save failed", e));
+      const person = form.person.trim(), what = form.what.trim(), typed = Number(form.amount);
+      if (!person || !what) { owedErr(`${person ? "what" : "person"} is required`); return; }
+      // Signed like a YNAB line: a negative amount is money he owes them. The Hub reads it the same way.
+      const id = hubSave.newId(), amount = Math.abs(typed);
+      const sent = save(person, `Debt: ${person}, ${what}`, ({ put }) => {
+        put({ id: U.real(id), person, what, amount, due: amount, paid_in: 0, dir: typed < 0 ? -1 : 1, status: "open", settled: null, method: null,
+              incurred: form.incurred || null, paid_out: form.paid_out === "" ? null : Number(form.paid_out), grp: form.grp || null, note: form.note });
+        return OWED_ALL;
+      }, { url: "/finances/api/owed", method: "POST", body, makes: id });
+      if (!sent) return;
+      setForm(BLANK_OWED);
+      setAddOpen(false);
     }
 
     function scan() {
       // Reading the mailbox is a live Gmail round-trip, so the button has to say it
       // is working; without that it reads as a dead click for several seconds.
       setScanning(true);
-      postJSON("/finances/api/owed/payments/scan", { days: 60 }).then(r => {
+      U.pull("/finances/api/owed/payments/scan", { days: 60 }).then(res => res.json().catch(() => ({ error: "server said nothing" }))).then(r => {
         setScanning(false);
         // loadOwed clears the message strip, so it runs first and the verdict lands after.
         return loadOwed().then(() => {
@@ -687,7 +802,7 @@
             onToggle: () => { O.touched = true; setIncOpen(o => !o); },
             title: <React.Fragment><b className="owed-band-name">money in</b>
               <span className="pay-note" id="owed-incoming-note">{d ? (inc.length
-                ? `${plural(inc.length, "payment")} waiting · ${moneyC(inc.reduce((s, p) => s + p.amount, 0))}`
+                ? `${plural(inc.length, "payment")} waiting · ${moneyC(d.inHeld ? Infinity : inc.reduce((s, p) => s + p.amount, 0))}`
                 : "nothing waiting") : ""}</span></React.Fragment>,
             extras: <button id="owed-scan" type="button" className="hub-btn owed-band-act" disabled={scanning} onClick={scan}>{scanning ? "reading…" : "check email"}</button>,
             // a payment with a person to match sits in that person's pane; this lists where, plus the ones with no open debt
@@ -695,7 +810,7 @@
               ? inc.map(p => p.matched_person
                 ? <div className="owed-inc-row" key={`${p.id}:${seq}`}><span>{`${p.matched_person} · ${moneyC(p.amount)}`}</span>
                     <button type="button" className="hub-btn" onClick={() => setSel(p.matched_person)}>Show</button></div>
-                : <PayCard p={p} owedErr={owedErr} reload={loadOwed} key={`${p.id}:${seq}`} />)
+                : <PayCard p={p} ops={payOps} key={`${p.id}:${seq}`} />)
               : <p className="by-source-empty">nothing waiting</p>) : null}</div>,
           })}
         </div>
@@ -826,7 +941,7 @@
             body: <table id="owed-unassigned-table">
               <thead><tr><th>date</th><th>what</th><th>who</th><th>amount</th><th></th></tr></thead>
               <tbody>{d ? d.unassigned.map(r => (
-                <tr key={`${r.id}:${seq}`}><td>{owedDate(r.incurred) || "—"}</td>
+                <tr key={`${U.keyOf(r.id)}:${seq}`}><td>{owedDate(r.incurred) || "—"}</td>
                   <td>{r.what}{r.note ? <OwedNote>{r.note}</OwedNote> : null}</td>
                   <td>{r.person === "unassigned" ? "—" : r.person}</td>
                   <td>{moneyC(r.amount)}</td>
@@ -845,7 +960,7 @@
           body: <table id="owed-settled-table">
             <thead><tr><th>paid</th><th>who</th><th>what</th><th>amount</th><th></th></tr></thead>
             <tbody>{d ? d.settled.map(r => (
-              <tr key={`${r.id}:${seq}`}><td>{owedDate(r.settled) || "date unknown"}</td>
+              <tr key={`${U.keyOf(r.id)}:${seq}`}><td>{owedDate(r.settled) || "date unknown"}</td>
                 <td>{r.person}</td>
                 <td>{r.what}{r.method ? <React.Fragment>{" "}<span className="cat-tag">{r.method}</span></React.Fragment> : null}</td>
                 <td>{moneyC(r.amount)}</td>
@@ -873,7 +988,7 @@
                 <td><span className="cat-tag">{p.method}</span></td>
                 <td className="owed-acts">
                   {p.lines?.length ? <button type="button" data-unapply={p.id}
-                    onClick={() => postJSON(`/finances/api/owed/payments/${p.id}/apply`, {}, "DELETE").then(loadOwed)}>undo</button> : null}
+                    onClick={() => payOps.undo(p)}>undo</button> : null}
                 </td></tr>))}</tbody>
           </table>,
         })}

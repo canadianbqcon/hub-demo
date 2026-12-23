@@ -92,18 +92,131 @@ window.FinancesUI = window.FinancesUI || {};
     return `${MONTH_ABBR[Number(m) - 1]} ${Number(d)} ${y.slice(2)}`;
   }
 
-  function postJSON(url, body, method) {
-    return fetch(url, {
-      method: method || "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body || {}),
-    }).then(res => res.json().catch(() => ({ error: "server said nothing" })));
+  // ── Last copy first, money held ─────────────────────────────────────────────
+  // A figure in a kept copy is Infinity (or -Infinity), not null: it stays visible through every sum, where
+  // "x || 0" would turn a null into a wrong total. The watcher below covers any text that shows one.
+  hubRead.fill = (v) => typeof v === "number" ? (v < 0 ? -Infinity : Infinity) : typeof v === "string" ? "\u2060" : v;
+  // A waiting payment's money is held here and not in money_fields.json: with nothing waiting the answer has no such
+  // field, and tests/hub_read_check.py wants every field named there to be in the real answer.
+  (window.HUB_HELD || []).find(([re]) => new RegExp(re).test("/finances/api/owed"))?.[1].push("incoming.amount", "incoming.left", "incoming.candidates.due");
+  const HELD = /\u2060|\bNaN\b|∞|\$-?Infinity|Infinity%/;
+  const body = document.getElementById("body");
+  const reads = new Map();                  // what is on screen: name -> { url, data, live, out, run, stop }
+  const heldState = () => edits.length || [...reads.values()].some(e => e.out) ? "wait" : "none";
+  const ownerOf = (n) => { let el = n.nodeType === 1 ? n : n.parentElement, s; while ((s = el?.closest("svg"))) { el = s; if (!s.parentElement?.closest("svg")) break; el = s.parentElement; } return el; };
+  function cover(el) {
+    const held = el.tagName === "svg" ? HELD.test(el.textContent) : [...el.childNodes].some(n => n.nodeType === 3 && HELD.test(n.data));
+    if (held) el.dataset.held = heldState();
+    else if (el.dataset.held && !el.classList.contains("hub-money")) delete el.dataset.held;
   }
+  // runs before the browser paints, so a held figure is never seen bare
+  new MutationObserver(list => {
+    const els = new Set();
+    for (const m of list) {
+      els.add(ownerOf(m.target));
+      for (const n of m.addedNodes) {
+        const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+        for (let t = n.nodeType === 3 ? n : w.nextNode(); t; t = w.nextNode()) els.add(ownerOf(t));
+      }
+    }
+    els.forEach(el => el && cover(el));
+  }).observe(body, { childList: true, characterData: true, subtree: true });
+  const recover = () => body.querySelectorAll("[data-held]").forEach(cover);
+
+  // What he pressed and the Hub has not confirmed: { on: read names, change(data, name) -> the data with the press in it }.
+  // They lie on top of what the Hub last said, so every redraw still shows them and a refusal only has to drop its own.
+  const edits = [];
+  const edited = (name, data) => edits.reduce((d, x) => (x.on.includes(name) ? x.change(d, name) : d), data);
+
+  // The last copy for a part's very first draw; read() then goes straight on to the live answer.
+  const first = new Map();
+  const last = (url) => { const d = hubRead.last(url)?.data ?? null; if (d) first.set(url, d); return d; };
+
+  // One read of the page, by name: the last copy, then the live answer; a new read of the same name replaces it.
+  // onData(data, { kept, again }): again is a read he did not ask for (he left the page or came back).
+  // onFail(why) runs only when there is nothing to draw. Resolves once something is drawn, failed, or replaced.
+  function read(name, url, onData, onFail) {
+    const old = reads.get(name);
+    old?.stop();
+    old?.done();
+    return new Promise(done => {
+      const same = old?.url === url && old.data;      // asked again (he came back to the tab): it is drawn at once, not when his saves are through
+      const e = { url, done, data: same || (first.get(url) ?? null), live: !!same && old.live, out: false };
+      first.delete(url);
+      e.prev = old;                           // still what is on screen until this one draws (another filter, his saves not through)
+      e.draw = (data, how) => {
+        e.data = data;
+        e.prev = null;
+        try { onData(edited(name, data), how); } catch (err) { console.error(`[finances] ${name}`, err); onFail?.("the answer could not be read"); }
+      };
+      e.show = () => { if (e.data) e.draw(e.data, { kept: !e.live, again: true }); else e.prev?.show(); };
+      e.run = again => {
+        e.out = true;
+        e.stop?.();
+        e.stop = hubRead(url, (data, { kept, failed, error }) => {
+          if (!kept || failed) { e.out = false; setTimeout(recover); }
+          if (kept && (e.live || e.data)) return done();      // an old copy never replaces what is drawn
+          if (!data) { if (!e.data) { console.error(`[finances] ${name}: ${error}`); onFail?.(error); } return done(); }
+          e.live = !kept;
+          e.draw(data, { kept, again });
+          done();
+        });
+      };
+      reads.set(name, e);
+      if (same) e.draw(same, { kept: !e.live, again: false });
+      e.run(false);
+    });
+  }
+  document.addEventListener("hub-leave", () => reads.forEach(e => {
+    if (!e.data) return;
+    e.live = false;
+    e.draw(hubRead.hold(e.url, e.data), { kept: true, again: true });
+  }));
+  const readAll = () => { reads.forEach(e => e.run(true)); recover(); };
+  hubRead.back(readAll);
+  addEventListener("hub-reread", readAll);
+
+  // ── Saving ──────────────────────────────────────────────────────────────────
+  // A row added here is called "new-..." until the Hub has numbered it. An id a press held on to can be either name:
+  // rows are looked up through real(), and React keys use keyOf(), which never changes.
+  const made = {}, born = {};
+  const real = id => made[id] ?? id;
+  const keyOf = id => born[id] ?? id;
+
+  // Every save. on: the reads that show it, change: what it does to their data (a new object, never the old one edited).
+  // They are read again once it has landed, unless reread is false. A form opened on a held figure is refused here
+  // (null, and say gets the reason), so a missing figure is never saved over a real one.
+  const unreal = (v) => typeof v === "number" ? !Number.isFinite(v) : typeof v === "string" ? /^-?Infinity$|^\u2060$/.test(v)
+    : !!v && typeof v === "object" && Object.values(v).some(unreal);
+  function save({ on, change, reread = true, say, done, ...o }) {
+    if (unreal(o.body)) { say?.("the live figures are not in yet, try again in a moment"); return null; }
+    const x = { on, change }, shown = () => on.map(n => reads.get(n)).filter(Boolean);
+    const lift = () => { const i = edits.indexOf(x); if (i >= 0) edits.splice(i, 1); };
+    return hubSave({
+      ...o,
+      apply: () => { edits.push(x); shown().forEach(e => e.show()); },
+      undo: () => { lift(); shown().forEach(e => e.show()); },
+      done: d => {
+        if (o.makes) { made[o.makes] = d.id; born[d.id] = o.makes; }
+        lift();
+        on.forEach(n => { for (let e = reads.get(n); e; e = e.prev) if (e.data) e.data = change(e.data, n); });
+        if (o.makes) shown().forEach(e => e.show());
+        if (reread) shown().forEach(e => e.run(true));
+        done?.(d);
+      },
+      unclear: lift,   // the "hub-reread" that follows brings what the Hub holds
+    });
+  }
+  const post = (url, data) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data || {}) });
+  // A question sent as POST: it changes nothing, so nothing waits for it.
+  const postJSON = (url, data) => post(url, data).then(res => res.json().catch(() => ({ error: "server said nothing" })));
+  // A pull from the bank or the mailbox: a long run he waits for, not a save. Reads do not wait for it, they only go stale when it lands.
+  const pull = (url, data) => post(url, data).finally(() => { hubRead.saving(true); hubRead.saving(false); });
   const getJSON = (url) => fetch(url).then(r => r.json());
 
   Object.assign(U, { money, moneyC, hrs, MONTH_FULL, MONTH_ABBR, DOW_NAME, fmtShortDate, fmtPeriod, sourceLabel,
     fmtHM, fmtMonthFull, fmtMonth, money0, ordinal, pct, pct0, daysUntil, share, plural, dateRange, owedDate,
-    postJSON, getJSON });
+    postJSON, getJSON, read, last, save, pull, real, keyOf });
 
   // ── Earnings history + Spending overview model ──────────────────────────────
   // Pure functions over the /finances/api/earnings rows and a /finances/api/spending reply.
@@ -807,13 +920,10 @@ window.FinancesUI = window.FinancesUI || {};
       if (!toggle(openP, setOpenP, `p${id}`, row) || (details[id] && !details[id].failed) || asked.current.has(`d${id}`)) return;
       asked.current.add(`d${id}`);
       if (details[id]) setDetails(p => { const n = Object.assign({}, p); delete n[id]; return n; });   // back to loading
-      fetch(`/finances/api/earnings/${id}`).then(r => r.ok ? r.json() : Promise.reject(new Error(String(r.status))))
-        .then(row => setDetails(p => Object.assign({}, p, { [id]: row })))
-        .catch(err => {
-          console.error("period detail failed:", err);
-          asked.current.delete(`d${id}`);
-          setDetails(p => Object.assign({}, p, { [id]: { failed: true } }));
-        });
+      read(`period${id}`, `/finances/api/earnings/${id}`, d => setDetails(p => Object.assign({}, p, { [id]: d })), () => {
+        asked.current.delete(`d${id}`);
+        setDetails(p => Object.assign({}, p, { [id]: { failed: true } }));
+      });
     };
 
     // that year's Spending months, for the "left" chips: today's reply for this year, ?year= for past ones
@@ -823,10 +933,11 @@ window.FinancesUI = window.FinancesUI || {};
         if (asked.current.has(`s${year}`)) continue;
         asked.current.add(`s${year}`);
         const cur = year === String(new Date().getFullYear());
-        fetch(`/finances/api/spending${cur ? "" : `?year=${year}`}`).then(r => r.json()).then(d => {
-          if (!Array.isArray(d.months)) throw new Error("no months");
+        const failed = () => setSp(p => Object.assign({}, p, { [year]: "failed" }));
+        read(`left${year}`, `/finances/api/spending${cur ? "" : `?year=${year}`}`, d => {
+          if (!Array.isArray(d.months)) { failed(); return; }
           setSp(p => Object.assign({}, p, { [year]: new Map(d.months.map(m => [m.month, m])) }));
-        }).catch(err => { console.error("spending months failed:", err); setSp(p => Object.assign({}, p, { [year]: "failed" })); });
+        }, failed);
       }
     }, [yearsKey]);
 
@@ -882,6 +993,7 @@ window.FinancesUI = window.FinancesUI || {};
     const [pstate, setPstate] = useState({ id: 0, status: "loading", list: [] });
     const loads = useRef(0);
     const [manualOpen, setManualOpen] = useState(false);
+    const [added, setAdded] = useState(0);         // a pay added by hand draws the table afresh, so its month is open
     const [pickYear, setYear] = useState(null);                      // null = the newest year
     const ready = pstate.status === "ready";
     const ys = ready ? U.esr.earnYears(pstate.list) : [];
@@ -891,30 +1003,27 @@ window.FinancesUI = window.FinancesUI || {};
     function loadTotals() {
       // Scoped to #totals: the spending panel reuses the same .total-card markup.
       setTotals(prev => ({ data: prev.data, loading: true }));
-      return fetch("/finances/api/totals").then(r => r.json()).then(t => {
-        setTotals({ data: t, loading: false });
-      }).catch(err => { console.error("loadTotals failed:", err); });
+      return read("totals", "/finances/api/totals", t => setTotals({ data: t, loading: false }));
     }
 
     function loadExpected() {
-      return Promise.all([
-        fetch("/finances/api/expected").then(r => r.json()),
-        fetch("/finances/api/pricing").then(r => r.json()).catch(() => null),
-      ]).then(([d, pricing]) => {
-        if (!d.months?.length) return;   // no shifts on the calendar: stay hidden
+      const got = {};
+      const draw = () => {
+        const { d, pricing } = got;
+        if (!d?.months?.length || pricing === undefined) return;   // no shifts on the calendar: stay hidden
         const param = (pricing?.params || []).find(p => p.key === "buyout_multiple");
         setExpected({ d, pricing, base: param ? param.value : null });
-      }).catch(err => { console.error("loadExpected failed:", err); });
+      };
+      return Promise.all([
+        read("expected", "/finances/api/expected", d => { got.d = d; draw(); }),
+        read("pricing", "/finances/api/pricing", p => { got.pricing = p; draw(); }, () => { got.pricing = null; draw(); }),
+      ]);
     }
 
     function loadPeriods() {
-      setPstate({ id: ++loads.current, status: "loading", list: [] });
-      return fetch("/finances/api/earnings").then(r => r.json()).then(({ earnings }) => {
-        setPstate({ id: ++loads.current, status: "ready", list: earnings || [] });
-      }).catch(err => {
-        console.error("loadPeriods failed:", err);
-        setPstate({ id: ++loads.current, status: "failed", list: [] });
-      });
+      const id = ++loads.current;             // the same table for the copy and the live answer, so an open row stays open
+      return read("periods", "/finances/api/earnings", ({ earnings }) => setPstate({ id, status: "ready", list: earnings || [] }),
+        () => setPstate({ id, status: "failed", list: [] }));
     }
 
     useEffect(() => { loadTotals(); loadExpected(); loadPeriods(); }, []);
@@ -946,9 +1055,9 @@ window.FinancesUI = window.FinancesUI || {};
           </div>
 
           <U.ManualForm open={manualOpen}
-                        onSaved={() => { setManualOpen(false); return Promise.all([loadTotals(), loadPeriods()]); }} />
+                        onSaved={() => { setManualOpen(false); setAdded(n => n + 1); }} />
 
-          <PeriodsTable key={pstate.id} pstate={pstate} shown={shown} onAdd={() => setManualOpen(o => !o)} />
+          <PeriodsTable key={`${pstate.id}:${added}`} pstate={pstate} shown={shown} onAdd={() => setManualOpen(o => !o)} />
         </section>
         </div>
 
@@ -1048,25 +1157,22 @@ window.FinancesUI = window.FinancesUI || {};
   }
 
   function OverviewPanel({ active }) {
-    const [d, setD] = useState({});
+    const [d, setD] = useState(() => Object.fromEntries(Object.entries(OV).map(([k, url]) => [k, last(url)]).filter(([, x]) => x).map(([k, x]) => [k, { x, at: isoNow() }])));
     const started = useRef(false);
     useEffect(() => {
       if (!active || started.current) return;
       started.current = true;
-      Object.entries(OV).forEach(([k, url]) => { fetch(url)
-        .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-        .then(x => setD(p => Object.assign({}, p, { [k]: { x, at: isoNow() } })))
-        .catch(e => { console.error(`[overview] ${k} failed`, e); setD(p => Object.assign({}, p, { [k]: { err: true } })); }); });
+      Object.entries(OV).forEach(([k, url]) => read(`ov-${k}`, url, x => setD(p => Object.assign({}, p, { [k]: { x, at: isoNow() } })),
+        () => setD(p => Object.assign({}, p, { [k]: { err: true } }))));
     }, [active]);
     // each account's terms and limit use, for the account tiles; one read per account once the list lands
     const [sums, setSums] = useState({});
-    const accts = d.money?.x ? d.money.x.accounts || [] : null;
+    const ids = (d.money?.x?.accounts || []).map(a => a.id).join();
     useEffect(() => {
-      (accts || []).forEach(a => { fetch(`/finances/api/book/account-summary?account=${a.id}`)
-        .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-        .then(s => setSums(p => Object.assign({}, p, { [a.id]: s.account ? s : "err" })))
-        .catch(e => { console.error(`[overview] summary ${a.id} failed`, e); setSums(p => Object.assign({}, p, { [a.id]: "err" })); }); });
-    }, [accts]);
+      const put = (id, s) => setSums(p => Object.assign({}, p, { [id]: s }));
+      ids.split(",").filter(Boolean).forEach(id => read(`sum${id}`, `/finances/api/book/account-summary?account=${id}`,
+        s => put(id, s.account ? s : "err"), () => put(id, "err")));
+    }, [ids]);
 
     return (
       <div className="fin-panel fin-overview" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabIndex={0} hidden={!active}>
@@ -1203,16 +1309,15 @@ window.FinancesUI = window.FinancesUI || {};
     const [msg, setMsg] = useState("");
     const [sync, setSync] = useState(null);
     useEffect(() => {
-      fetch("/finances/api/book/sync").then(r => r.json()).then(setSync)
-        .catch(e => console.error("[finances] sync read failed", e));
+      read("sync", "/finances/api/book/sync", setSync);
     }, []);
     const stamp = at => `${fmtShortDate(at.slice(0, 10))} ${at.slice(11, 16)}`;
     const l = sync?.last;
     const line = !sync ? "" : !l ? "never synced" : `synced ${stamp(l.at)}${l.status === "ok" ? "" : ` · ${l.status}`}`;
     const hhmm = iso => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    const pull = () => {
+    const reload = () => {
       setMsg("pulling…");
-      fetch("/finances/api/book/sync", { method: "POST" }).then(r => r.json().then(d => {
+      pull("/finances/api/book/sync").then(r => r.json().then(d => {
         if (r.ok) { location.reload(); return; }
         if (r.status === 429) setMsg(`pulled under an hour ago; next at ${hhmm(Date.now() + d.retry_after * 1000)}`);
         else setMsg(d.error || `pull failed (${r.status})`);
@@ -1222,7 +1327,7 @@ window.FinancesUI = window.FinancesUI || {};
       <React.Fragment>
         <button className="hub-btn fin-reload" type="button" id="fin-reload" disabled={msg === "pulling…"}
                 title={sync && !sync.can_sync && sync.next_sync_at ? `one pull an hour; next at ${stamp(sync.next_sync_at)}`
-                  : "pull new bank transactions from SimpleFIN, then reload"} onClick={pull}>reload</button>
+                  : "pull new bank transactions from SimpleFIN, then reload"} onClick={reload}>reload</button>
         {line ? <span className="fin-sync-line" id="book-sync-line"
                       title={l ? `${l.added} new, ${l.updated} updated` : ""}>{line}</span> : null}
         {msg ? <p className="pay-note fin-reload-msg" role="status">{msg}</p> : null}

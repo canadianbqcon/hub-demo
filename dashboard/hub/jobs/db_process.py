@@ -1,6 +1,8 @@
 """Application process steps, resume files, and the interview Q&A bank."""
 from __future__ import annotations
 
+import json
+
 from .db_core import _conn, _today, _touch_app
 
 
@@ -136,16 +138,29 @@ def list_resumes_base() -> list[dict]:
 COVER_VARIANT = "cover-letter"
 
 
-def list_app_resumes(app_id: int) -> list[dict]:
+def list_app_resumes(app_id: int, covers: bool = False) -> list[dict]:
     # Cover letter PDFs share the resumes table (variant 'cover-letter') but are
-    # kept out of here, so the submitter never uploads one as the resume.
+    # kept out of here, so the submitter never uploads one as the resume. Deleting
+    # an application asks for them too (covers=True).
     with _conn() as conn:
         rows = conn.execute(
-            "SELECT * FROM resumes WHERE application_id = ? AND COALESCE(variant, '') != ? "
+            "SELECT * FROM resumes WHERE application_id = ? AND (? OR COALESCE(variant, '') != ?) "
             "ORDER BY created DESC, id DESC",
-            (app_id, COVER_VARIANT),
+            (app_id, covers, COVER_VARIANT),
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def resume_pdf_ids(app_ids: list[int]) -> dict[int, int]:
+    """{application: its newest resume PDF's row id}, for the ones that have one."""
+    with _conn() as conn:
+        rows = conn.execute(
+            "SELECT id, application_id FROM resumes "
+            "WHERE application_id IN (SELECT value FROM json_each(?)) "
+            "AND COALESCE(variant, '') != ? AND lower(file_path) LIKE '%.pdf' ORDER BY created, id",
+            (json.dumps(app_ids), COVER_VARIANT),
+        ).fetchall()
+    return {r["application_id"]: r["id"] for r in rows}  # the last one written is the newest
 
 
 def get_cover_pdf(app_id: int) -> dict | None:

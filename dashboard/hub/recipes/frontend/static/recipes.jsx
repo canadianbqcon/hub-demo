@@ -9,12 +9,6 @@ window.RecipesUI = window.RecipesUI || {};
 (() => {
 const { useState, useEffect, useRef } = React;
 
-function get(url) {
-  return fetch(url, { headers: { Accept: "application/json" } }).then((r) => {
-    if (!r.ok) throw new Error(r.status);
-    return r.json();
-  });
-}
 function post(url, body) {
   return fetch(url, {
     method: "POST",
@@ -35,6 +29,7 @@ function store(key, val) {
 function fmtTime(t) {
   if (!t) return "";
   const s = String(t).toLowerCase();
+  if (/[\/\u00bc-\u00be\u2150-\u215e]/.test(s)) return String(t);  // "1 1/2 hrs": already how a cook says it
   const h = /(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b/.exec(s);
   const m = /(\d+)\s*(?:m|min|mins|minute|minutes)\b/.exec(s);
   const out = [];
@@ -139,29 +134,23 @@ function Pantry({ hidden }) {
   );
 }
 
-function Tray({ slugs, onClear, onAdded }) {
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
-  useEffect(() => { if (!slugs.length) { setMsg(""); setBusy(false); } }, [slugs.length]);
-  const add = () => {
-    setBusy(true); setMsg("adding…");
-    post("/recipes/api/grocery/add", {
-      recipes: slugs.map((s) => ({ slug: s }))
-    }).then((res) => {
-      setBusy(false);
-      if (res.error) { setMsg(res.error); return; }
-      setMsg("");
-      onAdded(res.added);
-    }).catch(() => { setBusy(false); setMsg("could not add"); });
-  };
+function Tray({ slugs, onClear, onRestore }) {
+  const add = () => window.hubSave({
+    item: "grocery",
+    label: `Add ${slugs.length} Recipe${slugs.length === 1 ? "" : "s"} to Groceries`,
+    url: "/recipes/api/grocery/add",
+    method: "POST",
+    body: { recipes: slugs.map((s) => ({ slug: s })) },
+    apply: onClear,
+    undo: () => onRestore(slugs)
+  });
   return (
     <div className="rx-tray" hidden={slugs.length === 0}>
       {slugs.length ? (
         <React.Fragment>
           <span><strong>{String(slugs.length)}</strong>{slugs.length === 1 ? " recipe selected" : " recipes selected"}</span>
-          <button type="button" className="hub-btn hub-btn--accent rx-btn" disabled={busy} onClick={add}>add to grocery list</button>
+          <button type="button" className="hub-btn hub-btn--accent rx-btn" onClick={add}>add to grocery list</button>
           <button type="button" className="hub-btn rx-btn" onClick={onClear}>clear</button>
-          <span className="rx-count">{msg}</span>
         </React.Fragment>
       ) : null}
     </div>
@@ -169,9 +158,8 @@ function Tray({ slugs, onClear, onAdded }) {
 }
 
 function Index() {
-  const [all, setAll] = useState([]);
-  const [cats, setCats] = useState([]);
-  const [loaded, setLoaded] = useState(false);
+  const [data, setData] = useState(() => window.hubRead.last("/recipes/api/index")?.data || null);
+  const all = data?.recipes || [], cats = data?.categories || [], loaded = !!data;
   const [failed, setFailed] = useState(false);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
@@ -180,9 +168,17 @@ function Index() {
   const timer = useRef(null);
 
   useEffect(() => {
-    get("/recipes/api/index").then((data) => {
-      setAll(data.recipes); setCats(data.categories); setLoaded(true);
-    }).catch(() => setFailed(true));
+    let stop;
+    const read = () => {
+      stop?.();
+      stop = window.hubRead("/recipes/api/index", (got, { kept, failed: bad }) => {
+        setData((old) => (got && !(kept && old) ? got : old));
+        if (!kept) setFailed(bad && !got);
+      });
+    };
+    read();
+    const off = window.hubRead.back(read);
+    return () => { stop?.(); off(); };
   }, []);
 
   const needle = q.trim().toLowerCase();
@@ -251,8 +247,9 @@ function Index() {
           ? <div className="rx-empty">{`Nothing matches that. ${all.length} recipes are loaded.`}</div>
           : list.map((r) => <Card key={r.slug} r={r} picked={!!picked[r.slug]} onPick={togglePick} />)}
       </div>
-      <Tray slugs={slugs} onClear={() => setPicked({})} onAdded={() => setPicked({})} />
-      {failed ? <div className="rx-empty">Could not load the recipe index.</div> : null}
+      <Tray slugs={slugs} onClear={() => setPicked({})}
+            onRestore={(back) => setPicked((p) => ({ ...p, ...Object.fromEntries(back.map((s) => [s, true])) }))} />
+      {failed && !loaded ? <div className="rx-empty">Could not load the recipe index.</div> : null}
     </React.Fragment>
   );
 }
@@ -287,7 +284,7 @@ function ServingsInput({ value, onCommit }) {
   return <input type="number" min="1" max="100" defaultValue={value} aria-label="target servings" id="rx-servings" ref={ref} />;
 }
 
-function Body({ r, load }) {
+function Body({ r, load, err }) {
   const sub = [];
   if (r.servings_raw) sub.push(["Serves", r.servings_raw]);
   const tf = (t) => fmtTime(t) || t;
@@ -339,6 +336,7 @@ function Body({ r, load }) {
             </div>
           </React.Fragment>
         )}
+        {err ? <div className="rx-note" role="alert">{err}</div> : null}
       </div>
 
       <div className="rx-cols">
@@ -392,8 +390,11 @@ function Body({ r, load }) {
 }
 
 function Detail({ slug }) {
-  const [state, setState] = useState({ r: null, n: 0, missing: false });
+  const base = `/recipes/api/recipe/${encodeURIComponent(slug)}`;
+  const [state, setState] = useState(() => ({ r: window.hubRead.last(base)?.data || null, n: 0, err: "" }));
   const wake = useRef(null);
+  const scale = useRef("");     // the scale on screen, "" for as written
+  const reading = useRef(null);
 
   function holdScreen() {
     /* Wake Lock needs a secure context. Over plain http:// on the tailnet the API is
@@ -402,10 +403,22 @@ function Detail({ slug }) {
     if (wake.current && !wake.current.released) return; // already held: one lock, not one per rescale
     navigator.wakeLock.request("screen").then((s) => { wake.current = s; }, () => {});
   }
-  function load(query) {
-    get(`/recipes/api/recipe/${encodeURIComponent(slug)}${query || ""}`)
-      .then((r) => setState((p) => ({ r, n: p.n + 1, missing: false })))
-      .catch(() => setState((p) => ({ r: null, n: p.n + 1, missing: true })));
+  // fresh: he asked for a scale, so n goes up to put the servings box back to what is shown
+  function load(query, fresh = true) {
+    reading.current?.();
+    let bump = fresh;
+    reading.current = window.hubRead(base + (query || ""), (r, { kept, failed, error }) => {
+      if (r) scale.current = query || "";
+      const up = bump && (!!r || failed);
+      if (up) bump = false;
+      setState((p) => {
+        const n = up ? p.n + 1 : p.n;
+        if (r && !(kept && !fresh && p.r)) return { r, n, err: "" };
+        // the recipe he is cooking from stays on screen
+        if (!failed) return p;
+        return { r: p.r, n, err: p.r ? (fresh ? "Could not rescale. Try again." : "") : String(error).includes("HTTP 404") ? "No recipe by that name." : "Could not load the recipe. Try again." };
+      });
+    });
   }
 
   useEffect(() => {
@@ -413,8 +426,10 @@ function Detail({ slug }) {
     const hide = () => { if (wake.current) { wake.current.release(); wake.current = null; } };
     document.addEventListener("visibilitychange", vis);
     window.addEventListener("pagehide", hide);
-    load("");
+    load("", false);
+    const off = window.hubRead.back(() => load(scale.current, false));
     return () => {
+      off(); reading.current?.();
       document.removeEventListener("visibilitychange", vis);
       window.removeEventListener("pagehide", hide);
     };
@@ -428,8 +443,8 @@ function Detail({ slug }) {
 
   return (
     <div className="rx-detail">
-      {state.r ? <Body key={state.n} r={state.r} load={load} /> : null}
-      {state.missing ? <div className="rx-empty">No recipe by that name.</div> : null}
+      {state.r ? <Body key={state.n} r={state.r} load={load} err={state.err} /> : null}
+      {state.err && !state.r ? <div className="rx-empty">{state.err}</div> : null}
     </div>
   );
 }

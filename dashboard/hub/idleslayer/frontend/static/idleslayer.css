@@ -17,11 +17,6 @@
 .tp-in2 { border: 3px solid rgb(130 60 61); padding: var(--s-1-5); background: rgb(186 138 62); min-width: 0; }
 .tp-c { background: rgb(66 29 5); display: flex; flex-direction: column; align-items: center; min-width: 0; }
 .tp-hd { width: 100%; text-align: center; padding: var(--s-5) var(--s-3) var(--s-2-5); background: linear-gradient(rgb(35 11 27), rgb(35 11 27) 60%, rgb(66 29 5)); font-family: var(--pix); color: #fff; }
-.tp-sp { font-size: var(--fs-title); font-weight: 700; display: flex; justify-content: center; align-items: baseline; gap: var(--s-2-5); flex-wrap: wrap; }
-.tp-in { width: 8ch; font: 700 var(--fs-title)/1.1 var(--pix); color: rgb(150 135 255); background: transparent; border: 0; border-bottom: 2px dashed rgb(150 135 255 / .5); text-align: right; padding: 0; }
-.tp-cl { font-size: var(--fs-body); font-weight: 700; margin-top: var(--s-2); }
-.tp-cl button { border: 0; background: transparent; font: inherit; color: #fff; padding: 0; text-decoration: underline; text-underline-offset: 4px; }
-.tp-cl b { color: rgb(150 135 255); }
 .tw { width: 100%; overflow-x: auto; overflow-y: hidden; }
 .tw-in { position: relative; margin: 0 auto; }
 .tc { display: block; image-rendering: pixelated; cursor: pointer; }
@@ -37,7 +32,6 @@
 .tt-w { margin-top: var(--s-1-5); color: rgb(200 200 200); font-weight: 400; }
 .tt-act { display: flex; gap: var(--s-2); align-items: center; margin-top: var(--s-2-5); flex-wrap: wrap; }
 .tt .tneed { color: rgb(230 120 120); }
-.tt-link { border: 0; background: transparent; color: rgb(150 135 255); text-decoration: underline; padding: 0; font: inherit; }
 .tt-x::before { content: ""; position: absolute; inset: -14px; }   /* 44px hit box around the 17px glyph */
 .tt-x { position: absolute; top: 6px; right: 8px; border: 0; background: transparent; color: #fff; font: 700 var(--fs-footnote)/1 var(--pix); padding: var(--s-0-5) var(--s-1); }
 .tt-ed { display: grid; gap: var(--s-1-5); margin-top: var(--s-2); }
@@ -101,25 +95,21 @@ details[open] > summary.gx-hd p:first-child::before { content: "\25BE  "; }
 .ua-l .tm .d { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* rank, cost and shortfall sit on the name's line, not the middle of a two-line row; the disc stays centred */
 .tl li, .ua-l li, .th-b li, .th-hd, .tm .b { align-items: baseline; }
-.tl li > .td, .ua-l li > .td, .th-b li > .td { align-self: center; }
+.tl li > .td, .tl li > .dv-img, .ua-l li > .td, .th-b li > .td { align-self: center; }
 .gt-l { list-style: none; margin: 0; padding: 0; }
 .gt-l li { display: flex; align-items: center; gap: var(--s-2-5); padding: var(--s-2) 0; border-top: 1px solid rgb(var(--gh1) / .16); }
 .gt-l li:first-child { border-top: 0; }
 .gt-l input { width: 18px; height: 18px; accent-color: var(--ga); }
 .asc { display: grid; gap: var(--s-4); }
 .asc-r { display: flex; align-items: center; gap: var(--s-2-5); flex-wrap: wrap; padding-top: var(--s-2-5); border-top: 1px solid rgb(var(--gh1) / .16); }
+.asc-r .tb { flex: 1 1 0; justify-content: center; text-align: center; white-space: nowrap; padding-inline: var(--s-2); }
 .asc-r:first-of-type { border-top: 0; padding-top: 0; }
-.asc-r label { display: flex; align-items: center; gap: var(--s-2); }
-.asc-r input[type="text"] { width: 12ch; padding: var(--s-2) var(--s-2-5); border-radius: var(--r-3, 10px); border: 1px solid rgb(var(--gh1) / .35); background: rgb(0 0 0 / .25); }
 .asc-r .grow { flex: 1 1 200px; }
 .ist-empty { padding: var(--s-5) var(--s-1); color: var(--fg-dim); }
 
 /* Divinities tab */
-.dv-pr { display: flex; justify-content: center; align-items: center; gap: var(--s-2-5); flex-wrap: wrap; margin-top: var(--s-3); font-size: var(--fs-footnote); }
-.dv-pr label { display: flex; align-items: center; gap: var(--s-2); }
-.dv-pr input { width: 10ch; padding: var(--s-2) var(--s-2-5); border-radius: var(--r-3, 10px); border: 1px solid rgb(255 255 255 / .3); background: rgb(0 0 0 / .3); color: #fff; }
 /* prestige rule as rows: label, trigger, payout */
-.dv-rule { display: grid; gap: var(--s-1-5); max-width: 62ch; margin: var(--s-4) auto 0; font-family: var(--font-body, system-ui, sans-serif); text-transform: none; letter-spacing: normal; font-size: var(--fs-footnote); color: rgb(255 255 255 / .72); text-align: left; }
+.dv-rule { display: grid; gap: var(--s-1-5); max-width: 62ch; margin: 0 auto; font-family: var(--font-body, system-ui, sans-serif); text-transform: none; letter-spacing: normal; font-size: var(--fs-footnote); color: rgb(255 255 255 / .72); text-align: left; }
 .dv-r { display: grid; grid-template-columns: 10ch 1fr auto; align-items: baseline; gap: var(--s-2-5); }
 .dv-r b { color: #fff; font-weight: 600; }
 .dv-rk { font-family: var(--pix); font-size: var(--fs-caption); color: var(--ga); }
@@ -135,13 +125,9 @@ details[open] > summary.gx-hd p:first-child::before { content: "\25BE  "; }
 .cf-l .cf-j { font-style: normal; color: var(--fg-faint); }
 .cf-src { padding-top: var(--s-2-5); }
 .cf-src .nw { white-space: nowrap; }
-.dv-hl { padding: var(--s-1) 0 var(--s-2-5); }
 .dv-l li { cursor: default; }
 .dv-img { width: 40px; height: 40px; object-fit: contain; image-rendering: pixelated; }
 .dv-t { white-space: nowrap; flex: none; font-size: var(--fs-footnote); font-weight: 600; padding: var(--s-0-5) var(--s-2); border-radius: var(--r-2, 6px); background: rgb(var(--gh1) / .16); color: var(--fg-dim); }
-.dv-t1 { background: var(--ga); color: #170f2e; }
-.dv-t2 { background: rgb(var(--gh1) / .55); color: var(--fg); }
-.dv-t3 { background: rgb(var(--gh1) / .32); color: var(--fg); }
 .ist .hub-tabs { align-self: flex-start; }
 
 @media (max-width: 700px) {
@@ -154,8 +140,6 @@ details[open] > summary.gx-hd p:first-child::before { content: "\25BE  "; }
   .ist .tp.dv-tp { order: 0; }
   .ta2 { grid-template-columns: 1fr; }
   .ua-l { grid-template-columns: 1fr; }
-  .tp-sp, .tp-in { font-size: var(--fs-title); }
-  .tp-cl { font-size: var(--fs-footnote); }
   .tl { display: block; }
   .tl li { grid-template-columns: 40px 1fr auto; gap: var(--s-2-5); }
   .tl li .tneed { grid-column: 2; }   /* the shortfall sits under the name, so the name keeps the row */
@@ -167,5 +151,4 @@ details[open] > summary.gx-hd p:first-child::before { content: "\25BE  "; }
   .ist .ta-gates { display: contents; }
   .ist .s-asc { order: 1; } .ist .ta-buy { order: 2; } .ist .tp { order: 3; }
   .ist .s-ua { order: 4; } .ist .s-gates { order: 5; }
-  .asc-r label { flex: 1 1 100%; } .asc-r input[type="text"] { flex: 1; width: auto; }
 }

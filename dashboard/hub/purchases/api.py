@@ -288,18 +288,9 @@ def order_charges(oid):
         return jsonify({"error": "book unavailable"}), 503
 
 
-# A cleared field arrives as null; every other orders column is TEXT NOT NULL.
-_ORDER_NULLABLE = {"decision_id", "total", "return_days", "delivery_lat", "delivery_lng", "charge_uid"}
-
-
-def _order_body() -> dict:
-    data = request.get_json(force=True, silent=True) or {}
-    return {k: "" if v is None and k not in _ORDER_NULLABLE else v for k, v in data.items()}
-
-
 @bp.route("/api/orders", methods=["POST"])
 def create_order():
-    data = _order_body()
+    data = request.get_json(force=True, silent=True) or {}
     if not (data.get("item") or "").strip():
         return jsonify({"error": "item required"}), 400
     return jsonify(db.create_order(data)), 201
@@ -307,7 +298,7 @@ def create_order():
 
 @bp.route("/api/orders/<int:oid>", methods=["PATCH"])
 def patch_order(oid):
-    data = _order_body()
+    data = request.get_json(force=True, silent=True) or {}
     uid = data.get("charge_uid")
     if uid and any(o["charge_uid"] == uid and o["id"] != oid for o in db.list_orders()):
         return jsonify({"error": "another order already holds that charge"}), 409

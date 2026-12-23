@@ -134,14 +134,21 @@ def backup_db(module, version):
     if not src.exists():
         return None
     dest = DATA_DIR / f"{module}.db.bak-pre-migration-{version:03d}-{datetime.date.today().isoformat()}"
+    if dest.exists():
+        # The same version is still pending, so an earlier run failed partway: this file is the
+        # clean copy and the live database may be half migrated. Never write over it.
+        return dest
+    part = dest.with_name(dest.name + ".part")  # a killed copy must not pass for a good one
+    part.unlink(missing_ok=True)
     source_conn = sqlite3.connect(src)
-    dest_conn = sqlite3.connect(dest)
+    dest_conn = sqlite3.connect(part)
     try:
         with dest_conn:
             source_conn.backup(dest_conn)
     finally:
         dest_conn.close()
         source_conn.close()
+    part.rename(dest)
     return dest
 
 

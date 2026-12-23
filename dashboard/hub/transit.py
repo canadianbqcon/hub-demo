@@ -48,11 +48,13 @@ STATIONS_URL = "https://data.ny.gov/api/views/39hk-dx4f/rows.csv?accessType=DOWN
 STATIONS_PATH = Path(__file__).parent.parent / "mta-stations.csv"
 TRIPS_DB = vault_root() / "data" / "trips.db"
 ALERT_TTL = 300
+ALERT_RETRY = 60  # a refused feed is asked again after this, not on every request
 
 _lock = threading.Lock()
 _stations: list[dict] | None = None
 _alerts: tuple[float, list[dict]] | None = None
-_geo: dict[str, tuple[float, float] | None] = {}
+_alerts_failed: float | None = None  # when the feed last refused; None = the last read worked
+_geo: dict[str, tuple[float, float]] = {}
 
 
 def _get(url: str, timeout: int = 20) -> bytes:
@@ -110,9 +112,12 @@ def _geocode(query: str) -> tuple[float, float] | None:
     q = query.strip()
     if q not in _geo:
         try:
-            _geo[q] = geocode.geocode(q)
+            pt = geocode.geocode(q)
         except Exception:
-            _geo[q] = None
+            pt = None
+        if not pt:
+            return None  # not remembered: the geocoder may only have been unreachable
+        _geo[q] = pt
     return _geo[q]
 
 
@@ -156,15 +161,22 @@ def origin(today: str = "") -> dict:
 
 
 def alerts() -> list[dict]:
-    """Every alert active right now or starting before midnight tonight, deduped by text."""
-    global _alerts
+    """Every alert active right now or starting before midnight tonight, deduped by text.
+    When the feed cannot be read this is the last copy, or nothing: `_alerts_failed` says so,
+    and view() passes it on, so an empty list is never taken for good service."""
+    global _alerts, _alerts_failed
     with _lock:
+        held = _alerts[1] if _alerts else []
         if _alerts and time.monotonic() - _alerts[0] < ALERT_TTL:
-            return _alerts[1]
+            return held
+        if _alerts_failed is not None and time.monotonic() - _alerts_failed < ALERT_RETRY:
+            return held
         try:
             feed = json.loads(_get(ALERTS_URL))
         except Exception:
-            return _alerts[1] if _alerts else []
+            _alerts_failed = time.monotonic()
+            return held
+        _alerts_failed = None
         now = time.time()
         eod = datetime.now().replace(hour=23, minute=59, second=59).timestamp()
         out, seen = [], set()
@@ -360,6 +372,7 @@ def view(destinations: list[str], riding: list[str] | None = None, day: str = ""
     hits = _trip_alerts(relevant, riding, watched, boxes)
 
     return {"origin": org, "watched": watched, "destinations": dests, "alerts": hits,
+            "alerts_ok": _alerts_failed is None,
             "stops": sorted(relevant), "fetched": int(time.time() * 1000)}
 
 
@@ -397,6 +410,7 @@ def _shape_route(r: dict) -> dict | None:
     one walk leg, each ride a leg with its line, colour and stops."""
     from trips.api_transit import _line_color
     legs: list[dict] = []
+    board = land = None  # first departure and last arrival as real times: a ride can cross midnight
     for st in (r.get("legs") or [{}])[0].get("steps") or []:
         dur = _secs(st.get("staticDuration"))
         td = st.get("transitDetails")
@@ -412,6 +426,7 @@ def _shape_route(r: dict) -> dict | None:
         mode = "SUBWAY" if mode in ("SUBWAY", "METRO_RAIL") else mode
         short = (ln.get("nameShort") or ln.get("name") or "").strip()
         dep, arr = _local(sd["departureTime"]), _local(sd["arrivalTime"])
+        board, land = board or dep, arr
         legs.append({
             "mode": mode, "transit": True, "line": short,
             "headsign": (td.get("headsign") or "").strip(),
@@ -428,7 +443,9 @@ def _shape_route(r: dict) -> dict | None:
     first, last = legs.index(rides[0]), legs.index(rides[-1])
     walk_in = sum(lg["dur"] for lg in legs[:first]) // 60
     walk_out = -(-sum(lg["dur"] for lg in legs[last + 1:]) // 60)
-    start, end = rides[0]["start_min"] - walk_in, rides[-1]["end_min"] + walk_out
+    start = rides[0]["start_min"] - walk_in
+    aboard = (land.replace(second=0) - board.replace(second=0)).total_seconds() // 60
+    end = rides[0]["start_min"] + int(aboard) + walk_out  # past 1440 when it lands the next day
     return {"start_min": start, "end_min": end, "dur": (end - start) * 60,
             "transfers": len(rides) - 1, "legs": legs}
 
@@ -437,13 +454,9 @@ def google_routes(frm: str, to: str, arrive: str = "") -> list | None:
     """Up to three Google transit routes from `frm` to `to` ("lat,lng"), arriving
     by `arrive` (naive local ISO, the event start) or leaving now. None on any
     failure, so the caller can fall back to the self-hosted router."""
-    import os
-    import sys
     from zoneinfo import ZoneInfo
-    sys.path.insert(0, os.path.expanduser("~/.config/vault-api"))
-    try:
-        from services import PLACES_API_KEY  # pyright: ignore[reportAttributeAccessIssue]
-    except Exception:
+    from services import PLACES_API_KEY
+    if not PLACES_API_KEY:
         return None
     key = f"{frm}|{to}|{arrive}"
     hit = _routes_cache.get(key)

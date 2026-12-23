@@ -32,13 +32,15 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
       a.url ? `<span><a href="${esc(a.url)}" target="_blank" rel="noopener">link ↗</a></span>` : "",
     ].filter(Boolean).join("");
     const tags = parseTags(a.tags);
-    const members = state.trip.members || [];
+    const members = (state.trip.members || []).filter((m) => !U.isNew(m.id));   // one just added has no number to rate under yet
     const ops = a.opinions || {};
     const opinionRows = members.map((m) => `
       <div class="opinion"><span class="opinion-who">${esc(m.name)}</span>
       <input class="opinion-rate" type="number" min="1" max="10" data-mid="${m.id}" value="${ops[m.id] != null ? ops[m.id] : ""}" placeholder="–" aria-label="rating for ${esc(m.name)}"></div>`).join("") || `<div class="ctx-sub">no crew</div>`;
     const days = tripDays();
-    const dayOpts = `<option value="">— not scheduled —</option>${days.map((dd, i) => `<option value="${dd}"${a.scheduled_date === dd ? " selected" : ""}>day ${i + 1} · ${dd}</option>`).join("")}`;
+    const hhmm = (s) => { const n = T.parseClock(s); return n == null ? "" : `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`; };
+    const dayOpts = `<option value="">— not scheduled —</option>${a.scheduled_date && !days.includes(a.scheduled_date)
+      ? `<option value="${esc(a.scheduled_date)}" selected>outside the trip · ${esc(a.scheduled_date)}</option>` : ""}${days.map((dd, i) => `<option value="${dd}"${a.scheduled_date === dd ? " selected" : ""}>day ${i + 1} · ${dd}</option>`).join("")}`;
     setHTML(f, `<div class="hub-detail fdetail">
       <div class="hub-detail-head fdetail-head">
         <div><div class="hub-detail-title fdetail-title">${esc(a.name)}</div></div>
@@ -51,8 +53,8 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
       <div class="hub-meta-strip fmeta">${meta || '<span class="ctx-sub">no location set</span>'}</div>
       <div class="scores hub-stat-row">
         <div class="sp hub-stat hub-stat--tile lead"><div class="sp-v hub-stat-v">${num1(a.score)}</div><div class="sp-k">score</div></div>
-        <div class="sp hub-stat hub-stat--tile"><div class="sp-v hub-stat-v">${num1(a.score_p)}</div><div class="sp-k" title="your personal rating (1–10) — 40% of the blended score">group · P</div></div>
-        <div class="sp hub-stat hub-stat--tile"><div class="sp-v hub-stat-v">${num1(a.score_c)}</div><div class="sp-k" title="community/review rating (1–10) — 60% of the blended score">community · C</div></div>
+        <div class="sp hub-stat hub-stat--tile"><div class="sp-v hub-stat-v">${num1(a.score_p)}</div><div class="sp-k" title="your personal rating (1–10) — 25% of the blended score">group · P</div></div>
+        <div class="sp hub-stat hub-stat--tile"><div class="sp-v hub-stat-v">${num1(a.score_c)}</div><div class="sp-k" title="community/review rating (1–10) — 75% of the blended score">community · C</div></div>
         <div class="scores-spacer"></div>
         <div class="sp hub-stat hub-stat--tile muted"><div class="sp-v hub-stat-v">${num1(a.true_score)}</div><div class="sp-k">actual</div></div>
       </div>
@@ -76,8 +78,8 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
             <div class="sched-controls">
               <select class="hub-field field" id="aDay" style="width:100%" aria-label="scheduled day">${dayOpts}</select>
               <div class="hub-field-row">
-                <input class="opinion-rate" id="aFrom" type="time" style="width:100%" aria-label="start time" value="${esc(a.scheduled_time || "")}">
-                <input class="opinion-rate" id="aTo" type="time" style="width:100%" aria-label="end time" value="${esc(a.scheduled_time_end || "")}">
+                <input class="opinion-rate" id="aFrom" type="time" style="width:100%" aria-label="start time" value="${hhmm(a.scheduled_time)}">
+                <input class="opinion-rate" id="aTo" type="time" style="width:100%" aria-label="end time" value="${hhmm(a.scheduled_time_end)}">
               </div>
               <button class="hub-btn hub-btn--accent" id="aSave">save schedule</button>
             </div>
@@ -88,16 +90,24 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
     </div>`);
     $("aEdit").onclick = () => editActivity(a);
     $("aDel").onclick = () => delActivity(a);
-    $("aStatus").onchange = (e) => patchActivity(a.id, { status: e.target.value }, `moved to ${statusLabel(e.target.value)}`);
+    // Only what was changed goes out, so a stored time a clock box cannot show ("evening") is not blanked.
+    const boxes = [["scheduled_date", $("aDay")], ["scheduled_time", $("aFrom")], ["scheduled_time_end", $("aTo")]].map(([k, el]) => [k, el, el.value]);
+    const sched = () => Object.fromEntries(boxes.filter(([, el, was]) => el.value !== was).map(([k, el]) => [k, el.value]));
+    $("aStatus").onchange = (e) => patchActivity(a.id, { ...sched(), status: e.target.value }, `moved to ${statusLabel(e.target.value)}`);
     $("aSave").onclick = () => {
       const day = $("aDay").value;
-      patchActivity(a.id, { scheduled_date: day, scheduled_time: $("aFrom").value, scheduled_time_end: $("aTo").value, status: day ? "scheduled" : a.status }, day ? "scheduled" : "schedule cleared");
+      patchActivity(a.id, { ...sched(), status: day ? "scheduled" : a.status }, day ? "scheduled" : "schedule cleared");
     };
     f.querySelectorAll(".opinion-rate[data-mid]").forEach((inp) => { inp.onchange = () => {
       const v = inp.value === "" ? null : Number(inp.value);
-      API.post(`/trips/${state.trip.id}/activities/${a.id}/opinions`, { member_id: Number(inp.dataset.mid), rating: v })
-        .then(() => { toast("opinion saved"); })
-        .catch((e) => { toast(`opinion save failed — ${errMsg(e)}`); });
+      const mid = inp.dataset.mid, was = a.opinions?.[mid];
+      const set = (x) => { const r = U.rowAt("activities", a.id); if (r) r.opinions = { ...r.opinions, [mid]: x }; };
+      U.save({
+        item: U.lane("activities", a.id), label: `Rating for ${a.name}`, url: `/trips/${state.trip.id}/activities/${U.idName(a.id)}/opinions`,
+        body: { member_id: Number(mid), rating: v }, again: true,
+        apply() { set(v); inp.defaultValue = inp.value; },     // saved on its way: a redraw need not wait for this box
+        undo() { set(was); U.quietDraw(); },
+      }).then((r) => { if (r.ok && !U.onHub()) toast("opinion saved"); });
     }; });
   }
 
@@ -113,11 +123,9 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
     const spec = U.LOGI_FIELDS[logiForm(kind, row)];
     const fields = spec.filter((fl) => fl.type !== "textarea");
     const cell = (fl, v) => fl.link ? `<a class="hub-link-chip llink" href="${esc(v)}" target="_blank" rel="noopener">open ↗</a>`
-      : fl.bool ? (Number(v) ? "yes" : "no")
-      : fl.type === "members" ? esc(memberNames(v))
       : esc(fl.money ? money(v) : v);
     const body = fields.map((fl) => row[fl.k] != null && row[fl.k] !== "" ? `<span><b>${esc(fl.l)}</b> ${cell(fl, row[fl.k])}</span>` : "").filter(Boolean).join("");
-    const blocks = spec.filter((fl) => fl.type === "textarea" && fl.rail !== 0 && row[fl.k])
+    const blocks = spec.filter((fl) => fl.type === "textarea" && row[fl.k])
       .map((fl) => `<div><div class="hub-block-label fblk-l">${esc(fl.l)}</div><div class="hub-block-text">${esc(row[fl.k])}</div></div>`).join("");
     setHTML(f, `<div class="hub-detail fdetail">
       <div class="hub-detail-head fdetail-head"><div class="hub-detail-title fdetail-title">${esc(logiTitle(kind, row))}</div>
@@ -126,7 +134,7 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
       ${blocks ? `<div class="hub-detail-body-main fbody-main">${blocks}</div>` : ""}
     </div>`);
     $("lEdit").onclick = () => editLogistics(kind, row);
-    $("lDel").onclick = () => confirmDelete(logiTitle(kind, row), () => API.del(`/trips/${state.trip.id}/${kind}/${row.id}`));
+    $("lDel").onclick = () => confirmDelete(logiTitle(kind, row), () => U.delRow(kind, row.id, logiTitle(kind, row)));
   }
 
   function detailMember(f) {
@@ -181,7 +189,7 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
       ${prefBlock}
       ${crewForms(memberForms(mid))}</div>`);
     $("mEdit").onclick = () => editMember(m);
-    $("mDel").onclick = () => confirmDelete(m.name, () => API.del(`/trips/${state.trip.id}/members/${m.id}`));
+    $("mDel").onclick = () => confirmDelete(m.name, () => U.delRow("members", m.id, m.name));
   }
 
   function detailExpense(f) {
@@ -192,10 +200,10 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
       <div class="hub-detail-head fdetail-head"><div class="hub-detail-title fdetail-title">${esc(e.description || e.category)}</div>
         <div class="hub-detail-actions"><button class="hub-btn" id="eEdit">edit</button><button class="hub-btn hub-btn--danger" id="eDel">delete</button></div></div>
       <div class="scores hub-stat-row"><div class="sp hub-stat hub-stat--tile lead"><div class="sp-v hub-stat-v">${money(e.amount)}</div><div class="sp-k">${esc(e.currency || "USD")}</div></div></div>
-      <div class="hub-meta-strip fmeta"><span><b>category</b> ${esc(e.category)}</span><span><b>status</b> ${esc(e.status)}</span>${e.paid_by ? `<span><b>paid by</b> ${esc(e.paid_by)}</span>` : ""}</div>
+      <div class="hub-meta-strip fmeta"><span><b>category</b> ${esc(e.category)}</span><span><b>status</b> ${esc(e.status)}</span>${e.paid_by ? `<span><b>paid by</b> ${esc(memberNames(e.paid_by))}</span>` : ""}</div>
     </div>`);
     $("eEdit").onclick = () => editExpense(e);
-    $("eDel").onclick = () => confirmDelete(e.description || e.category, () => API.del(`/trips/${state.trip.id}/expenses/${e.id}`));
+    $("eDel").onclick = () => confirmDelete(e.description || e.category, () => U.delRow("expenses", e.id, e.description || e.category));
   }
 
   /* ── FOOD: the restaurant research for wherever this trip goes ───────────────
@@ -211,22 +219,44 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
   // state.food stays null until this answers and the tab reads that null as "still
   // loading", so a failure has to be recorded or the tab sits on the loading line
   // forever with nothing to say why. Same shape as loadPrefs.
+  // listFood is the only caller, and the reply redraws the page only while its own tab is open.
+  let foodFor = null;   // the trip whose read is out
   function loadFood() {
-    if (!state.trip) return Promise.resolve();
-    state.foodErr = "";
-    return API.get(`/trips/${state.trip.id}/food`)
-      .then((r) => { state.food = r; }, (e) => { state.foodErr = errMsg(e); })
-      .then(() => { renderFunnelNav(); renderFocus(); });
+    const tid = state.trip?.id;
+    if (!tid || foodFor === tid) return;
+    foodFor = tid; state.foodErr = "";
+    const mine = () => state.trip?.id === tid;
+    const show = (r) => {
+      state.food = r;
+      if (state.mode === "food") unmountFood();   // the view keeps the data it was mounted with
+      renderFunnelNav();
+      if (state.mode === "food") renderFocus();
+    };
+    const copy = (c) => { if (c && mine() && !state.food) show(c); };
+    if (!state.food) copy(U.last(`/trips/${tid}/food`));
+    API.get(`/trips/${tid}/food`, copy).then((r) => {
+      if (foodFor === tid) foodFor = null;
+      if (mine() && !(state.food && JSON.stringify(r) === JSON.stringify(state.food))) show(r);
+    }, (e) => {
+      if (foodFor === tid) foodFor = null;
+      if (!mine() || state.food) return;
+      state.foodErr = errMsg(e);
+      renderFunnelNav();
+      if (state.mode === "food") renderFocus();
+    });
   }
 
   // Mounted once per trip, not once per render: the renderer owns a leaflet map and
   // an open place, and rebuilding it on every repaint would throw away the pan, the
   // zoom and whatever the user was reading. Lives on U.mut.foodMounted (nav and board read it).
 
+  let foodRoot = null;
+  const foodClose = { current: null };   // closes the open place; the phone's back button calls it
+  U.mut.foodClose = () => { foodClose.current?.(); };
   function unmountFood() {
     if (!U.mut.foodMounted) return;
-    window.FoodView.teardown();
     U.mut.foodMounted = null;
+    foodRoot.unmount(); foodRoot = null;
     // Hand the rail slot back to whoever owns it now, rather than blanking it.
     // setMode() draws the itinerary's day list BEFORE the render that unmounts
     // food, so a blanket wipe here erased the days it had just drawn: opening
@@ -243,7 +273,7 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
       setHTML(list, state.foodErr
         ? `<div class="hub-empty-state empty">couldn’t load the food research — ${esc(state.foodErr)}</div>`
         : `<div class="hub-empty-state empty">loading…</div>`);
-      if (!state.foodErr) loadFood();
+      if (!state.foodErr) loadFood();   // draws the last copy itself, when there is one
       return;
     }
     const f = state.food;
@@ -267,28 +297,21 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
     // its days, one level under the tab it belongs to.
     const sub = $("funnelSub");
     sub.hidden = false;
-    setHTML(list, "");
-    setHTML($("dayMapHost"), "");
-    window.FoodView.mount({
-      els: { rail: sub, head, list, map: $("dayMapHost"),
-             detail: $("context"), sidePane: $("sidePane") },
-      data: f,
-      api: { place: (s) => API.get(`/trips/${state.trip.id}/food/place/${encodeURIComponent(s)}`) },
-      // A child area is a filter here, not a destination. The public mirror registers
-      // the trips blueprint and nothing else, so /food does not exist over there and a
-      // link to it is a dead end for every guest, and the whole city is already in
-      // hand, so filtering answers the same question without a second page.
-      navigate: (child) => window.FoodView.filterToChild(child),
-      // The rail is a slot inside the trips funnel, not a page of its own: it stays
-      // short enough that the tabs ordered below it are still on screen.
-      compact: true,
-      // The renderer owns the selection; trips only needs it for the mobile slide-over.
-      onSelect: (slug) => {
-        state.selId = slug;
-        $("contextCol").classList.toggle("is-open", slug != null);
-      },
-    });
-    U.mut.foodMounted = state.trip.id;
+    const els = { rail: sub, head, list, map: $("dayMapHost"), detail: $("context"), sidePane: $("sidePane") };
+    // the view draws into these beside whatever is there, so they start empty, and nothing else may
+    // write to them until unmountFood has run (renderFocus and renderFunnelSub call it first)
+    [sub, head, list, els.map, els.detail].forEach((el) => { setHTML(el, ""); });
+    els.sidePane.classList.remove("has-detail");
+    const tid = state.trip.id;
+    foodRoot = ReactDOM.createRoot(document.createElement("div"));
+    // inPlace: a child area is a filter here, not a destination. The public mirror registers
+    // the trips blueprint and nothing else, so a link to /food is a dead end for every guest.
+    // compact: the rail is a slot inside the trips funnel, so it stays short.
+    // onSelect: the view owns the selection; trips only needs it for the mobile slide-over.
+    ReactDOM.flushSync(() => foodRoot.render(<window.HubUI.FoodView els={els} data={f} inPlace compact closeRef={foodClose}
+      api={{ place: (s) => API.get(`/trips/${tid}/food/place/${encodeURIComponent(s)}`) }}
+      onSelect={(slug) => { state.selId = slug; $("contextCol").classList.toggle("is-open", slug != null); }} />));
+    U.mut.foodMounted = tid;
   }
 
   // ── CONTEXT RAIL ─────────────────────────────────────────────────────────────
@@ -382,9 +405,12 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
     const why = curb == null ? "no arrival on the board"
       : gap <= 0 ? `you clear bags at ${hhmm(curb)}, after check-in`
       : `only ${dur(gap)} between clearing bags and the room`;
-    return Object.assign({ side: "after", dateISO }, span(sc.in, sc.in + SHOP_MIN), {
+    // Landing after check-in, the run starts once the bags are clear, on the day that falls on.
+    const from = curb == null ? sc.in : Math.max(sc.in, curb);
+    const on = dateISO && wxShift(dateISO, Math.floor(from / 1440) - Math.floor(sc.in / 1440));
+    return Object.assign({ side: "after", dateISO: on }, span(from, from + SHOP_MIN), {
       tone: curb == null ? "warn" : "",
-      text: `from ${hhmm(sc.in)}${day} — once you have the room`, why,
+      text: `from ${hhmm(from)}${on ? ` ${dayLong(on)}` : ""} — once you have the room`, why,
     });
   }
 
@@ -484,43 +510,50 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
     if (guest) return;
     bindDeletes(list);
     $("gAdd").onclick = () => modalForm("add to every trip's grocery run", GROCERY_FIELDS(),
-      (d) => API.post(`/trips/${t.id}/grocery`, d), { note: "the list is shared, so this shows on every trip" });
+      (d) => U.addRow("grocery", d), { note: "the list is shared, so this shows on every trip" });
     // Extras are a per-trip choice, so this writes the trip, then reloads it.
     $("gExtras").onchange = (e) => {
-      API.patch(`/trips/${t.id}`, { grocery_extras: e.target.value }).then(() => reload())
-        .catch((err) => { toast(`extras didn't save — ${errMsg(err)}`); });
+      const v = e.target.value, was = t.grocery_extras;
+      U.save({
+        item: `trip:${t.id}`, label: `Grocery Extras for ${t.name}`, url: `/trips/${t.id}`, method: "PATCH", body: { grocery_extras: v }, again: true,
+        apply() { state.trip.grocery_extras = v; if (state.mode === "grocery") renderFocus(); },
+        undo() { state.trip.grocery_extras = was; U.quietDraw(); },
+        done: () => reload(),      // which rows the extras bring is the server's to say
+      });
     };
     list.querySelectorAll("[data-gedit]").forEach((b) => {
       b.onclick = () => {
-        const g = rows.filter((r) => String(r.id) === b.dataset.gedit)[0];
+        const g = all.filter((r) => String(r.id) === b.dataset.gedit)[0];
         if (g) modalForm("edit item", GROCERY_FIELDS(g),
-          (d) => API.patch(`/trips/${t.id}/grocery/${g.id}`, d), { note: "changes it on every trip" });
+          (d) => U.saveRow("grocery", g.id, d), { note: "changes it on every trip" });
       };
     });
     // Ticked in place, never by re-rendering: the list sorts got-last, so a
     // re-render on a tick pulls the row out from under the pointer mid-click and
     // eats the second tick of a two-item pass. The local row is updated with it
     // so the next real render agrees with what is on screen.
-    const boxes = list.querySelectorAll("[data-got]"), cnt = head.querySelector(".decide-n");
+    const boxes = list.querySelectorAll("[data-got]"), cnt = head.querySelector(".hub-figure-n");
     const sumEl = list.querySelector(".lgroup-sum");
+    const recount = () => {
+      const n = Array.from(boxes).filter((x) => x.checked).length;
+      if (cnt) { cnt.textContent = `${n} of ${boxes.length}`; cnt.classList.toggle("docount-all", n === boxes.length && n > 0); }
+      if (sumEl) sumEl.textContent = boxes.length - n ? `${boxes.length - n} still to get` : "everything's in the cart";
+    };
     boxes.forEach((b) => {
       b.onchange = () => {
-        const g = rows.filter((r) => String(r.id) === b.dataset.got)[0];
-        const was = g ? g.checked : 0;
-        if (g) g.checked = b.checked ? 1 : 0;
-        let n = 0;
-        boxes.forEach((x) => { if (x.checked) n++; });
-        if (cnt) cnt.textContent = `${n} of ${boxes.length}`;
-        if (cnt) cnt.classList.toggle("docount-all", n === boxes.length && boxes.length > 0);
-        if (sumEl) sumEl.textContent = boxes.length - n
-          ? `${boxes.length - n} still to get` : "everything's in the cart";
-        API.patch(`/trips/${t.id}/grocery/${b.dataset.got}`, { checked: b.checked ? 1 : 0 }).catch((e) => {
-          // The tick did not land, so it must not stay drawn, a checkbox that
-          // says "got it" against a row nobody saved is the one failure this
-          // list cannot survive.
-          b.checked = !b.checked;
-          if (g) g.checked = was;
-          toast(`tick didn't save — ${errMsg(e)}`);
+        const id = b.dataset.got, on = b.checked ? 1 : 0;
+        // The row and its box are looked up again each time: a redraw may have replaced both. A tick
+        // that did not land must not stay drawn, or the list says "got it" against a row nobody saved.
+        const set = (v) => {
+          const g = U.rowAt("grocery", id), box = document.querySelector(`[data-got="${U.nowId(id)}"]`);
+          if (g) g.checked = v;
+          if (box) box.checked = !!v;
+          if (b.isConnected) recount(); else if (box) U.quietDraw();
+        };
+        U.save({
+          item: U.lane("grocery", id), label: `${on ? "Tick" : "Untick"} ${U.rowAt("grocery", id)?.text || "Item"}`,
+          url: `/trips/${t.id}/grocery/${U.idName(id)}`, method: "PATCH", body: { checked: on }, again: true, now: true,
+          apply: () => set(on), undo: () => set(on ? 0 : 1),
         });
       };
     });
@@ -591,8 +624,8 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
   function wxAnchor(t) {
     const rows = (t?.housing) || [];
     const has = (h) => h && typeof h.lat === "number" && typeof h.lng === "number";
-    const booked = rows.filter((h) => has(h) && String(h.status || "").toLowerCase() === "booked")[0];
-    const any = rows.filter(has)[0];
+    const booked = rows.filter((h) => has(h) && U.isCommitted(h))[0];
+    const any = rows.filter((h) => has(h) && !U.isDead(h))[0];
     const h = booked || any;
     return h ? { lat: h.lat, lng: h.lng, name: h.name || "", firm: h === booked } : null;
   }
@@ -613,7 +646,8 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
     const shown = days.filter((d) => d >= today && d <= last);
     if (days[days.length - 1] < today) return { shown: [], state: "past" };
     if (days[0] > last) return { shown: [], state: "far", opens: wxShift(days[0], -WX_HORIZON) };
-    return { shown, state: shown.length === days.length ? "ok" : "partial", missing: days.length - shown.length };
+    const missing = days.filter((d) => d > last).length;   // days already over are not past the forecast's reach
+    return { shown, state: missing ? "partial" : "ok", missing };
   }
 
   // One fetch, both columns. `hourly` is what the day view is made of and it is
@@ -718,7 +752,7 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
     const h = Number(m[1]);
     return `${(h % 12) || 12}:${m[2]}${h < 12 ? "a" : "p"}`;
   }
-  const wxHourLabel = (h) => ((h % 12) || 12) + (h < 12 ? "a" : "p");
+  const wxHourLabel = (h) => ((h % 12) || 12) + (h % 24 < 12 ? "a" : "p");
   // Fractional hour, for placing the sun line on an hourly axis.
   function wxSunHour(stamp) {
     const m = /T(\d{2}):(\d{2})/.exec(String(stamp || ""));
@@ -726,7 +760,7 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
   }
   const wxDaylight = (sec) => {
     if (!wxHas(sec)) return "—";
-    const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+    const min = Math.round(sec / 60), h = Math.floor(min / 60), m = min % 60;
     return `${h}h ${String(m).padStart(2, "0")}m`;
   };
   const WX_COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
@@ -976,7 +1010,7 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
 
 Object.assign(U, {
   detailActivity, detailLogistics, detailMember, detailExpense,
-  loadFood, unmountFood, listFood, groceryRun,
+  unmountFood, listFood, loadFood, groceryRun,
   gSections, listGrocery, wxLabel, wxArt,
   wxAnchor, WX_HORIZON, wxWindow, wxUrl,
   wxRows, wxHours, wxDate, wxLongDay,

@@ -23,6 +23,7 @@ Worker:
 
 from __future__ import annotations
 
+import json
 import os
 import random
 import re
@@ -56,15 +57,8 @@ _CONFIRMATION_RE = re.compile(
     r"thank you for applying|application submitted|application has been received",
     re.IGNORECASE,
 )
-# Same decline wording list the design spec calls out; matched against every
-# demographic field's option labels so the submitter always picks a decline
-# option over guessing at real data.
 # "<form uuid>_" in front of an Ashby field path; the uuid differs on every load
 _ASHBY_FORM_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_(?=.)")
-_DECLINE_RE = re.compile(
-    r"decline|prefer not|don.?t wish|do not want|not to disclose|not to answer",
-    re.IGNORECASE,
-)
 # Greenhouse loads invisible reCAPTCHA Enterprise on every board: a corner badge
 # (iframe src size=invisible, .grecaptcha-* nodes) that scores the visit and only
 # shows a challenge if it doubts it. That is not a captcha to stop for; a visible
@@ -76,14 +70,27 @@ _CAPTCHA_SELECTORS = (
 )
 
 
+class NotClicked(Exception):
+    """The submit button could not be pressed, so nothing was sent."""
+
+
 # ── outcome helpers (pure) ───────────────────────────────────────────────────
 
 
-def _decline_value(field: dict) -> str | None:
-    for opt in field.get("options") or []:
-        if _DECLINE_RE.search(opt.get("label", "")):
-            return opt.get("value") or opt.get("label")  # Ashby EEOC radios have no values
-    return None
+def _values(value: str) -> list[str]:
+    """A pick-several answer is stored as a JSON list; anything else is one value."""
+    try:
+        got = json.loads(value)
+    except ValueError:
+        return [value]
+    return [str(v) for v in got] if isinstance(got, list) else [value]
+
+
+def _option_label(field: dict, value: str) -> str:
+    """The visible words of the option stored as `value`. Compared as strings:
+    Greenhouse's option values are JSON integers, a stored answer is TEXT."""
+    return next((o["label"] for o in field.get("options") or []
+                 if str(o.get("value")) == str(value) and o.get("label")), value)
 
 
 def _apply_url(app: dict) -> str | None:
@@ -178,7 +185,7 @@ def _fill_form(page, form: list[dict], resume_path: Path | None,
         # the page can mark required what the API calls optional (Greenhouse phone)
         required = field.get("required") or field.get("name") in page_required
         # demographics: the stored answer is already the standing one (sweep_prep); decline if none
-        value = (field.get("answer") or _decline_value(field)) if field.get("is_demographic") else field.get("answer")
+        value = (field.get("answer") or form_schema.decline_option(field)) if field.get("is_demographic") else field.get("answer")
         if not value:
             if required:
                 failures.append(label)
@@ -258,21 +265,35 @@ def _submit(app_id: int, app: dict, page_factory) -> str:
             db.set_submit_result(app_id, "manual", "dry-run", screenshot=pre_rel)
             return "manual"
 
-        page.click_submit()
-        post_shot = _screenshot_path(app_id, resume_path, "postsubmit")
-        page.screenshot(post_shot)
-        post_rel = _to_vault_relative(post_shot)
-
-        if page.wait_for_confirmation():
-            db.set_submit_result(app_id, "applied", "confirmed", screenshot=post_rel)
-            return "applied"
-        if page.has_captcha():
-            db.set_submit_result(app_id, "manual", "captcha challenge after submit", screenshot=post_rel)
-            return "manual"
-        db.set_submit_result(app_id, "unconfirmed", "clicked submit, no confirmation seen", screenshot=post_rel)
-        return "unconfirmed"
+        # From the click on, the application may be in: any error is `unconfirmed`,
+        # never `manual`, or he would finish by hand and apply twice.
+        try:
+            page.click_submit()
+            return _record_after_click(app_id, page, _screenshot_path(app_id, resume_path, "postsubmit"), pre_rel)
+        except NotClicked:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            db.set_submit_result(app_id, "unconfirmed", f"clicked submit, then: {exc}", screenshot=pre_rel)
+            return "unconfirmed"
     finally:
         page.close()
+
+
+def _record_after_click(app_id: int, page, post_shot: Path, pre_rel: str) -> str:
+    try:
+        page.screenshot(post_shot)
+        shot = _to_vault_relative(post_shot)
+    except Exception as exc:  # noqa: BLE001 -- the page may be navigating; the confirmation still counts
+        print(f"screenshot after submit failed: {exc}", file=sys.stderr)
+        shot = pre_rel
+    if page.wait_for_confirmation():
+        db.set_submit_result(app_id, "applied", "confirmed", screenshot=shot)
+        return "applied"
+    if page.has_captcha():
+        db.set_submit_result(app_id, "manual", "captcha challenge after submit", screenshot=shot)
+        return "manual"
+    db.set_submit_result(app_id, "unconfirmed", "clicked submit, no confirmation seen", screenshot=shot)
+    return "unconfirmed"
 
 
 def _process_claimed(app_id: int, page_factory) -> str | None:
@@ -298,12 +319,24 @@ _worker_lock = threading.Lock()
 _worker_thread: threading.Thread | None = None
 
 
+def _recover_stranded() -> None:
+    """Rows still `submitting` when the worker starts: the Hub stopped mid-send, so
+    they may or may not have gone. `unconfirmed` puts them under Needs you."""
+    for app_id in db.list_submitting():
+        db.set_submit_result(app_id, "unconfirmed", "the Hub stopped while this was being sent")
+
+
 def _worker_loop(gap_range=(30, 90), poll_interval=60, page_factory=None, stop_event=None):
     page_factory = page_factory or _default_page_factory
+    recovered = False
     while True:
         if stop_event is not None and stop_event.is_set():
             return
-        row = db.next_approved() if wheel.holds() else None  # no wheel, no claims
+        holds = wheel.holds()  # no wheel, no claims
+        if holds and not recovered:
+            _recover_stranded()
+            recovered = True
+        row = db.next_approved() if holds else None
         if row is None:
             if stop_event is not None:
                 if stop_event.wait(poll_interval):
@@ -381,16 +414,18 @@ class PlaywrightATSPage:
         truthy = value.strip().lower() in ("true", "yes", "1", "on")
         if ftype == "radio":
             # the page's radios carry no value attribute: pick by the option's visible label
-            label = next((o["label"] for o in field.get("options") or []
-                          if str(o.get("value")) == str(value) and o.get("label")), value)
-            self._ashby_entry(field).get_by_label(label, exact=True).check()
+            self._ashby_entry(field).get_by_label(_option_label(field, value), exact=True).check()
             return
         yesno = self._ashby_entry(field).locator("button[data-option]")
         if yesno.count():  # yes/no question: the checkbox is hidden behind two buttons
             yesno.and_(self._page.locator(f'[data-option="{"yes" if truthy else "no"}"]')).click()
             return
-        if truthy:  # one box of a checkbox group, recorded under the option's own name
-            self._page.locator(f'input[type="checkbox"][name="{name}"]').check()
+        boxes = self._page.locator(f'input[type="checkbox"][name="{name}"]')
+        if ftype == "checkbox_group":
+            for v in _values(value):  # boxes sharing one name: the visible label tells them apart
+                boxes.and_(self._page.get_by_label(_option_label(field, v), exact=True)).check()
+        elif truthy:  # one box of a checkbox group, recorded under the option's own name
+            boxes.check()
 
     def _fill_ashby_location(self, value: str) -> None:
         combo = self._page.locator('[data-field-path="_systemfield_location"] [role="combobox"]')
@@ -436,7 +471,9 @@ class PlaywrightATSPage:
                 self._fill_ashby_choice(field, value)
             elif self._host == "ashby" and not field.get("name") and ftype == "input_text":
                 self._fill_ashby_location(value)
-            elif ftype in ("input_text", "input_email", "input_tel", "textarea"):
+            elif ftype == "textarea" or (
+                ftype.startswith("input_") and ftype not in ("input_checkbox", "input_file")
+            ):  # text, email, tel, url, number: all typed into
                 loc = self._locator(field)
                 loc.wait_for(state="visible", timeout=5000)
                 loc.fill(value)
@@ -446,8 +483,13 @@ class PlaywrightATSPage:
                 self._select_greenhouse(field, value)
             elif ftype == "select":
                 self._locator(field).select_option(value)
-            elif ftype in ("radio", "input_checkbox", "checkbox_group"):
-                self._page.locator(f'[name="{field.get("name", "")}"][value="{value}"]').check()
+            elif ftype == "input_checkbox":  # stored as true/false, whatever value the box carries
+                if value.strip().lower() in ("true", "on"):
+                    self._locator(field).check()
+            elif ftype in ("radio", "checkbox_group"):
+                for v in _values(value):
+                    quoted = json.dumps(v, ensure_ascii=False)
+                    self._page.locator(f'[name="{field.get("name", "")}"][value={quoted}]').check()
             else:
                 return False
             return True
@@ -468,24 +510,19 @@ class PlaywrightATSPage:
         # Greenhouse's `multi_value_*_select` fields render as react-select
         # comboboxes: no native <select>, no value on the DOM node. The only
         # thing to click is the option whose visible text matches the
-        # answer's label, so the value -> label lookup happens here. Compared
-        # as strings: Greenhouse's own option values are JSON integers, but
-        # an answer read back from the `answers` table is always TEXT.
-        label = next(
-            (o["label"] for o in field.get("options") or [] if str(o.get("value")) == str(value)),
-            value,
-        )
+        # answer's label, so the value -> label lookup happens here.
         combo = self._page.locator(f"#{field.get('name', '')}")
         gate = self._page.locator("#hispanic_ethnicity")
         if field.get("name") == "race" and not combo.is_visible() and gate.count():
             # Greenhouse mounts race only after the Hispanic/Latino question, which
             # the boards API never lists. Declining that gate keeps race unmounted.
             gate.click()
-            self._page.get_by_role("option", name=_DECLINE_RE).first.click()
+            self._page.get_by_role("option", name=form_schema.DECLINE_RE).first.click()
             return
         combo.wait_for(state="visible", timeout=5000)
-        combo.click()
-        self._page.get_by_role("option", name=label, exact=True).click()
+        for v in _values(value):  # picking one closes the list, so a second pick opens it again
+            combo.click()
+            self._page.get_by_role("option", name=_option_label(field, v), exact=True).click()
 
     def upload_resume(self, field: dict, resume_path: Path) -> None:
         self._locator(field).set_input_files(str(resume_path))
@@ -497,7 +534,12 @@ class PlaywrightATSPage:
         self._page.screenshot(path=str(dest), full_page=True)
 
     def click_submit(self) -> None:
-        self._page.locator('button[type="submit"]').first.click()
+        button = self._page.locator('button[type="submit"]').first
+        try:
+            button.click(trial=True)  # every check a click makes, without the click
+        except Exception as exc:
+            raise NotClicked(f"submit button not clickable: {exc}") from exc
+        button.click()
 
     def wait_for_confirmation(self, timeout_ms: int = 20000) -> bool:
         try:
@@ -524,9 +566,15 @@ def _default_page_factory(url: str, host: str) -> PlaywrightATSPage:
     from playwright.sync_api import sync_playwright
 
     pw = sync_playwright().start()
-    browser = pw.chromium.launch(channel="chrome", headless=True)
-    page = browser.new_page()
-    page.goto(url, wait_until="networkidle", timeout=30000)
+    browser = None
+    try:
+        browser = pw.chromium.launch(channel="chrome", headless=True)
+        page = browser.new_page()
+        page.goto(url, wait_until="networkidle", timeout=30000)
+    except Exception:
+        # a Playwright left running in this thread refuses every later start()
+        PlaywrightATSPage(None, host, pw=pw, browser=browser).close()
+        raise
     return PlaywrightATSPage(page, host, pw=pw, browser=browser)
 
 

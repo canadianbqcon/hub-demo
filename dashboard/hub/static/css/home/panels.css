@@ -30,21 +30,6 @@
   font-feature-settings: var(--feat-text), var(--feat-tnum);
   font-size: var(--fs-subhead); color: var(--fg);
 }
-.sub-flag {
-  font-family: var(--font-body);
-  font-feature-settings: var(--feat-meta), var(--feat-tnum);
-  font-style: italic;
-  font-size: var(--fs-caption);
-  letter-spacing: 0.04em;
-  color: var(--warn-ink); margin-left: var(--s-2);
-  text-transform: lowercase;
-  opacity: 0.85;
-}
-.sub-flag::before { content: "▲ "; font-style: normal; font-size: var(--fs-caption); }
-
-.sub-row-clickable { cursor: pointer; }
-.sub-row-clickable:hover { background: var(--surface-raised, rgba(255,255,255,0.03)); }
-
 .sub-total-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
@@ -66,48 +51,6 @@
   font-feature-settings: var(--feat-text), var(--feat-tnum);
   font-size: var(--fs-subhead); color: var(--fg);
 }
-
-/* base.css's .hub-modal-scrim carries the signature; top-anchored like the event
-   panel, and at 200 because it opens over home panels that already sit at 200. */
-.hub-modal-scrim.sub-scrim {
-  z-index: 200;
-  align-items: flex-start;
-  padding-top: 96px;
-}
-.sub-modal {
-  background: var(--bg-elev);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-card);
-  box-shadow: var(--modal-shadow);
-  padding: var(--s-6) var(--s-7);
-  min-width: 300px; max-width: 420px; width: 90%;
-}
-.sub-modal-head {
-  display: flex; align-items: baseline; justify-content: space-between;
-  margin-bottom: var(--s-2);
-}
-.sub-modal-name {
-  font-family: var(--font); font-size: var(--fs-body); color: var(--fg);
-}
-.sub-modal-amt {
-  font-family: var(--font-body); font-size: var(--fs-footnote); color: var(--fg-dim);
-  font-style: italic;
-}
-.sub-modal-flag-row { margin-bottom: var(--s-3); }
-.sub-modal-reason {
-  font-family: var(--font-body); font-size: var(--fs-subhead); color: var(--fg-dim);
-  line-height: 1.55; margin: 0 0 var(--s-5);
-}
-.sub-modal-actions { display: flex; gap: var(--s-2-5); justify-content: flex-end; }
-.sub-modal-dismiss, .sub-modal-close {
-  font-family: var(--font-body); font-size: var(--fs-footnote); letter-spacing: 0.04em;
-  padding: var(--s-1-5) var(--s-4); border: 1px solid var(--line); background: none;
-  cursor: pointer; text-transform: lowercase;
-}
-.sub-modal-dismiss { color: var(--warn-ink); border-color: var(--warn); }
-.sub-modal-dismiss:hover { background: rgba(217,160,80,0.08); }
-.sub-modal-close { color: var(--fg-dim); }
-.sub-modal-close:hover { background: var(--surface-raised, rgba(255,255,255,0.04)); }
 
 /* ---------------- tasks ---------------- */
 

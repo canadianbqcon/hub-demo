@@ -26,11 +26,13 @@ is on the shared auth token, not vault state. It is handled by single-writer
 discipline: only the machine that holds the wheel (wheel.holds()) runs the schedule.
 """
 
+import contextlib
 import fcntl
 import json
 import logging
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -57,12 +59,12 @@ RUN_LOG = VAULT / "log" / "scheduler-runs.jsonl"
 # Every lock a job can hold; a handover waits on all of them. Test-checked against the code.
 LOCK_PATHS = [LOCK_PATH] + [VAULT / ".pending" / f"{n}.lock" for n in (
     "transit-reload", "gmail-lane", "voice-memo", "news-digest", "file-sort",
-    "downloads-tidy", "demo-refresh", "clash-patch", "clash-meta", "clash-gamedata", "forge-rebake", "ups-track", "forge-purposes", "chess-refresh")]
+    "downloads-tidy", "demo-refresh", "clash-patch", "clash-meta", "clash-gamedata", "forge-rebake", "ups-track", "forge-purposes", "chess-refresh", "armory-prices", "speed-check")]
 # Jobs that can run for hours get their own worker thread (and their own lock), never a seat in the
 # slot's sequential batch: forge-rebake's ~4 h week1 bake at the head of 06:00 held orders-scan,
 # owed-payments, file-sort and /job-sweep behind it, and a Hub restart mid-bake lost them all for
 # the day (2026-11-25..27).
-SOLO_JOBS = {"forge-rebake"}
+SOLO_JOBS = {"forge-rebake", "speed-check"}
 # The notify sources the machine without the wheel still reconciles (Tasks 9 and 12 add them).
 NON_HOLDER_SOURCES = ("wheel", "merges")
 # Skill jobs running as a child process, by skill: {"name", "pid", "since"}. The wheel API reads it to
@@ -312,7 +314,52 @@ def run_owed_payments_job(job):
     return _locked_run("owed-payments", job, work)
 
 
-def run_book_sync_job(job):
+# A refused bank pull is tried again 10 minutes later, up to 3 times. A timer, not a sleep: a sleeping
+# job would hold the shared lock for half an hour. ponytail: a Hub restart, or another job holding the
+# lock when it fires, drops the waiting retry; the next scheduled pull covers it.
+RETRY_SECONDS = 600
+MAX_ATTEMPTS = 4
+_retry = None  # the one waiting retry
+
+
+def _retry_later(job, attempt):
+    global _retry
+    if _retry:
+        _retry.cancel()
+    # no slot of its own: logged as "23:30", one that runs after midnight would pass for the next day's 23:30 pull
+    _retry = threading.Timer(RETRY_SECONDS, _retry_book_sync, ({**job, "time": ""}, attempt))
+    _retry.daemon = True
+    _retry.start()
+
+
+def _retry_book_sync(job, attempt):
+    from finances import simplefin
+    try:
+        if simplefin.last_pull_refused():
+            run_book_sync_job(job, attempt)
+    except Exception:
+        logger.exception("bank pull retry failed")
+
+
+def _tell_retry_result():
+    """After 10 retried refusals, say once how many retries worked (the fixed key keeps it to one)."""
+    try:
+        from finances import book, simplefin
+        from notify import db as notify_db
+        with book._conn() as c:
+            stats = simplefin.retry_report(c)
+        if not stats:
+            return
+        body = None
+        if stats["worked"] * 2 < stats["retried"]:
+            body = "Retrying is not fixing it, so the bank connection needs a different fix."
+        notify_db.post("book-sync", f"Bank pull retries: {stats['worked']} of {stats['retried']} refused pulls "
+                       "worked on a later try.", body, "/automations", push=True, key="book-sync:retry-result")
+    except Exception:
+        logger.exception("bank retry report failed")
+
+
+def run_book_sync_job(job, attempt=1):
     """Pull new bank transactions from SimpleFIN into data/book.db.
 
     The config is static JSON, so the credential check lives here: with no
@@ -321,18 +368,25 @@ def run_book_sync_job(job):
     After the sync, finances.autocat asks Haiku 5.5 (Anthropic API) to categorize
     new rows and approves the sure ones; it can take a minute or two and never
     fails the sync (its result or error lands in the record's `autocat`). Then
-    finances.memo_lane fills blank memos from matching Gmail receipts (record's `memo`).
+    finances.memo_lane fills blank memos from matching Gmail receipts (record's `memo`),
+    and finances.charge_events ties charges to the calendar event they are proven to belong to
+    (record's `events`), after the memos because a memo can name the job.
     Last, automations.mail_calendar.mark_paid marks card-bill calendar events paid once the
     card's payments since the statement cover them (record's `bills_paid`).
+    A pull the bank refuses runs this whole job again later as `attempt` 2 to 4.
     """
     def work():
-        from finances import autocat, memo_lane, simplefin
+        from finances import autocat, charge_events, memo_lane, simplefin
         if not simplefin.access_url_or_none():
             return {"status": "skipped", "outcome": f"{simplefin.ENV_KEY} is not set in dashboard/.env"}
         try:
-            out = simplefin.sync()
+            out = simplefin.sync(attempt=attempt)
         except simplefin.Busy as e:
             return {"status": "skipped", "outcome": str(e)}
+        if attempt < MAX_ATTEMPTS and simplefin.refused(out["errors"]):
+            _retry_later(job, attempt + 1)
+        else:  # no retry to wait for, so the count is settled
+            _tell_retry_result()
         try:
             ac = autocat.run()
         except Exception as e:
@@ -343,6 +397,12 @@ def run_book_sync_job(job):
         except Exception as e:
             logger.exception("memo lane failed")
             memo = {"status": "error", "reason": str(e)}
+        try:
+            events = charge_events.run()
+            events.pop("list", None)  # each tie is a decision already
+        except Exception as e:
+            logger.exception("charge events failed")
+            events = {"status": "error", "reason": str(e)}
         try:  # card payments just pulled mark their bill's calendar event paid
             from automations import db as auto_db, mail_calendar
             from finances import book
@@ -359,7 +419,8 @@ def run_book_sync_job(job):
         status = "error" if out.get("status") == "error" else "partial" if out["errors"] else "ok"
         rec = {"status": status, "added": out["added"],
                "updated": out["updated"], "superseded": out["superseded"],
-               "errors": len(out["errors"]), "autocat": ac, "memo": memo, "bills_paid": paid}
+               "errors": len(out["errors"]), "autocat": ac, "memo": memo, "events": events,
+               "bills_paid": paid}
         if out["errors"]:  # the Automations page shows outcome as the run's reason
             rec["outcome"] = "; ".join(out["errors"])
         return rec
@@ -384,12 +445,10 @@ def run_orders_scan_job(job):
         report = orders_mail.scan(purchases_db, days=int(job.get("days", 45)), wait=600)
         if report.get("error"):
             return {"status": "failed", "outcome": report["error"]}
-        created, updated = report.get("created", []), report.get("updated", [])
-        blank = sum(1 for c in created if c.get("needs_tracking"))
-        return {"status": "ok", "scanned": report.get("scanned", 0),
-                "created": len(created), "updated": len(updated),
-                "outcome": f"{len(created)} new, {len(updated)} updated"
-                           + (f", {blank} still without a tracking number" if blank else "")}
+        nothing_read = report["failed"] and report["failed"] == report["scanned"]
+        return {"status": "failed" if nothing_read else "ok", "scanned": report["scanned"],
+                "created": len(report["created"]), "updated": len(report["updated"]),
+                "outcome": report["outcome"]}
 
     return _locked_run("orders-scan", job, work)
 
@@ -406,9 +465,8 @@ DDRAGON_VERSIONS = "https://ddragon.leagueoflegends.com/api/versions.json"
 # build_runes.py writes the keystone->tree map bake_stats.py reads.
 # Each entry is a script or a script plus its args. The Draft bakes come after
 # the catalog, which they read. The matchup bake is ~1,200 page loads, so it gets
-# MATCHUP_TIMEOUT; cut off, it resumes from its work file on the next milestone
-# that runs the bakes (the milestone is spent once any bake succeeds), and drops
-# that work file if the patch moved on in between.
+# MATCHUP_TIMEOUT; cut off, it resumes from its work file on the next day's retry
+# (FORGE_READERS), and drops that work file if the patch moved on in between.
 FORGE_BAKES = ("bake_catalog.py", "build_runes.py", "bake_patchnotes.py",
                "build_diff.py", "bake_passives.py", "bake_stats.py",
                "bake_lolalytics.py", "bake_mino.py",
@@ -419,11 +477,27 @@ FORGE_BAKES = ("bake_catalog.py", "build_runes.py", "bake_patchnotes.py",
                ("bake_lolalytics.py", "--archetypes"),
                ("bake_lolalytics.py", "--archetypes", "--mode", "aram"),
                ("bake_stats.py", "--roster"), "bake_identity.py",
+               "bake_mayhem.py",        # ~15 s a champion, about 45 min
                ("bake_traits.py", "--archetypes"),
                # champion pages read the published archetypes and calculator; ~25 min
                "bake_champions.py")
 MATCHUP_TIMEOUT = 4 * 3600
 LONG_BAKE_FLAGS = {"--matchups", "--synergy", "--archetypes", "--roster"}
+# A bake that failed, or that exits EX_TEMPFAIL because a rate limit left it part
+# done, is run again each day until it passes or the patch changes. The bakes that
+# read its output run after it when it does pass.
+FORGE_READERS = {
+    "bake_catalog.py": ("build_diff.py", "bake_passives.py", "bake_traits.py --items", "bake_champions.py"),
+    "build_runes.py": ("bake_stats.py",),
+    "bake_lolalytics.py --matchups": ("bake_lolalytics.py --synergy",),
+    "bake_lolalytics.py --archetypes": ("bake_traits.py --archetypes",),
+    "bake_lolalytics.py --archetypes --mode aram": ("bake_traits.py --archetypes",),
+    "bake_traits.py --archetypes": ("bake_champions.py",),
+}
+
+
+def _forge_name(entry):
+    return entry if isinstance(entry, str) else " ".join(entry)
 
 
 def _live_ddragon():
@@ -494,13 +568,16 @@ def run_forge_rebake_job(job):
         due, state = _forge_due(state, live, today)
         catalog = json.loads(
             (FORGE_DIR / "frontend" / "static" / "catalog.json").read_text("utf-8")).get("ver")
-        if not due:
+        want = {_forge_name(e) for e in FORGE_BAKES} if due else set(state.get("retry") or [])
+        if not want:
             return {"status": "ok", "outcome": f"nothing due on {live}", "patch": live,
                     "milestones": [], "baked": [], "catalog_stale": catalog != live}
-        ran, failed = [], []
+        ran, failed, more, why = [], [], [], {}
         for entry in FORGE_BAKES:
+            name = _forge_name(entry)
+            if name not in want:
+                continue
             script, *args = (entry,) if isinstance(entry, str) else entry
-            name = " ".join([script, *args])
             try:
                 done = subprocess.run(
                     [sys.executable, str(FORGE_DIR / script), *args], cwd=str(HUB_DIR),
@@ -508,23 +585,31 @@ def run_forge_rebake_job(job):
                     # the plain lolalytics bake covers every champion-role since
                     # 2026-11-04: 292 roles measured 3032 s, too near the 3600 s default
                     timeout=MATCHUP_TIMEOUT if LONG_BAKE_FLAGS & set(args)
-                    or script == "bake_lolalytics.py" else 3600)
-                ok = done.returncode == 0
-            except subprocess.TimeoutExpired:
-                ok = False
+                    or script in ("bake_lolalytics.py", "bake_mayhem.py") else 3600)
+                ok = done.returncode in (0, os.EX_TEMPFAIL)
+                if done.returncode == os.EX_TEMPFAIL:
+                    more.append(name)
+                if not ok:
+                    why[name] = f"exit {done.returncode}: " + (done.stderr.strip().splitlines() or [""])[-1][:300]
+            except subprocess.TimeoutExpired as e:
+                ok, why[name] = False, f"stopped after {e.timeout:.0f} s"
             # One bake failing must not cost the others: they read different
             # sources and a 403 on one says nothing about the next.
             (ran if ok else failed).append(name)
+            if ok:
+                want.update(FORGE_READERS.get(name, ()))
         # A milestone is only spent if something actually baked, so a run that
         # failed outright retries on the next tick instead of being marked done.
         if ran:
             state["done"] = sorted(set((state.get("done") or []) + due))
+            state["retry"] = failed + more
             path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
         return {
             "status": "ok" if not failed else "failed",
-            "outcome": f"{'+'.join(due)} on {live}"
-                       + (f"; failed: {', '.join(failed)}" if failed else ""),
-            "patch": live, "milestones": due, "baked": ran,
+            "outcome": f"{'+'.join(due) or 'retry'} on {live}"
+                       + (f"; failed: {', '.join(failed)}" if failed else "")
+                       + (f"; continues tomorrow: {', '.join(more)}" if more else ""),
+            "patch": live, "milestones": due, "baked": ran, "errors": why,
             # Now that bake_catalog.py is in the list this can only mean its bake
             # failed, which is worth saying out loud rather than inferring.
             "catalog_stale": catalog != live,
@@ -877,10 +962,22 @@ def run_clash_gamedata_job(job):
             cut = updates.cut_running(clash_db.now())
         except Exception as e:
             cut = {"error": str(e)}
-        bad = res["status"] in ("error", "rejected") or build["status"] in ("error", "rejected") or bool(build.get("report_error"))
+        bad = (res["status"] in ("error", "rejected") or build["status"] in ("error", "rejected")
+               or bool(build.get("report_error")) or "error" in cut)
         return {"status": "failed" if bad else "ok", "gamedata": res, "build": build, "peek": pk, "time_cuts": cut}
 
     return _locked_run("clash-gamedata", job, work, VAULT / ".pending" / "clash-gamedata.lock")
+
+
+def run_armory_prices_job(job):
+    """Daily: today's CS2 prices and holdings into data/cs2.db (armory/collect.py). Only the sale feed fails the run:
+    it is what the book is priced from, while Steam's inventory list answers 429 for long stretches."""
+    def work():
+        from armory import collect
+        failed = collect.run()
+        return {"status": "failed" if "skinport_sales" in failed else "ok", "errors": failed}
+
+    return _locked_run("armory-prices", job, work, VAULT / ".pending" / "armory-prices.lock")
 
 
 def run_ups_track_job(job):
@@ -891,6 +988,13 @@ def run_ups_track_job(job):
         return ups_track.run()
 
     return _locked_run("ups-track", job, work, VAULT / ".pending" / "ups-track.lock")
+
+
+def run_speed_check_job(job):
+    """Time every page and its buttons, idle and with the PC busy (speed/nightly.py). About an hour, so it has
+    its own lock and its own thread; the 05:00 jobs may start beside it."""
+    from speed import nightly
+    return _locked_run("speed-check", job, nightly.run, VAULT / ".pending" / "speed-check.lock")
 
 
 # Job name in scheduler-config.json -> the Python function that runs it. These are
@@ -909,6 +1013,7 @@ PYTHON_JOBS = {
     "book-sync": run_book_sync_job,
     "orders-scan": run_orders_scan_job,
     "ups-track": run_ups_track_job,
+    "armory-prices": run_armory_prices_job,
     "vault-map-refresh": run_vault_map_refresh_job,
     "transit-reload": run_transit_reload_job,
     "music-pull": run_music_pull_job,
@@ -919,6 +1024,7 @@ PYTHON_JOBS = {
     "file-sort": run_file_sort_job,
     "downloads-tidy": run_downloads_tidy_job,
     "branch-check": run_branch_check_job,
+    "speed-check": run_speed_check_job,
     "code-mode-track": run_code_mode_track_job,
     "demo-views": lambda job: _locked_run("demo-views", job, lambda: {"status": "ok", **demo_views.check()}),
     "demo-refresh": lambda job: _demo_refresh_job("prepare", job),
@@ -927,7 +1033,8 @@ PYTHON_JOBS = {
 
 # Extra due checks on top of the clock slot. A "*:MM" time fires every hour at
 # MM; the check then decides (the digest's catch-up window lives in digest_api).
-DUE_CHECKS = {"news-digest": _news_digest_due}
+DUE_CHECKS = {"news-digest": _news_digest_due,
+              "speed-check": lambda now: now.hour < 7}  # it loads every core: a missed night is not made up by day
 
 
 def _build_env():
@@ -1055,8 +1162,11 @@ def run_skill(job):
             try:
                 out, err = proc.communicate(timeout=job.get("timeout_seconds", 1800))
             except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.communicate()
+                # The whole group: a command the run started would outlive it and hold the pipe.
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    proc.communicate(timeout=10)
                 raise
             exit_code = proc.returncode
             status = "ok" if exit_code == 0 else "failed"
@@ -1210,7 +1320,12 @@ def _run_tft_refresh(job):
         return
     try:
         from tft import sources
-        sources.refresh_all()
+        start = int(_now().timestamp())
+        for name, c in sources.refresh_all().items():
+            # a source that has answered nothing for a day gets a failed row on each try, at most every 6 hours
+            if c["error"] and c["last_attempt_at"] >= start and start - (c["last_success_at"] or 0) > 86400:
+                _write_run_record({"job": "tft-refresh", "scheduled_time": "", "date": _now().isoformat(),
+                                   "status": "failed", "outcome": f"{name}: {c['error']}"})
     except Exception:
         logger.exception("tft-refresh run failed")
     finally:
@@ -1247,7 +1362,7 @@ def _run_notify_push(job, only=None):
                 srcs = None if only is None else {  # names not built yet are skipped quietly
                     n: notify_sources.SOURCES[n] for n in only if n in notify_sources.SOURCES}
                 notify_sources.reconcile(conn, srcs)  # rows for what waits on him; each source fails on its own
-                notify_db.sweep(conn)
+                notify_db.sweep(conn, synced=notify_sources.SOURCES if srcs is None else srcs)
             finally:
                 conn.close()
         finally:
@@ -1312,9 +1427,9 @@ def _dispatch_job(job: dict, hhmm: str, day: str) -> tuple[str, dict] | None:
     return (job["skill"], job)
 
 
-def _missed_slots(cfg: dict, hhmm: str, day: str) -> list[tuple[str, dict]]:
-    """Today's fixed HH:MM slots already past with no run record: what a Hub
-    restart cost. Only each job's latest past slot is considered, so a 06:00 +
+def _missed_slots(cfg: dict, hhmm: str, day: str, since: str = "") -> list[tuple[str, dict]]:
+    """Today's fixed HH:MM slots after `since` already past with no run record: what a
+    Hub restart or a sleeping PC cost. Only each job's latest past slot is considered, so a 06:00 +
     18:00 job restarted at 19:00 runs once, and one whose 15:00 ran never
     replays a missed 07:00. Hourly and every-N slots are left alone: their next
     slot comes within the hour anyway.
@@ -1323,7 +1438,7 @@ def _missed_slots(cfg: dict, hhmm: str, day: str) -> list[tuple[str, dict]]:
     for job in cfg.get("jobs", []):
         slot, name = job.get("time", ""), job.get("job") or job.get("skill")
         if (name in TRIGGER_JOBS or not job.get("enabled") or not re.fullmatch(r"\d\d:\d\d", slot)
-                or slot >= hhmm or (job.get("days") and _now().strftime("%a").lower() not in job["days"])):
+                or not since < slot < hhmm or (job.get("days") and _now().strftime("%a").lower() not in job["days"])):
             continue
         if name not in latest or latest[name]["time"] < slot:
             latest[name] = job
@@ -1340,7 +1455,7 @@ class SkillScheduler:
         # job once its run record lands, so the second 30s tick inside the same
         # minute would otherwise dispatch it again.
         self._fired = set()
-        self._caught_up = None  # the day the missed-slot catch-up last ran
+        self._last_tick = None  # slots between two ticks were slept through
         self._seen_fresh = False  # origin's wheel record fetched once since boot
 
     def start(self):
@@ -1368,11 +1483,13 @@ class SkillScheduler:
         cfg = load_config()
         now = _now()
         day = now.date().isoformat()
-        # First tick of the day in this process (Hub start, or midnight) runs the
-        # slots a restart skipped. Spent even without the wheel: slots the other
-        # machine ran are not in this machine's run log yet, so a wheel handover
-        # must not replay them.
-        catch_up, self._caught_up = self._caught_up != day, day
+        hhmm = now.strftime("%H:%M")
+        # Slots since the last tick today, or since midnight on the day's first tick
+        # (Hub start, or the PC slept). Moved on even without the wheel: slots the
+        # other machine ran are not in this machine's run log yet, so a wheel
+        # handover must not replay them.
+        last, self._last_tick = self._last_tick, now
+        since = last.strftime("%H:%M") if last and last.date() == now.date() else ""
         if not wheel.holds():
             # No wheel: only notify-push fires, and it reconciles just the sources that stay true here.
             for job in cfg.get("jobs", []):
@@ -1382,9 +1499,8 @@ class SkillScheduler:
             return
         if not job_may_start():
             return  # releasing: nothing new starts
-        hhmm = now.strftime("%H:%M")
         due = []
-        missed = _missed_slots(cfg, hhmm, day) if catch_up else []
+        missed = _missed_slots(cfg, hhmm, day, since)
         for d in missed + [_dispatch_job(job, hhmm, day) for job in cfg.get("jobs", [])]:
             if d and (d[0], d[1].get("time", ""), day) not in self._fired:
                 self._fired.add((d[0], d[1].get("time", ""), day))

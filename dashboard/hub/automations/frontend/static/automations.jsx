@@ -1,7 +1,7 @@
 /* automations: tabbed 3-pane page. Rail = seven tabs (gmail, finance, decisions, runs,
    burn, updates, rules), middle = stacked rows, right = the picked row's detail.
 
-   Frame half (this part): four resources, busy / outcome / post, the tab and stack
+   Frame half (this part): four resources, the saves, the tab and stack
    builder, namespaced selection, rail, drawer and the render tree. The detail half
    (Detail, one card per row kind, the action dock) replaces the stub below.
 
@@ -13,6 +13,7 @@ window.AutomationsUI = window.AutomationsUI || {};
   const { useState, useEffect, useRef, useMemo, Component } = React;
   const $ = (id) => document.getElementById(id);
 
+  const isMail = (i) => i.kind === "mail";   // the notice shows this page its own kind
   const hhmm = (t) => (t || "").slice(11, 16);
   const shortDay = (t) => t ? new Date(`${t.slice(0, 10)}T12:00`).toLocaleDateString(undefined, {month: "short", day: "numeric"}) : "";
   const dayName = (d) => {
@@ -38,8 +39,7 @@ window.AutomationsUI = window.AutomationsUI || {};
   };
   const fresh = (loading) => ({data: null, err: null, loading});
   const NEEDS = {gmail: ["feed"], finance: ["feed"], decisions: ["dec"], runs: ["feed"], burn: ["burns"], updates: ["upd"], rules: ["rules"]};
-  const WAITING_KINDS = ["finwait"];
-  const LANE_TAGS = [["all", "all"], ["gmail", "gmail"], ["finance-category", "category"], ["finance-memo", "memo"], ["voice-memo", "voice"]];
+  const LANE_TAGS = [["all", "all"], ["gmail", "gmail"], ["finance-category", "category"], ["finance-memo", "memo"], ["finance-event", "event"], ["finance-place", "place"], ["finance-payee", "shop"], ["voice-memo", "voice"]];
 
   // ── tab rail ───────────────────────────────────────────────────────────────
 
@@ -137,8 +137,27 @@ window.AutomationsUI = window.AutomationsUI || {};
       sub: `${isFin(r) ? "category" : "gmail"} · ${ruleSrc(r)}${n ? ` · acted ${n}× this week` : ""}`, bad: false, day: "", rule: r};
   };
 
+  // sel ids are unique within a tab, a repeat gets a suffix
+  const uniq = (stacks) => {
+    const seen = new Set();
+    return stacks.map((s) => ext(s, {rows: s.rows.map((r) => {
+      let sel = r.sel, k = 1;
+      while (seen.has(sel)) sel = `${r.sel}#${++k}`;
+      seen.add(sel);
+      return sel === r.sel ? r : ext(r, {sel});
+    })}));
+  };
+  const mk = (id, count, stacks, extra) => ext({id, count, stacks: uniq(stacks), needs: NEEDS[id]}, extra);
+
+  // apart from the rest, so a press on a rule does not rebuild the other tabs' lists (100 ms and more on a busy PC)
+  function rulesTab(rl) {
+    const rules = nonEmpty(rl ? RULE_STACKS.map(([k, t]) => ext(stack(k, t, rl.filter((r) => r.state === k).map(ruleRow)), {fold: k === "rejected"})) : []);
+    return mk("rules", rl ? rl.filter((r) => r.state === "proposed").length : null, rules);
+  }
+
+  // every tab but rules
   function buildTabs(res, dlane) {
-    const feed = res.feed.data, dec = res.dec.data, upd = res.upd.data, rl = res.rules.data;
+    const feed = res.feed.data, dec = res.dec.data, upd = res.upd.data;
     const ev = feed ? feed.events : [];
     const sorted = ev.filter((e) => e.kind === "sorted");
 
@@ -194,19 +213,6 @@ window.AutomationsUI = window.AutomationsUI || {};
 
     const burn = burnStacks(res.burns.data);
 
-    const rules = nonEmpty(rl ? RULE_STACKS.map(([k, t]) => ext(stack(k, t, rl.filter((r) => r.state === k).map(ruleRow)), {fold: k === "rejected"})) : []);
-
-    // sel ids are unique within a tab, a repeat gets a suffix
-    const uniq = (stacks) => {
-      const seen = new Set();
-      return stacks.map((s) => ext(s, {rows: s.rows.map((r) => {
-        let sel = r.sel, k = 1;
-        while (seen.has(sel)) sel = `${r.sel}#${++k}`;
-        seen.add(sel);
-        return sel === r.sel ? r : ext(r, {sel});
-      })}));
-    };
-    const mk = (id, count, stacks, extra) => ext({id, count, stacks: uniq(stacks), needs: NEEDS[id]}, extra);
     return [
       mk("gmail", feed ? feed.waiting.length : null, gmail),
       mk("finance", feed ? feed.finance_waiting.length : null, finance),
@@ -214,7 +220,6 @@ window.AutomationsUI = window.AutomationsUI || {};
       mk("runs", null, runs),
       mk("burn", null, burn),
       mk("updates", null, updates),
-      mk("rules", rl ? rl.filter((r) => r.state === "proposed").length : null, rules),
     ];
   }
 
@@ -266,11 +271,12 @@ window.AutomationsUI = window.AutomationsUI || {};
 
   // ── detail: one card per row kind; actionable cards end in the dock ───────
 
-  const LANES = {gmail: "gmail", "finance-category": "category", "finance-memo": "memo", "voice-memo": "voice"};
+  const LANES = Object.fromEntries(LANE_TAGS);
   const fmtVal = (k, v, cats) => {
     if (v === null || v === undefined || v === "") return "blank";
     if (k === "category_id") { const c = cats.find((c) => String(c.id) === String(v)); return c ? c.full_name : `#${v}`; }
     if (k === "approved") return v ? "approved" : "not approved";
+    if (typeof v === "object" && "value" in v) return v.value ? [v.value.title || v.value.name || v.value.address || "no title", v.value.place_name || v.value.place_address].filter(Boolean).join(" · ") : "blank"; // event with its place, place, shop
     return typeof v === "object" ? JSON.stringify(v) : String(v);
   };
   const gmDate = (t) => (t || "").replace("T", " ").slice(0, 16);
@@ -292,23 +298,11 @@ window.AutomationsUI = window.AutomationsUI || {};
     </div>;
   }
 
-  // own(key) says which action keys belong to this card; dis = one of them is running or the list is stale
-  function guard(cx, own) {
-    const o = cx.outcome, mine = !!(o && own(o.key));
-    return {mine, dis: [...cx.busy].some(own) || (mine && o.kind === "stale")};
-  }
-
-  function Out({cx, mine}) {
-    const o = cx.outcome;
-    return <p className="am-outcome" role="status">{mine ? o.text : ""}
-      {mine && o.kind === "stale" ? <button type="button" className="hub-btn" data-act="retry" onClick={() => cx.reload(["feed", "dec"])}>retry</button> : null}</p>;
-  }
-
   // mail's sort-decision bar: a card floating at the foot of the read, glass under liquid
-  function Dock({prop, g, cx, children, noterow, label}) {
+  function Dock({prop, children, label}) {
     return <div className="hub-t3p-read-float am-dock"><div className="hub-detail-card">
       <div className="am-dock-prop"><span className="hub-detail-card-head">{label}</span>{prop}</div>
-      {noterow || null}{children}<Out cx={cx} mine={g.mine} /></div></div>;
+      {children}</div></div>;
   }
 
   function OpenLink({i}) {
@@ -316,10 +310,8 @@ window.AutomationsUI = window.AutomationsUI || {};
   }
 
   function Back({i, cx}) {
-    const key = `g:${i.id}:back`, g = guard(cx, (k) => k === key);
-    return <Dock g={g} cx={cx} label="sort decision" prop={<React.Fragment><span className="hub-pill">{i.state}</span> moved by the sorter; put it back if it was wrong</React.Fragment>}>
-      <div className="hub-btn-row am-btns"><button type="button" className="hub-btn" data-act="back" disabled={g.dis}
-        onClick={() => cx.post("/automations/api/act", {id: i.id, action: "back"}, key, "moved back")}>back to inbox</button></div>
+    return <Dock label="sort decision" prop={<React.Fragment><span className="hub-pill">{i.state}</span> moved by the sorter; put it back if it was wrong</React.Fragment>}>
+      <div className="hub-btn-row am-btns"><button type="button" className="hub-btn" data-act="back" onClick={() => cx.back(i)}>back to inbox</button></div>
     </Dock>;
   }
 
@@ -346,7 +338,7 @@ window.AutomationsUI = window.AutomationsUI || {};
   }
 
   // finance answer controls: category select (prefilled) + memo box, one save. Shared by waiting cards and fix.
-  function FinForm({cx, cats, catPre, memoPre, text, act, canSkip, dis, onSave, noMemoBox}) {
+  function FinForm({cx, cats, catPre, memoPre, text, act, canSkip, onSave, noMemoBox}) {
     const [cat, setCat] = useState(null), [memo, setMemo] = useState(null);
     const rc = cx.res.cats, ready = !!rc.data, can = ready || !!rc.err;  // categories down: memo-only saves still go (old page)
     const catV = cat === null ? String(catPre ?? "") : cat, memoV = memo === null ? memoPre || "" : memo;
@@ -355,20 +347,19 @@ window.AutomationsUI = window.AutomationsUI || {};
         <option value="">{ready ? "category…" : rc.loading ? "loading categories…" : "categories unavailable"}</option>
         {cats.map((c) => <option key={c.id} value={c.id}>{c.full_name}</option>)}</select>
       {noMemoBox ? null : <input className="hub-input" maxLength={500} value={memoV} onChange={(ev) => setMemo(ev.target.value)} placeholder="memo…" aria-label="memo" />}
-      <div className="hub-btn-row am-btns"><button type="button" className="hub-btn hub-btn--accent" data-act={act} disabled={dis || !can} onClick={() => save(false)}>{text}</button>
-        {canSkip ? <button type="button" className="hub-btn" data-act="no_memo" disabled={dis || !can} onClick={() => save(true)}>no memo needed</button> : null}</div></div>;
+      <div className="hub-btn-row am-btns"><button type="button" className="hub-btn hub-btn--accent" data-act={act} disabled={!can} onClick={() => save(false)}>{text}</button>
+        {canSkip ? <button type="button" className="hub-btn" data-act="no_memo" disabled={!can} onClick={() => save(true)}>no memo needed</button> : null}</div></div>;
   }
 
   function FinWait({f, cx}) {
-    const cats = cx.cats, key = `f:${f.uid}`, g = guard(cx, (k) => k === key);
+    const cats = cx.cats;
     const find = (n) => n && cats.find((c) => c.name === n || c.full_name === n);
     const pre = (find(f.suggested_category_name) || find(f.category_name))?.id;
     return <React.Fragment>
       <Head from={f.payee} chip="waiting on you" title={f.amount_str} when={f.date} />
-      <Sheet label="transaction" dock={<Dock g={g} cx={cx} label="categorize" prop={<React.Fragment><span className="hub-pill is-warn">{f.needs.join(" · ")}</span> {f.suggested_category_name ? `claude's pick: ${f.suggested_category_name}` : "claude has no category pick"}</React.Fragment>}>
-        <FinForm cx={cx} cats={cats} catPre={pre} memoPre={f.memo || f.memo_draft} text="save and approve" act="save" dis={g.dis} canSkip={f.needs.includes("memo")}
-          onSave={(cat, memo, noMemo) => cx.post("/automations/api/finance/act",
-            {uid: f.uid, category_id: cat, memo: noMemo ? undefined : memo, approve: true, no_memo: noMemo || undefined}, key, "saved")} />
+      <Sheet label="transaction" dock={<Dock label="categorize" prop={<React.Fragment><span className="hub-pill is-warn">{f.needs.join(" · ")}</span> {f.suggested_category_name ? `claude's pick: ${f.suggested_category_name}` : "claude has no category pick"}</React.Fragment>}>
+        <FinForm cx={cx} cats={cats} catPre={pre} memoPre={f.memo || f.memo_draft} text="save and approve" act="save" canSkip={f.needs.includes("memo")}
+          onSave={(cat, memo, noMemo) => cx.categorize(f, {uid: f.uid, category_id: cat, memo: noMemo ? undefined : memo, approve: true, no_memo: noMemo || undefined})} />
       </Dock>}>
         <p className="am-sum">{f.category_name ? `now ${f.category_name}` : "no category"}{f.suggested_category_name ? ` · suggested ${f.suggested_category_name}` : ""}</p>
       </Sheet>
@@ -386,34 +377,32 @@ window.AutomationsUI = window.AutomationsUI || {};
   function DecCard({d, cx}) {
     const cats = cx.cats, fd = cx.res.feed.data, labels = fd ? fd.labels || [] : [];
     const [fixing, setFixing] = useState(false), [fold, setFold] = useState(null);
-    const ukey = `undo:${d.id}`, fkey = `fix:${d.id}`, g = guard(cx, (k) => k === ukey || k === fkey);
-    useEffect(() => { if (cx.outcome && cx.outcome.key === fkey && cx.outcome.kind === "ok") setFixing(false); }, [cx.outcome]);
     let ch = {};
     try { ch = JSON.parse(d.changed_json || "{}"); } catch (_e) { /* shown blank */ }
     const lab = (v) => { // gmail label ids: say what happened, not the ids
       const [b, a2] = v.map((x) => new Set(x)), add = [...a2].filter((x) => !b.has(x)), rm = [...b].filter((x) => !a2.has(x));
       return (rm.includes("INBOX") ? "left inbox" : "") + (add.includes("TRASH") ? ", trashed" : add.some((x) => x.startsWith("Label_")) ? ", filed" : "") || "no label change";
     };
-    const diff = Object.entries(ch).filter(([, v]) => Array.isArray(v) && String(v[0]) !== String(v[1]))
+    const diff = Object.entries(ch).filter(([, v]) => Array.isArray(v) && JSON.stringify(v[0]) !== JSON.stringify(v[1]))
       .map(([k, v]) => k === "labels" ? lab(v).replace(/^, /, "") : `${k.replace("_id", "")}: ${fmtVal(k, v[0], cats)} → ${fmtVal(k, v[1], cats)}`).join(" · ");
-    const st = d.state, can = st === "applied" && d.undo !== "none", bad = st === "failed", fixable = d.lane !== "voice-memo";
+    const st = d.state, can = st === "applied" && d.undo !== "none", bad = st === "failed", fixable = !["voice-memo", "finance-event", "finance-place", "finance-payee"].includes(d.lane);   // the fix form answers a category
     const utc = new Date(decMs(d));
-    const fixPost = (answer) => cx.post(`/automations/api/decisions/${d.id}/fix`, {fix_key: crypto.randomUUID(), answer}, fkey, "fixed");
+    const fixPost = (answer) => { setFixing(false); cx.fix(d, answer); };
     const folder = labels.includes(fold) ? fold : labels[0];
     let ctl = null;
     if (fixing && d.lane === "gmail") {
-      const off = g.dis || !fd;
+      const off = !fd;
       const b = (a, t, c) => <button type="button" className={`hub-btn ${c}`} data-act={a} disabled={off} onClick={() => fixPost({action: a, label: folder || ""})}>{t}</button>;
       ctl = <div className="am-acts"><select className="hub-input" aria-label="folder to move to" disabled={!fd} value={folder || ""} onChange={(ev) => setFold(ev.target.value)}>
           {fd ? labels.map((l) => <option key={l}>{l}</option>) : <option>folders unavailable</option>}</select>
         <div className="hub-btn-row am-btns">{b("move", "move to", "")}{b("keep", "keep", "")}{b("delete", "delete", "hub-btn--danger")}</div></div>;
     } else if (fixing) {
-      ctl = <FinForm cx={cx} cats={cats} memoPre="" text="fix" act="fix_save" dis={g.dis}
+      ctl = <FinForm cx={cx} cats={cats} memoPre="" text="fix" act="fix_save"
         onSave={(cat, memo) => fixPost({category_id: cat, memo: memo || undefined, approve: true})} />;
     }
-    const dock = st === "applied" ? <Dock g={g} cx={cx} label="undo or fix" prop={<React.Fragment><span className="hub-pill is-good">applied</span> {can ? (fixable ? "undo puts it back, fix answers it again" : "undo puts it back") : "this one cannot be undone"}</React.Fragment>}>
+    const dock = st === "applied" ? <Dock label={fixable ? "undo or fix" : "undo"} prop={<React.Fragment><span className="hub-pill is-good">applied</span> {can ? (fixable ? "undo puts it back, fix answers it again" : "undo puts it back") : "this one cannot be undone"}</React.Fragment>}>
         <div className="hub-btn-row am-btns">
-          {can ? <button type="button" className="hub-btn" data-act="undo" disabled={g.dis} onClick={() => cx.post(`/automations/api/decisions/${d.id}/undo`, {}, ukey, "undone")}>undo</button> : <span className="am-note">cannot undo</span>}
+          {can ? <button type="button" className="hub-btn" data-act="undo" onClick={() => cx.undo(d)}>undo</button> : <span className="am-note">cannot undo</span>}
           {fixable ? <button type="button" className="hub-btn" data-act="fix" onClick={() => setFixing(!fixing)}>{fixing ? "close" : "fix"}</button> : null}</div>
         {ctl}
       </Dock> : null;
@@ -516,7 +505,6 @@ window.AutomationsUI = window.AutomationsUI || {};
   }
 
   function RuleCard({r, cx}) {
-    const key = `l:${r.id}:`, g = guard(cx, (k) => k.startsWith(key));
     const [editing, setEditing] = useState(false), [back, setBack] = useState(false), [why, setWhy] = useState("");
     const fd = cx.res.feed.data, labels = fd ? fd.labels || [] : [];
     const [act, setAct] = useState(r.action || (/^delete/.test(r.does) ? "delete" : /^keep/.test(r.does) ? "keep" : "move"));
@@ -524,27 +512,26 @@ window.AutomationsUI = window.AutomationsUI || {};
     // the folder list can load after this card mounts: fall back to its first folder at render,
     // or the box shows a folder while save stays off (2026-11-08, found answering mark 072053 #1)
     const fold = fold0 || labels[0] || "";
-    useEffect(() => { if (cx.outcome?.key.startsWith(key) && cx.outcome.kind === "ok") { setEditing(false); setBack(false); setWhy(""); } }, [cx.outcome]);
     const sb = r.sent_back;
     // Claude rewrites a sent-back rule in the background: look again until it lands
     useEffect(() => { if (sb && sb.status === "revising") { const t = setTimeout(() => cx.reload(["rules"]), 4000); return () => clearTimeout(t); } }, [cx.res.rules.data]);
-    const send = (what, fields, ok) => cx.post(`/automations/api/rules/${r.id}/${what}`, ext({rev: r.rev}, fields), key + what, ok);
+    const send = (what, fields) => cx.rule(r, what, fields);   // the new rev remounts the card, its boxes closed
     const n = (r.recent || []).length, w = r.waiting || [];
     const st = r.state === "rejected" && r.source === "note" ? ["is-alert", "rejected", "it comes back only if you write a new note"] : RULE_STATE[r.state];
     let ed = null;
     if (back) ed = <div className="am-acts"><input className="hub-input" maxLength={500} value={why} placeholder="what is wrong with it" aria-label="why you are sending it back" onChange={(ev) => setWhy(ev.target.value)} />
-      <div className="hub-btn-row am-btns"><button type="button" className="hub-btn hub-btn--accent" data-act="sendback_save" disabled={g.dis || !why.trim()} onClick={() => send("sendback", {note: why.trim()}, "sent back: Claude is rewriting it")}>send back</button></div></div>;
-    else if (editing && isFin(r)) ed = <FinForm cx={cx} cats={cx.cats} catPre={r.action} noMemoBox text="save" act="edit_save" dis={g.dis}
-      onSave={(cat) => cat && send("edit", {action: cat}, "saved")} />;
+      <div className="hub-btn-row am-btns"><button type="button" className="hub-btn hub-btn--accent" data-act="sendback_save" disabled={!why.trim()} onClick={() => send("sendback", {note: why.trim()})}>send back</button></div></div>;
+    else if (editing && isFin(r)) ed = <FinForm cx={cx} cats={cx.cats} catPre={r.action} noMemoBox text="save" act="edit_save"
+      onSave={(cat) => cat && send("edit", {action: cat})} />;
     else if (editing && r.source === "note") ed = <div className="am-acts"><input className="hub-input" maxLength={500} value={text} aria-label="rule text" onChange={(ev) => setText(ev.target.value)} />
-      <div className="hub-btn-row am-btns"><button type="button" className="hub-btn hub-btn--accent" data-act="edit_save" disabled={g.dis || !text.trim()} onClick={() => send("edit", {note: text.trim()}, "saved")}>save</button></div></div>;
+      <div className="hub-btn-row am-btns"><button type="button" className="hub-btn hub-btn--accent" data-act="edit_save" disabled={!text.trim()} onClick={() => send("edit", {note: text.trim()})}>save</button></div></div>;
     else if (editing) ed = <div className="am-acts"><select className="hub-input" aria-label="what it does" value={act} onChange={(ev) => setAct(ev.target.value)}>
         <option value="move">move to a folder</option><option value="delete">delete</option><option value="keep">keep</option></select>
       {act === "move" ? <select className="hub-input" aria-label="folder to move to" value={fold} onChange={(ev) => setFold(ev.target.value)}>
         {labels.map((l) => <option key={l}>{l}</option>)}</select> : null}
-      <div className="hub-btn-row am-btns"><button type="button" className="hub-btn hub-btn--accent" data-act="edit_save" disabled={g.dis || (act === "move" && !fold)}
-        onClick={() => send("edit", act === "move" ? {action: act, target: fold} : {action: act}, "saved")}>save</button></div></div>;
-    const dock = <RuleDock r={r} cx={cx} g={g} st={st} ed={ed} editing={editing} setEditing={(v) => { setEditing(v); setBack(false); }}
+      <div className="hub-btn-row am-btns"><button type="button" className="hub-btn hub-btn--accent" data-act="edit_save" disabled={act === "move" && !fold}
+        onClick={() => send("edit", act === "move" ? {action: act, target: fold} : {action: act})}>save</button></div></div>;
+    const dock = <RuleDock r={r} st={st} ed={ed} editing={editing} setEditing={(v) => { setEditing(v); setBack(false); }}
       back={back} setBack={(v) => { setBack(v); setEditing(false); }} send={send} />;
     return <React.Fragment>
       <Head from={r.who} chip={isFin(r) ? "category" : "gmail"} title={cap(r.does)} when={`${ruleSrc(r)}${ruleLast(r) ? ` · ${shortDay(ruleLast(r))}` : ""}`} />
@@ -564,15 +551,15 @@ window.AutomationsUI = window.AutomationsUI || {};
     </React.Fragment>;
   }
 
-  function RuleDock({r, cx, g, st, ed, editing, setEditing, back, setBack, send}) {
-    return <Dock g={g} cx={cx} label="rule" prop={<React.Fragment><span className={`hub-pill ${st[0]}`}>{st[1]}</span> {st[2]}</React.Fragment>}>
+  function RuleDock({r, st, ed, editing, setEditing, back, setBack, send}) {
+    return <Dock label="rule" prop={<React.Fragment><span className={`hub-pill ${st[0]}`}>{st[1]}</span> {st[2]}</React.Fragment>}>
         {ed}
         {r.state === "proposed" || r.state === "confirmed" ? <div className="hub-btn-row am-btns">
-          {r.state === "proposed" ? <button type="button" className="hub-btn hub-btn--accent" data-act="confirm" disabled={g.dis} onClick={() => send("confirm", {}, "confirmed")}>confirm</button>
-            : <button type="button" className="hub-btn" data-act="off" disabled={g.dis} onClick={() => send("off", {}, "turned off")}>turn off</button>}
+          {r.state === "proposed" ? <button type="button" className="hub-btn hub-btn--accent" data-act="confirm" onClick={() => send("confirm", {})}>confirm</button>
+            : <button type="button" className="hub-btn" data-act="off" onClick={() => send("off", {})}>turn off</button>}
           <button type="button" className="hub-btn" data-act="edit" onClick={() => setEditing(!editing)}>{editing ? "close" : "edit"}</button>
-          {r.state === "proposed" ? <button type="button" className="hub-btn" data-act="sendback" disabled={g.dis} onClick={() => setBack(!back)}>{back ? "close" : "send back"}</button> : null}
-          {r.state === "proposed" ? <button type="button" className="hub-btn hub-btn--danger" data-act="reject" disabled={g.dis} onClick={() => send("reject", {}, "rejected")}>reject</button> : null}
+          {r.state === "proposed" ? <button type="button" className="hub-btn" data-act="sendback" onClick={() => setBack(!back)}>{back ? "close" : "send back"}</button> : null}
+          {r.state === "proposed" ? <button type="button" className="hub-btn hub-btn--danger" data-act="reject" onClick={() => send("reject", {})}>reject</button> : null}
         </div> : null}
       </Dock>;
   }
@@ -591,16 +578,23 @@ window.AutomationsUI = window.AutomationsUI || {};
       case "burnrun": return <BurnRunCard b={row.burn} />;
       case "burnjob": return <BurnJobCard j={row.job} b={row.burn} />;
       case "upd": return <UpdCard row={row} cx={cx} />;
-      case "rule": return <RuleCard r={row.rule} cx={cx} />;
+      case "rule": return <RuleCard key={row.rule.rev} r={row.rule} cx={cx} />; // a rewritten rule opens with its new text
     }
   }
 
   // ── page ───────────────────────────────────────────────────────────────────
 
+  const dataOf = (name, d) => (name === "cats" ? d.categories || [] : name === "rules" ? d.rules || [] : d);
+
+  // the categories come from the money book, so they are only ever read live
+  const plain = (url, onData) => fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then((d) => onData(d, {}), (e) => onData(null, {failed: true, error: e.message}));
+
   function Body() {
-    const [res, setRes] = useState({feed: fresh(true), dec: fresh(true), cats: fresh(true), upd: fresh(false), rules: fresh(true), burns: fresh(false)});
-    const [busy, setBusy] = useState(() => new Set());
-    const [outcome, setOutcome] = useState(null);
+    const [res, setRes] = useState(() => Object.fromEntries(Object.entries({feed: true, dec: true, cats: true, upd: false, rules: true, burns: false}).map(([name, first]) => {
+      const c = name !== "cats" && hubRead.last(URLS[name]);  // the last copy this browser kept, for the very first draw
+      return [name, c ? {data: dataOf(name, c.data), err: null, loading: false, kept: true} : fresh(first)];
+    })));
     const [tab, setTab] = useState(() => {
       const q = new URLSearchParams(location.search).get("tab");  // ?tab=rules: the bell's link to the rules waiting on him
       if (TAB_IDS.includes(q)) return q;
@@ -613,58 +607,67 @@ window.AutomationsUI = window.AutomationsUI || {};
     const seq = useRef({feed: 0, dec: 0, cats: 0, upd: 0, rules: 0, burns: 0});
     const decided = useRef(false);
     const now = useRef({});
-    const picks = useRef(0);  // bumps on every row pick; a pick during a POST cancels its advance
-    const outRef = useRef(null);
-    outRef.current = outcome;
 
+    // Resolves once the live answer is in: true, or false when it failed. A last copy only fills an empty list.
     function load(name) {
       const n = ++seq.current[name];
-      setRes((r) => put(r, name, ext(r[name], {loading: true})));
-      return fetch(URLS[name])
-        .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
-        .then((d) => { if (n === seq.current[name]) setRes((r) => put(r, name, {data: name === "cats" ? d.categories || [] : name === "rules" ? d.rules || [] : d, err: null, loading: false})); return true; })
-        .catch((e) => { if (n === seq.current[name]) setRes((r) => put(r, name, ext(r[name], {err: e.message, loading: false}))); return false; });
-    }
-    // true when every listed resource reloaded; clears a stale outcome once the list is back
-    function reload(names) {
-      return Promise.all(names.map(load)).then((rs) => {
-        const ok = rs.every(Boolean);
-        if (ok && outRef.current && outRef.current.kind === "stale") setOutcome(null);
-        return ok;
+      setRes((r) => put(r, name, ext(r[name], {loading: !r[name].data})));
+      return new Promise((done) => {
+        (name === "cats" ? plain : hubRead)(URLS[name], (d, {kept, failed, error}) => {
+          if (n === seq.current[name]) setRes((r) => put(r, name, kept || failed
+            ? {data: r[name].data || (d && dataOf(name, d)), err: failed ? error : r[name].err, loading: false, kept: true}
+            : {data: dataOf(name, d), err: null, loading: false}));
+          if (!kept || failed) done(!failed);
+        });
       });
     }
+    const reload = (names) => Promise.all(names.map(load));
 
-    const say = (key, kind, text) => setOutcome({key, kind, text});
-    function run(key, promise) {
-      setBusy((b) => new Set(b).add(key));
-      const rm = () => setBusy((b) => { const c = new Set(b); c.delete(key); return c; });
-      return promise.then((v) => { rm(); return v; }, (e) => { rm(); throw e; });
+    // ── saves: the screen changes at the press; the lists are read again once the Hub has it ──
+    const patch = (name, fn) => setRes((r) => (r[name].data ? put(r, name, ext(r[name], {data: fn(r[name].data)})) : r));
+    const reread = () => reload(["feed", "dec", "rules"]);
+    // a refused or unclear one reads them again too: the Hub may hold something else (a conflict, a half-done write)
+    const save = (url, body, o) => hubSave(Object.assign({url, body, method: "POST", done: reread, unclear: reread}, o, {undo: () => { o.undo(); reread(); }}));
+    const setMail = (id, state) => patch("feed", (f) => ext(f, {events: f.events.map((e) => e.item && e.item.id === id ? ext(e, {item: ext(e.item, {state})}) : e)}));
+    const setDec = (id, state) => patch("dec", (ds) => ds.map((x) => x.id === id ? ext(x, {state}) : x));
+    const back = (i) => save("/automations/api/act", {id: i.id, action: "back"}, {item: `gmail-item:${i.id}`, label: `Move back ${i.subject}`, leaves: true,
+      apply: () => setMail(i.id, "undone"), undo: () => setMail(i.id, i.state)});
+    const leaving = (d) => d.lane === "gmail" || d.lane === "voice-memo";
+    const undo = (d) => save(`/automations/api/decisions/${d.id}/undo`, {}, {item: `decision:${d.id}`, label: `Undo ${d.title || d.ref}`, leaves: leaving(d),
+      apply: () => setDec(d.id, "undone"), undo: () => setDec(d.id, d.state)});
+    // one fix_key per press, so the same send twice is answered once
+    const fix = (d, answer) => save(`/automations/api/decisions/${d.id}/fix`, {fix_key: crypto.randomUUID(), answer}, {item: `decision:${d.id}`, label: `Fix ${d.title || d.ref}`, leaves: leaving(d),
+      apply: () => setDec(d.id, "fixed"), undo: () => setDec(d.id, d.state)});
+    // a waiting transaction leaves the list at the press and the next one opens; one still owed a memo stays
+    function categorize(f, body) {
+      let at = 0;
+      const gone = !f.needs.includes("memo") || !!body.memo || !!body.no_memo;
+      save("/automations/api/finance/act", body, {item: `txn:${f.uid}`, label: `Categorize ${f.payee} ${f.amount_str}`, again: true,
+        apply: () => {
+          if (!gone) return;
+          const was = now.current, nxt = was.row ? nextWaiting(was.tabObj, was.row.sel) : null;
+          patch("feed", (d) => { at = d.finance_waiting.findIndex((x) => x.uid === f.uid); return ext(d, {finance_waiting: d.finance_waiting.filter((x) => x.uid !== f.uid)}); });
+          setLastSel((p) => put(p, was.tab, nxt));
+          if (!nxt) setOpen(false);
+        },
+        undo: () => patch("feed", (d) => gone && !d.finance_waiting.some((x) => x.uid === f.uid) ? ext(d, {finance_waiting: d.finance_waiting.toSpliced(Math.max(at, 0), 0, f)}) : d)});
+    }
+    // a rule's rev goes up by one with every change, so a second press can follow before the first has landed
+    function rule(r, what, fields) {
+      const name = what === "edit" && isFin(r) && cats.find((c) => String(c.id) === String(fields.action))?.full_name;
+      const change = {confirm: {state: "confirmed"}, reject: {state: "rejected"}, off: {state: "off"},
+        sendback: {sent_back: {note: fields.note, at: new Date().toISOString(), status: "revising"}},
+        edit: name ? {action: fields.action, category: name, does: `categorize ${r.who} as ${name}`}
+          : fields.note ? {note: fields.note, does: fields.note} : ext({target: null}, fields)}[what];
+      const set = (next) => patch("rules", (rs) => rs.map((x) => x.id === r.id ? ext(x, next) : x));
+      const was = Object.keys(change).reduce((o, k) => put(o, k, r[k]), {rev: r.rev});
+      save(`/automations/api/rules/${r.id}/${what}`, ext({rev: r.rev}, fields), {item: `rule:${r.id}`, label: `${cap(what === "sendback" ? "send back" : what === "off" ? "turn off" : what)} rule for ${r.who}`,
+        apply: () => set(ext({rev: r.rev + 1}, change)), undo: () => set(was)});
     }
 
-    // 2xx: reload what changed, then ok (or stale); 4xx: rejected; 5xx or lost: reload before anything re-enables
-    function post(url, body, key, okText) {
-      const at = now.current, acted = at.row?.sel, tabId = at.tab, p0 = picks.current;
-      const nxt = at.row && WAITING_KINDS.includes(at.row.kind) ? nextWaiting(at.tabObj, acted) : undefined;
-      return run(key, fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})
-        .then((r) => r.json().catch(() => ({})).then((out) => {
-          if (r.ok) {
-            return reload(["feed", "dec", "rules"]).then((good) => {
-              if (!good) { say(key, "stale", "done, but the list could not reload"); return; }
-              say(key, "ok", out.detail || okText || "saved");
-              if (nxt !== undefined && picks.current === p0 && now.current.tab === tabId && (now.current.sel === acted || now.current.sel === null)) {  // null: the drop effect below cleared it first
-                setLastSel((p) => put(p, tabId, nxt));
-                if (!nxt) setOpen(false);
-              }
-            });
-          }
-          if (r.status >= 500) throw new Error(String(r.status));
-          say(key, "rejected", out.conflict || out.error || String(r.status));
-          if (r.status === 409) reload(["rules"]);
-        }))
-        .catch(() => { say(key, "unknown", "may not have gone through: reloading"); return reload(["feed", "dec", "rules"]); }));
-    }
-
-    const tabs = useMemo(() => buildTabs(res, dlane), [res, dlane]);
+    const lists = useMemo(() => buildTabs(res, dlane), [res.feed.data, res.dec.data, res.upd.data, res.burns.data, dlane]);
+    const ruleTab = useMemo(() => rulesTab(res.rules.data), [res.rules.data]);
+    const tabs = lists.concat(ruleTab);
     const cur = tabs.find((t) => t.id === tab);
     const rows = rowsOf(cur);
     const sel = lastSel[tab] || null;
@@ -677,19 +680,17 @@ window.AutomationsUI = window.AutomationsUI || {};
       decided.current = true;
       try { localStorage.setItem("automations.tab", t); } catch (_e) { /* browser-local only */ }
       setTab(t);
-      setOutcome(null);
       setOpen(false);
       setDrawer(false);
     }
     // jump to a row on another tab (a decision card's rule, a rule's recent action)
     function go(t, s) {
       pickTab(t);
-      picks.current++;
       if (t === "decisions") setDlane("all");
       setLastSel((p) => put(p, t, s));
       setOpen(true);
     }
-    const pickRow = (s) => { picks.current++; setLastSel((p) => put(p, tab, s)); setOpen(true); };
+    const pickRow = (s) => { setLastSel((p) => put(p, tab, s)); setOpen(true); };
 
     // mount: marker, drawer wiring, first loads
     useEffect(() => {
@@ -699,17 +700,22 @@ window.AutomationsUI = window.AutomationsUI || {};
       const shut = () => setDrawer(false);
       if (toggle && rail && scrim) { toggle.addEventListener("click", flip); scrim.addEventListener("click", shut); }
       load("feed"); load("dec"); load("cats"); load("rules");
-      return () => { if (toggle) toggle.removeEventListener("click", flip); if (scrim) scrim.removeEventListener("click", shut); };
+      const offBack = hubRead.back(() => {
+        const t = now.current.tab;
+        ["feed", "dec", "cats", "rules", t === "updates" && "upd", t === "burn" && "burns"].filter(Boolean).forEach(load);
+      });
+      addEventListener("hub-reread", reread);
+      return () => { offBack(); removeEventListener("hub-reread", reread); if (toggle) toggle.removeEventListener("click", flip); if (scrim) scrim.removeEventListener("click", shut); };
     }, []);
 
     // default tab, decided once after the feed first settles, never after a click
     useEffect(() => {
       const t0 = tabs.find((t) => t.id === tab);  // tab already holds the stored one (useState)
       if (decided.current || res.feed.loading || t0.needs.some((n) => res[n].loading)) return;
-      decided.current = true;
       const f = res.feed.data;
-      if (!f) return;
-      const first = f.waiting.length ? "gmail" : f.finance_waiting.length ? "finance" : null;
+      const first = !f ? null : f.waiting.length ? "gmail" : f.finance_waiting.length ? "finance" : null;
+      if (!first && res.feed.kept && res.feed.err === null) return;  // the last copy has nothing waiting: the live feed decides
+      decided.current = true;
       if (first && !t0.stacks.length) setTab(first);
     }, [res.feed, res.dec, res.upd]);
 
@@ -722,8 +728,8 @@ window.AutomationsUI = window.AutomationsUI || {};
     });
 
     useEffect(() => {
-      $("statusMsg").textContent = outcome ? outcome.text : `${tab} · ${rows.length}`;
-    }, [tab, rows.length, outcome]);
+      $("statusMsg").textContent = `${tab} · ${rows.length}`;
+    }, [tab, rows.length]);
     useEffect(() => {
       const f = res.feed.data, last = f?.events.find((e) => e.kind === "run");
       $("statusMeta").textContent = !f ? "" : last ? `last run ${hhmm(last.t)}` : "no runs";
@@ -735,6 +741,7 @@ window.AutomationsUI = window.AutomationsUI || {};
 
     return <React.Fragment>
       {ReactDOM.createPortal(<Nav tabs={tabs} tab={tab} onTab={pickTab} />, $("amCol"))}
+      {window.OutOfSync && <OutOfSync show={isMail} card />}
       {failed.length ? <div className="hub-pane-head hub-t3p-head">
         <div className="hub-error"><span>could not load {failed.map((n) => ({feed: "the feed", dec: "decisions", upd: "the updater log", rules: "the rules", burns: "the burn runs"})[n]).join(", ")}</span>
           <button type="button" className="hub-btn hub-error-retry" onClick={() => reload(failed)}>retry</button></div>
@@ -760,7 +767,7 @@ window.AutomationsUI = window.AutomationsUI || {};
             {showOpen ? <button type="button" className="hub-btn hub-t3p-reader-close" aria-label="Close" title="Close" onClick={() => setOpen(false)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button> : null}
             <div className="hub-detail-rail-inner context-inner hub-t3p-context hub-t3p-read am-detail">
-              {row ? <Detail key={row.sel} cx={{row, post, busy, outcome, say, reload, res, cats, go}} /> : <div className="hub-empty-state">Pick an item.</div>}
+              {row ? <Detail key={row.sel} cx={{row, back, undo, fix, categorize, rule, reload, res, cats, go}} /> : <div className="hub-empty-state">Pick an item.</div>}
             </div>
           </section>
         </div>

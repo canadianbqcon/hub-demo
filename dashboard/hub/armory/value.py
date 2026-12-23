@@ -192,6 +192,16 @@ def _trends(conn, names) -> dict:
 
 # --- the book --------------------------------------------------------------
 
+def _mark(conn, h, windows, sale_sid) -> tuple:
+    """(window, price, volume, carried_on) for one holding: this snapshot's price, or the last one it had."""
+    window, price, volume = price_item(windows)
+    if price is None and h["marketable"] and sale_sid is not None:
+        carried = _carried_mark(conn, h["market_hash_name"], sale_sid)
+        if carried:
+            return window, carried[0], volume, carried[1]
+    return window, price, volume, None
+
+
 def book(conn, offset: int = 0) -> dict:
     """The whole marketable-inventory mark, priced off the `offset`-th most
     recent sale snapshot. offset=1 is what the change figure compares against."""
@@ -209,12 +219,7 @@ def book(conn, offset: int = 0) -> dict:
     rows = []
     for h in holdings:
         name = h["market_hash_name"]
-        window, price, volume = price_item(sales.get(name, {}))
-        carried_on = None
-        if price is None and h["marketable"]:
-            carried = _carried_mark(conn, name, sale_sid)
-            if carried:
-                price, carried_on = carried
+        window, price, volume, carried_on = _mark(conn, h, sales.get(name, {}), sale_sid)
         chip = confidence(window, volume, bool(h["marketable"]), carried_on is not None)
         depth30 = (sales.get(name, {}).get("30d") or (None, 0))[1]
         routes = _routes(name, listings)
@@ -343,7 +348,9 @@ def change(conn, now=None) -> dict:
     now, prev = now if now is not None else book(conn), book(conn, offset=1)
     if not prev["rows"]:
         return {"verdict": "first snapshot", "delta_cents": None}
-    delta = now["mark_cents"] - prev["mark_cents"]
+    # only items priced in both: an item bought since has no earlier price, and buying is not a gain
+    was = {r["name"]: r["mark_cents"] for r in prev["rows"] if r["unit_cents"]}
+    delta = sum(r["mark_cents"] - was[r["name"]] for r in now["rows"] if r["unit_cents"] and r["name"] in was)
     band = max(now["noise_band_cents"], prev["noise_band_cents"])
     return {
         "delta_cents": delta, "band_cents": band,
@@ -371,7 +378,7 @@ def item(conn, name: str) -> dict | None:
                 " WHERE snapshot_id=? AND market_hash_name=? AND basis='sale'",
                 (sale_sid, name)):
             spread[r["window"]] = (r["low_cents"], r["high_cents"])
-    chosen, price, volume = price_item(windows)
+    chosen, price, volume, carried_on = _mark(conn, h, windows, sale_sid)
 
     working = []
     for w in WINDOW_ORDER:
@@ -387,7 +394,7 @@ def item(conn, name: str) -> dict | None:
         "float_value": h["float_value"], "paint_seed": h["paint_seed"],
         "window": chosen, "unit_cents": price, "volume": volume,
         "mark_cents": (price or 0) * h["qty"] if h["marketable"] else 0,
-        "confidence": confidence(chosen, volume, bool(h["marketable"]), False),
+        "confidence": confidence(chosen, volume, bool(h["marketable"]), carried_on is not None),
         "working": working,
         "history": history(conn, name),
         "board": venue_board(conn, name, windows),

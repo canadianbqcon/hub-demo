@@ -103,6 +103,20 @@
     return display === "" ? "—" : String(display);
   }
 
+  // "65000,80000", "$65k, 80k" or one figure; null when it does not read as a salary
+  function parseSalary(text) {
+    const parts = text.split(",").map((s) => s.trim());
+    if (parts.length > 2) return null;
+    const [min, max] = [parts[0], parts[1] || ""].map((s) => {
+      if (!s) return null;
+      const m = /^\$?(\d+(?:\.\d+)?)(k?)$/i.exec(s);
+      return m ? +m[1] * (m[2] ? 1000 : 1) : NaN;
+    });
+    // "65,000" splits into 65 and 0: a top under the bottom is a thousands comma, not a range
+    if (Number.isNaN(min) || Number.isNaN(max) || (min != null && max != null && max < min)) return null;
+    return { salary_min: min, salary_max: max };
+  }
+
   // one editable cell of the snapshot: click, Enter or Space opens a one-line editor, blur saves
   function SnapCell({ field, cls }) {
     const [editing, setEditing] = useState(false);
@@ -122,24 +136,34 @@
         init = a.listing_posted_date || "";
       } else {
         init = a[field] == null ? "" : a[field];
-        if (field === "years_required") type = "number";
+        if (field === "years_required" || field.indexOf("culture_") === 0) type = "number";
       }
     }
     function save(value) {
+      const close = () => setEditing(false);
+      if (value === String(init)) { close(); return Promise.resolve(); }
       let patch = {};
       if (field === "salary") {
-        const parts = value.split(",").map((s) => s.trim());
-        patch = { salary_min: parts[0] ? +parts[0] : null, salary_max: parts[1] ? +parts[1] : null };
+        const pay = parseSalary(value);
+        if (!pay) {
+          close();
+          U.toast("salary not saved: type min,max like 65000,80000", "alert");
+          return Promise.resolve();
+        }
+        patch = pay;
       } else if (field === "arrangement_location") {
         patch = { work_arrangement: value };
       } else if (field === "listing_age") {
-        patch = { listing_posted_date: value || null };
+        patch = { listing_posted_date: value };
       } else {
         let val = value;
         if (type === "number") val = val === "" ? null : +val;
         patch = { [field]: val };
       }
-      return U.patchApp(patch).then(() => { setEditing(false); renderIntake(); });
+      U.patchApp(patch);
+      close();
+      renderIntake();
+      return Promise.resolve();
     }
     const shown = cellText(field);  // "empty" (placeholder grey) only when there is no value, never hard-coded
     return (
@@ -149,7 +173,7 @@
               if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
             }}>
         {editing
-          ? <InlineEdit type={type} init={String(init)} placeholder={placeholder} label={field.replace(/_/g, " ")} onSave={save} />
+          ? <InlineEdit type={type} init={String(init)} revert={true} placeholder={placeholder} label={field.replace(/_/g, " ")} onSave={save} />
           : shown}
       </span>
     );
@@ -272,11 +296,7 @@
             <div className="snap-col">
               <div className="score-hero">
                 <span className="score-hero-l">priority score</span>
-                <span className={`score-hero-num${a && a.score_role != null ? "" : " empty"}`} id="intakeScoreNum"
-                      onInput={(e) => {
-                        const v = e.target.value;
-                        U.debounce("scoreRole", () => U.patchApp({ score_role: +v || 0 }).then(() => U.renderRailScore()), 400);
-                      }}>{a ? (a.score_role || 0) : "—"}</span>
+                <span className={`score-hero-num${a && a.score_role != null ? "" : " empty"}`} id="intakeScoreNum">{a ? (a.score_role || 0) : "—"}</span>
                 <span className="score-hero-meta" id="intakeScoreMeta">role fit · 0 to 10 · 8+ strong</span>
               </div>
               <div className="culture-stats-row">
@@ -334,14 +354,14 @@
           </div>
           <div className="hub-btn-row">
             <button type="button" className="hub-btn hub-btn--lg hub-btn--accent" id="btnKeepResearch"
-                    onClick={() => U.patchApp({ status: "researching" }).then(() => U.switchSurface("research", false))}>→ keep · move to research</button>
+                    onClick={() => { U.patchApp({ status: "researching" }); U.switchSurface("research", false); }}>→ keep · move to research</button>
             <button type="button" className="hub-btn hub-btn--lg" id="btnFlagReview"
-                    onClick={() => U.patchApp({ priority: "high" }).then(() => U.toast("flagged for review"))}>flag for review</button>
+                    onClick={() => { U.patchApp({ priority: "high" }); U.toast("flagged for review"); }}>flag for review</button>
             <button type="button" className="hub-btn hub-btn--lg hub-btn--danger" id="btnCutIgnore"
                     onClick={() => {
                       if (!confirm("cut this application?")) return;
-                      return U.patchApp({ status: "ignored", closed_date: U.todayIso(), closed_reason: "no_reason_given" })
-                        .then(() => U.switchSurface("closed", false));
+                      U.patchApp({ status: "ignored", closed_date: U.todayIso(), closed_reason: "no_reason_given" });
+                      U.switchSurface("closed", false);
                     }}>cut · ignore</button>
           </div>
         </div>
@@ -367,32 +387,28 @@
     U.bump();
   }
 
-  function saveResearchBlock(category, subcategory, content, id) {
-    if (!S.current) return Promise.resolve();
-    let p;
-    if (id) {
-      p = U.apiPatch(`/jobs/api/applications/${S.current.id}/research/${id}`, { content }).then((updated) => {
-        if (updated) {
-          const i = S.current.research.findIndex((r) => r.id === id);
-          if (i >= 0) S.current.research[i] = updated;
-        }
-      });
-    } else if (content.trim()) {
-      p = U.apiPost(`/jobs/api/applications/${S.current.id}/research`, { category, subcategory, content }).then((created) => {
-        if (created) {
-          S.current.research = S.current.research || [];
-          S.current.research.push(created);
-          renderResearch();  // re-render so subsequent edits use the new id
-        }
-      });
-    } else {
-      p = Promise.resolve();
-    }
-    return p.then(() => {
-      U.bump();  // the category status pills draw from the record, so this is refreshResearchHead
-      const gid = S.current.id;
-      U.loadGlossary(gid).then((g) => { if (S.current && S.current.id === gid) { S.glossary = g; U.bump(); } });
+  // Save one note. The server keys notes on job + category + subcategory, so the same call writes a
+  // new note and an edit. The job is held from the start: the reply can land after he opened another.
+  function saveResearch(category, subcategory, content, after) {
+    const app = S.current;
+    if (!app) return;
+    const match = (r) => r.category === category && (r.subcategory || "") === subcategory;
+    const was = (app.research || []).find(match);
+    const set = (row) => {
+      app.research = (app.research || []).filter((r) => !match(r)).concat(row ? [row] : []);
+      U.bump();  // the category status pills draw from the record
+    };
+    U.save(app.id, {
+      item: U.lane(app, `job-research:${app.id}:${category}:${subcategory}`), label: `Note for ${app.company || "job"}`,
+      url: `/jobs/api/applications/${U.real(app.id)}/research`, method: "POST", body: { category, subcategory, content }, again: true,
+      apply: () => set(Object.assign({}, was, { category, subcategory, content })),
+      undo: () => set(was),
+      done: (saved) => { const row = (app.research || []).find(match); if (row) row.id = saved.id; if (after) after(app); },
     });
+  }
+
+  function saveResearchBlock(category, subcategory, content) {
+    saveResearch(category, subcategory, content, U.loadGlossary);
   }
 
   function ResearchSurface() {
@@ -422,7 +438,7 @@
                         <ExTa direct dynamic surface="research" value={existing ? existing.content : ""}
                               placeholder={`notes on ${sub.label}…`} label={sub.label}
                               onInput={(read) => U.debounce(`research:${cat.key}:${sub.key}`,
-                                () => saveResearchBlock(cat.key, sub.key, read(), existing?.id), 400)} />
+                                () => saveResearchBlock(cat.key, sub.key, read()), 400)} />
                       </div>
                     );
                   })}
@@ -435,7 +451,7 @@
         <div className="section" style={{ paddingTop: "var(--s-3)" }}>
           <div className="hub-btn-row">
             <button type="button" className="hub-btn hub-btn--lg hub-btn--accent" id="btnMoveToApplication"
-                    onClick={() => U.patchApp({ status: "applying" }).then(() => U.switchSurface("application", false))}>→ move to application</button>
+                    onClick={() => { U.patchApp({ status: "applying" }); U.switchSurface("application", false); }}>→ move to application</button>
           </div>
         </div>
       </div>
@@ -444,22 +460,13 @@
 
   // ── application surface ────────────────────────────────────────────────────────
 
-  function loadPositionToggles() {
-    if (!S.current) return Promise.resolve();
-    const row = (S.current.resume_notes || []).find((n) => n.section === "position_state");
-    if (!row) { S.positionToggles = {}; return Promise.resolve(); }
-    try { S.positionToggles = JSON.parse(row.note || "{}") || {}; }
-    catch { S.positionToggles = {}; }
-    return Promise.resolve();
-  }
-
   // pdf.js draws into a div React leaves empty (no React children), page by page
   function renderPdf(url, pagesEl, emptyEl, live, scale = 1.5) {
     pagesEl.innerHTML = "";
     pagesEl.classList.remove("loaded");
     if (emptyEl) emptyEl.style.display = "";
     if (!url) return;
-    Promise.resolve().then(() => pdfjsLib.getDocument(url).promise).then((pdf) => {
+    U.pdfjs().then((lib) => lib.getDocument(url).promise).then((pdf) => {
       let chain = Promise.resolve();
       const draw = (i) => pdf.getPage(i).then((page) => {
         if (!live.on) return;
@@ -644,11 +651,23 @@
           <div className="hub-btn-row">
             <button type="button" className="hub-btn hub-btn--lg hub-btn--accent" id="btnMarkSubmitted"
                     onClick={() => {
-                      if (!S.current) return;
-                      return U.patchApp({ status: "interviewing", date_applied: U.todayIso() }).then(() => {
-                        U.switchSurface("prep", false);
-                        U.toast("marked submitted");
+                      const app = S.current;
+                      if (!app) return;
+                      if (["applied", "interviewing", "offer", "rejected", "ignored"].includes(app.status)) {
+                        U.toast(`already ${app.status}`);
+                        return;
+                      }
+                      const was = { status: app.status, date_applied: app.date_applied };
+                      U.save(app.id, {
+                        item: `job:${U.keyOf(app.id)}`, label: `Mark ${app.company || "job"} sent`, method: "POST",
+                        url: `/jobs/api/applications/${U.real(app.id)}/mark-sent`,
+                        apply: () => U.put(app.id, { status: "applied", date_applied: U.todayIso() }),
+                        undo: () => { U.put(app.id, was); U.redraw(); },
+                        // the answers are now the frozen record of what he sent: read the job again
+                        done: () => { U.loadReady(); U.openApplications(); U.freshOpen(app.id); },
                       });
+                      U.redraw();
+                      U.switchSurface("prep", false);
                     }}>→ mark as submitted</button>
           </div>
         </div>
@@ -660,7 +679,7 @@
 
   Object.assign(U, {
     IntakeSurface, ResearchSurface, ApplicationSurface,
-    renderIntake, renderResearch, renderApplication, researchByCatSub, saveResearchBlock,
-    loadPositionToggles, revealResume, FullBtn,
+    renderIntake, renderResearch, renderApplication, researchByCatSub, saveResearch,
+    revealResume, FullBtn,
   });
 })();

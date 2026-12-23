@@ -10,7 +10,6 @@ import fcntl
 import json
 import os
 import re
-import sys
 import time
 from datetime import datetime, timezone
 from email.utils import parseaddr
@@ -281,7 +280,6 @@ def run(conn=None, svc=None, min_age_minutes=0) -> dict:
                     return {"skipped": "throttled"}  # last attempt failed; wait out the interval
             _last_try = time.monotonic()
             if svc is None:
-                sys.path.insert(0, os.path.expanduser("~/.config/vault-api"))
                 import services
                 svc = services.gmail_readonly()
             had_cursor = bool(acct["history_id"])

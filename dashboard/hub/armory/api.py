@@ -11,8 +11,7 @@ milliseconds over a few hundred rows, and every number on it has to arrive
 already carrying the basis that produced it. A JSON layer plus a renderer would
 be two places for a mark to lose its window label.
 
-Surfaces ship in the order of the build spec. `/armory/` (the book) is here;
-the item page, the sell desk and the index page follow.
+Two surfaces: `/armory/` (the book) and `/armory/i/<name>` (one item).
 """
 
 from __future__ import annotations

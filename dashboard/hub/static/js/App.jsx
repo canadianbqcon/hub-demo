@@ -1,7 +1,7 @@
 /* App — owns the clock tick and the home panels. The top bar (surface toggle,
    theme picker, module launcher) is the shared <Topbar> from topbar.jsx. */
 
-const { useState: appUseState, useEffect: appUseEffect } = React;
+const { useState: appUseState, useEffect: appUseEffect, useRef: appUseRef } = React;
 
 // Stable empty defaults so every panel renders an instant skeleton while /api/home
 // is in flight — and so a referentially-new array isn't handed down on each 1s
@@ -10,7 +10,9 @@ const EMPTY_SCHEDULE = [];
 const EMPTY_CARDS = [];
 const EMPTY_SUBS = [];
 const EMPTY_TASKS = [];
+const isTask = (i) => i.kind === "task";   // the out-of-sync notice shows Home its own kind
 const EMPTY_SNAPSHOTS = {};
+const EMPTY_DONE = {};
 
 // One titled home panel. A title is optional: most components draw their own head.
 function Panel({ section, title, children, className = "" }) {
@@ -55,6 +57,19 @@ function PageDots() {
   );
 }
 
+const localDayStr = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+// StatusStrip reads these off the window; set before a render so the connector dots update too.
+const forStrip = (d) => { window.GENERATED_AT = d.GENERATED_AT; window.CONNECTORS = d.CONNECTORS; };
+const dateCopy = (d) => { const today = localDayStr(new Date()); d.SCHEDULE.forEach((x) => { x.isToday = x.isoDate === today; }); }; // the copy may be from yesterday
+// The copy this browser kept, for the very first draw: the page never draws empty and then again.
+function lastHome() {
+  const c = hubRead.last("/api/home");
+  if (!c) return null;
+  forStrip(c.data);
+  dateCopy(c.data);
+  return { ...c.data, KEPT: true };
+}
+
 function App() {
   const [now, setNow] = appUseState(() => new Date());
   // Set whenever /api/home fails so a dead endpoint reads as broken instead of
@@ -63,7 +78,6 @@ function App() {
   // Which day the today zone is focused on (YYYY-MM-DD). Defaults to today; the
   // header's arrows and the forward Schedule both drive it. Ephemeral — resets to
   // today on reload.
-  const localDayStr = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
   const [selectedIso, setSelectedIso] = appUseState(() => localDayStr(new Date()));
 
   // Progressive load. The shell document inlines null data (see _shell_data in
@@ -75,9 +89,9 @@ function App() {
       ? {
           SCHEDULE: window.SCHEDULE, TRIP: window.TRIP, NEWS: window.NEWS,
           CARDS: window.CARDS, SUBS: window.SUBS, TASKS: window.TASKS,
-          TASKS_COMPLETED: window.TASKS_COMPLETED,
+          TASKS_DONE: window.TASKS_DONE,
         }
-      : null
+      : lastHome()
   );
 
   // Re-fetch /api/home and re-render (used after a task completes in the today zone,
@@ -85,46 +99,56 @@ function App() {
   // land in .catch — either one means the panels below may be stale/empty, not truly
   // empty, so apiError flips on and the banner (rendered in the JSX below) tells the
   // truth instead of leaving every panel's skeleton looking like a genuinely quiet day.
-  const refresh = () => {
-    fetch("/api/home")
-      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then((d) => {
-        d.RECEIVED_AT = Date.now();
-        window.GENERATED_AT = d.GENERATED_AT;
-        window.CONNECTORS = d.CONNECTORS;
-        setHome(d);
-        setApiError(false);
-      })
-      .catch(() => setApiError(true));
+  const loads = appUseRef({ n: 0, at: 0, left: false, drawn: !!home }); // newest request, when live data last landed, and whether he is on another page
+  const refresh = (again) => {
+    if (loads.current.left) return;   // not on screen: coming back asks again
+    const n = ++loads.current.n;
+    hubRead("/api/home", (d, { kept, failed }) => {
+      if (n !== loads.current.n) return; // a newer request is out: an older answer must not land over it
+      if (failed) setHome((was) => (was && !was.KEPT ? { ...was, FAILED: true } : d && { ...d, KEPT: true, FAILED: true }));
+      if (failed && (!d || loads.current.at)) { setApiError(true); return; }
+      setApiError(false);
+      if (kept && loads.current.drawn && !failed) return; // a last copy never replaces what is on screen
+      forStrip(d);
+      if (kept) dateCopy(d);
+      loads.current.drawn = true;
+      if (failed) return;
+      setHome({ ...d, KEPT: kept });
+      if (kept) return;
+      loads.current.at = Date.now();
+      // served from a recent copy while the server fetches a fresh one (home_data
+      // _last_good): ask once more when that has landed. Once, never a loop.
+      if (d.REFRESHING && again !== "last") setTimeout(() => refresh("last"), 1200);
+    });
   };
 
+  appUseEffect(() => { if (!home || home.KEPT) refresh(); }, []);
+
+  // a tab he comes back to: the minute clock may have slept, and the data is as old as his absence
   appUseEffect(() => {
-    if (home) return;
-    let cancelled = false;
-    fetch("/api/home")
-      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then((d) => {
-        if (cancelled) return;
-        // StatusStrip reads window.CONNECTORS; set it before the re-render so the
-        // connector dots update too.
-        d.RECEIVED_AT = Date.now();
-        window.GENERATED_AT = d.GENERATED_AT;
-        window.CONNECTORS = d.CONNECTORS;
-        setHome(d);
-        // served from a recent copy while the server fetches a fresh one (home_data
-        // _last_good): ask once more when that has landed. Once, never a loop.
-        if (d.REFRESHING) setTimeout(() => { if (!cancelled) refresh(); }, 1200);
-        setApiError(false);
-      })
-      .catch(() => { if (!cancelled) setApiError(true); });
-    return () => { cancelled = true; };
+    const seen = () => {
+      if (document.visibilityState !== "visible") return;
+      const left = loads.current.left;
+      loads.current.left = false;
+      setNow(new Date());
+      if (left || (loads.current.at && Date.now() - loads.current.at > 5 * 60000)) refresh();
+    };
+    // he goes to another page and this one stays loaded: no old balance may show when he is back
+    const leave = () => {
+      loads.current.left = true;
+      loads.current.n++;
+      setHome((h) => h && { ...hubRead.hold("/api/home", h), FAILED: false });
+    };
+    document.addEventListener("visibilitychange", seen);
+    document.addEventListener("hub-leave", leave);
+    return () => { document.removeEventListener("visibilitychange", seen); document.removeEventListener("hub-leave", leave); };
   }, []);
 
   // tick on each minute boundary: nothing fed by `now` shows seconds (Tasks and the
   // status bar run their own clocks), and a 1s tick re-rendered the whole hero.
   appUseEffect(() => {
     let id;
-    const tick = () => { const d = new Date(); setNow(d); id = setTimeout(tick, 60000 - d.getSeconds() * 1000 - d.getMilliseconds() + 50); };
+    const tick = () => { const d = new Date(); if (!document.hidden) setNow(d); id = setTimeout(tick, 60000 - d.getSeconds() * 1000 - d.getMilliseconds() + 50); };
     id = setTimeout(tick, 60000 - Date.now() % 60000 + 50);
     return () => clearTimeout(id);
   }, []);
@@ -134,28 +158,30 @@ function App() {
 
   const h = home || {};
   const todayIso = localDayStr(now);
+  // past midnight in an open tab: today moves on, and so do the data and a selection that was on today
+  const shownToday = appUseRef(todayIso);
+  appUseEffect(() => {
+    const was = shownToday.current;
+    if (was === todayIso) return;
+    shownToday.current = todayIso;
+    setSelectedIso((s) => (s === was ? todayIso : s));
+    refresh();
+  }, [todayIso]);
 
   // Two different things can put something other than live data on this page, and
   // they are not the same sentence to the reader.
   //
-  // 1. The whole page came out of the browser's own saved copy, because the Hub
-  //    itself was unreachable (phone off the tailnet). GENERATED_AT is stamped
-  //    server-side when the payload is built, RECEIVED_AT when it lands here, so a
-  //    payload that was ALREADY old on arrival is the tell. Measured against
-  //    arrival and never against the live clock: `now` ticks every second while
-  //    GENERATED_AT is frozen at the one fetch on mount, so the old
-  //    `now - GENERATED_AT` test made any tab left open past two minutes announce
-  //    itself as offline (2026-09-03). Two minutes is slack for a slow request,
-  //    not a freshness policy. Nothing on the page can be saved in this state.
+  // 1. The live read failed and the page stands on the browser's own last copy (KEPT and
+  //    FAILED), because the Hub is unreachable (phone off the tailnet). hubSave keeps a tick
+  //    and sends it later; a calendar change goes out once at most, so it does not wait.
   // 2. The Hub answered normally, but the machine it runs on has no route out, so
   //    only the outward-facing panels (calendar, subscriptions, card balances) are
   //    the saved copy. CACHED_AT says when they were taken; everything else on the
   //    page is live off local disk and IS still editable. See _last_good/_cached_at
   //    in home_data.py.
-  const staleMs = h.GENERATED_AT && h.RECEIVED_AT ? h.RECEIVED_AT - h.GENERATED_AT : 0;
-  const savedPage = staleMs > 120000;
+  const savedPage = !!(h.KEPT && h.FAILED);
   const offlineNote = savedPage
-    ? `offline — this is the saved copy from ${relAgo(h.GENERATED_AT, now)}. nothing you change here will stick.`
+    ? `offline — this is the saved copy from ${relAgo(h.GENERATED_AT, now)}. ticks are sent when the Hub is back, calendar changes are not.`
     : h.CACHED_AT
       ? `no internet — calendar and money are from ${relAgo(h.CACHED_AT, now)}. everything else is current.`
       : null;
@@ -191,11 +217,12 @@ function App() {
             <button type="button" className="hub-btn hub-error-retry" onClick={refresh}>retry</button>
           </div>
         )}
+        {window.OutOfSync && <OutOfSync show={isTask} card />}
         <main className="lh-main hx-main">
           {/* the today hero (Split screen, picked on Workbench 2026-12-09): the first screen exactly */}
           <Panel section="today" className="lp-hero">
             {view.BL ? (
-              <TodayHero view={view} now={now} schedule={h.SCHEDULE || EMPTY_SCHEDULE} ready={home != null} wx={wx} todayIso={todayIso}
+              <TodayHero view={view} now={now} schedule={h.SCHEDULE || EMPTY_SCHEDULE} ready={home != null && !home.KEPT} wx={wx} todayIso={todayIso}
                 onSelectDay={setSelectedIso} onRefresh={refresh} />
             ) : null}
           </Panel>
@@ -204,18 +231,18 @@ function App() {
           <div className="lh-three">
             <div className="lh-stack">
               <Panel section="week" title="week ahead" className="lp-week">
-                <Schedule schedule={h.SCHEDULE || EMPTY_SCHEDULE} selectedIso={selectedIso} onSelectDay={setSelectedIso} view="forward" />
+                <Schedule schedule={h.SCHEDULE || EMPTY_SCHEDULE} selectedIso={selectedIso} onSelectDay={setSelectedIso} onRefresh={refresh} view="forward" />
               </Panel>
             </div>
             <div className="lh-stack">
               <Panel section="planner" className="lp-planner">
-                <Planner tasks={h.TASKS || EMPTY_TASKS} completed={h.TASKS_COMPLETED || EMPTY_TASKS} todayIso={todayIso} showingToday={selectedIso === todayIso} />
+                <Planner tasks={h.TASKS || EMPTY_TASKS} done={h.TASKS_DONE || EMPTY_DONE} todayIso={todayIso} showingToday={selectedIso === todayIso} onRefresh={refresh} />
               </Panel>
               <Panel section="trip" className="lp-trip"><TripCard trip={h.TRIP || null} /></Panel>
             </div>
             <div className="lh-stack">
-              <Panel section="cards"><CreditCards cards={h.CARDS || EMPTY_CARDS} now={now} syncedAt={h.CARDS_SYNCED_AT} /></Panel>
-              <Panel section="subs" className="lp-subs"><Subscriptions subs={h.SUBS || EMPTY_SUBS} /></Panel>
+              <Panel section="cards"><CreditCards cards={h.CARDS || EMPTY_CARDS} now={now} syncedAt={h.CARDS_SYNCED_AT} failed={h.FAILED} /></Panel>
+              <Panel section="subs" className="lp-subs"><Subscriptions subs={h.SUBS || EMPTY_SUBS} failed={h.FAILED} /></Panel>
               <Panel section="news" className="lp-news"><NewsCard news={h.NEWS || null} /></Panel>
             </div>
           </div>

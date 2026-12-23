@@ -2,12 +2,12 @@
    state, the fetch/refresh layer, the modal dispatcher, and the shared
    Hub chrome (Topbar and StatusStrip from topbar.jsx). Data
    model matches the vanilla page: fetch projects -> project -> full decision; every
-   mutation PATCH/POST/DELETE then re-fetch. /purchases/api/* endpoints unchanged. */
+   mutation shows at once through U.save (editing.jsx), then re-fetch. /purchases/api/* endpoints unchanged. */
 
 (() => {
 const U = window.PurchasesUI;
-const { keyLabel, PIPELINE_STAGES, STAGES, CANDIDATE_STATUSES, PRIORITIES, papi, fmtMoney, Editable, StatusSelect, PromptModal, ConfirmModal, PErrorBoundary, leadPrice, HalfSwitch, ProjectRail, LandscapeTab, PrioritiesTab, MarketTab, DefineTab, CandidatesSection, VerdictTab, SpecContract, ORDER_STATUSES, OrdersRail, OrdersTab } = U;
-const { useState: pUseState, useEffect: pUseEffect, useCallback: pUseCallback, useRef: pUseRef } = React;
+const { keyLabel, PIPELINE_STAGES, STAGES, CANDIDATE_STATUSES, PRIORITIES, fmtMoney, Editable, StatusSelect, PromptModal, ConfirmModal, PErrorBoundary, leadPrice, HalfSwitch, ProjectRail, LandscapeTab, PrioritiesTab, MarketTab, DefineTab, CandidatesSection, VerdictTab, SpecContract, ORDER_STATUSES, OrdersRail, OrdersTab, OrdersStore, readOrders, patchOrder, addOrder, real, keyOf, same, edited, save, patchRow, dropRow, addRow, saveDecision } = U;
+const { useState: pUseState, useEffect: pUseEffect, useCallback: pUseCallback, useRef: pUseRef, useMemo: pUseMemo } = React;
 
 /* Which segment a decision opens on: the segment of its first awaiting-you
    section (price-first order), else the segment of its stage. Never the segment
@@ -24,7 +24,7 @@ function landingSeg(d) {
 
 /* The reader: header (name, budget delta, stage select, seven stage dots), the
    Brief | Research | Decide switch, and the open segment. */
-function DecisionReader({ decision, loading, seg, onSeg, onPatchDecision, refresh, onDeleted, setModal }) {
+function DecisionReader({ decision, loading, seg, onSeg, onPatchDecision, onDelete, setModal }) {
   if (loading) {
     return <main className="pe-arena"><div className="pe-skel" role="status" aria-busy="true" aria-label="Loading decision">
       <div className="pe-skel-line is-title" /><div className="pe-skel-line" /><div className="pe-skel-line" />
@@ -44,15 +44,7 @@ function DecisionReader({ decision, loading, seg, onSeg, onPatchDecision, refres
     type: "confirm", title: "Delete this decision?",
     body: "This removes the decision and everything under it: candidates, scores, evidence, constraints. This cannot be undone.",
     confirmLabel: "Delete decision",
-    onConfirm: async () => {
-      await papi("DELETE", `/api/decisions/${d.id}`);
-      // the project goes only with its last decision; a sibling keeps it
-      if (d.project_id) {
-        const left = await papi("GET", `/api/projects/${d.project_id}`).catch(() => null);
-        if (left && !(left.decisions || []).length) await papi("DELETE", `/api/projects/${d.project_id}`).catch(() => {});
-      }
-      await onDeleted(); // refresh() would reload the deleted project and 404
-    },
+    onConfirm: () => onDelete(d),
   });
   const dotClass = (k) => ss[k] === "done" ? "is-done" : ss[k] === "stale" ? "is-stale" : ss[k] === "awaiting-you" ? "is-wait" : "";
   // scroll only the pane that holds the section; scrollIntoView also scrolled the window
@@ -72,7 +64,7 @@ function DecisionReader({ decision, loading, seg, onSeg, onPatchDecision, refres
     <main className="pe-arena">
       <div className="pe-focus-head hub-t3p-head">
         <div className="pe-focus-top">
-          <h2 className="pe-focus-title"><Editable value={d.name} onSave={(nv) => onPatchDecision("name", nv)} /></h2>
+          <h2 className="pe-focus-title"><Editable value={d.name} onSave={(nv) => nv && onPatchDecision("name", nv)} /></h2>
           {gap != null ? (
             <span className={`hub-delta ${gap < 0 ? "is-alert" : "is-good"}`}
               title={`${lead.label === "paid" ? "Paid" : "Top candidate"} ${fmtMoney(lead.price, lead.ccy)} against a ${fmtMoney(d.budget_max, d.currency)} budget`}>
@@ -114,23 +106,36 @@ function DecisionReader({ decision, loading, seg, onSeg, onPatchDecision, refres
                   <button type="button" key={id} className="hub-btn pe-jump-btn" onClick={() => jump(id)}>{l}</button>
                 ))}
               </div>
-              <section id="pr-landscape"><LandscapeTab d={d} refresh={refresh} setModal={setModal} /></section>
-              <section id="pr-market"><MarketTab d={d} refresh={refresh} setModal={setModal} /></section>
-              <section id="pr-priorities"><PrioritiesTab d={d} refresh={refresh} setModal={setModal} /></section>
+              <section id="pr-landscape"><LandscapeTab d={d} setModal={setModal} /></section>
+              <section id="pr-market"><MarketTab d={d} /></section>
+              <section id="pr-priorities"><PrioritiesTab d={d} setModal={setModal} /></section>
             </>
           )}
           {seg === "decide" && (
             <>
-              {decidedFirst && <VerdictTab d={d} onPatchDecision={onPatchDecision} refresh={refresh} setModal={setModal} />}
-              <CandidatesSection d={d} refresh={refresh} setModal={setModal} />
-              {!decidedFirst && <VerdictTab d={d} onPatchDecision={onPatchDecision} refresh={refresh} setModal={setModal} />}
+              {decidedFirst && <VerdictTab d={d} onPatchDecision={onPatchDecision} setModal={setModal} />}
+              <CandidatesSection d={d} setModal={setModal} />
+              {!decidedFirst && <VerdictTab d={d} onPatchDecision={onPatchDecision} setModal={setModal} />}
             </>
           )}
         </div>
-        {seg === "brief" ? <aside className="pe-context hub-t3p-side hub-t3p-context"><SpecContract decision={d} refresh={refresh} setModal={setModal} /></aside> : null}
+        {seg === "brief" ? <aside className="pe-context hub-t3p-side hub-t3p-context"><SpecContract decision={d} setModal={setModal} /></aside> : null}
       </div>
     </main>
   );
+}
+
+const lastOf = (path) => hubRead.last(`/purchases${path}`)?.data ?? null;
+const isPhone = () => window.matchMedia("(max-width: 900px)").matches;
+const isNew = (id) => String(real(id)).startsWith("new-");   // added here, not numbered by the Hub yet
+// what a new decision holds before the Hub has been asked about it
+const BLANK = () => ({ currency: "USD", depth: "standard", section_state: {}, candidates: [], criteria: [], reviews: [],
+  budget_entries: [], dimensions: [], brands: [], evidence: [], price_steps: [], constraints: [], specs: [], pros_cons: [],
+  price_points: [], candidate_scores: [], candidate_constraints: [], candidates_ranked: [], ladder: [], ladder_pick: null, order: null });
+// the decision a project opens on, from the last copies; null when one is missing
+function lastDecision(pid) {
+  const did = lastOf(`/api/projects/${pid}`)?.decisions?.[0]?.id;
+  return did ? lastOf(`/api/decisions/${did}`) : null;
 }
 
 function PurchasesApp() {
@@ -138,11 +143,14 @@ function PurchasesApp() {
   // what came of it. They share the chrome and the modal dispatcher.
   // ?half=orders opens the Orders half (the bell's "did it arrive?" rows link there)
   const [mode, setMode] = pUseState(() => (new URLSearchParams(location.search).get("half") === "orders" ? "orders" : "decisions"));
-  const [ordersKey, setOrdersKey] = pUseState(0);
-  const [projects, setProjects] = pUseState([]);
-  const [selectedProjectId, setSelectedProjectId] = pUseState(null);
-  const [decision, setDecision] = pUseState(null);
-  const [seg, setSeg] = pUseState("brief");
+  const [first] = pUseState(() => {       // what the last copies can draw at once
+    const list = lastOf("/api/projects") || [], pid = !isPhone() && list.length ? list[0].id : null;
+    return { list, pid, d: pid && lastDecision(pid) };
+  });
+  const [projects, setProjects] = pUseState(first.list);
+  const [selectedProjectId, setSelectedProjectId] = pUseState(first.pid);
+  const [decision, setDecision] = pUseState(first.d);
+  const [seg, setSeg] = pUseState(first.d ? landingSeg(first.d) : "brief");
   const [drawer, setDrawer] = pUseState(false); // phone: the rail as a drawer
   const [modal, setModal] = pUseState(null); // {type, ...} | null
   const [loadErr, setLoadErr] = pUseState(null);
@@ -150,8 +158,7 @@ function PurchasesApp() {
   const [toast, setToast] = pUseState(null); // {kind: 'pending'|'ok'|'err', msg} | null
   const toastTimer = pUseRef(null);
 
-  // papi() (editing.jsx) drives this via window.__pToast so every mutation gets
-  // pending/success/error feedback without threading state through every caller.
+  // papi() (editing.jsx) drives this via window.__pToast for the email scan, the one long run he waits for.
   pUseEffect(() => {
     window.__pToast = (kind, msg) => {
       if (toastTimer.current) { clearTimeout(toastTimer.current); toastTimer.current = null; }
@@ -180,73 +187,185 @@ function PurchasesApp() {
 
   // the latest click wins: a slow answer for an earlier click is dropped
   const wantPid = pUseRef(null);
-  const loadDecisionFor = pUseCallback(async (pid) => {
-    const proj = await papi("GET", `/api/projects/${pid}`);
-    if (wantPid.current !== pid) return null;
-    if (proj.decisions && proj.decisions.length > 0) {
-      const d = await papi("GET", `/api/decisions/${proj.decisions[0].id}`);
-      if (wantPid.current !== pid) return null;
-      setDecision(d);
-      return d;
-    }
-    setDecision(null);
-    return null;
-  }, []);
+  const opened = pUseRef(false);          // the live list has been drawn once, so nothing opens by itself again
+  const drawn = pUseRef(first.d ? first.pid : null);   // the project whose decision is on screen
+  const drafts = pUseRef({});             // new decisions, for a row he comes back to before it is numbered
+  const onScreen = pUseRef(decision);
+  onScreen.current = decision;
 
-  const refreshProjects = pUseCallback(async () => {
-    const list = await papi("GET", "/api/projects");
-    setProjects(list);
-    return list;
+  // A project's decision, the last copy first. up: it is on screen already, so only live data replaces it.
+  const stopRead = pUseRef(() => {});
+  const readDecision = pUseCallback((pid, up) => {
+    stopRead.current();
+    const d0 = onScreen.current;
+    if (isNew(pid) || (d0 && same(d0.project_id, pid) && isNew(d0.id))) return;
+    let did = null, stopD = () => {};
+    const stopP = hubRead(`/purchases/api/projects/${real(pid)}`, (proj, { kept, failed, error }) => {
+      if (!proj) { setLoadErr(error); setLoading(false); return; }
+      const next = proj.decisions?.[0]?.id ?? null;
+      if (next == null) { if (!kept || failed) { setDecision(null); setLoading(false); } return; }
+      if (next === did) return;
+      did = next;
+      stopD();
+      stopD = hubRead(`/purchases/api/decisions/${did}`, (d, how) => {
+        if (!d) setLoadErr(how.error);
+        else if (!(how.kept && up)) {
+          setDecision(d);
+          if (!up) setSeg(landingSeg(d));
+          up = true;
+          drawn.current = pid;
+        }
+        if (d || how.failed) setLoading(false);
+      });
+    });
+    stopRead.current = () => { stopP(); stopD(); };
   }, []);
 
   // Opening a decision lands on its own segment; the last one's is never kept.
-  const selectProject = pUseCallback(async (pid) => {
+  const selectProject = pUseCallback((pid) => {
+    const draft = drafts.current[pid];
+    const d = draft && isNew(draft.id) ? draft : lastDecision(real(pid));
     wantPid.current = pid;
+    drawn.current = d ? pid : null;
     setSelectedProjectId(pid);
     setDrawer(false);
-    setLoading(true);
-    try {
-      const d = await loadDecisionFor(pid);
-      if (d) setSeg(landingSeg(d));
-    } catch (e) { console.error("[purchases] load failed", e); setLoadErr(String(e)); }
-    finally { setLoading(false); }
-  }, [loadDecisionFor]);
+    setLoading(!d);
+    if (d) { setDecision(d); setSeg(landingSeg(d)); }
+    readDecision(pid, !!d);
+  }, [readDecision]);
 
-  // re-fetch current decision after a mutation (keeps the segment)
-  const refresh = pUseCallback(async () => {
-    await refreshProjects();
-    if (selectedProjectId) { try { await loadDecisionFor(selectedProjectId); } catch (e) { console.error("[purchases] load failed", e); setLoadErr(String(e)); } }
-  }, [refreshProjects, selectedProjectId, loadDecisionFor]);
+  // a decision put on screen without a read (a new one, or one a refused delete brings back), or none
+  const show = (pid, d) => {
+    stopRead.current();
+    wantPid.current = pid;
+    drawn.current = d ? pid : null;
+    setSelectedProjectId(pid);
+    setDecision(d);
+    if (d) setSeg(landingSeg(d));
+    setLoading(false);
+    setDrawer(false);
+  };
 
-  // initial load
+  const stopList = pUseRef(() => {});
+  const readList = pUseCallback(() => {
+    stopList.current();
+    stopList.current = hubRead("/purchases/api/projects", (list, { kept }) => { if (list && !kept) setProjects(list); });
+  }, []);
+
+  // ask the Hub again after a save (or hub-reread); hubRead waits for any save still on its way
+  const refresh = (changes) => {
+    readList();
+    if (wantPid.current) readDecision(wantPid.current, drawn.current === wantPid.current);
+    if (!changes || changes.orders) readOrders();
+  };
+
+  // his presses lie over what the Hub last said until it confirms them
+  const [edits, setEdits] = pUseState(0);
+  pUseEffect(() => U.watchEdits(() => setEdits(n => n + 1)), []);
+  const shownProjects = pUseMemo(() => edited("projects", projects), [projects, edits]);
+  const shown = pUseMemo(() => edited("decision", decision), [decision, edits]);
+  U.page.fold = (kind, change) => {
+    if (kind === "decision") setDecision(d => d && change(d));
+    else if (kind === "projects") setProjects(change);
+    else OrdersStore.set({ orders: change(OrdersStore.s.orders) });
+  };
+  U.page.reread = refresh;
   pUseEffect(() => {
-    (async () => {
-      try {
-        const list = await refreshProjects();
-        // phone: decisions lands on its list (the drawer), nothing opened; orders shows its own page.
-        // desktop opens the first decision
-        if (window.matchMedia("(max-width: 900px)").matches) setDrawer(mode === "decisions");
-        else if (list.length > 0) await selectProject(list[0].id);
-      } catch (e) { console.error("[purchases] load failed", e); setLoadErr(String(e)); }
-    })();
+    const again = () => U.page.reread();
+    addEventListener("hub-reread", again);
+    return () => removeEventListener("hub-reread", again);
+  }, []);
+
+  // opened, or come back to
+  pUseEffect(() => {
+    let up = first.list.length > 0;
+    // phone: decisions lands on its list (the drawer), nothing opened; orders shows its own page.
+    // desktop opens the first decision
+    if (isPhone()) setDrawer(mode === "decisions");
+    else if (first.pid) selectProject(first.pid);
+    const open = () => hubRead("/purchases/api/projects", (list, { kept, error }) => {
+      if (!list) { setLoadErr(error); return; }
+      if (kept && up) return;
+      up = true;
+      setProjects(list);
+      if (!isPhone() && !wantPid.current && !opened.current && list.length) selectProject(list[0].id);
+      opened.current = true;
+    });
+    const stop = open();
+    const offBack = hubRead.back(() => { open(); if (wantPid.current) readDecision(wantPid.current, true); });
+    return () => { stop(); offBack(); stopRead.current(); };
   }, []); // eslint-disable-line
 
   // retry affordance for the .hub-error banner
-  const retryLoad = pUseCallback(async () => {
+  const retryLoad = () => {
     setLoadErr(null);
-    try {
-      if (selectedProjectId) await refresh();
-      else { const list = await refreshProjects(); if (list.length > 0) await selectProject(list[0].id); }
-    } catch (e) { console.error("[purchases] retry failed", e); setLoadErr(String(e)); }
-  }, [selectedProjectId, refresh, refreshProjects, selectProject]);
+    if (selectedProjectId) { refresh(); return; }
+    stopList.current();
+    stopList.current = hubRead("/purchases/api/projects", (list, { kept, error }) => {
+      if (!list) setLoadErr(error);
+      else if (!kept) { setProjects(list); if (list.length) selectProject(list[0].id); }
+    });
+  };
 
   // single-field decision PATCH: the only path inline-edits use, so exactly one
   // hydrated field is ever sent (GET-hydration invariant).
-  const patchDecision = pUseCallback(async (field, nv) => {
-    if (!decision) return;
-    await papi("PATCH", `/api/decisions/${decision.id}`, { [field]: nv });
-    await refresh();
-  }, [decision, refresh]);
+  const patchDecision = (field, nv) => {
+    const d = shown;
+    if (!d) return;
+    const body = { [field]: nv };
+    const closing = (x) => (field === "stage" && nv === "decided" ? { section_state: { ...x.section_state, verdict: "done" } } : {});
+    saveDecision(d, x => ({ ...x, ...body, ...closing(x) }),
+      { label: `Change ${d.name}`, method: "PATCH", url: `/api/decisions/${d.id}`, body, again: true },
+      field === "stage" || field === "budget_max" ? (p) => ({ ...body, ...closing(p) }) : null);
+  };
+
+  // two adds in one line: the project, then its decision
+  const newProject = (v) => {
+    const name = v.name.trim(), category = (v.category || "").trim();
+    const pid = hubSave.newId(), did = hubSave.newId();
+    const project = { name, category, status: "active" };
+    const body = {
+      project_id: pid, name, category,
+      purchase_type: v.purchase_type,
+      budget_max: v.budget_max ? parseFloat(v.budget_max) : null,
+      time_horizon: (v.time_horizon || "").trim(),
+      use_context: (v.use_context || "").trim(),
+      pain_point: (v.pain_point || "").trim(),
+      stage: "need",
+    };
+    const d = { ...BLANK(), ...body, id: did };
+    const row = { ...project, id: pid, stage: "need", budget_max: body.budget_max, section_state: {}, candidate_count: 0,
+      criteria_count: 0, decision_count: 1, updated: new Date().toISOString().slice(0, 10) };
+    const was = { pid: wantPid.current, d: decision };
+    drafts.current[pid] = d;
+    save({ item: `decision:${did}`, label: `Add ${name}`, method: "POST", url: "/api/projects", body: project, makes: pid,
+      changes: { projects: (l) => addRow(l, row, true) },
+      apply: () => show(pid, d),
+      undo: () => { delete drafts.current[pid]; if (wantPid.current === pid) show(was.pid, was.d); } });
+    save({ item: `decision:${did}`, label: `Add ${name}`, method: "POST", url: "/api/decisions", body, makes: did });
+  };
+
+  const deleteDecision = (d) => {
+    const pid = d.project_id, was = wantPid.current, lane = `decision:${keyOf(d.id)}`, label = `Delete ${d.name}`;
+    save({
+      item: lane, label, method: "DELETE", url: `/api/decisions/${d.id}`,
+      // the project goes only with its last decision; a sibling keeps it
+      changes: { projects: (l) => l.filter(p => !(same(p.id, pid) && p.decision_count <= 1)) },
+      apply: () => show(null, null),
+      undo: () => { if (wantPid.current == null) show(was, d); },
+      // asked between the two deletes: deleting the project first would leave the decision without one
+      done: async () => {
+        if (!pid) return;
+        hubRead.saving(true);      // the re-reads wait until the second delete is in the queue
+        try {
+          const left = await fetch(`/purchases/api/projects/${real(pid)}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+          if (left && !(left.decisions || []).length) {
+            save({ item: lane, label, method: "DELETE", url: `/api/projects/${real(pid)}`, changes: { projects: (l) => dropRow(l, pid) } });
+          }
+        } finally { hubRead.saving(false); }
+      },
+    });
+  };
 
   return (
     <PErrorBoundary>
@@ -254,24 +373,22 @@ function PurchasesApp() {
         <aside className="pe-rail">
           <HalfSwitch mode={mode} onMode={(m) => { setMode(m); if (m === "orders") setDrawer(false); }} />
           {mode === "decisions" ? (
-            <ProjectRail projects={projects} selectedProjectId={selectedProjectId}
+            <ProjectRail projects={shownProjects} selectedProjectId={real(selectedProjectId)}
               onSelect={selectProject} onNewProject={() => setModal({ type: "new-project" })} />
           ) : <OrdersRail setModal={setModal} />}
         </aside>, document.getElementById("pRail"))}
       {ReactDOM.createPortal(
         mode === "orders" ? (
-          <OrdersTab setModal={setModal} reloadKey={ordersKey} />
+          <OrdersTab setModal={setModal} />
         ) : (
           <DecisionReader
-            decision={decision} loading={loading} seg={seg} onSeg={setSeg}
+            decision={shown} loading={loading} seg={seg} onSeg={setSeg}
             onPatchDecision={patchDecision}
-            refresh={refresh} setModal={setModal}
-            onDeleted={async () => { wantPid.current = null; setSelectedProjectId(null); setDecision(null); await refreshProjects(); }}
+            onDelete={deleteDecision} setModal={setModal}
           />
         ), document.getElementById("pPane"))}
-      {modal && <PurchaseModals modal={modal} decision={decision} selectedProjectId={selectedProjectId}
-        onClose={() => setModal(null)} refresh={refresh} selectProject={selectProject}
-        refreshProjects={refreshProjects} bumpOrders={() => setOrdersKey(k => k + 1)} />}
+      {modal && <PurchaseModals modal={modal} decision={shown}
+        onClose={() => setModal(null)} newProject={newProject} />}
       {loadErr && (
         <div className="hub-error pe-loaderr" role="alert">
           Couldn't load your purchase data.
@@ -315,9 +432,15 @@ const orderPayload = (v) => ({
 
 /* PurchaseModals: modal dispatcher. Each branch renders a PromptModal with the
    EXACT payload shapes from payload-baselines.md Surface 3. */
-function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refreshProjects, bumpOrders }) {
+function PurchaseModals({ modal, decision, onClose, newProject }) {
   const did = decision?.id;
   const t = modal.type;
+  // one add to the open decision, on screen with every column the page can know. rail: what its rail row takes
+  const add = (key, url, body, label, extra, rail, first) => {
+    const makes = hubSave.newId();
+    saveDecision(decision, x => ({ ...x, [key]: addRow(x[key], { ...body, ...extra, id: makes }, first) }),
+      { label: `Add ${label}`, method: "POST", url, body, makes }, rail);
+  };
 
   if (t === "new-project") {
     return <PromptModal title="New Project" saveLabel="Create Decision" onClose={onClose}
@@ -331,32 +454,18 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
         { name: "use_context", label: "Use", type: "textarea", placeholder: "What will you use this for?" },
         { name: "pain_point", label: "Pain point", type: "textarea" },
       ]}
-      onSave={async (v) => {
-        const name = (v.name || "").trim();
-        if (!name) throw new Error("Name required");
-        const category = (v.category || "").trim();
-        const project = await papi("POST", "/api/projects", { name, category, status: "active" });
-        await papi("POST", "/api/decisions", {
-          project_id: project.id, name, category,
-          purchase_type: v.purchase_type,
-          budget_max: v.budget_max ? parseFloat(v.budget_max) : null,
-          time_horizon: (v.time_horizon || "").trim(),
-          use_context: (v.use_context || "").trim(),
-          pain_point: (v.pain_point || "").trim(),
-          stage: "need",
-        });
-        await refreshProjects();
-        await selectProject(project.id);
+      onSave={(v) => {
+        if (!(v.name || "").trim()) throw new Error("Name required");
+        newProject(v);
       }} />;
   }
 
   if (t === "new-order") {
     return <PromptModal title="Add an order" saveLabel="Add order" onClose={onClose}
       fields={ORDER_MODAL_FIELDS()}
-      onSave={async (v) => {
+      onSave={(v) => {
         if (!v.item.trim()) throw new Error("Name the thing you bought");
-        await papi("POST", "/api/orders", orderPayload(v));
-        bumpOrders?.();
+        addOrder(orderPayload(v));
       }} />;
   }
 
@@ -364,11 +473,7 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
     const o = modal.order;
     return <PromptModal title={`Edit order: ${o.item}`} onClose={onClose}
       fields={ORDER_MODAL_FIELDS(o)}
-      onSave={async (v) => {
-        await papi("PATCH", `/api/orders/${o.id}`, orderPayload(v));
-        bumpOrders?.();
-        await refresh();
-      }} />;
+      onSave={(v) => patchOrder(o, orderPayload(v))} />;
   }
 
   if (t === "new-candidate") {
@@ -380,14 +485,18 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
         { name: "url", label: "URL", placeholder: "https://..." },
         { name: "status", label: "Status", type: "select", options: CANDIDATE_STATUSES, value: "considering" },
       ]}
-      onSave={async (v) => {
+      onSave={(v) => {
         if (!v.name.trim()) throw new Error("Name required");
-        await papi("POST", `/api/decisions/${did}/candidates`, {
+        const body = {
           name: v.name.trim(), vendor: v.vendor.trim(),
           base_price: v.base_price ? parseFloat(v.base_price) : null,
           url: v.url.trim(), status: v.status,
-        });
-        await refresh();
+        };
+        add("candidates", `/api/decisions/${did}/candidates`, body, body.name, {
+          decision_id: did, currency: "USD", image_url: "", ecosystem_notes: "", return_policy: "", warranty: "", notes: "",
+          assessment: "", match_score: null, score_coverage: `0/${decision.criteria.filter(k => k.in_match).length}`,
+          all_in_price: body.base_price == null ? null : Infinity,
+        }, (p) => ({ candidate_count: p.candidate_count + 1 }));
       }} />;
   }
 
@@ -406,10 +515,12 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
         { name: "warranty", label: "Warranty", value: c.warranty },
         { name: "notes", label: "Notes", type: "textarea", value: c.notes },
       ]}
-      onSave={async (v) => {
+      onSave={(v) => {
         v.base_price = v.base_price === "" ? null : parseFloat(v.base_price);
-        await papi("PATCH", `/api/decisions/${did}/candidates/${c.id}`, v);
-        await refresh();
+        // the all-in price is the server's to work out, so a changed price shows as not in yet
+        const allIn = v.base_price === (c.base_price ?? null) ? c.all_in_price : v.base_price == null ? null : Infinity;
+        saveDecision(decision, x => ({ ...x, candidates: patchRow(x.candidates, c.id, { ...v, all_in_price: allIn }) }),
+          { label: `Change ${c.name}`, method: "PATCH", url: `/api/decisions/${did}/candidates/${c.id}`, body: v, again: true });
       }} />;
   }
 
@@ -422,14 +533,14 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
         { name: "fit_zone", label: "For you (which option)", placeholder: "the option that fits you" },
         { name: "fit_reasoning", label: "For you (why)", type: "textarea" },
       ]}
-      onSave={async (v) => {
+      onSave={(v) => {
         if (!v.name.trim()) throw new Error("Spec name required");
-        await papi("POST", `/api/decisions/${did}/dimensions`, {
+        const body = {
           name: v.name.trim(), explainer: v.explainer.trim(), deciding: v.deciding.trim(),
           fit_zone: v.fit_zone.trim(), fit_reasoning: v.fit_reasoning.trim(),
           sort: (decision.dimensions?.length || 0) + 1, options: "[]",
-        });
-        await refresh();
+        };
+        add("dimensions", `/api/decisions/${did}/dimensions`, body, body.name);
       }} />;
   }
 
@@ -441,8 +552,9 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
         { name: "weight", label: "Weight (1-5)", type: "number", value: 3 },
         { name: "notes", label: "Notes", type: "textarea" },
       ]}
-      onSave={async (v) => { v.weight = parseInt(v.weight, 10) || 3;
-        await papi("POST", `/api/decisions/${did}/criteria`, v); await refresh(); }} />;
+      onSave={(v) => { v.weight = parseInt(v.weight, 10) || 3;
+        add("criteria", `/api/decisions/${did}/criteria`, v, v.name, { dimension_id: null, in_match: !/\b(price|cost|value)\b/i.test(v.name) },
+          (p) => ({ criteria_count: p.criteria_count + 1 })); }} />;
   }
 
   if (t === "proscon") {
@@ -451,8 +563,8 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
         { name: "kind", label: "Kind", type: "select", options: ["pro","con","failure_mode","regret"], value: "pro" },
         { name: "text", label: "Text", type: "textarea" },
       ]}
-      onSave={async (v) => { if (!v.text.trim()) return;
-        await papi("POST", `/api/candidates/${modal.cid}/pros-cons`, v); await refresh(); }} />;
+      onSave={(v) => { if (!v.text.trim()) return;
+        add("pros_cons", `/api/candidates/${modal.cid}/pros-cons`, v, v.text, { candidate_id: modal.cid }); }} />;
   }
 
   if (t === "price") {
@@ -465,9 +577,10 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
         { name: "channel_notes", label: "Channel notes", type: "textarea", placeholder: "5% CC cashback, $30 Rakuten" },
         { name: "notes", label: "Notes", type: "textarea" },
       ]}
-      onSave={async (v) => { if (!v.price) throw new Error("Price required");
+      onSave={(v) => { if (!v.price) throw new Error("Price required");
         v.price = parseFloat(v.price);
-        await papi("POST", `/api/candidates/${modal.cid}/prices`, v); await refresh(); }} />;
+        // newest first: it is the price the rows show
+        add("price_points", `/api/candidates/${modal.cid}/prices`, v, "price point", { candidate_id: modal.cid }, null, true); }} />;
   }
 
   if (t === "spec") {
@@ -481,8 +594,8 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
         { name: "key", label: "Spec key", placeholder: "weight, battery, warranty" },
         { name: "value", label: "Value", placeholder: "250g / 30hr / 2yr" },
       ]}
-      onSave={async (v) => { const cand = cands.find(c => c.name === v.candidate); if (!cand) return;
-        await papi("POST", `/api/candidates/${cand.id}/specs`, { key: v.key, value: v.value }); await refresh(); }} />;
+      onSave={(v) => { const cand = cands.find(c => c.name === v.candidate); if (!cand) return;
+        add("specs", `/api/candidates/${cand.id}/specs`, { key: v.key, value: v.value }, v.key || "spec value", { candidate_id: cand.id }); }} />;
   }
 
   if (t === "constraint") {
@@ -493,8 +606,8 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
         { name: "origin", label: "Origin", placeholder: "landscape: reliability evidence" },
         { name: "status", label: "Status", type: "select", options: ["proposed", "locked"], value: "proposed" },
       ]}
-      onSave={async (v) => { if (!v.name.trim()) throw new Error("Name required");
-        await papi("POST", `/api/decisions/${did}/constraints`, v); await refresh(); }} />;
+      onSave={(v) => { if (!v.name.trim()) throw new Error("Name required");
+        add("constraints", `/api/decisions/${did}/constraints`, v, v.name, { note: "" }); }} />;
   }
 
   // Themed replacement for window.confirm(), every destructive action routes
@@ -502,7 +615,7 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
   if (t === "confirm") {
     return <ConfirmModal title={modal.title} body={modal.body} danger={modal.danger !== false}
       confirmLabel={modal.confirmLabel || "Delete"} onClose={onClose}
-      onConfirm={async () => { await modal.onConfirm(); onClose(); }} />;
+      onConfirm={() => { modal.onConfirm(); onClose(); }} />;
   }
 
   // Themed replacement for window.prompt(), both "pick a winner" entry points
@@ -510,24 +623,24 @@ function PurchaseModals({ modal, decision, onClose, refresh, selectProject, refr
   if (t === "verdict-reason") {
     return <PromptModal title="Pick this as the winner" saveLabel="Confirm pick" onClose={onClose}
       fields={[{ name: "reason", label: "Why does this win? (one line)", value: modal.currentReason || "" }]}
-      onSave={async (v) => {
-        await papi("PATCH", `/api/decisions/${did}`, {
-          verdict_candidate_id: modal.candidateId, verdict_reason: v.reason.trim(), stage: "decided",
-        });
+      onSave={(v) => {
+        const body = { verdict_candidate_id: modal.candidateId, verdict_reason: v.reason.trim(), stage: "decided" };
+        const done = (x) => ({ section_state: { ...x.section_state, verdict: "done" } });
+        const o = decision.order;
+        const cand = decision.candidates.find(x => same(x.id, modal.candidateId));
+        saveDecision(decision, x => ({ ...x, ...body, ...done(x) }),
+          { label: `Pick ${cand?.name || decision.name}`, method: "PATCH", url: `/api/decisions/${did}`, body, again: true },
+          (p) => ({ stage: "decided", ...done(p) }));
         // A pick is a purchase in waiting. Opening its order row here is what
         // keeps the orders tab complete without a second thing to remember.
-        if (!decision.order) {
-          const c = decision.candidates.find(x => x.id === modal.candidateId);
-          await papi("POST", "/api/orders", {
-            decision_id: did, item: c ? c.name : decision.name,
-            vendor: (c?.vendor) || "", url: (c?.url) || "",
-            image_url: (c?.image_url) || "",
-            return_policy: (c?.return_policy) || "",
-            source: "decision", ship_status: "ordered",
-          });
-          bumpOrders?.();
+        const picked = window.pickOrderFields(cand || { name: decision.name });
+        if (!o) {
+          addOrder({ decision_id: did, ...picked, source: "decision", ship_status: "ordered" }, decision);
+        } else if (!same(modal.candidateId, decision.verdict_candidate_id) && o.source === "decision"
+            && o.ship_status === "ordered" && !o.order_number && !o.tracking_number && o.total == null) {
+          // he changed his mind before buying: the row still describes the first pick
+          patchOrder(o, picked);
         }
-        await refresh();
       }} />;
   }
   return null;

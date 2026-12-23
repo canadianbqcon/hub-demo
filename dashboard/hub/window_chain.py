@@ -120,6 +120,9 @@ def should_fire(reset_state, chain_state, now, weekly_stand_down=DEFAULT_WEEKLY_
     if now < expiry + FIRE_BUFFER:
         return False, f"window live for another {max(0, int(expiry - now))}s"
     pct = (reset_state or {}).get("seven_pct")
+    resets = (reset_state or {}).get("seven_resets_at")
+    if resets and now >= resets:
+        pct = None  # that percentage is of a week that has ended
     if pct is not None and weekly_stand_down is not None and pct >= weekly_stand_down:
         return False, f"stood down: weekly budget at {pct}% (limit {weekly_stand_down}%)"
     return True, "window expired"

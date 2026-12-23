@@ -97,21 +97,41 @@
      patch has landed leaves the old one alone and starts a new version. That is
      what keeps a build you liked on 16.14 readable after 16.15 changed the item
      it was built around, which localStorage-keyed-by-name could never do. */
-  st.fetchSaves = () => fetch('api/sets')
-    .then(r => r.json())
-    .then(j => { st.SAVES = j.sets || []; })
-    .catch(() => { st.SAVES = []; })
-    .then(() => { st.emit(); });
-
   /* One save path for both steps. Step one saves a rune page with no items yet -
      which is a real state, not a half-finished one: the page is chosen and stored
      before the first item is placed, and the items update the same row later.
 
-     The Save button passes its click event as `silent` (the plain page wired the
-     function straight to the listener), so a button click is always the quiet path:
-     no prompt, no confirm, no alert. Only #toItems and #dupe call it with no
-     argument and get the loud one. Kept on purpose; the parity scenarios depend on it. */
-  st.saveSet = silent => {
+     `silent` is the autosave: no prompt, no question, no alert. Every button calls it with
+     no argument and says what went wrong. */
+  /* What a save sends. The autosave compares it with what was last loaded or saved, so
+     opening a set writes nothing and an edit made while a save is out is saved after it. */
+  st.saveBody = () => ({
+    name: st.S.title.trim(), champion: st.M.champ || null, role: st.M.role || null,
+    champions: st.S.champs, runes: st.runePayload(), blocks: st.S.blocks,
+    plan: lib().planPayload(st.S.plan),
+  });
+  const bodyKey = () => JSON.stringify(st.saveBody());
+  let savedKey = '';    // the body as last loaded or saved
+  let gen = 0;          // goes up when another set comes onto the page: a late answer checks it
+  st.unsaved = () => !!st.OWNED && !st.LOCKED && !!st.S.title.trim() && bodyKey() !== savedKey;
+
+  /* The one way another set comes onto the page. */
+  st.openSet = ({ S, R = st.blankRunes(), champ = st.M.champ, role = st.M.role, owned = null, locked = null }) => {
+    if (st.unsaved()) st.saveSet(true);   // the last second of edits to the set being left
+    gen++;
+    st.S = S;
+    st.R = R;
+    st.M.champ = champ;
+    st.M.role = role;
+    st.LOCKED = !!locked;
+    st.LOCKED_SRC = locked;
+    st.OWNED = owned;
+    st.saveFailed = false;
+    savedKey = bodyKey();
+  };
+
+  // `back` puts the page back where the press found it, if the Hub refuses
+  st.saveSet = (silent, back) => {
     if (st.LOCKED)
       return Promise.resolve(silent ? false : alert('Auto sets are read-only. Copy it to your builds to edit.'));
     const S = st.S;
@@ -125,34 +145,45 @@
     if (!patch)
       return Promise.resolve(silent ? false : alert('No patch is known, so there is nothing to version this against.'));
 
-    const clash = st.SAVES.find(s => s.name.toLowerCase() === title.toLowerCase() && s.patch === patch);
-    // An autosave never takes someone else's row: it writes only what it already owns.
-    if (clash && clash.id !== st.OWNED
-        && (silent || !confirm(`"${title}" already has a patch ${patch} version. Replace it?`)))
-      return Promise.resolve(false);
-
-    S.title = title;
-    st.emit();
-    return fetch('api/sets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        id: st.OWNED, name: title, patch, champion: st.M.champ || null,
-        role: st.M.role || null, champions: S.champs, runes, blocks: S.blocks,
-        plan: lib().planPayload(S.plan),
-      }),
-    }).then(r => r.json().then(out => {
-      if (!r.ok) { if (!silent) alert(out.error || 'That set did not save.'); return false; }
-      st.OWNED = out.saved?.id || null;
-      return st.fetchSaves().then(() => {
-        st.emit(); st.persist();
-        if (out.forkedFrom && !silent)
-          alert(`Saved as the patch ${patch} version. The earlier one is still in the log.`);
+    if (!silent) { S.title = title; st.emit(); }   // an autosave leaves a title being typed alone
+    const at = gen, body = st.saveBody(), sent = JSON.stringify(body);
+    // The server refuses a save onto a row this page does not have open; an autosave takes
+    // that as a no, a button asks. The page counts it saved at the press and takes it back if
+    // the Hub refuses; the answer here is whether it went.
+    const before = { owned: st.OWNED, key: savedKey };
+    let sending = false;
+    const out = UI.postSet({ ...body, id: st.OWNED, patch }, !silent, {
+      rows: st.SAVES,
+      apply: (row, list) => {
+        sending = true;
+        st.SAVES = list;
+        if (at !== gen) return;
+        st.saveFailed = false;
+        st.OWNED = row.id;
+        savedKey = sent;
+        st.saveMeta();       // the address names the row, and a rename moved it
         if (silent) st.markSaved();
-        return true;
-      });
-    })).catch(err => {
-      if (!silent) alert(`Could not reach the set library: ${err.message}`);
+        else st.emit();
+      },
+      undo: list => {
+        st.SAVES = list;
+        if (at === gen) {
+          st.saveFailed = true;
+          st.OWNED = before.owned;
+          savedKey = before.key;
+          back?.();
+          st.saveMeta();
+        }
+        st.emit();
+      },
+      done: d => {
+        if (d?.forkedFrom && !silent) alert(`Saved as the patch ${patch} version. The earlier one is still in the log.`);
+      },
+    });
+    if (sending) return Promise.resolve(true);
+    return out.then(({ local, out: o }) => {
+      if (local && !silent) alert(o.error);
+      if (at === gen) { st.saveFailed = true; st.emit(); }
       return false;
     });
   };
@@ -161,65 +192,71 @@
      The champion build list hands the builder a set id (?set=), and New set hands
      it ?new=1 so a fresh build never opens on the last one restored from
      localStorage. Both are read before saveMeta() normalises the address bar. */
-  st.loadSet = s => {
-    st.S = {
+  const fromRow = s => ({
+    S: {
       title: s.name || '',
-      champs: s.champions || [],
+      champs: [...(s.champions || [])],
       active: 0,
       plan: lib().normalisePlan(s.plan),
       blocks: (s.blocks || []).length ? structuredClone(s.blocks) : st.blank().blocks,
-    };
-    st.R = s.runes ? Object.assign({}, st.blankRunes(), structuredClone(s.runes)) : st.blankRunes();
-    // An Auto set is read-only: only Autobuild writes it (the server answers 409),
-    // so it opens unowned, with no autosave, and edits wait for Copy to my builds.
-    st.LOCKED = s.auto === true;
-    st.LOCKED_SRC = st.LOCKED ? s : null;
-    st.OWNED = st.LOCKED ? null : s.id;  // editing your own build writes back to it, no clash prompt
-    if (!st.LOCKED) st.persist();        // schedules an autosave POST about 1.2s out
+    },
+    R: Object.assign({}, st.blankRunes(), structuredClone(s.runes || {})),
+  });
+  /* A set brings its own champion and role, with or without statistics for them: the save
+     files it under whatever the page has picked.
+     An Auto set is read-only: only Autobuild writes it (the server answers 409), so it opens
+     unowned, with no autosave, and edits wait for Copy to my builds. */
+  st.loadSet = s => {
+    const locked = s.auto === true;
+    st.openSet({ ...fromRow(s), champ: s.champion || '', role: s.role || '',
+                 owned: locked ? null : s.id, locked: locked ? s : null });
+    st.persist();
+  };
+
+  /* Every mutation runs persist(); while locked it puts the stored set back (keyboard
+     edits included), keeping only which block is active. */
+  st.snapBack = () => {
+    const s = st.LOCKED_SRC, active = st.S?.active || 0;
+    if (!s) return;
+    const { S, R } = fromRow(s);
+    st.S = { ...S, active };
+    st.R = R;
+    st.emit();
   };
 
   /* Copy to my builds: the open Auto set becomes a new set of his own. "Auto " comes
      off the name, " copy" goes on while the name is taken on this patch, and no
      autoKey or sources travel (the builder POST never sends them). */
-  /* Every mutation runs persist() or autosave(); while locked they put the stored set
-     back (keyboard edits included), keeping only which block is active. */
-  st.snapBack = () => {
-    const s = st.LOCKED_SRC, active = st.S?.active || 0;
-    if (!s) return;
-    st.S = { title: s.name || '', champs: s.champions || [], active, plan: lib().normalisePlan(s.plan),
-             blocks: (s.blocks || []).length ? structuredClone(s.blocks) : st.blank().blocks };
-    st.R = s.runes ? Object.assign({}, st.blankRunes(), structuredClone(s.runes)) : st.blankRunes();
-    st.emit();
-  };
-
-  // the server's row key (api._set_id), so a name that only collides once slugged counts as taken
-  const slugId = (n, p) => `${n.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'set'}@${p}`;
   st.copyAuto = () => {
     st.snapBack();   // copy the stored set, never a half-edited view of it
     let name = st.S.title.replace(/^Auto\s+/i, '').trim() || 'My build';
     const ids = new Set(st.SAVES.map(s => s.id));
-    while (ids.has(slugId(name, st.LIVE_PATCH))) name += ' copy';
+    while (ids.has(UI.slugId(name, st.LIVE_PATCH))) name += ' copy';
     const src = st.LOCKED_SRC;
     st.S.title = name;
+    st.M.champ = src.champion || '';   // the figures can be read for another one meanwhile
+    st.M.role = src.role || '';
     st.LOCKED = false;
     st.LOCKED_SRC = null;
     st.OWNED = null;
     st.emit();
-    return st.saveSet().then(ok => {
-      if (ok) { st.renderAll(); return ok; }
-      st.LOCKED = true; st.LOCKED_SRC = src; st.snapBack();   // failed: back to the locked Auto set
+    const lock = () => { st.LOCKED = true; st.LOCKED_SRC = src; st.snapBack(); };   // failed: back to the locked Auto set
+    return st.saveSet(false, lock).then(ok => {
+      if (ok) st.renderAll();
+      else lock();
       return ok;
     });
   };
 
   st.bootSet = () => {
-    st.LOCKED = false;
-    st.LOCKED_SRC = null;
-    if (st.PARAMS.get('new')) { st.S = st.blank(); st.R = st.blankRunes(); st.OWNED = null; st.persist(); return; }
+    if (st.PARAMS.get('new')) return st.openSet({ S: st.blank() });
     const want = st.PARAMS.get('set');
     if (!want) return;
     const s = (st.SETS0.sets || []).find(x => x.id === want);
-    if (s) st.loadSet(s);
+    if (s) return st.loadSet(s);
+    // Never the browser's last copy: that is another build under this set's address.
+    st.openSet({ S: st.blank() });
+    alert('That set was not found, or the set library did not load. Reload to try again.');
   };
 
   /* ── the column ───────────────────────────────────────────────────────────── */
@@ -483,7 +520,8 @@
 
   function SavedSets() {
     if (!st.SAVES.length)
-      return <p className="none">Nothing saved yet. Build a set and hit Save to log.</p>;
+      return <p className="none">{st.savesUnread ? 'Could not read your saved sets. Reload to try again.'
+        : 'Nothing saved yet. Build a set and hit Save to log.'}</p>;
     // grouped by name, so one set's patch history reads as one thing
     const byName = new Map();
     for (const s of st.SAVES) {
@@ -515,14 +553,9 @@
     if (load) {
       const s = st.SAVES.find(x => x.id === load.dataset.load);
       if (!s) return;
-      if (st.S.blocks.some(b => b.items.length) && !confirm('Load this set? The one open now is replaced.')) return;
+      if (!mayReplace()) return;
       st.loadSet(s);
-      if (s.champion && st.STATS.champions[s.champion]) {
-        st.M.champ = s.champion;
-        st.fillRoleSelect();
-        if (s.role && st.STATS.champions[s.champion].roles[s.role]) st.M.role = s.role;
-        st.saveMeta();
-      }
+      st.saveMeta();
       st.renderAll();
       return st.renderMeta();
     }
@@ -530,9 +563,7 @@
     if (drop) {
       const s = st.SAVES.find(x => x.id === drop.dataset.drop);
       if (!s || !confirm(`Delete the patch ${s.patch} version of "${s.name}"?`)) return;
-      fetch(`api/sets/${encodeURIComponent(s.id)}`, { method: 'DELETE' })
-        .then(() => st.fetchSaves())
-        .catch(err => { alert(`Could not delete that: ${err.message}`); });
+      UI.dropSet(s, list => { st.SAVES = list; st.emit(); });
     }
   };
 
@@ -552,6 +583,9 @@
     });
   };
 
+  const mayReplace = () => !st.S.blocks.some(b => b.items.length)
+    || confirm('Load this set? The one open now is replaced.');
+
   const onImport = () => {
     const raw = prompt('Paste an item set JSON to load it for editing:');
     if (!raw) return;
@@ -565,9 +599,8 @@
     }));
     const dropped = j.blocks.reduce((n, b) => n + (b.items || []).length, 0)
       - blocks.reduce((n, b) => n + b.items.length, 0);
-    st.LOCKED = false;
-    st.LOCKED_SRC = null;
-    st.S = {
+    if (!mayReplace()) return;
+    startNew({
       title: j.title || '',
       champs: (j.associatedChampions || []).map(Number).filter(k => st.BY_KEY.has(k)),
       active: 0,
@@ -575,21 +608,21 @@
       // order off a build it was never written for
       plan: lib().blankPlan(),
       blocks: blocks.length ? blocks : st.blank().blocks,
-    };
-    st.renderAll();
+    });
     if (dropped) alert(`Loaded. ${plural(dropped, 'item')} dropped: not sold in ranked Summoner's Rift.`);
   };
 
-  const onReset = () => {
-    if (!confirm('Start a new set? Anything not saved to the log is discarded.')) return;
-    st.S = st.blank();
-    st.R = st.blankRunes();
-    st.OWNED = null;
-    st.LOCKED = false;
-    st.LOCKED_SRC = null;
+  // a set no row holds yet, on the runes this champion usually takes
+  function startNew(S) {
+    st.openSet({ S });
+    st.saveMeta();     // the address no longer names the set that was open
     st.seedRunes();
     st.renderAll();
-    st.renderRunes();
+  }
+
+  const onReset = () => {
+    if (!confirm('Start a new set? Anything not saved to the log is discarded.')) return;
+    startNew(st.blank());
     st.showStep('items');
   };
 
@@ -603,10 +636,18 @@
     if (!from) return alert('Name this set first, then duplicate it.');
     const name = (prompt('Name for the duplicate:', `${from} copy`) || '').trim();
     if (!name || name.toLowerCase() === from.toLowerCase()) return;
+    const was = st.OWNED;
+    if (st.unsaved()) st.saveSet(true);   // the original keeps its last edits
+    gen++;
     st.S.title = name;
     st.OWNED = null;
     st.emit();
-    st.saveSet().then(ok => { if (ok) st.renderAll(); });
+    const still = () => { st.S.title = from; st.OWNED = was; };   // not saved: still the original
+    st.saveSet(false, still).then(ok => {
+      if (ok) return st.renderAll();
+      still();
+      st.emit();
+    });
   };
 
   function Blocks({ hoverSlots, hoverNodes }) {
@@ -627,11 +668,11 @@
     const total = S.blocks.reduce((a, b) => a + b.items.reduce((x, i) => x + i.count, 0), 0);
     const set = st.buildSet();
     const outN = set.blocks.reduce((a, b) => a + b.items.reduce((x, i) => x + i.count, 0), 0);
-    /* Which slots the shop's figures are read out of - one or two, whichever the
-       Core block holds. Gated on there being a reading to be read at all: with no
+    /* Which slots the shop's figures are read out of, one or two (coreSlot). Gated on there being a reading to be read at all: with no
        champion picked nothing is fetched, and a marker saying the shop is being read
        out of these items would be describing a request that never goes out. */
-    const core = st.current() ? st.coreSlot() : null;
+    const core = st.current() ? st.coreSlot() : [];
+    const states = core.map((s, pos) => st.condState(s.id, pos));
 
     return (
       <section className="col col-set">
@@ -668,7 +709,7 @@
                that used to sit under the row is gone: what a block costs is not a number
                anyone builds against, and it pushed the next block down every time an item
                landed. */
-            const marks = core && core.bi === bi ? core.ids.map((id, pos) => st.condState(id, pos)) : [];
+            const markOf = ii => states[core.findIndex(s => s.bi === bi && s.ii === ii)];
             return (
               <div className="block" data-bi={bi} data-active={String(bi === S.active)} key={bi}>
                 <div className="bhead">
@@ -683,10 +724,10 @@
                 </div>
                 <div className="slots" data-hint="Drag items here from the shop.">
                   {b.items.map((it, ii) => (
-                    <Slot bi={bi} it={it} ii={ii} mark={marks[ii]} key={ii} />))}
+                    <Slot bi={bi} it={it} ii={ii} mark={markOf(ii)} key={ii} />))}
                 </div>
-                {marks.length ? (
-                  <p className="fnote" data-state={marks[0]}>{`↑ ${st.CORE_NOTE(marks[0], marks[1] || '')}`}</p>
+                {core[0]?.bi === bi ? (
+                  <p className="fnote" data-state={states[0]}>{`↑ ${st.CORE_NOTE(states[0], states[1] || '', core[1]?.bi !== bi)}`}</p>
                 ) : null}
               </div>
             );
@@ -714,7 +755,7 @@
         <div className="actions">
           <button type="button" className="btn-primary" id="copy" disabled={!set.blocks.length}
                   onClick={onCopy}>{st.copied ? 'Copied' : 'Copy JSON'}</button>
-          {!st.LOCKED && <button type="button" id="save" onClick={e => { st.saveSet(e); }}>{st.savedFlash ? 'Saved' : 'Save to log'}</button>}
+          {!st.LOCKED && <button type="button" id="save" onClick={() => { st.saveSet(); }}>{st.savedFlash ? 'Saved' : st.saveFailed ? 'Not saved' : 'Save to log'}</button>}
           {!st.LOCKED && <button type="button" id="dupe" onClick={onDupe}>Duplicate</button>}
           <button type="button" id="import" onClick={onImport}>Import...</button>
           <button type="button" id="reset" onClick={onReset}>New set</button>

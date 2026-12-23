@@ -104,7 +104,6 @@
 .zq-mm b { font-size: var(--fs-subhead); color: var(--fg); }
 .zq-mm.on { background: color-mix(in srgb, #ff8a7a 16%, transparent); }
 .zq-mm.on b { color: #ff8a7a; }
-.zq-fx { font-size: var(--fs-caption); color: var(--fg-dim); margin-top: var(--s-2); }
 
 /* groups */
 .zq-gs { display: flex; flex-direction: column; gap: var(--s-2-5); margin-top: var(--s-2); }

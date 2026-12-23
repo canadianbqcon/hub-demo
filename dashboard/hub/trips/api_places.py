@@ -26,6 +26,7 @@ from flask import jsonify, request
 
 from . import api as _api
 from . import db
+from .follow_up import follow_up
 
 
 # ── Geocoding (batch over a trip's housing + activities) ──────────────────────
@@ -235,7 +236,9 @@ def _geocode_housing_rows(trip, trip_id, force, near_enough, note_move):
         if not coords or not near_enough(coords, h.get("name") or h["address"]):
             coords = None
         if coords:
-            db.update_housing(trip_id, h["id"], {"lat": coords[0], "lng": coords[1]})
+            row = db.update_housing(trip_id, h["id"], {"lat": coords[0], "lng": coords[1]})
+            if row:
+                follow_up("housing", h, row)
             note_move(h.get("name") or h["address"], was, coords)
             updated += 1
         else:
@@ -254,7 +257,9 @@ def _geocode_activity_rows(trip, trip_id, force, near_enough, note_move):
         if not coords or not near_enough(coords, a.get("name") or a["location"]):
             coords = None
         if coords:
-            db.update_activity(trip_id, a["id"], {"lat": coords[0], "lng": coords[1]})
+            row = db.update_activity(trip_id, a["id"], {"lat": coords[0], "lng": coords[1]})
+            if row:
+                follow_up("activities", a, row)
             note_move(a.get("name") or a["location"], was, coords)
             updated += 1
         else:
@@ -301,9 +306,7 @@ def _geocode_transport_rows(trip, trip_id, force, near_enough, note_move):
 # seen on any earlier trip costs nothing here. Deliberately NOT distance-gated:
 # a trip has an airport at each end by definition, and LGA is 1,600 mi from a
 # Denver stay while being exactly right.
-# Crew homes, for the day-of ride chain. Never distance-gated and never
-# attempted at all on the public port: `with_home` is false there, so the
-# loop simply has nothing to walk. A home is where somebody LIVES — it is
+# Crew homes, for the day-of ride chain. Never distance-gated. A home is where somebody LIVES — it is
 # 1,600 miles from a Denver stay while being exactly right, the same reason
 # the airport pass below skips the gate.
 def _geocode_home_rows(trip, trip_id, force, near_enough, note_move):
@@ -316,11 +319,8 @@ def _geocode_home_rows(trip, trip_id, force, near_enough, note_move):
             skipped += 1
             continue
         was = (home.get("lat"), home.get("lng"))
-        # No `name=`. The fallback exists for landmarks known by name rather than
-        # by street, and a member's name is a person — feeding one in is how a
-        # rental counter once matched a village in central France.
-        coords = _api.geocode_mod.geocode(addr)
-        if coords:
+        coords = db.geocode_home(addr)  # the same lookup the save uses
+        if coords[0] is not None:
             db.set_guest_home(slug, coords[0], coords[1])
             note_move(f"{m.get('name') or slug} (home)", was, coords, shared=True)
             updated += 1

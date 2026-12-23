@@ -9,7 +9,7 @@
 window.ForgeUI = window.ForgeUI || {};
 
 (() => {
-  const { useState, useEffect, useRef } = React;
+  const { useState, useEffect, useRef, useMemo } = React;
 
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -86,7 +86,6 @@ window.ForgeUI = window.ForgeUI || {};
     useEffect(() => { if (focus?.role) setPicked(focus.role); }, [focus]);
     /* Auto sets fold away once he has builds of his own on the role (mark 2026-11-10-042636 #4) */
     const [autoOpen, setAutoOpen] = useState(false);
-    const [poolBusy, setPoolBusy] = useState(false);
     const [old, setOld] = useState(false);
     const on = picked && c.roles.some(r => r.role === picked) ? picked : openingRole(c);
     const current = isCurrent(c);
@@ -100,15 +99,21 @@ window.ForgeUI = window.ForgeUI || {};
     const inPool = (c.poolRoles || []).includes(on);
     /* Mark 2026-11-10-042636 #2: which lanes this champion is in his pool for; the rail sorts by it. */
     const togglePool = () => {
-      setPoolBusy(true); setErr(null);
-      fetch('api/pool-roles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ champion: c.name, role: on, on: !inPool }) })
-        .then(r => { if (!r.ok) throw new Error(`request failed (${r.status})`); return onBuilt(); })
-        .catch(e => setErr(`Pool not changed. ${e.message || e}`))
-        .then(() => setPoolBusy(false));
+      const put = member => {
+        const F = window.__FORGE, L = F.get().landing;
+        F.put('landing', { ...L, champions: L.champions.map(x => (x.name === c.name
+          ? { ...x, poolRoles: ForgeUI.ROLES.filter(r => (r === on ? member : (x.poolRoles || []).includes(r))) } : x)) });
+      };
+      setErr(null);
+      hubSave({
+        item: `forge-pool:${c.name}`, label: inPool ? `Take ${c.name} out of ${on} pool` : `Add ${c.name} to ${on} pool`,
+        url: 'api/pool-roles', method: 'POST', body: { champion: c.name, role: on, on: !inPool }, again: true,
+        apply: () => put(!inPool), undo: () => put(inPool), done: () => window.__FORGE.read('landing'),
+      });
     };
     const autobuild = () => {
       setBuilding(true); setErr(null);
-      fetch('api/autobuild', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ champion: c.name, role: on }) })
+      ForgeUI.write('api/autobuild', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ champion: c.name, role: on }) })
         .then(r => r.json().catch(() => ({})).then(j => { if (!r.ok) throw new Error(j.error || `request failed (${r.status})`); return j; }))
         .then(j => {
           // Nothing saved is still a 200: say why, as the champion page does.
@@ -140,7 +145,7 @@ window.ForgeUI = window.ForgeUI || {};
         </div>
         <section className="shelf">
           <h4>My builds <span className="where">{on}</span>
-            <button type="button" className="inpool" aria-pressed={inPool} disabled={poolBusy} onClick={togglePool}
+            <button type="button" className="inpool" aria-pressed={inPool} onClick={togglePool}
                     title={inPool ? `In your ${on} pool. Click to take ${c.name} out of it.` : `Add ${c.name} to your ${on} pool`}>
               {inPool ? `In ${on} pool` : `Add to ${on} pool`}</button></h4>
           {mine.length
@@ -223,8 +228,14 @@ window.ForgeUI = window.ForgeUI || {};
   }
 
   function Landing() {
-    /* data = { D, runedex, live }: set once the three head fetches and ForgeLib are all in */
-    const [data, setData] = useState(null);
+    /* data = { D, runedex, live }: there once the three head reads and ForgeLib are all in, first
+       from this browser's copies, then live (forge-read.js) */
+    const [lib, setLib] = useState(!!window.ForgeLib);
+    useEffect(() => { withLib(() => setLib(true)); }, []);
+    const R = ForgeUI.useReads();
+    const data = useMemo(() => (lib && R.landing && R.runes && R.sets
+      ? { D: R.landing, runedex: R.runes, live: window.ForgeLib.shortPatch(R.landing.catalogPatch) } : null),
+    [lib, R.landing, R.runes, !R.sets]);
     /* the rail's search: filters the cards here; other pages land here with ?q= */
     const [query, setQuery] = useState(() => new URLSearchParams(location.search).get('q') || '');
     const [tab, setTab] = useState('');   // '' is every role
@@ -233,14 +244,12 @@ window.ForgeUI = window.ForgeUI || {};
        It rides the hash so Back returns to the cards and a link to /forge/#patch reopens it. */
     const viewOf = () => location.hash === '#patch' ? 'patch' : 'champions';
     const [view, setView] = useState(viewOf);
-    const [notes, setNotes] = useState(null);
     useEffect(() => {
       const sync = () => setView(viewOf());
       window.addEventListener('hashchange', sync);
       return () => window.removeEventListener('hashchange', sync);
     }, []);
     useEffect(() => {
-      if (view === 'patch' && !notes) window.__FORGE.notes.then(setNotes);
       const crumb = document.querySelector('[data-slot="crumb"]');
       if (crumb) crumb.textContent = `forge · ${view}`;
     }, [view]);
@@ -249,43 +258,30 @@ window.ForgeUI = window.ForgeUI || {};
       if (key === 'patch') { if (view !== 'patch') location.hash = 'patch'; setView('patch'); window.scrollTo(0, 0); return true; }
       return false;
     };
-    const setsRef = useRef(new Map());
+    const unread = R.how.sets === 'lost';   // the last read of the saved sets failed
     const ovRef = useRef(null);
-    const reloadRef = useRef(null);
+    const ovOpts = useRef({}).current;
+    if (data) Object.assign(ovOpts, { runedex: data.runedex, live: data.live });
 
     /* A fork or a delete changes the shelf AND the count on the role chip above it, so
        the card data is refetched; api/sets feeds the overlay's lookup. */
-    reloadRef.current = () => {
-      return Promise.all([
-        fetch('api/sets').then(r => r.json()).catch(() => ({ sets: [] })),
-        fetch('api/landing').then(r => r.json()).catch(() => null),
-      ]).then(res => {
-        setsRef.current = new Map((res[0].sets || []).map(s => [s.id, s]));
-        if (!res[1]) return;
-        setData(d => ({ D: res[1], runedex: d.runedex, live: d.live }));
-      });
-    };
-
-    useEffect(() => {
-      withLib(() => {
-        Promise.all([window.__FORGE.landing, window.__FORGE.runes, window.__FORGE.sets]).then(res => {
-          setsRef.current = new Map((res[2].sets || []).map(s => [s.id, s]));
-          setData({ D: res[0], runedex: res[1], live: window.ForgeLib.shortPatch(res[0].catalogPatch) });
-        });
-      });
-    }, []);
+    const reload = () => Promise.all([window.__FORGE.again('sets'), window.__FORGE.again('landing')]);
 
     /* A shelf row opens its build HERE, on the front door, rather than loading the
        champion page and letting that page open the same dialog off the hash. */
     const mounted = data !== null;
+    /* Every champion (170 tiles, below the cards) follows the first frame: drawn with it, a full open took 360 ms, not 240 (2026-12-23) */
+    const [rest, setRest] = useState(false);
     useEffect(() => {
       if (!mounted) return;
-      ovRef.current = window.ForgeUI.mountBuildOverlay({
+      const id = setTimeout(() => React.startTransition(() => setRest(true)), 60);
+      return () => clearTimeout(id);
+    }, [mounted]);
+    useEffect(() => {
+      if (!mounted) return;
+      ovRef.current = window.ForgeUI.mountBuildOverlay(Object.assign(ovOpts, {
         dialog: document.getElementById('ov'),
-        runedex: data.runedex,
-        live: data.live,
-        onChanged: () => reloadRef.current(),
-      });
+      }));
       /* Warm the catalog while nothing is waiting on it, so the first pop-out draws its
          item icons immediately instead of stalling on the download. */
       window.ForgeLib.prefetchCatalog();
@@ -296,7 +292,7 @@ window.ForgeUI = window.ForgeUI || {};
 
     return (
       <React.Fragment>
-        <ForgeUI.Bar current={view} act={<a className="act" href="edit">New set</a>} onSection={onSection}
+        <ForgeUI.Bar current={view} act={<a className="act" href="edit?new=1">New set</a>} onSection={onSection}
           query={query} onQuery={setQuery} total={D ? totalSets : null} onPick={setFocus}
           pool={D ? D.champions.flatMap(c => {
             const cur = c.sets.filter(isCurrent(c));
@@ -309,14 +305,16 @@ window.ForgeUI = window.ForgeUI || {};
           <span className="meta" id="livePatch">{D?.catalogPatch ? `live ${D.catalogPatch}` : ''}</span>
         </ForgeUI.Bar>
 
-        {view === 'patch' ? <ForgeUI.PatchBody notes={notes} /> :
+        {view === 'patch' ? <ForgeUI.PatchBody /> :
         <div className="wrap">
           {/* No explainer blurb over the cards (mark 2026-11-05-173522 #1, sent back twice):
               the page opens on the tabs. Only loading and the empty pool get a line. */}
           {!D ? <p className="lede loading">Loading the pool…</p>
-            : !D.champions.length
-              ? <p className="lede">No statistics are baked yet. Run <b>bake_stats.py</b> to fill the pool.</p>
-              : null}
+            : D.failed ? <p className="lede">Could not read your champions. Reload to try again.</p>
+              : !D.champions.length
+                ? <p className="lede">No statistics are baked yet. Run <b>bake_stats.py</b> to fill the pool.</p>
+                : unread ? <p className="lede">Could not read your saved sets, so a build may not open. Reload to try again.</p>
+                  : null}
 
           {D ? <RoleTabs tab={tab} onTab={setTab} counts={ForgeUI.ROLES.map(r => D.champions.filter(c => c.roles.some(x => x.role === r)).length)} /> : null}
 
@@ -325,10 +323,10 @@ window.ForgeUI = window.ForgeUI || {};
                 && (!tab || c.roles.some(r => r.role === tab))).map(c => (
               <Card c={c} live={data.live} runedex={data.runedex} key={c.name} tab={tab}
                     focus={focus && focus.name === c.name ? focus : null}
-                    onOpen={id => ovRef.current.open(setsRef.current.get(id))}
-                    onBuilt={() => reloadRef.current()} />)) : null}
+                    onOpen={id => ovRef.current.open((R.sets.sets || []).find(s => s.id === id))}
+                    onBuilt={reload} />)) : null}
           </div>
-          {D?.roster?.length ? <Roster roster={D.roster} tab={tab} /> : null}
+          {rest && D?.roster?.length ? <Roster roster={D.roster} tab={tab} /> : null}
         </div>}
       </React.Fragment>
     );

@@ -166,7 +166,7 @@ Split the new email IDs into batches of ~40. Fire all batches in parallel — on
 
 **What the sub-agent must NOT do (read-only boundary — this is load-bearing):**
 - Do NOT label, move, archive, delete, or unsubscribe any email. No Gmail write calls of any kind.
-- Do NOT write glance files, calendar events, or `known-inbox.json`. Those are main-thread phases (5.5, 5.6, 8) and must not run in parallel.
+- Do NOT write calendar events or `known-inbox.json`. Those are main-thread phases (5.6, 8) and must not run in parallel.
 - Do NOT spawn further sub-agents (no recursion).
 - Do NOT skip an email because the sender/subject "looks obvious" — read every body, no exceptions.
 
@@ -189,7 +189,7 @@ Split the new email IDs into batches of ~40. Fire all batches in parallel — on
 }
 ```
 
-**Merging:** collect all agent responses, deduplicate by `id` (should never overlap), sort by decision bucket. If a batch errors or returns fewer objects than IDs sent, re-fetch that batch — never skip emails. From the merged list the **main thread** runs everything that writes: Phase 5.5 (glance files), Phase 5.6 (calendar events), then Phases 6–9 (present, execute, track, log). Sub-agents contributed decisions only; no write has happened yet at merge time.
+**Merging:** collect all agent responses, deduplicate by `id` (should never overlap), sort by decision bucket. If a batch errors or returns fewer objects than IDs sent, re-fetch that batch — never skip emails. From the merged list the **main thread** runs everything that writes: Phase 5.6 (calendar events), then Phases 6–9 (present, execute, track, log). Sub-agents contributed decisions only; no write has happened yet at merge time.
 
 ## Email-at-a-glance — skill behavior [BINDING]
 
@@ -241,7 +241,7 @@ During cleaning skill runs, batch all promotional/marketing emails by sender dom
 
 **Airbnb:** MOVE to `VI. Finances/B. Invoices/2. Services/c. Housing` immediately on receipt. No KEEP, no date trigger.
 
-**Active job application:** MOVE to `IV. Job Apps/b. Applications` immediately. Write a glance file (see "Glance file format" section). Do not KEEP in inbox — the Phase 2.5 rectification sweep handles closure when a rejection arrives.
+**Active job application:** MOVE to `IV. Job Apps/b. Applications` immediately. Do not KEEP in inbox — the Phase 2.5 rectification sweep handles closure when a rejection arrives.
 
 **Event ticket — purchase confirmed:** MOVE to `VI. Finances/B. Invoices/2. Services/d. Tickets` immediately. Future event dates do not trigger a KEEP. If the ticket has already transferred to someone else, move to `d. Tickets/i. Ticket Transfers` instead.
 
@@ -255,18 +255,14 @@ During cleaning skill runs, batch all promotional/marketing emails by sender dom
 
 **Discount email, sender in approved-senders.txt:** Move to `VI. Finances/C. Discounts` silently — but only if the email contains an explicit discount code. Account-applied offers from approved senders → DELETE regardless of approved-senders status. The approved-senders list does not override the code/no-code rule.
 
-## Glance file format
-
-The glance-file format lives in `CLAUDE-gmail-reference.md`.
-
 ## Temporary homes — rectification rules
 
 "Temporary homes" are labels or known-inbox.json entries that are provisional — they expect a status change in the future. The rectification phase (Phase 2.5) checks every temporary home on every skill run.
 
 | Home type | Where it lives | Rectification trigger | Action |
 |---|---|---|---|
-| `IV. Job Apps/b. Applications` | Gmail label | Rejection email detected (inbox or within Applications) | Move all company emails → `c. Closed`; create company sublabel if 3+; delete glance file + index entries |
-| `IV. Job Apps/d. Timed Out` | Gmail label | New inbox email from same company domain | Surface to user: re-engage → move back to Applications, write/update glance; confirmed rejection → move to Closed; no action → leave in Timed Out |
+| `IV. Job Apps/b. Applications` | Gmail label | Rejection email detected (inbox or within Applications) | Move all company emails → `c. Closed`; create company sublabel if 3+ |
+| `IV. Job Apps/d. Timed Out` | Gmail label | New inbox email from same company domain | Surface to user: re-engage → move back to Applications; confirmed rejection → move to Closed; no action → leave in Timed Out |
 | `type: "ticket_pending"` | known-inbox.json | Delivery/transfer email arrives in inbox batch | Move kept confirmation → `d. Tickets/i. Ticket Transfers`; update tracking |
 | `type: "date_passed"` with fired trigger | known-inbox.json | `trigger_date <= today` | Already handled in Phase 3; skip in Phase 2.5 |
 | `type: "flight_credit"` with expiry <30d | known-inbox.json | Expiry date approaches | Surface to user as a reminder ask; no auto-move |

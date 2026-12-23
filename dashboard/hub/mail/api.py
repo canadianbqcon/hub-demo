@@ -8,10 +8,8 @@ from __future__ import annotations
 import base64
 import html
 import json
-import os
 import re
 import sqlite3
-import sys
 import threading
 from collections import Counter
 from contextlib import contextmanager
@@ -30,6 +28,7 @@ bp = Blueprint("mail", __name__, template_folder="frontend",
                static_folder="frontend/static", url_prefix="/mail")
 
 PAGE = 50
+LIMIT_MAX = 2000
 ACTIONS = {"archive": ([], ["INBOX"]), "read": ([], ["UNREAD"]), "unread": (["UNREAD"], []),
            "move": (None, ["INBOX"]), "trash": (["TRASH"], ["INBOX"])}
 MAX_IDS = 500
@@ -44,7 +43,6 @@ _inflight_lock = threading.Lock()
 
 def gmail_factory():
     """Modify-scope Gmail service for page writes (tests replace this)."""
-    sys.path.insert(0, os.path.expanduser("~/.config/vault-api"))
     import services
     return services.gmail()
 
@@ -282,8 +280,9 @@ def api_threads():
     cursor = request.args.get("cursor", "")
     try:
         after = (int(cursor.split("|", 1)[0]), cursor.split("|", 1)[1]) if cursor else None
+        size = min(max(int(request.args.get("limit") or 0), PAGE), LIMIT_MAX)  # a reload asks for all it has on screen
     except (ValueError, IndexError):
-        return _err("bad cursor", 400)
+        return _err("bad cursor or limit", 400)
     with mail_db.reader() as conn:
         threads = _threads(conn, request.args.get("label", ""), request.args.get("q", ""), _from_arg(),
                            focus := request.args.get("focus") == "1")
@@ -293,8 +292,8 @@ def api_threads():
         threads = [t for t in threads if not t["fluff"]]
     if after:
         threads = [t for t in threads if (t["newest_date"], t["thread_id"]) < after]
-    page = threads[:PAGE]
-    more = len(threads) > PAGE
+    page = threads[:size]
+    more = len(threads) > size
     return jsonify({"threads": page, "cursor": f"{page[-1]['newest_date']}|{page[-1]['thread_id']}" if more else None,
                     "hidden": hidden})
 
@@ -433,10 +432,14 @@ def api_decision(item_id):
 def api_brief():
     ac = auto_db.connect()
     try:
-        entries, count = brief.list_entries(ac, request.args.get("trash") == "1")
+        out = brief.counts(ac)
+        if request.args.get("limit") != "0":      # limit=0: the rail's number alone
+            out["entries"] = brief.list_entries(ac, request.args.get("trash") == "1",
+                                                request.args.get("limit", brief.LIST_MAX, type=int),
+                                                request.args.get("before", type=int))
     finally:
         ac.close()
-    return jsonify({"entries": entries, "count": count})
+    return jsonify(out)
 
 
 def _brief_mark(eid, fn):
