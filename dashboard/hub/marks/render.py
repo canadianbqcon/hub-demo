@@ -109,6 +109,14 @@ def phone_insets(phone):
             if k in ("safe_t", "safe_b") and isinstance(v, str) and re.fullmatch(r"\d{1,3}(\.\d+)?px", v.strip())}
 
 
+def _settle(pg):
+    """Until the page has what it asked for. The Console's stream never goes quiet: there, until its tab list is drawn."""
+    if urlparse(pg.url).path.startswith("/console"):
+        pg.wait_for_selector(".cn-row", state="attached", timeout=30000)
+    else:
+        pg.wait_for_load_state("networkidle", timeout=30000)
+
+
 def shoot(url, viewport, scroll, rect, cookie=None, look=None, store=None, highlight=True, click=None, phone=None,
           locate=None, changed=None):
     """(viewport shot, frame crop). highlight=False for the after shot, which
@@ -154,9 +162,10 @@ def shoot(url, viewport, scroll, rect, cookie=None, look=None, store=None, highl
                         except Exception as e:
                             print(f"cookie {k.strip()!r} refused: {e}", file=sys.stderr)
                 pg = ctx.new_page()
-                pg.goto(HUB_URL + url, wait_until="networkidle", timeout=30000)
+                pg.goto(HUB_URL + url, wait_until="load", timeout=30000)
                 if urlparse(pg.url).path.startswith("/login"):
                     return None
+                _settle(pg)
                 # "A || B" clicks A then B, for a view two steps deep (calendar: Create, then More options);
                 # "||" never appears in a CSS selector
                 for step in (click or "").split("||"):
@@ -169,7 +178,7 @@ def shoot(url, viewport, scroll, rect, cookie=None, look=None, store=None, highl
                         pg.click(step, timeout=10000)
                     else:
                         pg.eval_on_selector(step, "e => e.click()")
-                    pg.wait_for_load_state("networkidle", timeout=30000)
+                    _settle(pg)
                 pg.evaluate("document.fonts.ready.then(() => true)")
                 pg.add_style_tag(content=DISABLE_ANIM_CSS)
                 if phone is not None:

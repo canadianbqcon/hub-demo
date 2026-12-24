@@ -2188,7 +2188,7 @@ body .fin-h-tip { position: fixed; z-index: 200; max-width: 320px; padding: var(
   .hub-shell.finances #book-txn-table tr.book-row:has(+ tr.fin-mv-head) { border-bottom: 0; }
 }
 
-/* a charge's event and place (charge-events-row pick "Line under the charge"): columns give room to what he
+/* a charge's event with its place (charge-events-row pick "Line under the charge"): columns give room to what he
    reads, the line runs under the whole row, split and approve are glyphs */
 .hub-shell.finances .book-ev-col-payee { width: 12rem; }
 .hub-shell.finances .book-ev-col-cat { width: 11.75rem; }

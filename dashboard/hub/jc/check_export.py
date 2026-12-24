@@ -75,6 +75,10 @@ if __name__ == "__main__":
     html = Path(sys.argv[1]).resolve()
     shots = Path(sys.argv[2]) if len(sys.argv) > 2 else html.parent / (html.stem + "-shots")
     shots.mkdir(parents=True, exist_ok=True)
+    # takes turns with other tabs' tests while the PC is full
+    sys.path.append(str(Path(__file__).resolve().parents[2]))
+    import workload  # pyright: ignore[reportMissingImports]
+    workload.wait_turn("Juniper & Co export check")
     problems = check(html, shots)
     for line in problems:
         print("FAIL", line)

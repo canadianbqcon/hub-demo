@@ -666,13 +666,13 @@ const { stampMins, picked, fitsParty, legsOf, flightLegs, dayShort, stampShort,
     return hit.length === 1 ? hit[0] : null;
   }
   // A blank passenger is his own seat, so it accounts for HIM on the roster.
-  // ponytail: matched on the contact slug, falling back to the first member -
+  // ponytail: matched on his person_id, falling back to the first member -
   //   there is no owner flag on `members` and adding one for a single boolean
   //   the roster already implies is the wrong order.
   const ME_SLUG = "sam-rivera";
   function meMember(t) {
     const M = (t.members || []).filter((m) => (m.name || "").trim());
-    return M.filter((m) => (m.contact_slug || "") === ME_SLUG)[0] || M[0] || null;
+    return M.filter((m) => m.person_id === ME_SLUG)[0] || M[0] || null;
   }
   // Who on the crew list has no ticket on this board at all. This is the half of
   // the request that is not a rendering change: a flights tab that shows four of

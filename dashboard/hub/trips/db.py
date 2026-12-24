@@ -30,6 +30,8 @@ from sqlite_helpers import (  # noqa: F401 - _row/_row_strict/_rows reached as d
     row_strict as _row_strict,
     rows as _rows,
 )
+from wheel import changes
+
 from . import grocery_base, place_photos  # noqa: F401 - reached as db.grocery_base/db.place_photos
 
 logger = logging.getLogger(__name__)
@@ -49,6 +51,10 @@ def init(db_path: Path) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with _conn() as conn:
         db_schema.create(conn)
+        unrecorded = conn.execute("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'hub_changes') AND NOT EXISTS"
+                                  "(SELECT 1 FROM sqlite_master WHERE name = 'hub_chg_members_upd')").fetchone()[0]
+    if unrecorded:   # migration 033 drops them; the public page may start first, and does not install them
+        changes.install(db_path)
 
 
 def _conn():
@@ -169,19 +175,22 @@ _ROAD_FACTOR, _DRIVE_FLOOR = 1.75, 10
 _STAY_DECIDED = _DECIDED + ("paid",)
 
 # ── Members (db_members.add_member etc.) ────────────────────────────────────────
-_MEMBER_FIELDS = {"name", "email", "notes", "contact_slug",
+# Reads that need the contact use this in place of the table: it is kept once, on the person's profile.
+MEMBERS = ("(SELECT m.*, COALESCE(p.contact_slug, '') AS contact_slug"
+           " FROM members m LEFT JOIN people p ON p.person_id = m.person_id)")
+_MEMBER_FIELDS = {"name", "email", "notes",
                   "card_header", "card_shimmer", "card_border"}
 _CARD_SLOTS = ("card_header", "card_shimmer", "card_border")
 
 # ── Guest codes (the public mirror's gate — db_guests.py) ──────────────────────
 # Read by port 5003 to decide who gets in and what they see; written by Hub when
-# Sam approves or denies. Everything here is scoped by contact_slug, which is
-# the person identity `members` already carries.
+# Sam approves or denies. Everything here is scoped by guest_codes.contact_slug,
+# which holds a members.person_id (the name is from when the two were one).
 
-NAME_KEY = "name:"  # prefix marking a guest key that is a crew name, not a wiki slug
+ID_KEY = "id:"  # prefix of a members.person_id the database made up
 VIEWER_KEY = "viewer:"  # prefix marking a view-only account, `viewer:<guest_codes.id>`
 
-# Sam's own contact slug. Same literal as trips.js / trips-cost.js ME_SLUG
+# Sam's own person_id, and his contact. Same literal as trips.js / trips-cost.js ME_SLUG
 # and finances.trip_debts.ME_SLUG.
 ME_SLUG = "sam-rivera"
 
@@ -211,7 +220,7 @@ _HARD_STOP_UNTIL = "9999-12-31 00:00:00"
 
 # ── Sections, imported last (Rule 3: nothing above this line evaluates them) ──
 from . import db_schema  # noqa: E402 - used by init() above
-from .db_schema import create  # noqa: E402,F401 - explicit re-export, Rule 4
+from .db_schema import _contacts_to_people, create  # noqa: E402,F401 - explicit re-export, Rule 4
 from .db_trips import (  # noqa: E402,F401 - explicit re-export, Rule 4
     _add,
     _airports_for,
@@ -296,14 +305,17 @@ from .db_items import (  # noqa: E402,F401 - explicit re-export, Rule 4
     update_transport,
 )
 from .db_members import (  # noqa: E402,F401 - explicit re-export, Rule 4
-    _key_where,
+    _filed,
+    _in_use,
     add_member,
+    contact_of,
     delete_member,
     member_key,
     roster,
     trip_members,
-    _move_name_key,
-    carry_name,
+    set_contact,
+    _clean_slug,
+    _with_contact,
     update_member,
 )
 from .db_guests import (  # noqa: E402,F401 - explicit re-export, Rule 4

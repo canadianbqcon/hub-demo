@@ -3,6 +3,7 @@
 Packing ticks live here but need checklist ids, so s_checklists writes them.
 """
 import json
+import zlib
 from typing import Any
 
 DB = "trips"
@@ -129,9 +130,10 @@ def seed(con, rnd, persona):
     mem = {}
     for tid, names in ((lis, MEMBERS_LIS), (den, MEMBERS_DEN)):
         for nm in names:
-            mem[(tid, nm)] = ex("INSERT INTO members (trip_id,name,email,notes,contact_slug,card_header,card_shimmer,card_border) VALUES (?,?,?,?,?,?,?,?)",
+            mem[(tid, nm)] = ex("INSERT INTO members (trip_id,name,email,notes,card_header,card_shimmer,card_border,person_id) VALUES (?,?,?,?,?,?,?,?)",
                                 (tid, nm, persona.EMAIL if nm == persona.NAME else nm.lower().replace(" ", ".") + "@example.com",
-                                 "Trip owner." if nm == persona.NAME else "", "", "", "", "")).lastrowid
+                                 "Trip owner." if nm == persona.NAME else "", "", "", "",
+                                 f"id:{zlib.crc32(nm.encode()):08x}")).lastrowid  # left blank, a trigger draws it at random
 
     # flights
     def flight(tid, direction, who, airline, num, a, b, dep, arr, conf, cost, tfrom, tto, pts=None, prog="", status="booked", notes=""):

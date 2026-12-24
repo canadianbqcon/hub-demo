@@ -36,7 +36,7 @@ def _ll_slim_trip() -> dict | None:
     return {
         "id": t["id"], "name": t.get("name"),
         "start_date": t.get("start_date"), "end_date": t.get("end_date"),
-        "members": [{"id": m.get("id"), "name": m.get("name"), "contact_slug": m.get("contact_slug")}
+        "members": [{"id": m.get("id"), "name": m.get("name"), "person_id": m.get("person_id")}
                     for m in t.get("members") or []],
         "housing": [{"name": h.get("name"), "address": h.get("address"), "status": h.get("status")}
                     for h in t.get("housing") or []],

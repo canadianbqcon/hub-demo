@@ -168,8 +168,9 @@ banner. Checks: `hub/tests/test_last_good_cache.py`.
 its last load while the HTML is still parsing, and the page's own `fetch()` of the same URL
 adopts the in-flight request. It never serves a saved body: the list of URLs is the only thing
 it remembers, so the page still gets a live answer. Three limits keep it honest: a replay is
-handed out once, only within 6s of load, and any non-GET drops every replay still waiting and
-stops learning for that load (reads after a write depend on the write). Measured on localhost:
+handed out once, only within 6s of load, and any non-GET closes every replay still waiting and
+stops learning for that load (reads after a write depend on the write). A replay still unclaimed at 6s is
+closed too, never only forgotten: Mail kept one open for good until 2026-12-24. Measured on localhost:
 first data request 40-120ms after navigation on every data page, from 120-960ms. It is on
 `public_area.SHARED_STATIC` and the trips mirror's `_STATIC_ALLOW` because the login page
 carries it too. Check: `hub/tests/early-fetch.selftest.js`.

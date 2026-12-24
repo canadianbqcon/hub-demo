@@ -21,6 +21,56 @@
 .tw-in { position: relative; margin: 0 auto; }
 .tc { display: block; image-rendering: pixelated; cursor: pointer; }
 
+/* the buy order: a bar of every buy, the tree lit beside two shelves (Workbench idle-slayer-plan-lead, "Every buy on the bar") */
+.bo-now { --p: rgb(33 111 62); --q: rgb(33 128 62); } .bo-now.bo-lock { --p: rgb(48 74 50); --q: rgb(48 84 56); }
+.bo-next { --p: rgb(86 62 160); --q: rgb(106 76 190); }
+.bo-late { --p: rgb(78 53 38); --q: rgb(92 58 34); }
+.bo-goal { --p: rgb(150 20 100); --q: rgb(128 92 14); }
+.bo-own { --p: rgb(120 0 96); --q: rgb(120 0 96); }
+/* these carry the shared hub-btn; its pill shape, height and hover fill come off here (.ist x3 outranks the theme's own hover rule) */
+.ist.ist.ist :is(.bo-slot, .bo-face, .bo-buy) { height: auto; border: 0; border-radius: 0; margin: 0; padding: 0; gap: 0; align-items: stretch; justify-content: stretch; letter-spacing: 0; white-space: normal; text-align: center; transition: none; }
+.bo-slot img, .bo-pic img { image-rendering: pixelated; display: block; object-fit: contain; }
+.bo-lock img { opacity: .5; }
+.bo-nopic { font: 700 var(--fs-headline)/1 var(--pix); opacity: .7; }
+.bo-bar { background: rgb(186 138 62); padding: var(--s-1-5); border-radius: var(--r-1, 4px); box-shadow: var(--lq-slab-shade); color: #fff; min-width: 0; }
+.bo-in { border: 3px solid rgb(130 60 61); background: rgb(35 11 27); padding: var(--s-3); display: grid; grid-template-columns: var(--zones); gap: var(--s-3); }
+.bo-zn { position: relative; padding-top: var(--s-3); min-width: 0; }
+.bo-zn::before { content: ""; position: absolute; top: 0; left: calc(-1 * var(--s-3)); right: 0; height: 6px; background: rgb(92 58 34); }
+.bo-zb::before { background: rgb(190 0 150); } .bo-znow::before { background: #4be07a; } .ist .bo-znow > p { color: #7dffa3; }
+.bo-zn:first-child::before { left: 0; }
+.bo-zn > p { font: 700 var(--fs-footnote)/18px var(--pix); margin-bottom: var(--s-2); color: rgb(255 255 255 / .8); white-space: nowrap; }
+.bo-zn > div { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--s-1); }
+.ist.ist.ist .bo-slot { display: grid; grid-template-rows: 44px 18px; min-width: 0; background: rgb(66 29 5); box-shadow: inset 0 0 0 2px var(--q); color: #fff; }
+.bo-slot > :first-child { place-self: center; } .bo-slot img { width: 32px; height: 32px; }
+.bo-slot > span:last-child { font: 600 var(--fs-caption)/18px var(--font); background: var(--q); white-space: nowrap; }
+.ist.ist.ist .bo-slot.bo-goal { box-shadow: inset 0 0 0 3px #ffd65a; } .bo-slot.bo-goal > span:last-child { background: #ffd65a; color: #230b1b; }
+.bo-gap { display: grid; place-items: center; font-weight: 600; font-size: var(--fs-footnote); color: rgb(255 255 255 / .72); }
+
+.bo-two { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-4); }   /* above the shelf under it: a tooltip may hang over the frame's foot */
+.bo-two .tp, .bo-two .tp-in2, .bo-two .tp-c { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.bo-two .tp { z-index: 1; min-height: 600px; } .bo-two .tp-in2 { padding: 0; }
+.bo-two .tp-c { align-items: stretch; background: rgb(32 13 12); }   /* the tree's brown under its .66 shade, so the frame's spare room matches */
+.bo-two .tw { position: relative; overflow: visible; }
+.bo-two .tw-in { position: absolute; inset: 0; margin: auto; }   /* out of flow, so the shelves set the height and the tree fits it */
+.bo-two .tc { image-rendering: auto; }
+.bo-flag { position: absolute; transform: translateX(-50%); padding: 0 var(--s-2); background: #ffd65a; color: #230b1b; font: 400 var(--fs-footnote)/20px var(--pix); pointer-events: none; }
+.bo-stack { display: grid; gap: var(--s-4); min-width: 0; } .bo-stack .bo-shelf { display: grid; grid-template-rows: auto 1fr; }   /* the shelves end level with the tree */
+.bo-shelf .gx-hd { align-items: baseline; } .bo-shelf .gx-hd .k:last-child { white-space: nowrap; }
+.bo-tiles { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--s-2); }
+.bo-tile { display: grid; grid-template-rows: 1fr 28px; border-radius: var(--r-2, 6px); overflow: hidden; background: rgb(66 29 5); color: #fff; min-width: 0; }
+.ist.ist.ist .bo-face { display: grid; grid-template-rows: 64px minmax(40px, auto) minmax(28px, auto); background: none; color: inherit; min-width: 0; }
+.bo-pic { display: grid; place-items: center; background: var(--p); } .bo-pic img { width: 100%; height: 40px; }
+.bo-nm { font: 600 var(--fs-footnote)/17px var(--font); padding: var(--s-1-5) var(--s-1) 0; text-wrap: balance; }
+.bo-why { font: 400 var(--fs-caption)/14px var(--font); color: #ffd65a; padding: 0 var(--s-1); text-wrap: balance; } .bo-lock .bo-why { color: rgb(255 255 255 / .72); }
+.ist.ist.ist .bo-buy { display: block; font: 600 var(--fs-footnote)/28px var(--font); font-variant-numeric: tabular-nums; background: var(--q); color: #fff; white-space: nowrap; }
+.ist.ist.ist button.bo-buy:hover { filter: brightness(1.2); } .ist.ist.ist button.bo-buy:active { filter: brightness(.85); }
+.ist .bo-tile :focus-visible, .ist.ist.ist .bo-slot:focus-visible { outline-offset: -2px; outline-color: #fff; }
+.ist .bo-more { display: none; margin-top: var(--s-2-5); width: 100%; }
+@media (min-width: 1800px) {
+  .ist.ist.ist .bo-slot { grid-template-rows: 64px 22px; } .bo-slot img { width: 48px; height: 48px; } .bo-pic img { height: 48px; } .bo-slot > span:last-child { font-size: var(--fs-footnote); line-height: 22px; }
+  .ist.ist.ist .bo-face { grid-template-rows: 80px minmax(40px, auto) minmax(28px, auto); } .bo-tile { grid-template-rows: 1fr 32px; } .ist.ist.ist .bo-buy { line-height: 32px; }
+}
+
 /* in-game tooltip */
 .tt { position: absolute; z-index: 2; width: min(300px, 80%); background: rgb(33 33 33 / .96); color: #fff; padding: var(--s-3) var(--s-4); font: 700 var(--fs-footnote)/1.35 var(--pix); box-shadow: 0 0 0 2px rgb(15 15 15); }
 .tt-n { font-size: var(--fs-footnote); color: rgb(255 214 90); display: flex; gap: var(--s-2); align-items: center; }
@@ -147,7 +197,14 @@ details[open] > summary.gx-hd p:first-child::before { content: "\25BE  "; }
   .dv-r .dv-rk { grid-column: 1 / -1; }
   .tl .tn, .tl .tcst { display: none; }
   .tt { width: 260px; }
-  /* phone: what he acts on (ascend, buy next) comes before the 1200px tree */
+  .bo-in { grid-template-columns: minmax(0, 1fr); padding: var(--s-3) var(--s-2); }
+  .bo-zn { padding: 0 0 0 var(--s-4); } .bo-zn::before { left: 0; right: auto; top: 0; bottom: calc(-1 * var(--s-3)); width: 6px; height: auto; } .bo-zn:last-child::before { bottom: 0; }
+  .bo-zn > p { margin-bottom: var(--s-1); } .bo-zn > div { grid-template-columns: repeat(6, minmax(0, 1fr)); } .bo-gap { display: none; }
+  .bo-two { grid-template-columns: minmax(0, 1fr); } .bo-two .tp { min-height: 0; } .bo-two .tw { aspect-ratio: 676 / 669; }
+  .bo-tiles { grid-template-columns: repeat(var(--m), minmax(0, 1fr)); } .bo-tile { grid-template-rows: 1fr 40px; } .ist.ist.ist .bo-buy { line-height: 40px; }
+  .bo-short .bo-tile:nth-child(n+9) { display: none; } .ist .bo-more { display: block; }
+  .ist .bo-off, .ist .bo-bar, .ist .bo-two, .ist > .bo-shelf { order: 2; }
+  /* phone: what he acts on (ascend, the buy order, the grade list) comes before a full-width tree */
   .ist .ta-gates { display: contents; }
   .ist .s-asc { order: 1; } .ist .ta-buy { order: 2; } .ist .tp { order: 3; }
   .ist .s-ua { order: 4; } .ist .s-gates { order: 5; }

@@ -152,7 +152,9 @@ a.hx-blk-p { color: inherit; text-decoration: none; }
 .hx-blk:hover .hx-blk-edit, .hx-blk-edit:focus-visible { opacity: .85; }
 .hx-blk-edit:hover { opacity: 1; }
 @media (hover: none) { .hx-blk-edit { opacity: .85; } .hx-blk-edit::after { inset: -13px; } } /* touch: always shown, 44px target */
-.hx-blk.is-past { opacity: .45; }
+/* over: only the colour fades. A fade of the whole block took the text down with it (2.1:1 on the shift colour) */
+.hx-blk.is-past { background: color-mix(in srgb, var(--fg) 6%, var(--bg-elev)); }
+.hx-blk.tinted.is-past { background: color-mix(in srgb, var(--ev-c) 40%, var(--bg-elev)); color: var(--fg); }
 .hx-blk.is-live { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--ev-c, var(--accent)); }
 .hx-blk-t { font-size: var(--fs-caption); font-weight: 600; opacity: .88; }
 .hx-blk-n { font-size: var(--fs-subhead); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
@@ -162,6 +164,10 @@ a.hx-blk-p { color: inherit; text-decoration: none; }
 .hx-blk.t-l .hx-blk-n { font-size: var(--fs-title); }
 .hx-blk.t-xs { flex-direction: row; align-items: center; gap: var(--s-2); padding: 0 var(--s-2); }
 .hx-blk.t-xs .hx-blk-n { font-size: var(--fs-footnote); white-space: nowrap; }
+/* the shortest block is 16px, less than the pencil's own box: here the pencil is as tall as the block, and its hit area grows sideways only */
+.hx-blk.t-xs .hx-blk-edit { top: 0; bottom: 0; height: auto; }
+.hx-blk.t-xs .hx-blk-edit svg { width: 12px; height: 12px; }
+.hx-blk.t-xs .hx-blk-edit::after { inset: 0 0 0 -10px; }
 .hx-blk.t-s { justify-content: center; gap: 0; }
 
 .hx-leaveln { position: absolute; left: var(--hx-gut); right: 0; height: 0; z-index: 2; pointer-events: none; }

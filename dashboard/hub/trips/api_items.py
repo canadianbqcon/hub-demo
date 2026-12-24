@@ -373,8 +373,10 @@ def push_activity_effects(trip_id: int, aid: int, deleted_event_id: str | None =
             trip["tz"] = db.trip_tz(trip_id)
             new_id = _api.gcal.push_activity(row, trip)
             if new_id and new_id != cal_event_id:
-                db.set_activity_cal_event_id(aid, new_id)
-                cal_event_id = new_id
+                if db.set_activity_cal_event_id(aid, new_id):
+                    cal_event_id = new_id
+                else:   # deleted, or its whole trip was, while Google was adding the event
+                    return push_activity_effects(trip_id, aid, new_id, name=row.get("name") or "")
         elif cal_event_id:  # unscheduled, or scheduled with no day
             _api._need_calendar()
             _api._drop_event(cal_event_id)

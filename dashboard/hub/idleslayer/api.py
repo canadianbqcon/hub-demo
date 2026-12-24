@@ -1,12 +1,13 @@
 """Idle Slayer Hub blueprint, routes under /idleslayer: the page and its JSON API.
 
 Every mutation is one write transaction (db.conn(write=True)) that changes rows and logs its event row;
-it returns the full state, or {error} with 400 (bad request) or 409 (refused by the rules).
+it returns the full state, read after the save, or {error} with 400 (bad request) or 409 (refused by the rules).
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from pathlib import Path
 
@@ -23,6 +24,7 @@ bp = Blueprint(
 )
 
 GRADES = engine.GRADES
+TWICE = "base:giant-horde"  # the wiki lists Giant Horde twice; ua:giant-horde is the one on the tree
 _MAX_BODY = 64 * 1024
 _STATE_KINDS = ("buy", "unbuy", "ascend", "ultra", "ultra_undo", "sp_set")  # events that decide whether an Ultra undo is safe
 
@@ -110,7 +112,7 @@ def _str(b: dict, key: str) -> str:
 
 def _nodes(c) -> list:
     out = []
-    for r in c.execute("SELECT * FROM node ORDER BY rowid"):
+    for r in c.execute("SELECT * FROM node WHERE id != ? ORDER BY rowid", (TWICE,)):
         d = dict(r)
         d["requires"] = json.loads(d.pop("requires_json") or "[]")
         d["requires_all"] = bool(d["requires_all"])
@@ -127,9 +129,11 @@ def _load(c) -> dict:
     s["gates"] = json.loads(s.pop("gates_json") or "[]")
     if s["ua_no"] > 0:  # derived from the Ultra count, never a toggle: a recorded Ultra Ascend opens its nodes
         s["gates"] = sorted(set(s["gates"]) | {"ultra_ascended"})
-    rows =[dict(r) for r in c.execute("SELECT * FROM owned")]
+    rows = [dict(r) for r in c.execute("SELECT * FROM owned")]
     reset = {n["id"]: n["reset"] for n in nodes}
     owned = engine.owned_ids(rows, s["ua_no"], reset)
+    if engine.GOAL in owned:  # derived the same way: owning Astral Slayer opens the upgrades behind it
+        s["gates"] = sorted(set(s["gates"]) | {"astral_slayer"})
     st = engine.statuses(nodes, owned, s["gates"])
     return {"nodes": nodes, "s": s, "rows": rows, "owned": owned, "st": st}
 
@@ -147,6 +151,26 @@ def _history(c) -> dict:
         else:
             groups.setdefault(no, []).append(e)
     return {"groups": [{"ascension_no": n, "events": groups[n]} for n in sorted(groups, reverse=True)], "before": before}
+
+
+def _plan(c, L: dict) -> dict:
+    """The buy order to the next Ultra. Only the first Ultra run has one: the boost table in engine.py does not value
+    what an Ultra gives back to buy. A fault here never takes the page down."""
+    s = L["s"]
+    if s["ua_no"] != 1:
+        return {"off": "ultra"}
+    try:
+        try:
+            elixir = c.execute("SELECT bought_at FROM div_owned WHERE divinity_id='minion-elixir'").fetchone()
+        except sqlite3.OperationalError as e:
+            if "no such table" not in str(e):
+                raise
+            elixir = None
+        run = [r for r in L["rows"] if r["ua_no"] == s["ua_no"]]
+        return engine.plan(L["nodes"], L["owned"], s["gates"], run, elixir["bought_at"] if elixir else None)
+    except Exception:
+        logging.getLogger(__name__).exception("idleslayer: the buy order could not be worked out")
+        return {"off": "error"}
 
 
 def _state(c) -> dict:
@@ -169,7 +193,7 @@ def _state(c) -> dict:
     # typed balances he had removed 2026-12-22 (SP and Divinity Points): the columns stay, nothing reads or writes them
     state = {**{k: v for k, v in s.items() if k not in ("sp_banked", "sp_as_of", "dp_banked")}, "owned_count": counts.count("owned"), "open_count": counts.count("open"), "total": len(counts)}
     return {"state": state, "headline": {"target": ranked[0]["name"] if ranked else None}, "ranked": ranked, "tree": tree, "history": _history(c),
-            "divinities": _divinities(c)}
+            "divinities": _divinities(c), "plan": _plan(c, L)}
 
 
 DIV_FIRST = "minion-elixir"  # leads the wiki tiers: x2.5 minion SP, the one Divinity that speeds up the tree
@@ -213,9 +237,11 @@ def _log(c, kind: str, **detail) -> None:
 
 
 def _mutate(fn):
-    """Run fn(c, body-derived args) in one write transaction; return the new full state."""
+    """Run fn(c) in one write transaction, then answer with the full state from a second connection,
+    so working out the plan never holds the write lock."""
     with db.conn(write=True) as c:
         fn(c)
+    with db.conn() as c:
         return jsonify(_state(c))
 
 

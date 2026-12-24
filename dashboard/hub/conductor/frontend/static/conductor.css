@@ -21,19 +21,35 @@ body:has(.cd) { overflow: visible; height: auto; }
 .cd-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-3); }
 .cd-figs .hub-stat-fig { position: relative; display: flex; flex-direction: column; gap: var(--s-1-5); min-width: 0; }
 .cd-figs .hub-stat-fig-n { font-variant-numeric: tabular-nums; font-size: var(--fs-title); }
-.cd-figs .hub-stat-fig-l { color: var(--fg-mute); font-size: var(--fs-footnote); }
+.cd-figs .hub-stat-fig-l { text-wrap: balance; color: var(--fg-mute); font-size: var(--fs-footnote); }
 .cd-qtrack { position: relative; width: 100%; }
 .cd-stop { position: absolute; top: -4px; width: 2px; height: 14px; border-radius: 1px; background: var(--warn); transform: translateX(-1px); }
 
+.cd-figs:has(> :nth-child(2):last-child) { grid-template-columns: 1fr 1fr; }  /* no processor and memory figures on the Mac */
+.cd-figs .cd-qtrack { margin-top: auto; }
+
+/* tests going and waiting: two cards of one height, a numbered row */
+.cd-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
+.cd-two .cd-card-b { padding-top: 0; }
+.cd-run { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: var(--s-3); align-items: baseline; padding: var(--s-2-5) 0; border-bottom: 1px solid var(--line-soft); }
+.cd-run:last-child { border-bottom: 0; }
+.cd-run-n { color: var(--accent); font-size: var(--fs-footnote); font-weight: 600; font-variant-numeric: tabular-nums; }
+.cd-run-n.is-next { color: var(--warn-ink, var(--warn)); font-size: var(--fs-headline); line-height: 1; }
+.cd-run-t { text-align: right; font-variant-numeric: tabular-nums; }
+.cd-closed { margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--line-soft); }
 /* bars */
 .cd-track { height: 6px; background: var(--line-soft); }
 
 /* cards and tables */
 .cd h2.hub-section-head-t { margin: 0; }
 .cd-card { min-width: 0; }
-.cd-card-b { padding: var(--s-2) var(--s-3) var(--s-3); }
+.cd-card-b { padding: var(--s-2) 0 var(--s-3); }
+.cd-card-b > :not(table) { margin-inline: var(--s-5); }  /* the table runs edge to edge and its cells carry this same padding, so all of it starts under the card's title */
+[data-theme] .cd-card-b .cd-row { padding-inline: 0; border-left: 0; background: none; box-shadow: none; }
 .cd-tbl { width: 100%; }
+[data-theme] .hub-plate-card table.cd-tbl tr { background: none; }  /* the cells draw the line; the card's own hairline doubled it */
 .cd-tbl td { vertical-align: middle; }
+[data-theme] .hub-plate-card .cd-tbl th + th { padding-left: 0; }  /* the card's cells drop this padding, so a head stood 10px right of its column */
 .cd-tbl tr.cd-focus td { background: color-mix(in oklab, var(--accent) 8%, transparent); }
 .cd-name { display: block; font-weight: 600; }
 .cd-sub { display: block; color: var(--fg-mute); font-size: var(--fs-footnote); font-variant-numeric: tabular-nums; }
@@ -44,11 +60,12 @@ body:has(.cd) { overflow: visible; height: auto; }
 .cd-file { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--fs-footnote); color: var(--fg-mute); overflow-wrap: anywhere; }
 .cd-btn { font-size: var(--fs-footnote); }
 .cd-pill { font-size: var(--fs-caption); vertical-align: 1px; }
-.cd-dot { font-size: var(--fs-footnote); white-space: nowrap; }
+[data-theme] .cd .cd-dot { align-items: baseline; line-height: 26px; font-size: var(--fs-footnote); white-space: nowrap; }  /* the label gives the line, not the dot */
+[data-theme] .cd .cd-dot::before { align-self: center; }
 
 /* lists */
 .cd-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.cd-row { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) 0; border-bottom: 1px solid var(--line-soft); cursor: default; }
+.cd-row { display: flex; align-items: baseline; gap: var(--s-2); padding: var(--s-2) 0; border-bottom: 1px solid var(--line-soft); cursor: default; }
 .cd-row:last-child { border-bottom: 0; }
 .cd-row .hub-row-meat { flex: 1; min-width: 0; }
 .cd-ra { flex: 0 0 auto; }
@@ -67,19 +84,24 @@ body:has(.cd) { overflow: visible; height: auto; }
   /* the controls wrap under the title on a phone; the wrapper spans that line so its tab strip runs
      the column's width (parity of size, his rule 2026-12-10) */
   .cd-head-r { flex: 1 1 100%; }
+  .cd-head-r > * { flex: 1 1 auto; justify-content: center; }
   .cd-figs { grid-template-columns: 1fr 1fr; gap: var(--s-2); }
   .cd-figs .hub-stat-fig-n { font-size: var(--fs-headline); }
-  .cd-hide-ph { display: none; }
+  .cd-two { grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
   .cd-tbl thead { display: none; }
   .cd-tbl, .cd-tbl tbody { display: block; }
-  .cd-tbl tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-2); padding: var(--s-2-5) 0; border-bottom: 1px solid var(--line-soft); }
+  .cd-tbl tr { display: grid; align-items: baseline; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-2); padding: var(--s-2-5) 0; border-bottom: 1px solid var(--line-soft); }
   .cd-tbl, .cd-tbl tbody { border: 0 !important; box-shadow: none !important; }
   .cd-tbl tr:last-child { border-bottom: 0; }
   .cd-tbl td { display: block; padding: 0 !important; border: 0 !important; box-shadow: none !important; background: none !important; }
-  .cd-tbl tr.cd-focus { background: color-mix(in oklab, var(--accent) 8%, transparent); border-radius: var(--r-3, 10px); padding-inline: var(--s-2); }
+  .cd-tbl tbody { padding-inline: var(--s-5); }
+  [data-theme] .hub-plate-card table.cd-tbl tr.cd-focus { background: color-mix(in oklab, var(--accent) 8%, transparent); border-radius: var(--r-3, 10px); margin-inline: calc(-1 * var(--s-2)); padding-inline: var(--s-2); }
+  .cd-tbl td.cd-hide-ph { display: none; }
+  .cd-row .hub-row-title { white-space: normal; }
+  .cd-legs { display: flex; margin: 0 0 var(--s-1); }
   .cd-tbl td:first-child { grid-column: 1 / -1; }
-  .cd-tbl .cd-act { grid-column: 2; grid-row: 2 / span 2; align-self: center; }
-  .cd-ctx { min-width: 0; }
+  .cd-tbl .cd-act { grid-column: 2; grid-row: 2; }
+  .cd-tbl .cd-ctx { min-width: 0; grid-column: 1 / -1; }  /* every bar one width, whatever the button says */
   .cd-btn, [data-theme] .cd .cd-switch { min-height: 44px; }
 }
 

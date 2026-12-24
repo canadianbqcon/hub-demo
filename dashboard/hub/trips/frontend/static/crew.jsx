@@ -53,9 +53,16 @@
   const personFor = (key) => people().filter((p) => p.contact_slug === key)[0];
   // an account he made for someone who only reads: on no trip, sees every trip he is on
   const ME = "sam-rivera";
+  /* A key is a contact slug or an ID (db.member_key). Someone with no contact is in people() with no
+     trips once they are off their last one; anyone else on no trip is not in it, so the name falls
+     back to the account that holds the key. */
+  const keyName = (key) => {
+    const p = personFor(key), r = (S.codes ? S.codes.requests : []).find((x) => x.contact_slug === key);
+    return p ? p.name : r ? nameOf(r) : /^id:/.test(key || "") ? "someone on no trip" : key || "";
+  };
   const isViewer = (r) => /^viewer:/.test((r && r.contact_slug) || "");
   // whose trips a code opens: a view-only account reads through Sam's own entry
-  const opensAs = (r) => personFor(isViewer(r) ? ME : r.contact_slug);
+  const opensAs = (r) => { const p = personFor(isViewer(r) ? ME : r.contact_slug); return p && p.trip_ids.length ? p : undefined; };
   const setNote = (key, text, err) => { S.note = { key: key, text: text, err: !!err }; rerender(); };
 
   function split() {
@@ -256,7 +263,7 @@
       out.push(<Group key="gw" label="Waiting on you" n={intakes.length + pending.length} />);
       intakes.forEach((i) => {
         keys.push(`i:${i.id}`);
-        out.push(<Entry key={`i:${i.id}`} k={`i:${i.id}`} dot t={`${i.trip_name || `#${i.trip_id}`} changes`} s={`from ${i.guest_key.replace(/^name:/, "")}, ${ago(i.submitted_at)}`} />);
+        out.push(<Entry key={`i:${i.id}`} k={`i:${i.id}`} dot t={`${i.trip_name || `#${i.trip_id}`} changes`} s={`from ${keyName(i.guest_key)}, ${ago(i.submitted_at)}`} />);
       });
       pending.forEach((r) => {
         keys.push(keyOf(r));
@@ -314,12 +321,13 @@
   /* The picker of who a code belongs to. A taken person is disabled, not hidden, so the list
      still says why they are missing; db.approve_guest_code refuses a second code too. */
   function Who({ value, claimed, blank, onChange }) {
-    const orphan = value && !personFor(value);
+    const onTrips = people().filter((p) => p.trip_ids.length);   // a code for anyone else opens nothing, so it is refused
+    const orphan = value && !onTrips.some((p) => p.contact_slug === value);
     return (
       <select className="hub-input" value={value || ""} onChange={(e) => { onChange(e.target.value); }}>
         {blank ? <option value="">who is this?</option> : null}
-        {orphan ? <option value={value}>{`${value.replace(/^name:/, "")} · on no trip`}</option> : null}
-        {people().map((p) => {
+        {orphan ? <option value={value}>{`${keyName(value)} · on no trip`}</option> : null}
+        {onTrips.map((p) => {
           const taken = claimed[p.contact_slug] && p.contact_slug !== value;
           return <option key={p.contact_slug} value={p.contact_slug} disabled={!!taken}>
             {`${p.name} · ${taken ? `has code ${claimed[p.contact_slug]}` : plural(p.trip_ids.length, "trip")}`}</option>;
@@ -494,7 +502,7 @@
           {/* linked to someone on no trip: looks like working access until they try it */}
           {viewer ? <p>Sees every trip you are on, and cannot change anything.</p>
             : p ? <p>opens <b>{plural(p.trip_ids.length, "trip")}</b></p>
-            : <div className="hub-callout-warn">Linked to <b>{(r.contact_slug || "").replace(/^name:/, "")}</b>, who is on no trip. The code opens nothing.</div>}
+            : <div className="hub-callout-warn">Linked to <b>{keyName(r.contact_slug)}</b>, who is on no trip. The code opens nothing.</div>}
           {p && p.trip_ids.length ? <div className="hub-tags">{p.trip_ids.map((id) => <span key={id} className="hub-tag is-on">{S.names[id] || `#${id}`}</span>)}</div> : null}
           {/* saves on change: a wrong pick is undone by picking again, so a confirm only adds a click */}
           {viewer ? null : <label className="crew-lab">Linked to<Who value={r.contact_slug} claimed={claimed} onChange={(v) => { relink(r, v, `Link ${nameOf(r)}`); }} /></label>}
@@ -503,7 +511,7 @@
         <Card title="history" sum={viewer ? "from two dates" : "from three dates"}>
           <ol className="crew-hist">
             <li><b>{viewer ? "Account made" : "Asked for a code"}</b><span className="crew-dim">{when(r.created_at)}</span></li>
-            {viewer ? null : <li><b>{`Approved, linked to ${p ? p.name : (r.contact_slug || "").replace(/^name:/, "")}`}</b><span className="crew-dim">{when(r.decided_at)}</span></li>}
+            {viewer ? null : <li><b>{`Approved, linked to ${keyName(r.contact_slug)}`}</b><span className="crew-dim">{when(r.decided_at)}</span></li>}
             <li><b>{r.last_seen ? "Last in" : "Never signed in"}</b><span className="crew-dim">{when(r.last_seen)}</span></li>
           </ol>
         </Card>
@@ -591,7 +599,7 @@
       });
     }
     return (
-      <Card title={i.trip_name || `#${i.trip_id}`} sum={`from ${i.guest_key.replace(/^name:/, "")} · sent ${ago(i.submitted_at)}`}>
+      <Card title={i.trip_name || `#${i.trip_id}`} sum={`from ${keyName(i.guest_key)} · sent ${ago(i.submitted_at)}`}>
         <ul className="crew-diff">{diffLines(i.diff || {})}</ul>
         <div className="hub-btn-row">
           <button type="button" className="hub-btn hub-btn--accent" onClick={() => { act("approve"); }}>apply to the trip</button>

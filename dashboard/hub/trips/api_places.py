@@ -314,15 +314,15 @@ def _geocode_home_rows(trip, trip_id, force, near_enough, note_move):
     for m in trip.get("members", []):
         home = m.get("home") or {}
         addr = (home.get("address") or "").strip()
-        slug = (m.get("contact_slug") or "").strip()
-        if not addr or not slug or (_placed(home) and not force):
+        key = m.get("person_id") or ""
+        if not addr or not key or (_placed(home) and not force):
             skipped += 1
             continue
         was = (home.get("lat"), home.get("lng"))
         coords = db.geocode_home(addr)  # the same lookup the save uses
         if coords[0] is not None:
-            db.set_guest_home(slug, coords[0], coords[1])
-            note_move(f"{m.get('name') or slug} (home)", was, coords, shared=True)
+            db.set_guest_home(key, coords[0], coords[1])
+            note_move(f"{m.get('name') or key} (home)", was, coords, shared=True)
             updated += 1
         else:
             failed += 1

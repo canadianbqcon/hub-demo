@@ -39,7 +39,7 @@
   var ME_SLUG = "sam-rivera";
   function ownerId(t) {
     var M = (t?.members || []).filter((m) => String(m.name || "").trim());
-    var me = M.filter((m) => (m.contact_slug || "") === ME_SLUG)[0] || M[0];
+    var me = M.filter((m) => m.person_id === ME_SLUG)[0] || M[0];
     return me ? String(me.id) : null;
   }
 
@@ -58,17 +58,9 @@
      ponytail: read lazily, like isGuest, because this file is parsed before the
        script tag that sets the key. */
   var viewerKey = () => typeof window !== "undefined" ? String(window.TRIP_VIEWER || "").trim() : "";
-  // db.member_key spelled in JS: a contact slug when the member has a wiki
-  // contact node, otherwise "name:" + their name lowercased. Both spellings have
-  // to match, or half the crew never matches their own code.
-  var memberKey = (m) => (m && (m.contact_slug || "").trim())
-      || `name:${String((m?.name) || "").trim().toLowerCase()}`;
-  // Does key `k` name member `m`? Either spelling counts, the way the server's
-  // trips_by_key already matches. A code linked by name before the person got a
-  // contact page (Aria, 2026-08-23) let her see the trip but never her own
-  // flights or share, because this side only accepted the slug.
-  var keyIs = (m, k) => !!(m && k) && (memberKey(m) === k
-      || k === `name:${String(m.name || "").trim().toLowerCase()}`);
+  // db.member_key spelled in JS: their person_id, which never changes.
+  var memberKey = (m) => m?.person_id || "";
+  var keyIs = (m, k) => !!k && memberKey(m) === k;
   function meId(t) {
     var v = viewerKey();
     if (!v) return ownerId(t);

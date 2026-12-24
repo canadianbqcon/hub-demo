@@ -25,44 +25,25 @@ class Error(Exception):
     pass
 
 
-class Down(Error):
-    """herdr is not there: nothing was sent."""
-
-
-class Unsure(Error):
-    """It failed after the request went out: it may have been carried out."""
-
-
-class Refused(Error):
-    """herdr said no: nothing was carried out."""
-
-
-def _open(method: str, params: dict, timeout: float):
-    """(socket, reader, result) after herdr's first answer line."""
+def _open(method: str, params: dict):
+    """(socket, reader, result) after herdr's first answer line. After an Error the request may still have been carried out."""
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(timeout)
+    s.settimeout(3)
     try:
         s.connect(str(SOCK))
-    except OSError as e:
-        s.close()
-        raise Down(str(e)) from e
-    try:
         s.sendall((json.dumps({"id": "console", "method": method, "params": params}) + "\n").encode())
         reader = s.makefile("rb")
         got = json.loads(reader.readline())
         if got.get("error"):
-            raise Refused(got["error"].get("code") or "refused")
+            raise Error(got["error"].get("code") or "refused")
         return s, reader, got["result"]
-    except Refused:
+    except (Error, OSError, ValueError, KeyError, AttributeError) as e:  # not there, a no, no answer, or half of one
         s.close()
-        raise
-    except (OSError, ValueError, KeyError, AttributeError) as e:  # no answer, or half of one
-        s.close()
-        raise Unsure(f"{method}: {e}") from e
+        raise Error(f"{method}: {e}") from e
 
 
-def call(method: str, params: dict, timeout: float = 3) -> dict:
-    s, reader, result = _open(method, params, timeout)
+def call(method: str, params: dict) -> dict:
+    s, reader, result = _open(method, params)
     reader.close()
     s.close()
     return result
@@ -77,6 +58,11 @@ def agents() -> list[dict]:
              "session_id": (a.get("agent_session") or {}).get("value") or "",
              "title": a.get("terminal_title_stripped") or "", "cwd": a.get("cwd") or ""}
             for a in found if a.get("agent") == "claude" and a.get("tab_id") in tabs]
+
+
+def focused() -> set[str]:
+    """The pane he last looked at in herdr. A list that no longer says so is an error, not an empty answer."""
+    return {p["pane_id"] for p in call("pane.list", {})["panes"] if p["focused"]}
 
 
 def esc(pane: str) -> None:
@@ -103,7 +89,7 @@ def _listen_once(on_change, stop) -> None:
     """Returns when the panes changed: herdr takes a pane's status events only by its name."""
     panes = _panes()
     s, reader, _ = _open("events.subscribe", {"subscriptions": [
-        *({"type": "pane.agent_status_changed", "pane_id": p} for p in panes), *({"type": t} for t in _ALWAYS)]}, 3)
+        *({"type": "pane.agent_status_changed", "pane_id": p} for p in panes), *({"type": t} for t in _ALWAYS)]})
     with s, reader:
         on_change()
         if set(_panes()) != set(panes):  # opened or closed before the subscription held
@@ -121,7 +107,7 @@ def _listen_once(on_change, stop) -> None:
             except TimeoutError:
                 continue
             if not got:
-                raise Unsure("events: closed")
+                raise Error("events: closed")
             *lines, buf = (buf + got).split(b"\n")
             if lines:
                 on_change()

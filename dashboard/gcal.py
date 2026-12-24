@@ -724,7 +724,7 @@ def _range_row(ev: dict, cal: dict, tz: str | None = None) -> dict:
     ny_start, ny_end = _ny_wall(ev.get("start", {}), tz), _ny_wall(ev.get("end", {}), tz)
     row.update(
         raw_summary=ev.get("summary", ""), recurring_event_id=ev.get("recurringEventId", ""),
-        ny_start=ny_start, ny_end=ny_end,
+        ny_start=ny_start, ny_end=ny_end, busy_only=role == "freeBusyReader",
         # ponytail: Task 4's live probe may flip can_edit for birthday/fromGmail text edits.
         can_edit=live and not special, can_time=live and not special,
         can_color=live and not special, can_calendar=live and not special,
@@ -798,6 +798,53 @@ def _with_labels(req):
 
 def get_event(event_id: str, calendar_id: str) -> dict:
     return _with_labels(_get_service().events().get(calendarId=calendar_id, eventId=event_id)).execute()
+
+
+def find_events(saved: dict[str, str], tz: str | None = None) -> tuple[dict, dict]:
+    """Where events are now, given {event id: the calendar each was last seen on}. Returns (found, failed): found
+    holds the raw event with _row, the calendar page's row for it, or None when it is on none of his calendars
+    (Google keeps the id when he moves one); failed holds the error for each id Google gave no answer on, so an
+    outage never reads as a deleted event."""
+    cals = _readable()
+    if not cals:
+        raise RangeReadError(502, "Google listed no calendars")
+    found, failed = _look(saved, cals, tz)
+    lost = {i: at for i, at in saved.items() if i not in found and i not in failed}
+    if lost:  # the saved list may be older than a calendar he moved one to
+        had = {c["id"] for c in cals}
+        more, bad = _look(lost, [c for c in _readable(force=True) if c["id"] not in had], tz)
+        found.update(more)
+        failed.update(bad)
+    return {i: found.get(i) for i in saved if i not in failed}, failed
+
+
+def _readable(force: bool = False) -> list:
+    return [c for c in _calendars(force=force) if c.get("accessRole") != "freeBusyReader"]
+
+
+def _look(saved: dict[str, str], cals: list, tz: str | None) -> tuple[dict, dict]:
+    """find_events on these calendars: the events found, and the error for each one Google gave no answer on."""
+    service = _get_service()
+    order = {i: sorted(cals, key=lambda c: not (c["id"] == at or (at == "primary" and c.get("primary"))))
+             for i, at in saved.items()}  # its last calendar first
+    found, failed = {}, {}
+    for turn in range(len(cals)):
+        ask, got = [i for i in order if i not in found and i not in failed], {}
+        for cal_id in {order[i][turn]["id"] for i in ask}:  # Google takes 50 in one batch, of one calendar only
+            mine = [n for n, i in enumerate(ask) if order[i][turn]["id"] == cal_id]
+            for k in range(0, len(mine), 50):
+                batch = service.new_batch_http_request(callback=lambda rid, ev, err: got.update({rid: (ev, err)}))
+                for n in mine[k:k + 50]:
+                    batch.add(_with_labels(service.events().get(calendarId=cal_id, eventId=ask[n])), request_id=str(n))
+                batch.execute()
+        for n, i in enumerate(ask):
+            ev, err = got.get(str(n), (None, RangeReadError(502, "no response for event " + i)))
+            if err and not _gone(err):
+                failed[i] = err
+            elif not err and ev.get("status") != "cancelled":
+                cal = order[i][turn]
+                found[i] = {**ev, "_row": event_row(ev, cal, _label_colors(service, cal["id"]), tz)}
+    return found, failed
 
 
 def move_event(event_id: str, src: str, dest: str) -> dict:

@@ -29,9 +29,7 @@ from . import preferences as prefs
 def _card_unlocked(ref: str) -> dict:
     """Which slots this person has earned, by the same rules the board renders."""
     done = db.prefs_for_refs([ref]).get(ref, {}) if ref else {}
-    has_contact = bool(ref) and not ref.startswith(db.NAME_KEY) and bool(
-        prefs.contact_for_member(_api._VAULT_ROOT, {"contact_slug": ref, "name": ""})
-    )
+    has_contact = bool(prefs.contact_for_member(_api._VAULT_ROOT, {"contact_slug": db.contact_of(ref)}))
     return {"card_header": has_contact,
             "card_shimmer": "food" in done,
             "card_border": "travel" in done}
@@ -206,7 +204,7 @@ def api_account():
         return jsonify({"error": "nobody is signed in"}), 403
 
     got = db.prefs_for_refs([ref]).get(ref, {})
-    contact = prefs.contact_for_member(_api._VAULT_ROOT, {"contact_slug": ref}) or {}
+    contact = prefs.contact_for_member(_api._VAULT_ROOT, {"contact_slug": db.contact_of(ref)}) or {}
     travel = _api._denoise(
         _api._live_prefs(contact.get("travel_prefs") or {}, got.get("travel", {}), "travel"), "travel"
     )
@@ -232,7 +230,7 @@ def api_account():
         # two of your trips is one opinion, and counting them twice would let a
         # frequent co-traveller decide on their own whether you are the outlier.
         for m in members:
-            key = db.member_key(m.get("name", ""), m.get("contact_slug") or "")
+            key = db.member_key(m)
             if key in seen:
                 continue
             seen.add(key)

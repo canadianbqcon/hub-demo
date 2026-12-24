@@ -17,8 +17,8 @@ and the mail copy, and writes through automations.api.finance_apply. The bank sy
   cd dashboard/hub && python3 -m finances.charge_events --dry-run [--days N] [--json PATH]
 """
 import json
+import logging
 import re
-import sqlite3
 from contextlib import closing
 from calendar import month_name
 from datetime import date, datetime, time, timedelta
@@ -26,6 +26,8 @@ from html import unescape
 from typing import NamedTuple
 
 from finances import autocat, book  # noqa: F401 - run as a command, autocat puts dashboard/ on the path
+
+logger = logging.getLogger(__name__)
 
 
 class Ride(NamedTuple):
@@ -38,8 +40,7 @@ class Ride(NamedTuple):
 
 
 class Tie(NamedTuple):
-    event: dict  # calendar_id, event_id, title, start, color
-    place: dict | None  # name, address, reason
+    event: dict  # calendar_id, event_id, title, start, color, location
     rule: str  # receipt, ride, shop or job
     reason: str  # one sentence he reads on the page
 
@@ -277,7 +278,7 @@ HEDGE = re.compile(r"\?|\b(?:likely|maybe|probably|possibly|might)\b", re.I)
 # Work expenses is where milk and cups bought for a job sit; a fare or a ride can sit there too.
 NOT_SUPPLIES = re.compile(r"\bmta\b|omny|\bpath\b|\bsubway\b|\bfares?\b|\brides?\b|deliver|" + DELIVERY.pattern, re.I)
 SHIFT = re.compile(r"shift|barback|prep", re.I)
-JOBS = {"juniper": r"\bj ?(?:and|&) ?c\b|\bjade\b", "salud": r"\bsalud\b", "loulou": r"\bloulou\b"}
+JOBS = {"juniper": r"\bj ?(?:and|&) ?c\b|\bjade (?:and|&) sorrel\b", "salud": r"\bsalud\b", "loulou": r"\bloulou\b"}
 # Words that do not make a shop's name by themselves.
 COMMON = set("the and new york ny usa st ave to from for with home shift ride street nyc of in at a an brooklyn food "
              "order plus tax tip no my on via by check payment square co llc inc cafe restaurant kitchen market city "
@@ -341,7 +342,9 @@ def _by_ride(ride, timed):
 def _by_shop(charge, near):
     shop = _shop(charge)
     for e in near if shop else ():
-        if shop in _words(e.get("summary")):
+        title = _words(e.get("summary"))
+        # one word can be an ordinary one ("Target" in "Hit savings target"), so it must be the whole title
+        if title == shop or (" " in shop.strip() and shop in title):
             yield e, "Shop name is in the event's title"
         elif shop in _words(_place_name(e.get("location"))):
             yield e, "Shop name is the event's place"
@@ -383,23 +386,16 @@ def match(charge, events, all_rides) -> Tie | None:
     for rule, found in rules.items():
         hits = list(found)
         if hits:
-            return _tie(*hits[0], rule, ride) if len(hits) == 1 else None
+            if len(hits) > 1:
+                return None
+            e, reason = hits[0]
+            return Tie({"calendar_id": e.get("calendar_id"), "event_id": e.get("id"), **_saved(e)}, rule, reason)
     return None
 
 
-def _tie(e, reason, rule, ride) -> Tie:
-    place = None
-    where = ride.dropoff if ride else e.get("location")
-    if where:
-        place = {"name": _place_name(where), "address": where,
-                 "reason": "Drop-off on the ride receipt" if ride else book.PLACE_FROM_EVENT}
-    return Tie({"calendar_id": e.get("calendar_id"), "event_id": e.get("id"), "title": e.get("summary"),
-                "start": e.get("ny_start"), "color": e.get("color")}, place, rule, reason)
-
-
-def event_place(where: str) -> dict:
-    """An event's location as the place_* part of a tied event."""
-    return {"place_name": _place_name(where), "place_address": where, "place_reason": book.PLACE_FROM_EVENT}
+def _saved(e) -> dict:
+    """What a charge keeps of a calendar row."""
+    return {"title": e.get("summary"), "start": e.get("ny_start"), "color": e.get("color"), "location": e.get("location") or None}
 
 
 # --- the run -----------------------------------------------------------------
@@ -412,7 +408,8 @@ def events_between(lo: date, hi: date) -> list[dict]:
     while lo <= hi:
         end = min(lo + timedelta(days=61), hi)
         for e in gcal.range_events(str(lo), str(end)):
-            found.setdefault(e["id"], e)
+            if not e.get("busy_only"):  # a calendar that only shows busy times cannot be read back by find_events
+                found.setdefault(e["id"], e)
         lo = end + timedelta(days=1)
     return list(found.values())
 
@@ -424,46 +421,68 @@ def _untied(c, since: str) -> list[dict]:
     return [r for r in rows if not seen.get(r["uid"], {}).get("event_by")]
 
 
+_COPY = re.compile(r"_\d{8}(T\d{6}Z)?$")  # the end of a repeating event's copy's id: its first planned time
+
+
+def recheck(event_id: str | None = None) -> int:
+    """Make the saved copy of every tied event what Google has now, read by id, or mark it gone. A copy of a repeating
+    event is never marked gone: moving the series in time gives its copies new ids, so not finding one proves nothing.
+    With an event id, only that one and the other copies of its repeating event. The one place that does this: the bank sync, each
+    calendar route and undo all call it, and what it could not read stays as it was until the next call.
+    Never raises. Returns the charges written."""
+    try:
+        import gcal
+        with book._conn() as c:
+            if not book.has_context(c):
+                return 0
+            tied = dict(c.execute("SELECT event_id, calendar_id FROM txn_context WHERE event_id IS NOT NULL").fetchall())
+        if event_id:
+            series = _COPY.sub("", event_id)
+            tied = {i: cal for i, cal in tied.items() if i in (event_id, series) or i.startswith(series + "_")}
+        if not tied:
+            return 0
+        found, failed = gcal.find_events(tied)
+        if failed:
+            logger.warning("%d tied events could not be read, first: %s", len(failed), next(iter(failed.values())))
+        return sum(book.event_seen(e["_row"]["calendar_id"] if e else tied[i], i, _saved(e["_row"]) if e else None)
+                   for i, e in found.items() if e or not _COPY.search(i))
+    except Exception:  # offline, or a book this machine may only read: the calendar action itself went through
+        logger.warning("tied events not brought up to date", exc_info=True)
+        return 0
+
+
 def write(ties: list[dict]) -> dict:
     """Save run()'s list lines as logged decisions, filling only charges nobody has decided meanwhile."""
     from automations.api import finance_apply
     got = []
     for t in ties:
-        event = {**t["event"], "reason": t["reason"], **{f"place_{k}": v for k, v in (t["place"] or {}).items()}}
-        res, _ = finance_apply({"uid": t["uid"], "event": event}, made_by="auto", fill_only=True, reason=t["reason"])
+        res, _ = finance_apply({"uid": t["uid"], "event": {**t["event"], "reason": t["reason"]}}, made_by="auto", fill_only=True, reason=t["reason"])
         got.append((res.get("fields") or {}).get("event", "failed"))
     return {"tied": got.count("applied"), "failed": got.count("failed")}
 
 
-def run(days=45, dry_run=False, seed=None, book_path=None) -> dict:
+def run(days=45, dry_run=False) -> dict:
     """Tie every untied charge of the last `days` that a rule proves. Looking back 45 days each time catches
-    a late receipt and an outage without remembering the last good run.
-    seed: {charge uid: event id} for events made from a charge's own receipt, tied first (the first run only).
-    book_path: read this copy of the book instead; a dry run only, since writes go to the Hub's own book.
+    a late receipt and an outage without remembering the last good run. Events already tied are brought up to date.
     "list" holds one line per tie, "blank" counts the charges no rule could place."""
-    if book_path and not dry_run:
-        raise ValueError("book_path is for a dry run")
     since = str(date.today() - timedelta(days=days))
-    with closing(sqlite3.connect(f"file:{book_path}?mode=ro", uri=True)) if book_path else book._conn() as c:
-        c.row_factory = sqlite3.Row
+    with book._conn() as c:
         if not dry_run and not book.has_context(c):
-            return {"status": "skipped", "reason": "the book has no table for events and places yet"}
+            return {"status": "skipped", "reason": "the book has no table for events yet"}
         todo = _untied(c, since)
     out = {"status": "ok", "considered": len(todo), "tied": 0, "failed": 0, "blank": 0, "list": []}
-    if not todo:
-        return out
-    lo = date.fromisoformat(todo[0]["date"]) - timedelta(days=7)
+    lo = date.fromisoformat(since) - timedelta(days=7)
     try:
         events = events_between(lo, date.today() + timedelta(days=1))
     except Exception as e:  # noqa: BLE001 - offline, signed out or a Google error: the next sync tries again
         return {**out, "status": "skipped", "reason": f"the calendar could not be read: {e}"}
+    if not dry_run:
+        recheck()
     from mail import db as mail_db
     with closing(mail_db.connect()) as m:
         receipts = rides(m, str(lo))
-    own = {e["id"]: e for e in events}
     for r in todo:
-        made = own.get((seed or {}).get(r["uid"]))
-        tie = _tie(made, "The event was made from this charge's receipt", "receipt", None) if made else match(r, events, receipts)
+        tie = match(r, events, receipts)
         if tie:
             out["list"].append({**{k: r[k] for k in ("uid", "date", "amount_cents", "payee", "raw", "memo")}, **tie._asdict()})
     out["blank"] = len(todo) - len(out["list"])
@@ -478,10 +497,8 @@ if __name__ == "__main__":
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--days", type=int, default=45)
     ap.add_argument("--json", type=Path, help="write the full result here")
-    ap.add_argument("--book", type=Path, help="read this copy of the book (dry run only)")
-    ap.add_argument("--seed", type=Path, help='a JSON list of {"uid": charge, "id": event}')
     a = ap.parse_args()
-    got = run(a.days, a.dry_run, {x["uid"]: x["id"] for x in json.loads(a.seed.read_text())} if a.seed else None, a.book)
+    got = run(a.days, a.dry_run)
     if a.json:
         a.json.write_text(json.dumps(got, indent=1, ensure_ascii=False))
     for t in got.get("list", []):

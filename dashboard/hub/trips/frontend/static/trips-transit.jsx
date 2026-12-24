@@ -488,10 +488,19 @@ const hubBasemap = (map) => window.hubBasemap(map);
     });
   }
 
-  let rideMap = null;
+  let rideMap = null, rideTurn = 0, rideSeen = false;
   function renderRideMap(el, stops, route, onRoute) {
     if (rideMap) { rideMap.remove(); rideMap = null; }
+    const mine = ++rideTurn;
     if (!el) return;
+    // The first map of a visit waits until the page is on screen: it is about 85 ms of work, and the tiles
+    // arrive later anyway. The Hub's frame shows a page two pictures after its scripts (hub-shell.js drawn),
+    // so a plain timer would land in front of that on a busy PC. Every redraw after it is immediate.
+    if (!rideSeen) {
+      const go = () => { if (mine === rideTurn && el.isConnected) { rideSeen = true; renderRideMap(el, stops, route, onRoute); } };
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(go, 60)));
+      return;
+    }
     if (!window.L) { setHTML(el, `<div class="dayv-map-note">map unavailable — leaflet didn't load</div>`); return; }
     if (!stops.length) { setHTML(el, `<div class="dayv-map-note">nothing on this leg has coordinates yet</div>`); return; }
     setHTML(el, "");
@@ -574,9 +583,9 @@ const hubBasemap = (map) => window.hubBasemap(map);
        chip already placed. The hand-rolled edge pass did only the first, which is
        why overlapping marks needed a stagger of magic numbers beside it.
 
-       Re-run on every move, because both answers change with the frame. */
+       Re-run after every fit, because both answers change with the frame. */
     const ladder = () => liftChips(map, marks);
-    map.on("move zoom moveend zoomend", ladder);
+    map.on("moveend", ladder);   // nothing drags or animates this map: one place per fit, not four
     frame();
     ladder();
     // The card is drawn inside a container that is still laying out, so leaflet

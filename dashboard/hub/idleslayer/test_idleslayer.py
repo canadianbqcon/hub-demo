@@ -1,4 +1,7 @@
+import datetime
+import json
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -280,7 +283,7 @@ def events(kind=None):
 
 def test_state_shape_and_tree_items(cl):
     s = state(cl)
-    assert set(s) == {"state", "headline", "ranked", "tree", "history", "divinities"}
+    assert set(s) == {"state", "headline", "ranked", "tree", "history", "divinities", "plan"}
     assert s["divinities"] == {"empty": True}  # the tree-only fixture has no divinity rows
     assert "sp_banked" not in s["state"] and s["state"]["gates"] == []
     a = tree(cl)["a"]
@@ -494,6 +497,52 @@ def test_script_has_crafting_tab_and_prestige_rule(cl):
     assert b"window.prestigeRule = prestigeRule" in js
 
 
+def test_script_has_the_buy_order(cl):
+    js = cl.get("/idleslayer/static/idleslayer.jsx").get_data(as_text=True)
+    for want in ("planView", "est. +", "Grade list", "Then: toward"):
+        assert want in js, want
+
+
+_VIEW = """
+const crit = ["c1", "c2", "c3"], ids = ["n1", "n2", ...crit, "f1", "ramen", "stew", "f2", "rage", "g1", "astral", "z1"];
+const stage = {n1: 0, n2: 0, c1: 0, c2: 0, c3: 0, f1: 1, ramen: 1, stew: 1, f2: 2, rage: 2, g1: 3, astral: 3, z1: 4};
+const base = (own = [], drop = []) => ({
+  state: {ua_no: 1},
+  tree: ["b1", "b2", "b3", "b4", ...ids].map((id) => ({id, name: id, cost: 10, status: id[0] === "b" || own.includes(id) ? "owned" : "open",
+    ...(own.includes(id) ? {ticked: own.indexOf(id) + 1} : {})})),
+  plan: {goal: "astral", before: ["b1", "b2", "b3", "b4"],
+    milestones: [["Critical hits", crit], ["Ramen and Stew", ["ramen", "stew"]], ["Rage Mode", ["rage"]], ["Astral Slayer", ["astral"]], ["the Ultra", []]]
+      .map(([name, need]) => ({name, need, done: false, reached: true})),
+    rows: ids.filter((i) => !drop.includes(i)).map((id) => ({id, stage: stage[id], after: null, gate_for: null, gain: null, verdict: id[0] === "n" ? "now" : id === "astral" ? "goal" : "way"}))}});
+const id = (l) => l.map((x) => (x.more ? "+" + x.more : x.id)).join(" ");
+const show = (v) => v && {before: v.before.join(" "), now: id(v.now), save: v.saveFor && v.saveFor.id, next: v.next.name + ": " + id(v.next.rows),
+  then: v.then && v.then.name + ": " + id(v.then.rows), after: id(v.after), lit: v.lit.join(" "), kind: v.kind};
+const off = base(); off.plan = {off: "error"};
+const cheap = base(); cheap.plan.rows.forEach((r) => { if (crit.includes(r.id)) r.verdict = "now"; });
+const second = base(); second.state.ua_no = 2;
+console.log(JSON.stringify([show(planView(base())), show(planView(base(["n2", "n1", ...crit]))), show(planView(base([], ["n1", "n2"]))), planView(off), planView(second), show(planView(cheap))]));
+"""
+
+
+def test_plan_view():
+    """What the bar and shelves show, from the page's own function run in node."""
+    src = (Path(__file__).parent / "frontend/static/idleslayer.jsx").read_text()
+    fn = src.split("/* planView: start */")[1].split("/* planView: end */")[0]
+    today, ticked, dear, off, second, cheap = json.loads(subprocess.run(["node", "-e", fn + _VIEW], capture_output=True, text=True, check=True).stdout)
+    assert today["now"] == "n1 n2" and today["save"] is None and today["before"] == "b1 b2 b3 b4"
+    assert today["next"] == "Critical hits: c1 c2 c3" and today["then"] == "Ramen and Stew: f1 ramen stew"
+    assert today["after"] == "c1 c2 c3 +2 stew +1 rage +1 astral"
+    assert "z1" not in today["lit"] and today["lit"].endswith("astral")  # nothing past the goal is lit
+    assert [today["kind"][i] for i in ("n1", "c1", "stew", "astral")] == ["now", "next", "late", "goal"]
+    # ticked on screen, the Hub's order not back yet
+    assert ticked["now"] == "" and ticked["save"] == "f1" and ticked["before"] == "n1 c1 c2 c3"
+    assert ticked["next"] == "Ramen and Stew: f1 ramen stew" and ticked["then"] == "Rage Mode: f2 rage"
+    assert ticked["after"] == "ramen stew +1 rage +1 astral"  # f1 stands under Save for, not twice
+    assert dear["save"] == "c1" and dear["after"].startswith("c2 c3 +2 stew")
+    assert off is None and second is None
+    assert cheap["next"].startswith("Ramen and Stew") and cheap["then"].startswith("Rage Mode")  # the crits all stand under Now
+
+
 def test_page_serves_sprite(cl):
     assert cl.get("/idleslayer/static/sprites/Factory.png").status_code == 200
 
@@ -614,3 +663,236 @@ def test_unbuy_allows_an_any_of_node_another_owned_one_still_opens(cl):
     assert post(cl, "unbuy", {"id": "p"})[0] == 200
     code, r = post(cl, "unbuy", {"id": "q"})  # the last one that opens it
     assert code != 200 and "either" in str(r)
+
+
+# the plan: income, buy order, plan block
+
+CRITS = ["base:critical-practice", "base:critical-study", "base:critical-training"]
+AS, IP = "ua:astral-slayer", "ua:inner-power"
+MEAN = (0.6e6 * 3.4e6) ** .5  # income with no usable tick and no soul boost
+
+
+def plan_tree(goal_cost=1_000_000, **change):
+    ns = [*(N(i, cost=350_000) for i in CRITS),
+          N("base:ramen", cost=200_000), N("base:stew", cost=300_000, requires=["base:ramen"]),
+          N("ua:rage-mode", cost=500_000, requires=["base:stew"]),
+          N(IP, cost=100_000), N("door", cost=200_000),
+          N(AS, cost=goal_cost, requires=[IP, "door"]),
+          N("keeper", cost=5_000_000, requires=[AS], gate="astral_slayer", reset="astral"),
+          N("extra", cost=4_000_000)]
+    return [n | change.get(n["id"].split(":")[-1].replace("-", "_"), {}) for n in ns]
+
+
+def tick(node_id, day, sp):  # day: fraction of days after 2026-12-01
+    t = datetime.datetime(2026, 12, 1) + datetime.timedelta(days=day)
+    return {"node_id": node_id, "ua_no": 1, "bought_at": t.strftime("%Y-%m-%dT%H:%M:%SZ"), "sp_cost": sp}
+
+
+def plan(ns=None, owned=(), rows=()):
+    return eng.plan(ns or plan_tree(), set(owned), set(), list(rows))
+
+
+def by_id(p):
+    return {r["id"]: r for r in p["rows"]}
+
+
+def ms(p):
+    return [(m["name"], m["done"], m["reached"]) for m in p["milestones"]]
+
+
+def test_plan_rows_are_open_when_their_turn_comes():
+    ns, own, gates = plan_tree(), set(), set()
+    ids = [r["id"] for r in plan(ns)["rows"]]
+    assert sorted(ids) == sorted(n["id"] for n in ns)
+    for i in ids:
+        assert eng.statuses(ns, own, gates)[i] == "open", i
+        own.add(i)
+        gates |= {"astral_slayer"} if i == AS else set()
+
+
+def test_plan_replay_ticking_the_first_row():
+    ns, own, gates, rows = plan_tree(), set(), set(), []
+    for step in range(len(ns)):
+        q = eng.plan(ns, own, gates, rows)["rows"][0]
+        assert eng.statuses(ns, own, gates)[q["id"]] == "open", q
+        own.add(q["id"])
+        rows.append(tick(q["id"], step, next(eng.cost(n) for n in ns if n["id"] == q["id"])))
+        gates |= {"astral_slayer"} if q["id"] == AS else set()
+    assert eng.plan(ns, own, gates, rows)["rows"] == []
+
+
+def test_income_without_a_usable_window_is_the_scaled_mean():
+    assert eng.GOAL == AS
+    assert eng.income([], set()) == pytest.approx(MEAN)
+    one = [tick("a", 0, 100), tick("b", .1, 100)]
+    assert eng.income(one, set()) == pytest.approx(MEAN)
+    boost = eng.souls(set(CRITS)) / eng.souls(set())
+    assert boost > 1.1
+    assert eng.income(one, set(CRITS)) == pytest.approx(MEAN * boost)
+
+
+@pytest.mark.parametrize("sp, held", [(100_000_000, 3.4e6), (1_000_000, 0.6e6)])
+def test_income_held_inside_the_believable_range(sp, held):
+    rows = [tick("a", 0, sp), tick("b", 20, sp), tick("c", 22, sp)]
+    assert eng.income(rows, set()) == pytest.approx(held)
+
+
+def test_income_sessions_do_not_chain():
+    rows = [tick("a", -1, 300_000), *(tick(f"n{h}", h / 24, 300_000) for h in range(0, 30, 5))]
+    # windows: 1.2M over 20 h and 1.8M over 49 h; chained into one session there would be one window
+    assert eng.income(rows, set()) == pytest.approx((1.2e6 * 24 / 20 * 1.8e6 * 24 / 49) ** .5)
+
+
+def test_income_takes_minion_pay_off_only_after_inner_power():
+    def inc(second, elixir_at=None):
+        rows = [tick("a", 0, 1_000_000), tick(second, 1, 2_000_000), tick("c", 2, 2_000_000)]
+        return eng.income(rows, set(), elixir_at)
+    assert inc("b") == pytest.approx(2e6)
+    # ticked on day 1: only the day 1 to 2 stretch pays, 4.5% of the 3M spent by then
+    assert inc(IP) == pytest.approx((1_865_000 * (4_000_000 - 135_000) / 2) ** .5)
+    assert inc(IP, "2026-12-01T12:00:00Z") == pytest.approx(((2e6 - 337_500) * (4e6 - 337_500) / 2) ** .5)
+
+
+def test_plan_ends_without_inner_power():
+    ns = [n for n in plan_tree(astral_slayer={"requires": ["door"]}) if n["id"] != IP]
+    p = plan(ns)
+    assert sorted(r["id"] for r in p["rows"]) == sorted(n["id"] for n in ns)
+    assert ("Astral Slayer", False, True) in ms(p)
+
+
+def test_plan_unreachable_goal_stands_after_the_ultra():
+    p = plan(plan_tree(astral_slayer={"requires": [], "requires_raw": "nothing"}))
+    assert ms(p)[-2:] == [("the Ultra", False, True), ("Astral Slayer", False, False)]
+    assert AS not in by_id(p) and "extra" in by_id(p)
+
+
+def test_plan_half_reachable_milestone_is_not_reached():
+    p = plan(plan_tree(stew={"requires": [], "requires_raw": "nothing"}))
+    assert "base:ramen" in by_id(p)
+    assert ("Ramen and Stew", False, False) in ms(p)
+
+
+def test_verdict_goal():
+    assert by_id(plan())[AS]["verdict"] == "goal"
+
+
+def test_verdict_now():
+    r = by_id(plan(plan_tree(extra={"wiki_cost": 1000})))["extra"]  # off the path, but under 2 hours of income
+    assert r["verdict"] == "now"
+
+
+def test_verdict_gate():
+    r = by_id(plan())["door"]
+    assert (r["verdict"], r["gate_for"]) == ("gate", "Astral Slayer")
+
+
+def test_verdict_cheap_gate_reads_now():
+    r = by_id(plan())[IP]
+    assert (r["verdict"], r["gate_for"]) == ("now", "Astral Slayer")
+
+
+def test_verdict_keeps_and_spare():
+    p = plan()
+    assert by_id(p)["keeper"]["verdict"] == "keeps"
+    assert by_id(p)["extra"]["verdict"] == "spare"
+    ids = [r["id"] for r in p["rows"]]
+    assert ids.index(AS) < ids.index("keeper") < ids.index("extra")  # survivors first
+
+
+def test_verdict_way():
+    # a crit off the path, bought first because it brings a dear goal closer
+    p = plan(plan_tree(goal_cost=20_000_000))
+    ids = [r["id"] for r in p["rows"]]
+    r = by_id(p)[CRITS[0]]
+    assert ids.index(CRITS[0]) < ids.index(AS)
+    assert (r["verdict"], r["gate_for"]) == ("way", None)
+    assert r["gain"] == round((eng.souls({CRITS[0]} | set(ids[:ids.index(CRITS[0])])) / eng.souls(set(ids[:ids.index(CRITS[0])])) - 1) * 100, 1)
+
+
+def test_plan_locked_rows_say_what_they_wait_on():
+    r = by_id(plan())
+    assert r["base:ramen"]["after"] is None and r["door"]["after"] is None
+    assert r["base:stew"]["after"] == "Base:Ramen"
+    assert r["keeper"]["after"] == "Ua:Astral-Slayer"
+
+
+def test_plan_milestones_in_reach_order_and_last_four_ticks():
+    rows = [tick("ua:rage-mode", 3, 1), tick("x", 0, 1), tick("base:ramen", 1, 1), tick("y", 4, 1), tick("base:stew", 2, 1)]
+    p = plan(owned={"base:ramen", "base:stew", "ua:rage-mode"}, rows=rows)
+    assert p["goal"] == AS
+    assert p["before"] == ["base:ramen", "base:stew", "ua:rage-mode", "y"]
+    assert [m["name"] for m in p["milestones"]] == ["Ramen and Stew", "Rage Mode", "Astral Slayer", "Critical hits", "the Ultra"]
+    assert [m["done"] for m in p["milestones"]] == [True, True, False, False, False]
+    ends = [r["stage"] for r in p["rows"]]
+    assert ends == sorted(ends) and by_id(p)[AS]["stage"] == 2
+
+
+# the plan in the page's data
+
+@pytest.fixture
+def pcl(cl):
+    """The API over a table with Astral Slayer, one row behind it, and the wiki's second Giant Horde."""
+    with idb.conn(write=True) as k:
+        _node(k, AS, name="Astral Slayer", wiki_cost=50, reset="astral", gate="ultra_ascended")
+        _node(k, "star", name="Star", wiki_cost=60, reset="astral", gate="astral_slayer")
+        _node(k, "base:giant-horde", name="Giant Horde")
+    return cl
+
+
+def test_plan_only_in_the_first_ultra_run(pcl):
+    assert state(pcl)["plan"] == {"off": "ultra"}
+    assert "rows" in post(pcl, "ultra")[1]["plan"] and AS in by_id(state(pcl)["plan"])
+    assert post(pcl, "buy", {"id": "a"})[1]["plan"]["before"] == ["a"]  # and a second Ultra is allowed after a buy
+    assert post(pcl, "ultra")[1]["plan"] == {"off": "ultra"}
+    assert post(pcl, "ultra/undo")[1]["plan"]["before"] == ["a"]
+
+
+def test_plan_reads_minion_elixir_and_works_without_its_table(pcl, monkeypatch):
+    seen = []
+    monkeypatch.setattr(eng, "plan", lambda *a: seen.append(a[-1]) or {"rows": []})
+    post(pcl, "ultra")
+    with idb.conn(write=True) as k:
+        k.execute("INSERT INTO divinity (id, name, cost, effect) VALUES ('minion-elixir', 'Minion Elixir', 190, '')")
+    post(pcl, "div/buy", {"id": "minion-elixir"})
+    with idb.conn(write=True) as k:
+        k.execute("DROP TABLE div_owned")
+    assert state(pcl)["plan"] == {"rows": []}
+    assert seen[0] is None and seen[1].endswith("Z") and seen[2] is None
+
+
+def test_plan_fault_leaves_the_rest_of_the_page(pcl, monkeypatch, caplog):
+    post(pcl, "ultra")
+
+    def boom(*a):
+        raise ZeroDivisionError("plan broke")
+    monkeypatch.setattr(eng, "plan", boom)
+    code, s = post(pcl, "buy", {"id": "a"})
+    assert code == 200 and s["plan"] == {"off": "error"} and s["ranked"]
+    r = pcl.get("/idleslayer/api/state")
+    assert r.status_code == 200 and r.get_json()["plan"] == {"off": "error"} and r.get_json()["ranked"]
+    assert "plan broke" in caplog.text
+
+
+def test_a_buy_is_saved_before_the_plan_is_worked_out(pcl, monkeypatch):
+    post(pcl, "ultra")
+
+    def second_writer(*a):
+        with idb.conn(write=True) as k:
+            return {"rows": [], "saved": k.execute("SELECT count(*) FROM owned WHERE node_id='a'").fetchone()[0]}
+    monkeypatch.setattr(eng, "plan", second_writer)
+    assert post(pcl, "buy", {"id": "a"})[1]["plan"] == {"rows": [], "saved": 1}
+
+
+def test_owning_astral_slayer_opens_its_gate_and_undo_closes_it(pcl):
+    post(pcl, "ultra")
+    assert tree(pcl)["star"]["status"] == "gated"
+    s = post(pcl, "buy", {"id": AS})[1]
+    assert "astral_slayer" in s["state"]["gates"] and tree(pcl)["star"]["status"] == "open"
+    s = post(pcl, "unbuy", {"id": AS})[1]
+    assert "astral_slayer" not in s["state"]["gates"] and tree(pcl)["star"]["status"] == "gated"
+
+
+def test_second_giant_horde_is_not_read(pcl):
+    s = state(pcl)
+    assert "base:giant-horde" not in {n["id"] for n in s["tree"]} | {r["id"] for r in s["ranked"]}
+    assert s["state"]["total"] == len(s["tree"]) == 7

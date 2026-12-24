@@ -8,6 +8,8 @@ import re
 import subprocess
 import time
 
+import workload
+
 RUN = subprocess.run
 
 
@@ -48,7 +50,9 @@ def pane(pane_id):
 
 
 def prompt(pane_id, text):
-    """'ok' | 'stalled' | 'timeout' | 'rejected'. Waits for the turn to start so a lost submit shows as stalled."""
+    """'ok' | 'stalled' | 'timeout' | 'rejected'. Waits for the turn to start so a lost submit shows as stalled.
+    For what the Hub sends by itself; his own Console messages go through submit(), which leaves no mark."""
+    workload.mark_auto(pane_id, text)
     args = ["agent", "prompt", pane_id, text, "--wait", "--until", "working", "--until", "blocked",
             "--until", "done", "--timeout", "15000"]
     status, out = _exec(args, 25)
@@ -68,24 +72,25 @@ CHUNK = 200  # ponytail: one send-text stays under Claude Code's paste collapse 
 
 
 SEEN_WAIT = 8.0   # seconds for the typed text to show in the box (a busy tab draws late)
+CLEAR_WAIT = 20.0  # seconds for a full box to be emptied
 SENT_WAIT = 1.5   # seconds for the box to let go of it after each enter
 ENTERS = 3
 
 
 def _box(pane_id):
-    """The prompt box's lines, whether part of it is scrolled away, and the width: (lines, scrolled, width).
+    """The prompt box's lines, how many rows are scrolled away above and below them, and the width: (lines, above, below, width).
     False: a dialog took its place. None: read failed."""
     status, out = _exec(["pane", "read", pane_id, "--source", "recent", "--format", "ansi", "--lines", "200"], 10)
     if status != "ok":
         return None
     lines = [SGR.sub("", DIM_RUN.sub("", ln)) for ln in out.replace("\r", "").splitlines()]
-    rules = [i for i, ln in enumerate(lines) if ln.lstrip().startswith("\u2500")]
+    rules = [i for i, ln in enumerate(lines) if ln.startswith("\u2500")]  # the edges stand at column 0, his own lines never do
     if len(rules) < 2:
         return False
-    scrolled = re.search(r"\u2191 \d+ more", lines[rules[-2]])  # a tall message scrolls the glyph's row out of the box
-    if not scrolled and not lines[rules[-2] + 1].lstrip().startswith(("\u276f", "!")):  # "!" is shell mode
+    above, below = re.search(r"\u2191 (\d+) more", lines[rules[-2]]), re.search(r"\u2193 (\d+) more", lines[rules[-1]])
+    if not above and not lines[rules[-2] + 1].lstrip().startswith(("\u276f", "!")):  # "!" is shell mode; a tall message scrolls the glyph's row out of the box
         return False  # no prompt box right under the rule: a dialog, never one to press enter on
-    return lines[rules[-2] + 1:rules[-1]], bool(scrolled), len(lines[rules[-1]].strip())
+    return lines[rules[-2] + 1:rules[-1]], int(above[1]) if above else 0, int(below[1]) if below else 0, len(lines[rules[-1]].strip())
 
 
 def _in_box(pane_id, tail):
@@ -97,21 +102,31 @@ def _in_box(pane_id, tail):
     return tail in box or "[Pastedtext" in box
 
 
-def box(pane_id):
-    """What stands in the prompt box: {'text', 'whole'}; text "" for an empty one, None when it cannot be seen.
-    whole: this is all of it. It is not for a tall text scrolled in the box, a collapsed paste or a shell command."""
-    got = _box(pane_id)
-    if not got:
-        return None
-    lines, scrolled, width = got
-    shell = lines[0].lstrip().startswith("!") and not scrolled
+_HELD = re.compile(r"\[(Pasted text|Image) #")  # stands for something the box does not show
+
+
+def _text(lines, width):
+    """The rows of the box as one text."""
+    shell = lines[0].startswith("!")
     rows = [ln.replace("\xa0", " ")[0 if shell and not i else 2:].rstrip() for i, ln in enumerate(lines)]
     text = rows[0]
     for a, b in zip(rows, rows[1:]):
         # a word that would still have fitted on the line above was put on a new line by him, the rest is the terminal's wrap
         fits = not a or not b or len(a) + 1 + len(b.split(" ")[0]) <= width - 6
         text += ("\n" if fits else " " if " " in a.strip() else "") + b
-    return {"text": text.strip("\n"), "whole": not (scrolled or shell or re.search(r"\[(Pasted text|Image) #", text))}
+    return text.strip("\n")
+
+
+def box(pane_id):
+    """What stands in the prompt box: {'text', 'whole'}; text "" for an empty one, None when it cannot be seen.
+    whole: this is all of it. It is not for a tall text scrolled in the box, a collapsed paste or a shell command.
+    inside: the cursor was moved up into a tall text, so he is at work on it."""
+    got = _box(pane_id)
+    if not got:
+        return None
+    lines, above, below, width = got
+    text = _text(lines, width)
+    return {"text": text, "whole": not (above or below or lines[0].startswith("!") or _HELD.search(text)), **({"inside": True} if below else {})}
 
 
 def send_box(pane_id, text):
@@ -121,16 +136,27 @@ def send_box(pane_id, text):
 
 
 def clear_box(pane_id):
-    """Empties a full box. True once it is empty. ctrl+u takes one screen line or line break each time and does nothing
-    in an empty box or to a running turn, where ctrl+c would end Claude or the turn and esc would open the rewind menu."""
-    for _ in range(20):
-        send_keys(pane_id, *["ctrl+u"] * 20)
-        end = time.monotonic() + 0.6
-        while time.monotonic() < end:
-            if box_empty(pane_id):
-                return True
-            time.sleep(0.1)
-    return False
+    """Empties a full box: (what stood there, whether it is empty now). A tall text shows only its end, so its rows are read
+    as they come into view: the rule over the box counts the hidden ones, which numbers each row. It stops at a paste or an
+    image, which would be lost, and leaves a text alone that he is inside of; "" when no key was pressed.
+    ctrl+u takes a row's text or a line break each time and does nothing in an empty box or to a running turn, where ctrl+c
+    would end Claude or the turn and esc would open the rewind menu."""
+    seen, width, still, end = {}, 80, None, time.monotonic() + CLEAR_WAIT
+    while time.monotonic() < end:
+        got = _box(pane_id)
+        if not got or got[2] or _HELD.search(" ".join(got[0])):
+            break
+        lines, above, _, width = got
+        if got == still and time.monotonic() < again:
+            time.sleep(0.05)  # the keys have not shown yet: pressing on would skip rows
+            continue
+        if seen and not above and not "".join(lines).replace("\xa0", " ").strip(" \u276f"):
+            return _text([seen[i] for i in sorted(seen)], width), True
+        for i, ln in enumerate(lines):
+            seen.setdefault(above + i, ln)  # the first look at a row is the full one
+        send_keys(pane_id, *["ctrl+u"] * (max(1, (len(lines) - 1) // 2) if above else 20))
+        still, again = got, time.monotonic() + 0.6
+    return _text([seen[i] for i in sorted(seen)], width) if seen else "", False
 
 
 def _until(want, pane_id, tail, seconds):
@@ -190,12 +216,12 @@ DIM_RUN = re.compile(r"\x1b\[2m.*?(?=\x1b\[(?:0|22)?m|$)")
 SGR = re.compile(r"\x1b\[[0-9;]*m")
 
 
-def box_empty(pane_id):
+def box_empty(pane_id, timeout=10):
     """True only when the pane's prompt box shows a bare prompt glyph and nothing typed (any failure or
     doubt is False, so the caller keeps its hold). Read with colour so the dim ghost text Claude Code
     draws in an empty box (the `Try "..."` placeholder, a prompt suggestion after a turn) is dropped:
     the plain read shows it as typed text, which held a Workbench click for 5 min (2026-11-23)."""
-    status, out = _exec(["pane", "read", pane_id, "--source", "recent", "--format", "ansi", "--lines", "12"], 10)
+    status, out = _exec(["pane", "read", pane_id, "--source", "recent", "--format", "ansi", "--lines", "12"], timeout)
     if status != "ok":
         return False
     lines = [SGR.sub("", DIM_RUN.sub("", ln)).replace("\r", "") for ln in out.splitlines()]
@@ -204,7 +230,7 @@ def box_empty(pane_id):
         return False
     box = []
     for ln in lines[at[-1]:]:
-        if ln.lstrip().startswith("\u2500"):  # the rule under the box ends it
+        if ln.startswith("\u2500"):  # the rule under the box ends it
             break
         box.append(ln.replace("\u276f", "", 1).replace("\xa0", " ").strip())
     return not any(box)

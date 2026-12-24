@@ -4,6 +4,8 @@ Behind the Hub's sign-in gate like every route. Everything environmental comes
 from app.config["CONDUCTOR"] (a dict) so tests use tmp paths and fakes:
   vault, db, herdr (module-like: panes(), tab_close()), done_dir, ctx_dir, proc,
   quota_path, relay_end (callable(name) -> (ok, message)).
+The tests going and waiting, how full the PC is and the tabs closed for memory come from
+workload.py's own files (~/.cache/work-limiter, or $WORK_LIMIT_DIR), read only.
 Done markers are display only; nothing here reads one to decide anything.
 """
 from __future__ import annotations
@@ -17,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
+import workload
 from flask import Blueprint, current_app, jsonify, redirect, request
 
 from . import budget, herdr as herdr_mod, owners, route, store
@@ -138,6 +141,35 @@ def _label(r):
     return first[:240] or r["key"]
 
 
+_CLOSED_S = 86400  # tabs that closed by themselves stay on the page this long
+
+
+def _load(titles, now):
+    """How full the PC is, the test runs in the order they go, and the tabs closed to free memory.
+    Anything unreadable leaves these three out; the rest of the page never depends on them."""
+    try:
+        got = workload.snapshot()
+        r = got["reading"]
+        pc = {"cpu": round(r["cpu"]), "cpu_full": workload.CPU_FULL,
+              "cpu_state": workload.cpu_level(r),
+              "free_gb": round(r["free_gb"], 1), "total_gb": round(r["total_gb"], 1), "short_gb": workload.MEM_FREE_GB,
+              "mem_state": "short" if workload.short(r) else "ok"}
+
+        def name(pane):
+            return titles.get(pane) or next((x["title"] for x in got["runs"] if x["pane"] == pane and x["title"]), pane)
+        runs = [{"pane_id": x["pane"], "title": name(x["pane"]), "what": x["what"], "state": x["state"],
+                 "secs": workload.secs(x, now),
+                 "part": bool(x.get("part")), "his": x["his"], "why": x.get("why") or "", "began": x["began"],
+                 "ahead": ("another test of this tab" if x["ahead"] == x["pane"] else name(x["ahead"])) if x.get("ahead") else None}
+                for x in got["runs"]]
+        closed = workload._read(workload.DIR / "closed.json")
+        closed = [{"title": c["title"], "at": c["at"]} for c in (closed if isinstance(closed, list) else [])
+                  if isinstance(c, dict) and c.get("title") and isinstance(c.get("at"), int) and now - c["at"] < _CLOSED_S]
+        return {"pc": pc, "runs": runs, "closed": closed}
+    except Exception:  # noqa: BLE001 - see above
+        return {"pc": None, "runs": [], "closed": []}
+
+
 def _cancel(conn, key):
     """Cancel one item and drop its not-yet-opened slot. Returns False when the key is absent."""
     ok = store.set_state(conn, key, "cancelled", reason="cancelled from the page")
@@ -177,6 +209,12 @@ def state():
                 "done_marker": (Path(c["done_dir"]) / str(tab).replace(":", "_")).exists(),
                 "owner_file": held_rows[pid] if mine else (idx.get(str(pids[pid])) if idx is not None and pid in pids else None),
                 "ctx_tokens": route._ctx_tokens(c["ctx_dir"], p), "focused": bool(p.get("focused"))})
+        load = _load({t["pane_id"]: t["title"] for t in tabs}, now)
+        oldest = {}  # a tab with several runs shows the one it started first
+        for i, r in sorted(enumerate(load["runs"]), key=lambda x: x[1].pop("began")):
+            oldest.setdefault(r["pane_id"], i)
+        for t in tabs:
+            t["run"] = oldest.get(t["pane_id"])
         rows = conn.execute("SELECT * FROM items WHERE state IN ('queued','sending','uncertain','parked') "
                             "ORDER BY id").fetchall()
         queue = [{"key": r["key"], "label": _label(r), "kind": r["kind"], "wait_s": _wait_s(r["created"], now),
@@ -192,7 +230,7 @@ def state():
             "queued": sum(1 for r in rows if r["state"] != "parked"),
             "last_delivery": store.get_setting(conn, "last_delivery"),
             "last_tick": store.get_setting(conn, "last_tick"),
-            "tabs": tabs, "queue": queue, "chains": _chains(c["vault"])})
+            "tabs": tabs, "queue": queue, "chains": _chains(c["vault"]), **load})
     finally:
         conn.close()
 

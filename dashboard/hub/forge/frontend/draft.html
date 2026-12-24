@@ -93,7 +93,7 @@ document.documentElement.setAttribute("data-surface", "dark");
   .seat.hover .n, .seat.hover img { opacity: .55; }
 
   /* mock mode: the seat name is a champion picker, same size as the name it replaces */
-  .modes { display: flex; gap: var(--s-1-5); margin-bottom: var(--s-2-5); }
+  .modes { display: flex; flex-wrap: wrap; gap: var(--s-1-5); margin-bottom: var(--s-2-5); }
   .modes a { padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--dim); text-decoration: none; font-size: var(--fs-subhead); }
   .modes button { margin-left: var(--s-1-5); padding: var(--s-2) var(--s-3); font: inherit; font-size: var(--fs-subhead); color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-sm); cursor: pointer; }
   .modes button:disabled { opacity: .5; cursor: default; }
@@ -106,6 +106,11 @@ document.documentElement.setAttribute("data-surface", "dark");
   .lists { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-4); align-items: start; }
   .locked { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-4); align-items: start; }
   @media (max-width: 760px) {
+    /* two to a row, one height; the past games and their message take a row of their own */
+    .modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .modes a, .modes button, .modes select { box-sizing: border-box; min-height: 44px; margin: 0; }
+    .modes a { display: grid; place-items: center; }
+    .modes select, .modes .quiet { grid-column: 1 / -1; width: 100%; min-width: 0; }
     .teams, .teams.with-bans, .lists, .locked { grid-template-columns: minmax(0, 1fr); }
     /* one column: your team, your bans, their bans, enemy team */
     .teams > *, .with-bans > * { grid-column: 1 !important; grid-row: auto !important; }
@@ -236,7 +241,7 @@ document.documentElement.setAttribute("data-surface", "dark");
 <!-- defer keeps document order: forge-bar.jsx (ForgeUI.Bar) before the page body -->
 <script defer src="/jsx/static/js/charts.jsx"></script>
 <script defer src="/jsx/forge/frontend/static/forge-bar.jsx?v=8"></script>
-<script defer src="/jsx/forge/frontend/static/draft-page.jsx?v=20"></script>
+<script defer src="/jsx/forge/frontend/static/draft-page.jsx?v=21"></script>
 <script>
 // load fallback: if the React body never mounted, say so instead of leaving a blank page
 window.addEventListener("load", function () {

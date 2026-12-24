@@ -8,7 +8,7 @@
 //
 // This is a live request started earlier, never a saved copy, so it keeps the
 // network-first rule in CLAUDE-hub-offline.md: the page only ever sees an answer
-// the server gave on this load. A replayed request nobody claims is dropped;
+// the server gave on this load. A replayed request nobody claims is closed;
 // a failed one makes the page's fetch go to the network as it always did.
 //
 // ponytail: learns the list from the last load instead of a per-page manifest,
@@ -29,7 +29,12 @@
   var ADOPT_MS = 6000;      // a replay unclaimed by then is not this load's request
   var t0 = Date.now();
   var native = window.fetch.bind(window);
-  var inflight = {};
+  var inflight = {};        // path -> { answer, ac }; a claimed one leaves the list, so closing never touches it
+  // closed, not only forgotten: an answer nobody reads stays open in the browser for as long as the page does
+  function dropReplays() {
+    Object.keys(inflight).forEach((path) => { inflight[path].ac.abort(); });
+    inflight = {};
+  }
   var learned = [];
   var wrote = false;
   var quiet = !!window.hubShell && document.hidden;   // loaded ahead and maybe thrown away: use the list, leave it as it is
@@ -67,8 +72,10 @@
     if (!quiet) localStorage.removeItem(KEY);
   } catch {}
   list.filter((p) => typeof p === "string" && p.charAt(0) === "/" && p.charAt(1) !== "/").forEach((path) => {
-    inflight[path] = native(path, { credentials: "same-origin" }).catch(() => null);
+    var ac = new AbortController();
+    inflight[path] = { ac: ac, answer: native(path, { credentials: "same-origin", signal: ac.signal }).catch(() => null) };
   });
+  if (Object.keys(inflight).length) setTimeout(dropReplays, ADOPT_MS);
 
   // A 409 carrying {wheel, error} means this machine lacks the wheel (wheel/routes.py):
   // one shared toast says so, on every page. Reads a clone so the page still gets its body.
@@ -108,7 +115,7 @@
   }
 
   // For the save queue (hub-save.js): it sends through the browser's own fetch, so it asks for the notices itself.
-  window.hubFetch = { native: native, wheel: wheelToast, waiting: waitToast, wrote: () => { wrote = true; inflight = {}; } };
+  window.hubFetch = { native: native, wheel: wheelToast, waiting: waitToast, wrote: () => { wrote = true; dropReplays(); } };
 
   window.fetch = (input, init) => {
     var get = plainGet(input, init);
@@ -117,14 +124,14 @@
     // Reads after a write depend on it, so they are not learned either (the jc
     // sweep follows a run POST and would be replayed for nothing every load).
     if (!get) wrote = true;
-    if (!get || Date.now() - t0 > ADOPT_MS) inflight = {};
+    if (!get || Date.now() - t0 > ADOPT_MS) dropReplays();
     var path = get && sameOriginPath(input);
     // A background write (header X-Hub-Background) refused for the wheel stays quiet: nobody pressed save.
     if (!path) return init?.headers?.["X-Hub-Background"] ? native(input, init) : watch409(native(input, init));
     var early = inflight[path];
     delete inflight[path];
     var p = early
-      ? early.then((r) => r || native(input, init))
+      ? early.answer.then((r) => r || native(input, init))
       : native(input, init);
     return watch409(p.then((r) => { remember(path, r); return r; }));
   };

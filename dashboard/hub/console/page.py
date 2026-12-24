@@ -29,7 +29,6 @@ EVERY = 5.0
 ROWS_EVERY = 600.0
 SLOW = 60.0  # between starts once three in a row never answered
 REFUSED = "refused"
-PHONE_PATH = True  # the page uses the program, so the https address needs its path too
 
 
 _FRONTEND = Path(__file__).resolve().parent / "frontend"
@@ -87,7 +86,7 @@ class Keeper:
             if not self.refreshed:
                 answer = _ask("POST", "/console/feed/refresh")
                 self.refreshed = isinstance(answer, dict) and answer.get("state") in ("current", "restarting")
-        if PHONE_PATH and now - self.rows_at >= ROWS_EVERY:
+        if now - self.rows_at >= ROWS_EVERY:
             from trips import api_access
             warn = api_access.write_hub_rows()
             if warn is not None:  # None: the share button is at it, so again on the next tick

@@ -144,6 +144,8 @@ _WITHHELD_PREFIXES = (
     "/trips/log",
     "/trips/api/guest-codes",
     "/trips/api/trips/roster",
+    #   /trips/api/people — the contact on a person's profile, which their login goes by.
+    "/trips/api/people",
     "/trips/api/share-url",
     #   /trips/api/gate-freeze
     #                     — the reset for the strike system. A POST is already dead

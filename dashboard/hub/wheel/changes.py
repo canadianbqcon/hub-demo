@@ -45,7 +45,7 @@ STAMPS = frozenset({"updated", "updated_at", "created", "created_at", "ticked_at
 #   columns a route writes beside the user's own change: the later one is kept, and nothing is listed
 EFFECTS = {   # which writes call for work outside the row, run by offline.run_after once merged
     "tasks": ("add", "edit", "delete"), "trips": ("add", "edit", "delete"), "activities": ("add", "edit", "delete"),
-    "housing": ("add", "edit"), "members": ("edit",), "checklists": ("delete",), "checklist_items": ("delete",)}
+    "housing": ("add", "edit"), "checklists": ("delete",), "checklist_items": ("delete",)}
 
 
 def _q(name: str) -> str:
@@ -318,6 +318,13 @@ class _Merge:
                                     "value": r.get("value"), "why": why})
         self.skip.add((r["tbl"], r["pk"]))
 
+    def unknown(self, t, pk, field, value, edited=False):
+        """A field this machine does not have: listed, and the row's other fields still go in. A blank in a new
+        row loses nothing; in an edit it is what he did."""
+        if edited or value not in (None, ""):
+            self.out["refused"].append({"tbl": t, "pk": pk, "field": field, "value": value,
+                                        "why": "that field is not on the machine with the wheel"})
+
     def write(self, sql, args, at, t, pk, op):
         """Run one write; mark the hub_changes rows it produced with the sender's time and name, and
         note the work outside the file it calls for."""
@@ -380,7 +387,9 @@ class _Merge:
         t, pk, f, v = r["tbl"], r["pk"], r["field"], r.get("value")
         cols, pks = self.lay(t)
         if f not in cols:
-            return self.refuse(r, "that field is not on the machine with the wheel")
+            return self.unknown(t, pk, f, v, edited=True)
+        if t == "members" and f == "person_id":   # given once, and the row's "+" carried it
+            return
         cur = self.row(t, pk)
         if cur is None:
             ent = self.entries(t, pk)
@@ -410,9 +419,12 @@ class _Merge:
         if not isinstance(v, dict):
             return self.refuse(r, "no row was sent")
         cols, pks = self.lay(t)
+        if t == "members" and v.get("contact_slug") and "contact_slug" not in cols:   # a copy from before `people`
+            who = self.c.execute("SELECT person_id FROM people WHERE contact_slug = ?", (v["contact_slug"],)).fetchone()
+            if who:   # its IDs are from before migration 034
+                v = {**v, "person_id": who[0], "contact_slug": ""}
         for c in [c for c in v if c not in cols]:
-            self.out["refused"].append({"tbl": t, "pk": pk, "field": c, "value": v[c],
-                                        "why": "that field is not on the machine with the wheel"})
+            self.unknown(t, pk, c, v[c])
         v = {c: x for c, x in v.items() if c in cols}
         numbered = _numbered(self.c, t)
         ent = self.entries(t, pk)

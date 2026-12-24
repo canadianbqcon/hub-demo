@@ -108,8 +108,7 @@ def api_trip_preferences(trip_id):
     if members is None:
         return jsonify({"error": "not found"}), 404
 
-    keys = {m["id"]: db.member_key(m.get("name", ""), m.get("contact_slug") or "")
-            for m in members}
+    keys = {m["id"]: db.member_key(m) for m in members}
     submitted = db.prefs_for_refs(list(keys.values()))
 
     # A prefilled link carries whose answers the submission becomes, so handing a
@@ -284,7 +283,7 @@ def preferences_page():
 
 def _current_answers(kind: str, ref: str, have: dict) -> dict:
     """A member's answers as the crew card shows them: the wiki node, corrected by `have`."""
-    node = prefs.contact_for_member(_api._VAULT_ROOT, {"contact_slug": ref}) or {}
+    node = prefs.contact_for_member(_api._VAULT_ROOT, {"contact_slug": db.contact_of(ref)}) or {}
     base = (node.get("travel_prefs") or {}) if kind == forms_intake.TRAVEL else {}
     return _live_prefs(base, have, kind)
 

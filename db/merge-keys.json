@@ -952,6 +952,12 @@
         "trip_id": "trips"
       }
     },
+    "people": {
+      "strategy": "keyed",
+      "key": [
+        "person_id"
+      ]
+    },
     "packing_ticks": {
       "strategy": "keyed",
       "key": [

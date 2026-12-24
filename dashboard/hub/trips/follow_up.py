@@ -1,5 +1,5 @@
 """The work a trip save calls for outside its own row, written once: calendar events, "Leave home
-base" rows, the briefing's failed tries, and what hangs on a crew member's name.
+base" rows and the briefing's failed tries.
 
 `follow_up(table, before, after)` is given the row as it was and as it is now. The page routes call
 it right after a save. A save made on the machine without the wheel does none of it there; the
@@ -54,12 +54,7 @@ def _stay(before, after, edited):
         _api._seed_departures(after["trip_id"])
 
 
-def _member(before, after, edited):
-    if before and after:
-        db.carry_name(before, after)
-
-
-_WORK = {"trips": _trip, "activities": _activity, "housing": _stay, "members": _member}
+_WORK = {"trips": _trip, "activities": _activity, "housing": _stay}
 
 
 def follow_up(table: str, before: dict | None, after: dict | None, edited: bool = False) -> None:

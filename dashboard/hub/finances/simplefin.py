@@ -20,6 +20,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
@@ -75,19 +76,38 @@ def _access_url() -> str:
 
 class _SameHost(urllib.request.HTTPRedirectHandler):
     """Keep the credentials on a redirect back to the same https host, as the Bridge's own guide does
-    (curl -L), and only there. urllib drops an unredirected header on every hop."""
+    (curl -L), and only there. urllib drops an unredirected header on every hop.
+
+    While the banks load, the Bridge holds a request about 45 s, then sends a 307 back to the same address
+    ("Response not ready yet", measured 2026-12-23), which urllib calls a loop after 4. Ask again PAUSE
+    seconds later, until WAIT seconds have gone by or `limit` requests were made in all. `asked` counts them,
+    since the Bridge counts requests per day (DAY_LIMIT)."""
+
+    WAIT, PAUSE = 300, 10
+
+    def __init__(self, limit: int = 4):
+        self.until = time.monotonic() + self.WAIT
+        self.limit, self.asked = limit, 0
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if self.asked >= self.limit:
+            return None  # urllib then raises the redirect itself as the error
+        if newurl == req.full_url:
+            if time.monotonic() > self.until:
+                return None
+            time.sleep(self.PAUSE)
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         old, to = urlsplit(req.full_url), urlsplit(newurl)
         auth = req.unredirected_hdrs.get("Authorization")
         if new is not None and auth and (to.scheme, to.netloc) == (old.scheme, old.netloc):
             new.add_unredirected_header("Authorization", auth)
+        self.asked += new is not None
         return new
 
 
-def _http(url: str, method: str = "GET") -> str:
-    """One request. Basic-auth creds embedded in the URL move into a header."""
+def _http(url: str, method: str = "GET", hop: _SameHost | None = None) -> str:
+    """One request, plus the redirects `hop` allows. Basic-auth creds embedded in the URL move into a header."""
+    hop = hop or _SameHost()
     parts = urlsplit(url)
     req_url = urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
     req = urllib.request.Request(req_url, method=method, data=b"" if method == "POST" else None)
@@ -99,8 +119,9 @@ def _http(url: str, method: str = "GET") -> str:
         req.add_unredirected_header("Authorization", "Basic " + base64.b64encode(cred).decode())
     # 180s: the Bridge refreshes banks inside this request and read-timed-out at 60s
     # on 71 of 101 scheduled pulls 2026-10-08..20, while a manual pull took 2s.
+    hop.asked = 1
     try:
-        with urllib.request.build_opener(_SameHost).open(req, timeout=180) as r:
+        with urllib.request.build_opener(hop, urllib.request.HTTPCookieProcessor).open(req, timeout=180) as r:
             return r.read().decode()
     except urllib.error.HTTPError as e:
         if e.url and e.url != req_url:  # says whether the "No credentials provided" 403s follow a redirect
@@ -139,10 +160,10 @@ def claim(token: str, env_file: Path | None = None, post=None) -> None:
     print(f"{ENV_KEY} saved to {env_file}")
 
 
-def _network_fetch(start: int) -> dict:
+def _network_fetch(start: int, hop: _SameHost) -> dict:
     access = _access_url()
     try:
-        return json.loads(_http(f"{access.rstrip('/')}/accounts?start-date={start}&pending=1"))
+        return json.loads(_http(f"{access.rstrip('/')}/accounts?start-date={start}&pending=1", hop=hop))
     except Exception as e:
         # The Bridge's 403s come and go on a good token; the body is the only clue to who refused.
         body = e.read(300).decode(errors="replace") if isinstance(e, urllib.error.HTTPError) else ""
@@ -468,10 +489,9 @@ def _supersede(c, charge_uids: list[str], now: str) -> int:
         c.execute("UPDATE txn SET category_id=?, memo=?, approved=?, updated_at=? WHERE id=?",
                   (cat, memo, approved, now, chg["rid"]))
         for h in holds:
-            for side in ("event", "place"):  # his own picks and clears; automatic ties are worked out again
-                ctx = book.get_context(c, h["uid"])
-                if ctx and ctx[f"{side}_by"] == "sam":
-                    book.set_context(c, chg["uid"], side, ctx[side], "sam", only_empty=True)
+            ctx = book.get_context(c, h["uid"])
+            if ctx and ctx["event_by"] == "sam":  # his own pick or clear; an automatic tie is worked out again
+                book.set_context(c, chg["uid"], ctx["event"], "sam", only_empty=True)
             c.execute("UPDATE txn SET deleted=1, updated_at=? WHERE id=?", (now, h["rid"]))
         n += len(holds)
     return n
@@ -592,21 +612,36 @@ def _lock_path() -> Path:
     return Path(tempfile.gettempdir()) / f"book-sync-{key}.lock"
 
 
-# The bank bridge turning a pull away (_network_fetch writes this text). Timeouts and bank-side
-# warnings are not refusals, so they are never retried.
+# The bank bridge turning a pull away (_network_fetch writes this text). Timeouts, bank-side warnings and a
+# 307 (still not ready after all of _SameHost's waiting) are not retried: the next scheduled pull covers them.
 def refused(errors: list[str]) -> bool:
     return any("fetch failed: HTTPError: HTTP Error 403:" in e for e in errors)
 
 
 def last_pull_refused() -> bool:
-    """A waiting retry goes ahead only while this holds, so a good Sync button pull cancels it."""
+    """A waiting retry goes ahead only while this holds, so a good Sync button pull cancels it,
+    and so does a day with no requests left."""
     with book._conn() as c:
         r = c.execute("SELECT errors FROM sync_run ORDER BY id DESC LIMIT 1").fetchone()
-    return bool(r) and refused(json.loads(r["errors"]))
+        return bool(r) and refused(json.loads(r["errors"])) and requests_left(c) > 0
 
 
 def _has_attempt(c) -> bool:  # migration 008 may not be applied yet
     return any(r[1] == "attempt" for r in c.execute("PRAGMA table_info(sync_run)"))
+
+
+# The Bridge expects about 24 requests a day and turns the token off well past that. One count for every
+# pull, whoever starts it. ponytail: a pull killed half way writes no sync_run row, so its few go uncounted.
+DAY_LIMIT = 24
+
+
+def requests_left(c) -> int:
+    """How many requests the last 24 hours leave."""
+    if not _has_attempt(c):
+        return DAY_LIMIT
+    since = (datetime.now() - timedelta(days=1)).isoformat(timespec="seconds")
+    return max(0, DAY_LIMIT - c.execute("SELECT COALESCE(SUM(requests), 0) FROM sync_run WHERE at > ?",
+                                        (since,)).fetchone()[0])
 
 
 def retry_stats(c) -> dict:
@@ -651,10 +686,14 @@ def _sync(fetch, attempt: int) -> dict:
     errors: list[str] = []
     status = "ok"
     now = book._now()
+    hop = _SameHost()
     try:
         with book._conn() as c:
             start = _start_epoch(c)
-        payload = (fetch or _network_fetch)(start)
+            hop.limit = min(hop.limit, requests_left(c))
+        if not fetch and not hop.limit:
+            raise RuntimeError(f"not asked: the bank feed was already asked {DAY_LIMIT} times in 24 hours")
+        payload = fetch(start) if fetch else _network_fetch(start, hop)
         errors = _errors(payload)
         new_charges: list[str] = []
         touched: list[str] = []
@@ -703,7 +742,7 @@ def _sync(fetch, attempt: int) -> dict:
     with book._conn() as c:
         row = {"at": now, "status": status, **res, "errors": json.dumps(errors)}
         if _has_attempt(c):
-            row["attempt"] = attempt
+            row.update(attempt=attempt, requests=hop.asked)
         c.execute(f"INSERT INTO sync_run({', '.join(row)}) "  # noqa: S608 - keys are the literals above
                   f"VALUES ({','.join('?' * len(row))})", tuple(row.values()))
     return {**res, "status": status, "errors": errors}

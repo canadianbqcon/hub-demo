@@ -96,6 +96,17 @@ def _rebinding_guard():
         return jsonify({"error": "the calendar only answers on the local or Tailscale address"}), 403
 
 
+@bp.after_request
+def _tell_charges(resp):
+    """Whatever this page just did with an event, or found gone, the charges tied to it follow. A failed write counts
+    too: Google may have done it all the same."""
+    event_id = (request.view_args or {}).get("event_id")
+    if event_id and _host_ok(request.headers.get("Host", "")):
+        from finances import charge_events
+        charge_events.recheck(event_id)
+    return resp
+
+
 def _unclear(e: Exception) -> dict:
     """{"unclear": True} for a write Google may have done all the same (it timed out, answered 5xx, or left a half
     done split), so the page shows what Google has instead of offering it again. A plain no when nothing was sent:
@@ -301,18 +312,11 @@ def api_get(event_id):
     if not request.args.get("anywhere"):
         _calendar(cal_id)
         return jsonify(gcal.get_event(event_id, cal_id))
-    cals = [c for c in gcal._calendars() if c.get("accessRole") != "freeBusyReader"]
-    # ponytail: one read per calendar until it is found, fine for his handful; batch them if a gone event is slow
-    for c in sorted(cals, key=lambda c: not (c["id"] == cal_id or (cal_id == "primary" and c.get("primary")))):
-        try:
-            ev = gcal.get_event(event_id, c["id"])
-        except HttpError as e:
-            if series.http_status(e) in (404, 410):
-                continue
-            raise  # an outage never reads as a deleted event
-        if ev.get("status") != "cancelled":
-            labels = gcal._label_colors(gcal._get_service(), c["id"])
-            return jsonify({**ev, "_row": gcal.event_row(ev, c, labels, gcal.current_tz_name())})
+    found, failed = gcal.find_events({event_id: cal_id}, gcal.current_tz_name())
+    if failed:
+        raise failed[event_id]  # an outage never reads as a deleted event
+    if found[event_id]:
+        return jsonify(found[event_id])
     raise Refused(404, "this event is on none of his calendars")
 
 

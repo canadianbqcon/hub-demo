@@ -8,23 +8,22 @@ checklist.py; the herdr calls in conductor/herdr.py.
 from __future__ import annotations
 
 import json
+import logging
+import os
 import re
-import sys
 import threading
 import time
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, g, jsonify, request
 
-# hub/ and dashboard/ on sys.path so conductor, viewer and vault_path import when this file loads standalone
-for _p in (Path(__file__).resolve().parents[1], Path(__file__).resolve().parents[2]):
-    if str(_p) not in sys.path:
-        sys.path.insert(0, str(_p))
-from console import before, hsock, live, permissions, report, transcript  # noqa: E402
-from conductor import herdr  # noqa: E402
-from vault_path import vault_root  # noqa: E402
+from conductor import herdr, store
+from console import checklist, hsock, live, past, permissions, procs, record, report, said, skills, transcript
+from vault_path import vault_root
+import workload
 
 VAULT = vault_root()
 
@@ -116,15 +115,33 @@ def feed_commands():
 # Sending. One message at a time per pane: the live check, the box check and the submit run under the pane's lock.
 MAX_SEND = 100_000  # one argv string; Linux caps a single argument at 128 KiB
 _locks: dict[str, threading.Lock] = {}
-_guard = threading.Lock()
 
 
-@contextmanager
+# Every press on a tab is written down here, whichever route takes it: send, report, box, stop, switch, close.
+@bp.before_request
+def _pressed():
+    if request.method == "POST" and "pane" in (request.view_args or {}) and request.endpoint != "console.api_unsent":  # no press
+        g.began = time.monotonic()
+        record.press(request.view_args["pane"], request.path.rsplit("/", 1)[-1])
+
+
+@bp.after_request
+def _recorded(answer):
+    if "began" in g:
+        small = (request.content_length or 0) <= MAX_SEND + 4096
+        asked, said = small and request.get_json(silent=True), answer.get_json(silent=True)
+        asked, said = (x if isinstance(x, dict) else {} for x in (asked, said))
+        more = {k: str(asked[k])[:100] for k in ("session_id", "client_id", "command", "value") if k in asked}
+        more |= {k: said[k] for k in ("state", "error") if k in said}
+        if "why" in g:
+            more["error"] = g.why
+        record.write(request.path.rsplit("/", 1)[-1], request.view_args["pane"], **more, code=answer.status_code,
+                     took=round(time.monotonic() - g.began, 2))
+    return answer
+
+
 def pane_lock(pane):
-    with _guard:
-        lock = _locks.setdefault(pane, threading.Lock())
-    with lock:
-        yield
+    return _locks.setdefault(pane, threading.Lock())
 
 
 def _here(pane, session_id):
@@ -134,40 +151,144 @@ def _here(pane, session_id):
     try:
         row = next((a for a in hsock.agents() if a["pane"] == pane), None)
     except (hsock.Error, LookupError, TypeError, AttributeError):
-        return None, (jsonify({"error": "herdr unavailable"}), 502)
+        return None, ({"error": "herdr unavailable"}, 502)
     tab = live.tab(pane)
     if row and tab and live._lives(tab, {}):
         own = hsock.session(tab.pid) or {"session_id": tab.sid, "status": tab.said}
         if own["session_id"] == session_id:
             return {**row, "session_id": session_id, "tab": tab, "pid": tab.pid, "said": own["status"]}, None
-    return None, (jsonify({"error": "this tab changed", "again": True}), 409)
+    return None, ({"error": "this tab changed", "again": True}, 409)
 
 
-@bp.get("/api/tab/<pane>/before")
-def api_before(pane):
-    """The newest cards of the conversation this tab was handed from, `back` handoffs ago; before null when there is none,
-    early when his first message, which would tell, has not come yet: the page asks again."""
-    row, err = _here(pane, request.args.get("session_id"))
-    if err:
-        return err
-    back = request.args.get("back", "1")
-    if not re.fullmatch(r"[1-9]|[1-4][0-9]|50", back):
-        return jsonify({"error": "bad request"}), 400
-    path, resumed = row["tab"].path, None
-    early = not path or before.early(path)
-    for _ in range(int(back)):
-        resumed = path and before.handoff(path)
-        path = resumed and before.previous(path)
+# Conversations as their files hold them, open or closed, and the jobs no tab has open.
+
+def _saved(session_id):
+    """The file of a conversation the lists know. The id is looked up among them, never made into a path."""
+    if not transcript.UUID.fullmatch(session_id):
+        return None
+    if not past.ready():
+        live.read_jobs()
+    path = past.find(session_id)
+    if not path:  # /clear just made it
+        tab = live.shows(session_id)
+        path = tab and tab.path
+    return path
+
+
+def _gone():
+    return jsonify({"error": "this conversation is no longer on this PC"}), 404
+
+
+def _byte(name):
+    """A place in a file from the address: plain digits, else ValueError."""
+    n = request.args.get(name, "")
+    if not re.fullmatch(r"[0-9]{1,15}", n):
+        raise ValueError(f"{name} must be a number")
+    return int(n)
+
+
+@bp.get("/api/conversation/<session_id>")
+def api_conversation(session_id):
+    """One page, the newest without before; start is the next older page's before."""
+    path = _saved(session_id)
     if not path:
-        return jsonify({"before": None, "early": early})
+        return _gone()
     try:
-        got = transcript.first(path)
-        cards = got["events"]
-        mine = before.mine(path, cards[0]["off"]) if got["truncated"] and cards else []
+        got = transcript.page(path, _byte("before") if "before" in request.args else None)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
     except OSError:
-        return jsonify({"before": None})
-    return jsonify({"before": {"session_id": path.stem, "file": resumed[0], "at": resumed[1], "cards": report.carry(cards), "mine": mine,
-                               "truncated": got["truncated"], "more": bool(before.handoff(path))}})
+        return _gone()
+    return jsonify({**got, "cards": report.carry(got["cards"])})
+
+
+@bp.get("/api/conversation/<session_id>/output")
+def api_output(session_id):
+    """All of a step's output: at is its result card's own place (off)."""
+    path = _saved(session_id)
+    if not path:
+        return _gone()
+    try:
+        text = transcript.output(path, _byte("at"), request.args.get("id"))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except OSError:
+        return _gone()
+    return jsonify({"text": text}) if text is not None else (jsonify({"error": "no such output there"}), 400)
+
+
+@bp.get("/api/skills")
+def api_skills():
+    return jsonify({"skills": skills.listing()})
+
+
+@bp.get("/api/past")
+def api_past():
+    live.read_jobs()
+    if live._stale:
+        return jsonify({"error": "herdr has not said yet which tabs are open"}), 503
+    said.read()
+    return jsonify({"jobs": past.listing(live.open_ids())})
+
+
+@bp.get("/api/search")
+def api_search():
+    """Jobs by name and by what was said in them, open or not. job: all the matches of that one."""
+    q, job = request.args.get("q", ""), request.args.get("job")
+    if len(q) > 200:
+        return jsonify({"error": "q is too long"}), 400
+    if not past.ready():
+        live.read_jobs()
+    said.wait(said.read())
+    got = said.search(q, job, live.open_ids())
+    return jsonify(got) if got else _gone()
+
+
+@bp.get("/api/past/<session_id>")
+def api_past_one(session_id):
+    """One conversation's name, times and folder, its job's earlier parts, and the tab it is open in."""
+    job = past.job(session_id) if _saved(session_id) else None
+    if not job:
+        return _gone()
+    tab = live.shows(session_id)
+    return jsonify({"name": job["name"], "parts": live.earlier(job), "at": job["parts"][0]["at"], "end": job["parts"][0]["end"],
+                    "cwd": past.folder(session_id), "open": tab.pane if tab else None})
+
+
+OPENING = 60.0  # seconds a new tab may take until its Claude is in the process list; from then on that list says whether it still starts
+_opening: dict[str, tuple[str, float]] = {}  # session id -> (pane, since)
+_open_lock = threading.Lock()
+
+
+@bp.post("/api/past/<session_id>/open")
+def api_past_open(session_id):
+    """A closed conversation in a tab of its own again. opened: false when it was open, or on its way, already."""
+    with _open_lock:
+        live.read_jobs()
+        path = _saved(session_id)
+        if not path:
+            return _gone()
+        if live._stale:
+            return jsonify({"error": "herdr has not said yet which tabs are open"}), 503
+        tab = live.shows(session_id)
+        pane, since = (tab.pane, 0) if tab else _opening.get(session_id, (None, 0))
+        starting = pane and live.shown.get(session_id, 0) < since and (  # else it came up and went on
+            time.monotonic() - since < OPENING or procs.running(f"--resume {session_id}", pane) is not False)
+        if tab or (starting and herdr.pane(pane)):
+            return jsonify({"ok": True, "pane": pane, "opened": False})
+        if any(s["session_id"] == session_id for s in hsock.sessions().values()):
+            return jsonify({"error": "it is open in a terminal outside this page"}), 409
+        if all(j["session_id"] != session_id for j in past.listing(live.open_ids())):
+            return jsonify({"error": "this work went on in a later conversation: open that one"}), 409
+        folder = past.folder(session_id)
+        if not folder or not os.path.isdir(folder):
+            return jsonify({"error": f"its folder is gone: {folder}"}), 409
+        got = herdr.tab_create(folder, {"HERDR_TAB_RESUME": session_id})
+        pane = (got.get("root_pane") or {}).get("pane_id") if got else None
+        if not pane:
+            return jsonify({"error": "herdr could not open a tab"}), 502
+        _opening[session_id] = (pane, time.monotonic())
+    return jsonify({"ok": True, "pane": pane, "opened": True})
 
 
 def _post_body():
@@ -225,6 +346,7 @@ def _told(tab, client_id):
     was = tab.outcomes[client_id]
     if was["code"] == 200:
         return jsonify({"ok": True, "state": was["state"]})
+    g.why = was["log"]  # the tab's own words can hold some of his
     return jsonify({"error": was["error"]}), was["code"]
 
 
@@ -235,6 +357,8 @@ def _hand_over(row, text, client_id):
     bad = _refused(row, typed)
     if bad:
         return bad
+    if not typed and tab.unsent:
+        _room(row)
     live.sending(tab, client_id, answers=not command, text=text)
     if typed:
         error = _type(row["pane"], text)
@@ -248,9 +372,21 @@ def _hand_over(row, text, client_id):
 def _refused(row, typed):
     if row["status"] == "blocked" or row["said"] == "waiting":  # a dialog is open: it would take the keys
         return jsonify({"error": "answer the prompt first"}), 409
-    if typed and not herdr.box_empty(row["pane"]):
+    if typed and not herdr.box_empty(row["pane"]) and not _room(row):
         return jsonify({"error": "the terminal box has text", "again": True}), 409
     return None
+
+
+def _room(row):
+    """Takes a message of his that never went out from the terminal's box, so it does not hold up what he does now; a page gets
+    its words, whatever comes of that. True once the box is empty."""
+    got = live.read_box(row["tab"])
+    if not got or not got["text"] or not live.superseded(row["tab"], got):
+        return False
+    words, empty = herdr.clear_box(row["pane"])
+    if words:
+        live.lifted(row["tab"], got, words, empty)
+    return empty
 
 
 def _type(pane, text):
@@ -349,18 +485,28 @@ def api_report(pane):
         return _hand_over(row, report.compose_decisions(items, choices), body["client_id"])
 
 
+def _page(page):
+    return isinstance(page, str) and 0 < len(page) <= 100
+
+
 @bp.post("/api/tab/<pane>/box")
 def api_box(pane):
-    """{session_id, text, do: send|edit}: what stands in the terminal's box is sent, or taken out for the page's own box.
-    Only when the box still holds the text the page showed."""
+    """{session_id, text, do: send | take, page}: what stands in the terminal's box is sent, or taken out of it because the page
+    puts the words into its own message box; only when it is still the text the page showed. page: as in unsent, may be missing.
+    The same for a message that is out of that box already and waits for a page (live.lifted). A take answers with the words that
+    really stood there, whether he had changed them (edited), and whether some are in that box still (left)."""
     body, bad = _post_body()
     if bad:
         return bad
-    text, do = body.get("text"), body.get("do")
-    if not isinstance(text, str) or not text.strip() or do not in ("send", "edit"):
-        return jsonify({"error": "need text, and do: send or edit"}), 400
+    text, take, page = body.get("text"), body.get("do") == "take", body.get("page")
+    if not isinstance(text, str) or not text.strip() or body.get("do") not in ("send", "take"):
+        return jsonify({"error": "need text, and do: send or take"}), 400
+    if page is not None and not _page(page):
+        return jsonify({"error": "page is no page id"}), 400
     with pane_lock(pane):
         row, bad = _here(pane, body["session_id"])
+        if not bad and row["tab"].loose:
+            return _loose(row, text, take, page)
         bad = bad or _refused(row, typed=False)
         if bad:
             return bad
@@ -369,11 +515,34 @@ def api_box(pane):
         now = live.read_box(row["tab"])
         if not now or now["text"] != text:
             return jsonify({"error": "the terminal's box changed"}), 409
-        if do == "edit" and not now["whole"]:
-            return jsonify({"error": "only the terminal shows all of it: edit it there"}), 409
-        if not (herdr.send_box(pane, text) if do == "send" else herdr.clear_box(pane)):
+        if take and page:  # before the words leave the terminal, so no look finds them in neither place
+            live.wrote(pane, page, True)
+        words, empty = herdr.clear_box(pane) if take else ("", herdr.send_box(pane, text))
+        if words:
+            live.lifted(row["tab"], now, words, empty)
+            return _loose(row, row["tab"].loose["text"], True, page, left=not empty)
+        if not empty:
             return jsonify({"error": "the text is still in the terminal's box: look at the tab"}), 502
     return jsonify({"ok": True})
+
+
+def _loose(row, text, take, page, left=False):
+    """Inside pane_lock: api_box for a message that waits in this program. The terminal is not touched by a take."""
+    tab = row["tab"]
+    waits = tab.loose
+    if text != waits["text"]:
+        return jsonify({"error": "the terminal's box changed"}), 409
+    if take and page:
+        live.wrote(row["pane"], page, True)
+    if not take:
+        bad = _refused(row, typed=True)
+        if bad:
+            return bad
+        error = _type(row["pane"], text)
+        if error:
+            return jsonify({"error": error}), 502
+    live.dropped(tab)
+    return jsonify({"ok": True, "text": text, "edited": "of" in waits, "left": left})
 
 
 @bp.post("/api/tab/<pane>/stop")
@@ -389,6 +558,7 @@ def api_stop(pane):
             row["status"] != "blocked" and row["said"] == "busy" and live.trusted(row["tab"], live._now()))
         if not works:  # an escape at rest opens the rewind menu, in a dialog it is a No
             return jsonify({"error": "nothing is running"}), 409
+        row["tab"].halted = live._now()
         try:
             hsock.esc(pane)
         except hsock.Error:
@@ -405,37 +575,232 @@ def api_new_tab():
     return jsonify({"ok": True, "pane": (got.get("root_pane") or {}).get("pane_id")})
 
 
+# Clear closes tabs at rest that have nothing going. The same look answers for the list and again at each close.
+LOOK = 3.0  # seconds
+WAKES = Path.home() / ".config" / "herdr-tab" / "wakes"  # a file per session with a wake-up set, kept by the end-of-turn hook (tab-done.py)
+UNKNOWN = "could not check"
+
+
+def _wakes(note) -> bool:
+    """Whether a wake-up in the note still stands. A one-time one is over after its time: a tab opened again has had no end
+    of turn since the note. Not known counts as standing."""
+    now = time.time() * 1000 - 60_000
+    try:
+        crons = json.loads(note.read_text(encoding="utf-8"))
+        return not crons or any(c["recurring"] is not False or c["next_fire_at"] > now for c in crons)
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, LookupError, TypeError):
+        return True
+
+
+def _stays(tab, panes, steps):
+    """Why Clear leaves this tab at rest alone, or None. steps: checklist.unticked()."""
+    begun = time.monotonic()
+    if not herdr.box_empty(tab.pane, LOOK):
+        return UNKNOWN if time.monotonic() - begun >= LOOK else "text in its box"
+    running = procs.commands(tab.pid, unread=True)
+    if running is None:
+        return UNKNOWN
+    if running:
+        return "a command is running"
+    if tab.helpers or (tab.path and transcript.helping(tab.path, time.time())):
+        return "a helper is running"
+    if steps is None:
+        return UNKNOWN
+    left = steps.get(tab.pid, 0)
+    if left:
+        return f"{left} step{'s' if left > 1 else ''} left on its checklist"
+    if tab.sid and _wakes(WAKES / tab.sid):
+        return "it set itself a wake-up"
+    if panes > 1:
+        return "it has other panes"
+    if tab.view["unsure"]:
+        return "your answers may not have arrived"
+    return _unsent(tab)
+
+
+def _unsent(tab):
+    """Words of his for this tab that are in no conversation."""
+    return live.written(tab.pane) or live.undelivered(tab)
+
+
+@bp.get("/api/clear")
+def api_clear():
+    """The tabs at rest, each with why Clear leaves it alone (stays, null when it may close), and how many are not at rest."""
+    if live._stale:
+        return jsonify({"error": "herdr has not said yet which tabs are open"}), 503
+    rows = [(t, t.row) for t in live._all() if t.row]
+    count = Counter(r["status"] for _, r in rows)
+    rest = [(t, r) for t, r in rows if r["status"] in ("idle", "finished")]
+    due = time.monotonic() + LOOK
+    pool = ThreadPoolExecutor(6)
+    try:
+        steps = checklist.unticked(VAULT)
+        looks = [pool.submit(_stays, t, t.herdr["panes"], steps) for t, _ in rest]
+        tabs = [{"pane": t.pane, "session_id": r["session_id"], "job": r["job"], "topic": r["topic"], "status": r["status"],
+                 "stays": _answer(look, due)} for (t, r), look in zip(rest, looks)]
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return jsonify({"tabs": tabs, "working": count["working"], "waiting": count["waiting on you"]})
+
+
+def _answer(look, due):
+    try:
+        return look.result(max(0.0, due - time.monotonic()))
+    except TimeoutError:
+        return UNKNOWN
+    except Exception:  # one tab's broken look must not take the list with it
+        logging.exception("clear: a tab could not be checked")
+        return UNKNOWN
+
+
+_wait = time.sleep  # the tests put their own here
+
+
+def _at_rest(pane, session_id):
+    """_here, and refused while the tab works or waits on him."""
+    row, bad = _here(pane, session_id)
+    if bad:
+        return None, bad
+    live.look_permissions()
+    live._look(row["tab"])
+    now = (row["status"], row["tab"].status)
+    if "working" in now:
+        return None, ({"error": "the tab is working"}, 409)
+    if "blocked" in now or "waiting on you" in now:
+        return None, ({"error": "the tab is waiting on you"}, 409)
+    return row, None
+
+
 @bp.post("/api/tab/<pane>/close")
 def api_close(pane):
     """Close a tab at rest: refused while it works, waits on him or has text in its box. The tab id is herdr's.
-    ends: the helpers and background commands the page told him would end; one it did not name refuses the close."""
+    ends: the helpers and background commands the page told him would end; one it did not name refuses the close.
+    clear: Clear asks, so everything that keeps a tab off its list refuses here too."""
     body, bad = _post_body()
     if bad:
         return bad
     ends = body.get("ends", [])
-    if not isinstance(ends, list) or not all(isinstance(x, str) for x in ends):
+    if not _names(ends):
         return jsonify({"error": "ends must be a list of names"}), 400
+    clear = body.get("clear", False)
+    if not isinstance(clear, bool):
+        return jsonify({"error": "clear must be true or false"}), 400
+    return _close(pane, body["session_id"], ends, clear) or jsonify({"ok": True})
+
+
+def _names(got):
+    return isinstance(got, list) and all(isinstance(x, str) for x in got)
+
+
+def _close(pane, session_id, ends, clear, last=None):
+    """The one way a tab closes: None once it is closed, else the refusal. last(tab): one more look right before the close,
+    why the tab stays or None; Clear looks for words he began since on any device."""
     with pane_lock(pane):
-        row, bad = _here(pane, body["session_id"])
+        if not clear:  # a message he stopped would count as waiting on him
+            row, bad = _here(pane, session_id)
+            if bad:
+                return bad
+            if not herdr.box_empty(pane):
+                _room(row)
+        row, bad = _at_rest(pane, session_id)
         if bad:
             return bad
-        live.look_permissions()
-        live._look(row["tab"])
-        now = (row["status"], row["tab"].status)
-        if "working" in now:
-            return jsonify({"error": "the tab is working"}), 409
-        if "blocked" in now or "waiting on you" in now:
-            return jsonify({"error": "the tab is waiting on you"}), 409
-        if not herdr.box_empty(pane):
-            return jsonify({"error": "the terminal box has text"}), 409
+        why = _stays(row["tab"], row["panes"], checklist.unticked(VAULT)) if clear else None
+        if why:
+            return {"error": why}, 409
+        for look in range(2):  # an Enter in the terminal just now leaves the box empty before anything shows its turn
+            if look:
+                _wait(live.SETTLE / 1000)
+            if not herdr.box_empty(pane):
+                return {"error": "the terminal box has text"}, 409
+        row, bad = _at_rest(pane, session_id)
+        if bad:
+            return bad
         if row["panes"] > 1:
-            return jsonify({"error": "this tab has other panes: close it in the terminal"}), 409
+            return {"error": "this tab has other panes: close it in the terminal"}, 409
         more = Counter(row["tab"].row["bg"]) - Counter(ends)
         if more:
-            return jsonify({"error": "this would also end " + ", ".join(more)}), 409
+            return {"error": "this would also end " + ", ".join(more)}, 409
+        last = last or (_unsent if clear else None)
+        why = last(row["tab"]) if last else None
+        if why:
+            return {"error": why}, 409
         if not herdr.tab_close(row["tab_id"]):
-            return jsonify({"error": "herdr could not close the tab"}), 502
+            return {"error": "herdr could not close the tab"}, 502
+    return None
+
+
+@bp.post("/api/tab/<pane>/unsent")
+def api_unsent(pane):
+    """{session_id, page, text, back}: whether something of his stands in that page's message box for this tab, and the
+    client ids of the messages that did not arrive whose words are in it since the last time."""
+    body, bad = _post_body()
+    if bad:
+        return bad
+    page, text, back = body.get("page"), body.get("text"), body.get("back", [])
+    if not _page(page) or not isinstance(text, bool) or not _names(back):
+        return jsonify({"error": "need page, text: true or false, and back: a list of ids"}), 400
+    if not live.tab(pane):
+        return jsonify({"error": "this tab changed"}), 409
+    live.wrote(pane, page, text, back)
     return jsonify({"ok": True})
+
+
+# While memory is short a finished tab closes by itself: once a minute (live.start) the one that finished longest ago, through
+# the same looks as Clear. Any doubt, an error too, keeps the tab.
+DONE = 1_800_000  # ms a tab has been finished
+UP = 600.0  # seconds this program has run: the open pages have told of their boxes by then
+CLOSED = 50  # noted in closed.json, which the Conductor page shows
+
+
+def _keeps(tab):
+    """Why this tab does not close by itself, or None. Asked before the looks of Clear and again right before the close."""
+    if tab.pane in hsock.focused():
+        return "it is the tab on his screen"
+    live.look_permissions()
+    live._look(tab)
+    if live._stale:
+        return "herdr has not said which tabs are open"
+    if tab.status != "finished" or live._now() - tab.since < DONE:
+        return "it has not been finished for long"
+    if live._watched[tab.pane]:
+        return "a page shows it"
+    if not past.kept(tab.sid):
+        return "the past list could not show it"
+    return _unsent(tab) or _prompted(tab)
+
+
+def _prompted(tab):
+    """The conductor types into tabs from the Hub's program, so pane_lock does not hold it off: its own note of each prompt,
+    written before it types, says whether one waits for this tab, is being typed or landed since the tab finished."""
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(tab.since / 1000))
+    with closing(store.connect(VAULT / "data" / "conductor.db")) as conn:
+        if conn.execute("SELECT 1 FROM items WHERE pane_id=? AND (state IN ('queued','sending','uncertain') "
+                        "OR (state='delivered' AND updated>?))", (tab.pane, since)).fetchone():
+            return "the conductor has a prompt for it"
+    return None
+
+
+def make_room():
+    if live._stale or time.monotonic() - live._up < UP or not workload.short(workload.reading()):
+        return
+    old = (t for t in live._all() if t.status == "finished" and live._now() - t.since >= DONE)
+    for tab in sorted(old, key=lambda t: t.since):
+        try:
+            closed = not _keeps(tab) and _close(tab.pane, tab.sid, [], True, _keeps) is None
+        except Exception:  # the next one may still close
+            logging.exception("room: a tab could not be checked")
+            continue
+        if closed:
+            title = tab.row["job"] or tab.row["topic"]
+            record.write("closed by itself", tab.pane, session_id=tab.sid)
+            was = workload._read(workload.DIR / "closed.json")
+            workload._write(workload.DIR / "closed.json", [
+                {"pane": tab.pane, "title": title, "session_id": tab.sid, "at": live._now() // 1000},
+                *(was if isinstance(was, list) else [])][:CLOSED])
+            return
 
 
 # Permission cards: the hook posts and polls on the feed, the page answers.
@@ -454,7 +819,7 @@ def permission_new():
     if tab is None:  # a session the list cannot show (background agent, -p run, a tab outside herdr): the terminal asks alone
         return "", 204
     try:
-        rid = permissions.add({"session_id": tab.sid, "pane": tab.pane}, body)
+        rid = permissions.add(tab.sid, body)
     except permissions.Refused as e:
         return jsonify({"error": e.error}), e.status
     live.look_permissions()

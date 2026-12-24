@@ -59,29 +59,31 @@ def look(pid: int) -> tuple[str | None, str | None]:
         return None, None
 
 
-def state(pid: int) -> str | None:
-    return look(pid)[0]
-
-
-def start(pid: int) -> str | None:
-    return look(pid)[1]
+def running(text: str, pane: str) -> bool | None:
+    """Whether a process of this herdr pane has this in its command line; None when not known. The Mac's ps does not show
+    which pane a process belongs to, so there any process counts."""
+    got = _tool("ps", "axeww", "-o", "args=")  # e: the environment behind the command line
+    if got is None or not got[1]:
+        return None
+    return any(text in line and (MAC or f"HERDR_PANE_ID={pane}" in line.split()) for line in got[1].splitlines())
 
 
 def ended(st: str | None) -> bool:
     return st in ("gone", "Z", "X")
 
 
-def commands(pid: int) -> list[dict] | None:
+def commands(pid: int, unread: bool = False) -> list[dict] | None:
     """The shells a Claude process runs whose output goes to a tasks/*.output file, oldest first:
-    {pid, since (epoch ms), command, out (its last 4 KB)}. None when not known."""
+    {pid, since (epoch ms), command, out (its last 4 KB)}. None when not known.
+    unread: also those whose output cannot be read."""
     rows = _mac_shells(pid) if MAC else _linux_shells(pid)
     if rows is None:
         return None
     out = []
     for child, began, since, path in rows:
         text = _tail(path)
-        if text is not None:
-            out.append({"pid": child, "since": since, "command": _command(child, began), "out": text})
+        if text is not None or unread:
+            out.append({"pid": child, "since": since, "command": _command(child, began), "out": text or ""})
     return sorted(out, key=lambda c: c["since"])
 
 

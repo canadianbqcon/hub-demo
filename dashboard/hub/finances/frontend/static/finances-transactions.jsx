@@ -77,10 +77,9 @@
     const h = +start.slice(11, 13), m = start.slice(14, 16);
     return `${day}, ${h % 12 || 12}${m === "00" ? "" : `:${m}`}${h < 12 ? "am" : "pm"}`;
   }
-  // street and city (the shop's own name is already on the row); a place with no address reads as its name
-  function spot({ name, address }) {
-    const p = (address || "").split(",").map(x => x.trim()).filter(Boolean);
-    if (!p.length) return name || "";
+  // street and city (the shop's own name is already on the row); a location with no street reads as its first two parts
+  function spot(where) {
+    const p = (where || "").split(",").map(x => x.trim()).filter(Boolean);
     const i = p.findIndex(x => /^\d/.test(x));
     if (i < 0) return p.slice(0, 2).join(", ");
     const city = p.slice(i + 1).find(x => !/^(suite|ste|unit|fl|#)/i.test(x));
@@ -90,30 +89,28 @@
   const evHref = e => `/calendar/?${new URLSearchParams({ event: e.id, cal: e.calendar_id, view: "day" })}#${(e.start || "").slice(0, 10)}`;
 
   // The second line of a charge: its event, when that was, the place, and the pencil.
-  function EvLine({ event, place, pen }) {
-    const when = evWhen(event?.start);
-    const name = event ? <React.Fragment><i className="book-ev-dot" style={event.color ? { "--c": event.color } : undefined} /><span>{event.title || "(no title)"}</span></React.Fragment> : null;
+  function EvLine({ event, pen }) {
+    const when = evWhen(event.start);
+    const name = <React.Fragment><i className="book-ev-dot" style={event.color ? { "--c": event.color } : undefined} /><span>{event.title || "(no title)"}</span></React.Fragment>;
     return (
       <div className="book-ev-line">
         <div className="book-ev-text">
-          {!event ? null : event.gone ? <span className="book-ev-name" title="No longer on the calendar">{name}</span>
+          {event.gone ? <span className="book-ev-name" title="No longer on the calendar">{name}</span>
             : <a className="book-ev-name" href={evHref(event)} title={event.title}>{name}</a>}
           {when ? <span className="book-ev-when"><span className="book-ev-wd">{when.slice(0, 5)}</span>{when.slice(5)}</span> : null}
-          {place ? <span className="book-ev-place" title={[place.name, place.address].filter(Boolean).join(", ")}><Ico d={ICON.pin} /><span>{spot(place)}</span></span> : null}
+          {event.location ? <span className="book-ev-place" title={event.location}><Ico d={ICON.pin} /><span>{spot(event.location)}</span></span> : null}
         </div>
         {pen}
       </div>
     );
   }
 
-  // The pencil's box, a native popover (Escape and an outside press close it): the event, the place, Save, Remove.
+  // The pencil's box, a native popover (Escape and an outside press close it): the event, Save, Remove. The place is the event's own.
   function EvBox({ t, at, say, close }) {
     const box = useRef(null);
-    const [was] = useState({ event: t.event, place: t.place });   // as opened: only what he changes is sent
-    const had = was.place?.address || was.place?.name || "";
+    const [was] = useState(t.event);                              // as opened: only a change is sent
     const [events, setEvents] = useState(null);                   // null: still loading; false: could not be read
-    const [pick, setPick] = useState(evKey(was.event));
-    const [where, setWhere] = useState(had);
+    const [pick, setPick] = useState(evKey(was));
 
     useEffect(() => {
       const el = box.current;
@@ -134,31 +131,26 @@
     }, [events]);
 
     const list = events || [];
-    const shown = was.event && !list.some(e => evKey(e) === evKey(was.event)) ? [was.event, ...list] : list;
-    const write = (body, now) => { if (bookWrite(t, "Event for", say, body, now)) close(); };
+    const shown = was && !list.some(e => evKey(e) === evKey(was)) ? [was, ...list] : list;
+    const write = (event, now) => { if (bookWrite(t, "Event for", say, { event }, { event: now })) close(); };
     function save(ev) {
       ev.preventDefault();
-      const body = {}, now = {}, v = where.trim();
-      if (pick !== evKey(was.event)) {
-        const e = shown.find(x => evKey(x) === pick);
-        body.event = e ? { calendar_id: e.calendar_id, event_id: e.id, title: e.title, start: e.start, color: e.color, location: e.location } : null;
-        now.event = e ? { id: e.id, calendar_id: e.calendar_id, title: e.title, start: e.start, color: e.color, gone: false } : null;
-        if (e?.location && !was.place && !t.place_cleared) now.place = { name: "", address: e.location };   // the Hub takes the event's own
-      }
-      if (v !== had) body.place = now.place = v ? { name: "", address: v } : null;
-      if (Object.keys(body).length) write(body, now); else close();
+      if (pick === evKey(was)) return close();
+      const e = shown.find(x => evKey(x) === pick);
+      if (!e) return write(null, null);
+      const { id, calendar_id, title, start, color, location } = e;
+      write({ calendar_id, event_id: id, title, start, color, location }, { id, calendar_id, title, start, color, location, gone: false });
     }
     return (
-      <div className="book-ev-box" popover="auto" role="dialog" aria-label={`event and place for ${t.payee}`} ref={box}><form onSubmit={save}>
+      <div className="book-ev-box" popover="auto" role="dialog" aria-label={`event for ${t.payee}`} ref={box}><form onSubmit={save}>
         <label><span>Event</span>
           <select className="hub-input" value={pick} onChange={e => setPick(e.target.value)}>
             <option value="">No event</option>
             {shown.map(e => <option value={evKey(e)} key={evKey(e)}>{[e.title || "(no title)", evWhen(e.start)].filter(Boolean).join(" · ")}</option>)}
           </select></label>
-        {events ? null : <p className="book-ev-note" role="status">{events === false ? "Could not load the calendar events. You can still type a place." : "Loading events…"}</p>}
-        <label><span>Place</span><input className="hub-input" value={where} onChange={e => setWhere(e.target.value)} /></label>
+        {events ? null : <p className="book-ev-note" role="status">{events === false ? "Could not load the calendar events." : "Loading events…"}</p>}
         <div className="book-ev-foot">
-          <button type="button" className="hub-btn" data-ev-remove disabled={!t.event && !t.place} onClick={() => write({ event: null, place: null }, { event: null, place: null })}>Remove</button>
+          <button type="button" className="hub-btn" data-ev-remove disabled={!t.event} onClick={() => write(null, null)}>Remove</button>
           <button type="submit" className="hub-btn hub-btn--accent">Save</button>
         </div>
       </form></div>
@@ -172,7 +164,7 @@
   const TxnRow = React.memo(({ t, cats, say, toggleSplit, editing }) => {
     const cat = t.category_id == null ? "" : String(t.category_id);
     const housing = t.splits.length > 0 || editing;
-    const tied = !!(t.event || t.place), canTie = !t.pending && !t.transfer;
+    const tied = !!t.event, canTie = !t.pending && !t.transfer;
     const [box, setBox] = useState(null);                    // the button the pencil's box was opened from
     const row = useRef(null), wasOpen = useRef(false);
     // focus goes back to the pencil unless he pressed something else
@@ -190,9 +182,9 @@
         <td className="book-payee">
           <div className="book-ev-shop">
             <span className="book-ev-payee"><Payee name={t.payee} />{t.pending ? <React.Fragment>{" "}<span className="pay-note">pending</span></React.Fragment> : null}</span>
-            {canTie && !tied ? opener("book-ev-add", "Add an event or place", ICON.cal) : null}
+            {canTie && !tied ? opener("book-ev-add", "Add an event", ICON.cal) : null}
           </div>
-          {tied ? <EvLine event={t.event} place={t.place} pen={canTie ? opener("book-ev-pen", "Change the event or place", ICON.pen) : null} /> : null}
+          {tied ? <EvLine event={t.event} pen={canTie ? opener("book-ev-pen", "Change the event", ICON.pen) : null} /> : null}
           {box ? <EvBox t={t} at={box} say={say} close={closeBox} /> : null}
         </td>
         <td className="book-catc">{housing ? <span className="book-split-tag">{t.splits.length ? `split in ${t.splits.length}` : "splitting"}</span>

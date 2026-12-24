@@ -234,8 +234,9 @@
      and the index half a screen each and call it a layout. */
   @media (max-width: 860px) {
     html, body { height:auto; }
-    .shell { height:auto; min-height:100dvh; grid-template-rows:auto auto; overflow:visible; }
-    .body { grid-template-columns:1fr; overflow:visible; }
+    /* align-content:start: on a short page the auto rows otherwise stretch to fill the one-screen minimum, so the top bar row grows and the content starts low */
+    .shell { height:auto; min-height:calc(100dvh - var(--dock-h, 0px)); grid-template-rows:auto auto; align-content:start; overflow:visible; }
+    .body { grid-template-columns:1fr; align-content:start; overflow:visible; }
     .rail {
       flex-direction:row; flex-wrap:nowrap; gap:var(--s-1-5);
       border-right:0; border-bottom:1px solid var(--line);

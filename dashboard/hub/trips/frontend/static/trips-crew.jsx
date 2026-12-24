@@ -910,8 +910,8 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
 
   // Pull someone you have already travelled with onto this trip. The roster is a
   // DISTINCT over the members table (see db.roster) - no separate people store to
-  // keep in sync, and the contact_slug rides along so travel prefs light up the
-  // moment they land.
+  // keep in sync, and the person_id leads to their profile, so travel prefs light
+  // up the moment they land.
   function rosterPicker() {
     const m = $("modal");
     setHTML(m, `<div class="hub-modal-title">add from roster</div><div class="ctx-sub">loading…</div>`);
@@ -932,7 +932,7 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
         <label class="rosteritem"><input type="checkbox" data-i="${i}">
           <span class="rosteritem-meat">
             <span class="rosteritem-name">${esc(p.name)}</span>
-            <span class="rosteritem-sub">${esc(p.trips.map((t) => t.name).join(" · "))}</span>
+            <span class="rosteritem-sub">${esc(p.trips.map((t) => t.name).join(" · ") || "on no trip")}</span>
           </span>
           ${p.contact_slug ? `<span class="rosteritem-tag">prefs</span>` : ""}
         </label>`).join("")}</div>
@@ -945,14 +945,14 @@ const { photoItems, trim1, nightsOf, daysAway, stampShort, countdown, dayShort, 
       // rather than a bulk route for a list that is never more than a dozen long.
       if (U.onHub()) {
         closeModal();
-        picked.forEach((p) => U.addRow("members", { name: p.name, email: p.email, contact_slug: p.contact_slug }));
+        picked.forEach((p) => U.addRow("members", { name: p.name, email: p.email, person_id: p.person_id }));
         return loadPrefs();   // waits for the saves, then brings the new crew's prefs
       }
       const go = $("mSave"), tid = state.trip.id;
       go.disabled = true;
       let chain = Promise.resolve(), n = 0;
       picked.forEach((p) => {
-        chain = chain.then(() => API.post(`/trips/${tid}/members`, { name: p.name, email: p.email, contact_slug: p.contact_slug })).then(() => {
+        chain = chain.then(() => API.post(`/trips/${tid}/members`, { name: p.name, email: p.email, person_id: p.person_id })).then(() => {
           n += 1;
           const box = m.querySelector(`.rosteritem input[data-i="${people.indexOf(p)}"]`);
           if (box) { box.checked = false; box.disabled = true; }   // on the trip now, so a retry cannot add them again

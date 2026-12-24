@@ -88,13 +88,13 @@ def _split_ids(row: dict) -> list[str]:
 
 
 def _owner_id(members: list[dict]) -> str | None:
-    """Whose board this is. There is no owner flag on `members`, so the contact
-    slug is the marker, falling back to the first name on the roster — the same
+    """Whose board this is. There is no owner flag on `members`, so his
+    person_id is the marker, falling back to the first name on the roster — the same
     rule trips-cost.js uses."""
     named = [m for m in members if str(m.get("name") or "").strip()]
     if not named:
         return None
-    me = next((m for m in named if (m.get("contact_slug") or "") == ME_SLUG), named[0])
+    me = next((m for m in named if m.get("person_id") == ME_SLUG), named[0])
     return str(me["id"])
 
 
@@ -206,7 +206,8 @@ def derive(trips_db: Path) -> list[dict]:
     """
     with sqlite_connect(trips_db, "trips.db") as conn:
         trips = _rows(conn.execute("SELECT id, name FROM trips"))
-        members = _rows(conn.execute("SELECT id, trip_id, name, contact_slug FROM members"))
+        members = _rows(conn.execute(
+            "SELECT id, trip_id, name, person_id FROM members"))
         tables = {t: _rows(conn.execute(f"SELECT * FROM {t}")) for t in _COST_COL}
 
     by_trip_member: dict = {}

@@ -127,11 +127,6 @@ function WeekView({ cal, light, days: count }) {
     const el = scroller.current;
     if (!el) return;
     const y = (days.includes(today) ? Math.max(0, now.min - 60) : 480) / 60 * HH;
-    // ponytail: this jump is the grid's rest, not a scroll; theme-switch.js turns the liquid bar into an
-    // island on any big-pane scroll past 24px, so clear the mark once after this one programmatic scroll
-    if (Math.abs(el.scrollTop - y) > 1) el.addEventListener("scroll", () => {
-      const bar = document.querySelector(".topbar"); if (bar) bar.removeAttribute("data-scrolled");
-    }, { once: true });
     el.scrollTop = y;
   }, [first]);
   useEffect(() => { setDraft(null); }, [cal.events, first]);

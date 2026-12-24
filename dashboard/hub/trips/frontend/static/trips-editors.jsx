@@ -498,7 +498,15 @@ const { routeText, costRowName, pointsField, reload } = U.fwd("routeText", "cost
 
   const MEMBER_FIELDS = (m = {}) => [{ k: "name", l: "name", value: m.name }, { k: "email", l: "email", value: m.email }, { k: "contact_slug", l: "linked contact (wiki/contacts/…)", value: m.contact_slug }, { k: "notes", l: "notes", type: "textarea", value: m.notes }];
   function addMember() { modalForm("add crew member", MEMBER_FIELDS(), (d) => U.addRow("members", d)); }
-  function editMember(m) { modalForm("edit member", MEMBER_FIELDS(m), (d) => U.saveRow("members", m.id, d)); }
+  // The contact is on the person's profile, not on this trip's row, so it is its own save and every trip follows.
+  function editMember(m) {
+    modalForm("edit member", MEMBER_FIELDS(m), (d) => {
+      const { contact_slug, ...row } = d, to = contact_slug.trim();
+      const saved = U.saveRow("members", m.id, row);
+      // Both start now: a page left right after Save still sends the contact.
+      return to === (m.contact_slug || "") ? saved : Promise.all([saved, U.saveContact(m, to)]);
+    });
+  }
 
   const EXP_FIELDS = (e = {}) => [{ k: "description", l: "description", value: e.description }, { k: "category", l: "category", value: e.category }, { k: "amount", l: "amount", type: "number", value: e.amount }, { k: "currency", l: "currency", value: e.currency || "USD" }, payerField(e.paid_by), { k: "status", l: "status", type: "select", opts: ["estimated", "booked", "paid"], value: e.status }];
   function addExpense() { modalForm("add expense", EXP_FIELDS(), (d) => U.addRow("expenses", d)); }

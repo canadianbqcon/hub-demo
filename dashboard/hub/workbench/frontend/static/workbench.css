@@ -325,8 +325,8 @@ body.workbench .hub-e3p-head:has(> .wb-wh) > .hub-e3p-head-row { display: none; 
 .wb-wh-l2 { display: none; }
 /* the option-set page's head (wb-build-head pick, Question as the title): the walk head's parts with the step's question
    as the title */
-.wb-bh-eyebrow { display: flex; align-items: center; gap: var(--s-2); }
-.wb-bh-b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.wb-bh-eyebrow { display: flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
+.wb-bh-b { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
 .wb-bh-arrs { margin-left: auto; display: flex; gap: var(--s-1-5); }
 .wb-bh-arr { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: var(--wh-tile); color: var(--fg); font: 500 var(--fs-subhead)/28px var(--font); letter-spacing: 0; cursor: pointer; }
 .wb-bh-arr:disabled { opacity: .35; cursor: default; }

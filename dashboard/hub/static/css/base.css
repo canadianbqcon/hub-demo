@@ -63,6 +63,13 @@ button, input, select, textarea { font-family: inherit; }
    scrollbar-width:none still hides its own. Color inherits, width does not. */
 :root { scrollbar-color: var(--accent) transparent; }
 * { scrollbar-width: thin; }
+/* A phone (640px wide and under) draws no scroll bar at all; scrolling by touch is unchanged. !important
+   because three class rules set thin again (.hub-select-list in components.css, forge's patch.css and
+   forge.html), and a class beats the * here. liquid-scrollbar.js draws none at this width either. */
+@media (max-width: 640px) {
+  * { scrollbar-width: none !important; }
+  *::-webkit-scrollbar { display: none !important; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

@@ -310,19 +310,28 @@ function MergesTab() {
 }
 
 /* ---------------- Claude tabs (conductor) ----------------
-   Figures strip, then Tabs, Queue and Chains boards, drawn from /conductor/api/state every 5 s. */
+   Figures strip, tests going and waiting, then Tabs, Chains and Queue boards, drawn from /conductor/api/state every 5 s. */
 const API = "/conductor/api/";
 const HANDOFF_TOK = 260000; // past this a tab hands off; the bar warns from 85% of it
 const QUOTA_STOP = 80;      // ponytail: the quota_stop setting is not in the state payload, so the tick is fixed
 const LATE_S = 120;
+const CLOSED_MAX = 5;
 
 const span = (s) => s < 45 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`;
 const ageOf = (iso) => { const t = Date.parse(iso); return Number.isNaN(t) ? null : Math.max(0, (Date.now() - t) / 1000); };
 const ago = (iso) => { const a = ageOf(iso); return a == null ? "none yet" : a < 45 ? "just now" : `${span(a)} ago`; };
+const mins = (s) => s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
 const clock = (s) => { const d = new Date(String(s).replace(" ", "T")); return Number.isNaN(d.getTime()) ? "unknown" : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`; };
 
 const STATE = { working: ["Working", "accent"], idle: ["Idle", "good"], done: ["Finished a turn", "good"], blocked: ["Asking permission", "warn"] };
-const stateOf = (t) => t.focused ? ["You're in it", "accent"] : STATE[t.state] || ["Unknown, treated busy", "dim"];
+const FULLNESS = { full: "Processor full", between: "Processor busy", room: "Processor has room" };
+const whyOf = (r) => `${r.why === "memory" ? "memory is short" : "processor is full"}${r.ahead ? `, ${r.ahead} goes first` : ""}`;
+const stateOf = (t, run) => {
+  if (t.state === "blocked" && !t.focused) return [...STATE.blocked, run && `${run.state === "going" ? "testing" : "its test waits"}, ${mins(run.secs)}`];
+  if (run?.state === "going") return ["Testing", "accent", `${mins(run.secs)}${run.his ? " · yours, goes first" : ""}`];
+  if (run) return ["Test waiting", "warn", `${mins(run.secs)} · ${whyOf(run)}`];
+  return t.focused ? ["You're in it", "accent"] : STATE[t.state] || ["Unknown, treated busy", "dim"];
+};
 const KIND = { handoff: "Handoff", task: "Zero-input task", click: "Your click", mark: "Mark", chain: "Chain leg", leg: "Chain leg", burn: "Burn job" };
 const kindOf = (q) => KIND[q.kind] || KIND[String(q.key).split(":")[0]] || "Item";
 
@@ -332,20 +341,23 @@ const CCard = ({ title, sum, children }) => (
 );
 const Empty = ({ children }) => <div className="hub-empty-state">{children}</div>;
 
+const Meter = ({ f, at, tone, title }) => <div className="cd-qtrack"><Bar f={f} tone={tone} /><span className="cd-stop" style={{ left: `${at}%` }} title={title} /></div>;
+
 function Figs({ D }) {
   const q = D.quota || {}, pct = typeof q.pct === "number" ? q.pct : null;
-  const stuckN = D.queue.length - D.queued;  // parked rows are listed in the Queue card, so the figure names them too
-  const wait = D.oldest_wait == null ? "Nothing waiting" : span(D.oldest_wait);
+  const pc = D.pc;  // null on a machine that cannot say how full it is
   const tickAge = D.last_tick ? ageOf(D.last_tick) : null;
   const late = D.enabled && (tickAge == null || tickAge > LATE_S);
   const tick = !D.enabled ? "off" : D.last_tick ? ago(D.last_tick) : "none yet";
   return (
     <div className="hub-stat-figs cd-figs">
-      <div className="hub-stat hub-stat-fig"><span className="hub-stat-v hub-stat-fig-n">{`${D.slots.held} of ${D.slots.cap}`}</span><span className="hub-stat-fig-l">{`Slots held · ${D.slots.yours} tabs yours, outside the cap`}</span></div>
-      <div className="hub-stat hub-stat-fig"><span className="hub-stat-v hub-stat-fig-n">{pct == null ? "Unknown" : `${Math.round(pct)}%`}</span><span className="hub-stat-fig-l">{`Of the 5-hour window · stops new work at ${QUOTA_STOP}%`}</span>
-        {pct == null ? null : <div className="cd-qtrack"><Bar f={pct / 100} tone={pct >= QUOTA_STOP ? "alert" : ""} /><span className="cd-stop" style={{ left: `${QUOTA_STOP}%` }} title={`Stop at ${QUOTA_STOP}%`} /></div>}</div>
-      <div className="hub-stat hub-stat-fig"><span className="hub-stat-v hub-stat-fig-n">{wait}</span><span className="hub-stat-fig-l">{`Oldest wait · ${D.queued} waiting${stuckN ? ` · ${stuckN} stuck` : ""}`}</span></div>
-      <div className="hub-stat hub-stat-fig"><span className="hub-stat-v hub-stat-fig-n">{D.last_delivery ? ago(D.last_delivery) : "None yet"}</span><span className={`hub-stat-fig-l ${late ? "cd-fig-late" : ""}`}>{`Last delivery · last tick ${tick}`}</span></div>
+      {pc ? <><div className="hub-stat hub-stat-fig"><span className="hub-stat-v hub-stat-fig-n">{FULLNESS[pc.cpu_state]}</span><span className="hub-stat-fig-l">{`Programs wait ${pc.cpu}% of the time\u00a0· tests wait from ${pc.cpu_full}%`}</span>
+        <Meter f={pc.cpu / 100} at={pc.cpu_full} tone={pc.cpu_state === "full" ? "warn" : ""} title={`Tests wait from ${pc.cpu_full}%`} /></div>
+      <div className="hub-stat hub-stat-fig"><span className="hub-stat-v hub-stat-fig-n">{`${pc.free_gb} GB free`}</span><span className="hub-stat-fig-l">{`Memory, of ${Math.round(pc.total_gb)} GB\u00a0· short under ${pc.short_gb} GB`}</span>
+        <Meter f={1 - pc.free_gb / pc.total_gb} at={100 - pc.short_gb / pc.total_gb * 100} tone={pc.mem_state === "short" ? "warn" : ""} title={`Short under ${pc.short_gb} GB free`} /></div></> : null}
+      <div className="hub-stat hub-stat-fig"><span className="hub-stat-v hub-stat-fig-n">{pct == null ? "Unknown" : `${Math.round(pct)}%`}</span><span className="hub-stat-fig-l">{`Of the 5-hour window\u00a0· stops new work at ${QUOTA_STOP}%`}</span>
+        {pct == null ? null : <Meter f={pct / 100} at={QUOTA_STOP} tone={pct >= QUOTA_STOP ? "alert" : ""} title={`Stop at ${QUOTA_STOP}%`} />}</div>
+      <div className="hub-stat hub-stat-fig"><span className="hub-stat-v hub-stat-fig-n">{D.last_delivery ? ago(D.last_delivery) : "None yet"}</span><span className={`hub-stat-fig-l ${late ? "cd-fig-late" : ""}`}>{`Last delivery\u00a0· last tick ${tick}`}</span></div>
     </div>
   );
 }
@@ -364,18 +376,47 @@ function PageHead({ D, act }) {
   );
 }
 
+/* tests take turns while the PC is full: what is going, and who goes on next */
+function Runs({ runs }) {
+  const going = runs.filter((r) => r.state === "going"), waiting = runs.filter((r) => r.state !== "going");
+  const rows = (list) => (
+    <ol className="cd-list">{list.map((r, i) => (
+      <li key={i} className="cd-run"><span className={`cd-run-n${r.state === "going" ? "" : " is-next"}`} aria-hidden="true">{r.state === "going" ? "▶" : i + 1}</span>
+        <div><b className="cd-name">{r.title}</b><span className="cd-sub">{r.what}</span></div>
+        <div className="cd-run-t"><b className="cd-name">{mins(r.secs)}</b><span className="cd-sub">{r.state !== "going" ? (r.part ? "paused part way" : "not started") : r.his ? "yours, goes first" : "since it started"}</span></div></li>
+    ))}</ol>
+  );
+  return (
+    <div className="cd-two">
+      <CCard title="Testing now" sum={`${going.length} going`}>{going.length ? rows(going) : <Empty>No test is running</Empty>}</CCard>
+      <CCard title="Next in line" sum={`${waiting.length} waiting`}>{waiting.length ? rows(waiting) : <Empty>No test is waiting</Empty>}</CCard>
+    </div>
+  );
+}
+
+function ClosedTabs({ list }) {
+  if (!list.length) return null;
+  return (
+    <div className="cd-closed"><div className="hub-block-label">{`Closed to free memory · ${list.length}`}</div>
+      <ul className="cd-list">{list.slice(0, CLOSED_MAX).map((c, i) => (
+        <li key={i} className="hub-row cd-row"><div className="hub-row-meat"><div className="hub-row-title" title={c.title}>{c.title}</div></div><span className="cd-ra cd-sub">{ago(new Date(c.at * 1000).toISOString())}</span></li>
+      ))}</ul>
+      <p className="cd-ended">{`Finished over 30 minutes ago, closed because memory was short. Each is in the Console under Past.${list.length > CLOSED_MAX ? ` The newest ${CLOSED_MAX} are shown.` : ""}`}</p></div>
+  );
+}
+
 function TabTable({ D, acts, ask }) {
   if (!D.tabs.length) return <Empty>No Claude tabs open.</Empty>;
   const closeTab = (t) => ask({ title: "Close this tab?", ok: "Close", run: () => acts.closeTab(t) });
   return (
     <table className="hub-table cd-tbl"><thead><tr><th>Tab</th><th>State</th><th className="cd-hide-ph">Working on</th><th>Context to handoff</th><th><span hidden>Action</span></th></tr></thead><tbody>
       {D.tabs.map((t, i) => {
-        const [l, tone] = stateOf(t), tok = t.ctx_tokens, f = tok ? Math.min(1, tok / HANDOFF_TOK) : 0;
+        const [l, tone, more] = stateOf(t, D.runs?.[t.run]), tok = t.ctx_tokens, f = tok ? Math.min(1, tok / HANDOFF_TOK) : 0;
         const file = t.owner_file ? <span className="cd-file">{String(t.owner_file).replace(/^\.(pending|handoff)\//, "")}</span> : <span className="cd-mute">&ndash;</span>;
         const act = t.focused ? <span className="cd-mute">yours, never closed</span> : <button type="button" className="hub-btn cd-btn" data-act="close" data-k={t.tab_id} onClick={() => closeTab(t)}>Close</button>;
         return (
           <tr key={i} className={t.focused ? "cd-focus" : ""}><td><b className="cd-name">{t.title}</b><span className="cd-sub">{`${t.pane_id} · ${t.opened_by === "conductor" ? "Opened by conductor" : "Opened by you"}`}</span></td>
-            <td><span className="hub-dot cd-dot" style={{ "--dot-color": `var(--${tone === "dim" ? "fg-faint" : tone})` }}>{l}</span></td>
+            <td><span className="hub-dot cd-dot" style={{ "--dot-color": `var(--${tone === "dim" ? "fg-faint" : tone})` }}>{l}</span>{more ? <span className="cd-sub">{more}</span> : null}</td>
             <td className="cd-hide-ph">{file}</td>
             <td className="cd-ctx"><Bar f={f} tone={f >= 0.85 ? "warn" : ""} /><span className="cd-sub">{tok ? `${Math.round(tok / 1000)}k of 260k` : "No reading"}</span></td>
             <td className="cd-act">{act}</td></tr>
@@ -499,7 +540,8 @@ function ConductorTab() {
         {failed ? <div className="hub-error">{`The Hub is not answering · this was read ${ago(readAt.current)}`}</div> : null}
         <PageHead D={D} act={act} />
         <Figs D={D} />
-        <CCard title="Tabs" sum={`${D.tabs.length} Claude tabs`}><TabTable D={D} acts={act} ask={setDlg} /></CCard>
+        {D.pc ? <Runs runs={D.runs} /> : null}
+        <CCard title="Tabs" sum={`${D.tabs.length} open · ${D.tabs.filter((t) => t.state === "working").length} working`}><TabTable D={D} acts={act} ask={setDlg} /><ClosedTabs list={D.closed || []} /></CCard>
         <CCard title="Chains" sum={`${running} running`}><ChainList D={D} act={act} ask={setDlg} /></CCard>
         <CCard title="Queue" sum={`${D.queued} waiting${D.queue.length > D.queued ? ` · ${D.queue.length - D.queued} stuck` : ""}`}><QueueList D={D} act={act} /></CCard>
         <Dialog dlg={dlg} close={() => setDlg(null)} />

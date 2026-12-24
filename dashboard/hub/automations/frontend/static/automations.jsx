@@ -39,7 +39,7 @@ window.AutomationsUI = window.AutomationsUI || {};
   };
   const fresh = (loading) => ({data: null, err: null, loading});
   const NEEDS = {gmail: ["feed"], finance: ["feed"], decisions: ["dec"], runs: ["feed"], burn: ["burns"], updates: ["upd"], rules: ["rules"]};
-  const LANE_TAGS = [["all", "all"], ["gmail", "gmail"], ["finance-category", "category"], ["finance-memo", "memo"], ["finance-event", "event"], ["finance-place", "place"], ["finance-payee", "shop"], ["voice-memo", "voice"]];
+  const LANE_TAGS = [["all", "all"], ["gmail", "gmail"], ["finance-category", "category"], ["finance-memo", "memo"], ["finance-event", "event"], ["finance-payee", "shop"], ["voice-memo", "voice"]];
 
   // ── tab rail ───────────────────────────────────────────────────────────────
 
@@ -276,7 +276,7 @@ window.AutomationsUI = window.AutomationsUI || {};
     if (v === null || v === undefined || v === "") return "blank";
     if (k === "category_id") { const c = cats.find((c) => String(c.id) === String(v)); return c ? c.full_name : `#${v}`; }
     if (k === "approved") return v ? "approved" : "not approved";
-    if (typeof v === "object" && "value" in v) return v.value ? [v.value.title || v.value.name || v.value.address || "no title", v.value.place_name || v.value.place_address].filter(Boolean).join(" · ") : "blank"; // event with its place, place, shop
+    if (typeof v === "object" && "value" in v) return v.value ? [v.value.title || v.value.name || "no title", v.value.location].filter(Boolean).join(" · ") : "blank"; // event with its place, shop
     return typeof v === "object" ? JSON.stringify(v) : String(v);
   };
   const gmDate = (t) => (t || "").replace("T", " ").slice(0, 16);
@@ -385,7 +385,7 @@ window.AutomationsUI = window.AutomationsUI || {};
     };
     const diff = Object.entries(ch).filter(([, v]) => Array.isArray(v) && JSON.stringify(v[0]) !== JSON.stringify(v[1]))
       .map(([k, v]) => k === "labels" ? lab(v).replace(/^, /, "") : `${k.replace("_id", "")}: ${fmtVal(k, v[0], cats)} → ${fmtVal(k, v[1], cats)}`).join(" · ");
-    const st = d.state, can = st === "applied" && d.undo !== "none", bad = st === "failed", fixable = !["voice-memo", "finance-event", "finance-place", "finance-payee"].includes(d.lane);   // the fix form answers a category
+    const st = d.state, can = st === "applied" && d.undo !== "none", bad = st === "failed", fixable = !["voice-memo", "finance-event", "finance-payee"].includes(d.lane);   // the fix form answers a category
     const utc = new Date(decMs(d));
     const fixPost = (answer) => { setFixing(false); cx.fix(d, answer); };
     const folder = labels.includes(fold) ? fold : labels[0];
@@ -642,13 +642,14 @@ window.AutomationsUI = window.AutomationsUI || {};
     function categorize(f, body) {
       let at = 0;
       const gone = !f.needs.includes("memo") || !!body.memo || !!body.no_memo;
+      if (gone) {  // here, not in apply: a Retry runs apply again, and he may be reading something else by then
+        const {tab: t, tabObj, row: r} = now.current, nxt = r ? nextWaiting(tabObj, r.sel) : null;
+        setLastSel((p) => put(p, t, nxt));
+        if (!nxt) setOpen(false);
+      }
       save("/automations/api/finance/act", body, {item: `txn:${f.uid}`, label: `Categorize ${f.payee} ${f.amount_str}`, again: true,
         apply: () => {
-          if (!gone) return;
-          const was = now.current, nxt = was.row ? nextWaiting(was.tabObj, was.row.sel) : null;
-          patch("feed", (d) => { at = d.finance_waiting.findIndex((x) => x.uid === f.uid); return ext(d, {finance_waiting: d.finance_waiting.filter((x) => x.uid !== f.uid)}); });
-          setLastSel((p) => put(p, was.tab, nxt));
-          if (!nxt) setOpen(false);
+          if (gone) patch("feed", (d) => { at = d.finance_waiting.findIndex((x) => x.uid === f.uid); return ext(d, {finance_waiting: d.finance_waiting.filter((x) => x.uid !== f.uid)}); });
         },
         undo: () => patch("feed", (d) => gone && !d.finance_waiting.some((x) => x.uid === f.uid) ? ext(d, {finance_waiting: d.finance_waiting.toSpliced(Math.max(at, 0), 0, f)}) : d)});
     }

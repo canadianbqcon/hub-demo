@@ -870,15 +870,11 @@ def set_payee_short_names(names: dict[str, str]) -> int:
                    for name, short in names.items())
 
 
-# --- the event and place a charge belongs to (txn_context) -------------------
+# --- the calendar event a charge belongs to (txn_context) --------------------
 
-_SIDE = {  # side -> {value key: column}; "by" is the side's own column too
-    "event": {"calendar_id": "calendar_id", "event_id": "event_id", "title": "event_title",
-              "start": "event_start", "color": "event_color", "gone": "event_gone", "reason": "event_reason",
-              "place_name": "event_place_name", "place_address": "event_place_address", "place_reason": "event_place_reason"},
-    "place": {"name": "place_name", "address": "place_address", "reason": "place_reason"},
-}
-PLACE_FROM_EVENT = "From the event"  # what an event's place_reason says when the calendar event itself names it
+_EVENT = {  # value key -> column; a charge's place is its event's location, never its own
+    "calendar_id": "calendar_id", "event_id": "event_id", "title": "event_title", "start": "event_start",
+    "color": "event_color", "location": "event_location", "gone": "event_gone", "reason": "event_reason"}
 
 
 def has_context(c: sqlite3.Connection) -> bool:
@@ -892,9 +888,8 @@ def get_context(c: sqlite3.Connection, uid: str) -> dict | None:
 
 
 def get_contexts(c: sqlite3.Connection, uids: list[str]) -> dict[str, dict]:
-    """uid -> {event: {calendar_id, event_id, title, start, color, gone, reason, place_name, place_address,
-    place_reason} | None, event_by, place: {name, address, reason} | None, place_by}, only for charges with
-    something recorded. "place" is only what he typed; shown_place gives the one a charge shows."""
+    """uid -> {event: {calendar_id, event_id, title, start, color, location, gone, reason} | None, event_by}, only
+    for charges with something recorded."""
     if not uids or not has_context(c):
         return {}
     marks = ",".join("?" * len(uids))
@@ -903,75 +898,51 @@ def get_contexts(c: sqlite3.Connection, uids: list[str]) -> dict[str, dict]:
 
 
 def _context(r) -> dict:
-    out: dict = {}
-    for side, cols in _SIDE.items():
-        out[side] = {k: r[col] for k, col in cols.items()}
-        out[f"{side}_by"] = r[f"{side}_by"]
-    out["event"] = {**out["event"], "gone": bool(r["event_gone"])} if r["event_id"] else None
-    if not (r["place_name"] or r["place_address"]):
-        out["place"] = None
-    return out
+    ev = {k: r[col] for k, col in _EVENT.items()} | {"gone": bool(r["event_gone"])}
+    return {"event": ev if r["event_id"] else None, "event_by": r["event_by"]}
 
 
-def shown_place(ctx: dict | None) -> dict | None:
-    """The {name, address} a charge shows: his own, none when he cleared it, else where its event was."""
-    if not ctx:
-        return None
-    if ctx["place_by"]:
-        p = ctx["place"]
-        return p and {"name": p["name"], "address": p["address"]}
-    ev = ctx["event"] or {}
-    got = {"name": ev.get("place_name"), "address": ev.get("place_address")}
-    return got if got["name"] or got["address"] else None
-
-
-def set_context(c: sqlite3.Connection, uid: str, side: str, value: dict | None, by: str | None,
-                *, only_empty: bool = False) -> bool:
-    """Write one side ("event" or "place"); None empties it. `by` is 'auto', 'sam', or None for a
-    side nobody has decided. only_empty=True writes only a side nobody has decided, so a tied side and
-    one he cleared both come back False."""
-    cols = _SIDE[side]
-    vals = {col: (value or {}).get(k) for k, col in cols.items()}
-    if side == "event":
-        vals["event_gone"] = int(bool(vals["event_gone"]))
-    vals |= {f"{side}_by": by, "updated_at": _now()}
+def set_context(c: sqlite3.Connection, uid: str, event: dict | None, by: str | None, *, only_empty: bool = False) -> bool:
+    """Tie a charge to an event, or to none (None). `by` is 'auto', 'sam', or None for a charge nobody has
+    decided. only_empty=True writes only a charge nobody has decided, so a tied one and one he cleared both
+    come back False."""
+    vals = {col: (event or {}).get(k) for k, col in _EVENT.items()}
+    vals |= {"event_gone": int(bool(vals["event_gone"])), "event_by": by, "updated_at": _now()}
     names = list(vals)
-    # names come from _SIDE, never from a caller's keys
+    # names come from _EVENT, never from a caller's keys
     sql = (f"INSERT INTO txn_context (txn_uid, {', '.join(names)}) VALUES (?{', ?' * len(names)}) "  # noqa: S608
            f"ON CONFLICT (txn_uid) DO UPDATE SET {', '.join(f'{n} = excluded.{n}' for n in names)}")
     if only_empty:
-        sql += f" WHERE {side}_by IS NULL"
+        sql += " WHERE event_by IS NULL"
     return c.execute(sql, (uid, *vals.values())).rowcount > 0
 
 
 def event_seen(calendar_id: str, event_id: str, now: dict | None) -> int:
-    """Refresh the saved title, start, color and calendar on every charge tied to one event, or mark it gone
+    """Refresh the saved title, start, color, location and calendar on every charge tied to one event, or mark it gone
     (None). An event is known by its id alone: Google keeps the id when he moves it to another calendar, and
     every copy of a shared event has the same one, so calendar_id only says where it was last seen.
     Never touches the tie. Returns the charges changed."""
     # ponytail: splitting a repeating event, or moving a whole series in time, gives its copies new ids, and a
-    # charge tied to one then keeps the old name and date; carry the tie along if he ever ties charges to those
+    # charge tied to one then keeps the old name and date, unmarked; carry the tie along if he ever ties charges to those
     with _conn() as c:
         if not has_context(c):
             return 0
         if now is None:
             return c.execute("UPDATE txn_context SET event_gone = 1 WHERE event_id = ?", (event_id,)).rowcount
         return c.execute("UPDATE txn_context SET calendar_id = ?, event_title = ?, event_start = ?, event_color = ?,"
-                         " event_gone = 0 WHERE event_id = ?",
-                         (calendar_id, now.get("title"), now.get("start"), now.get("color"), event_id)).rowcount
+                         " event_location = ?, event_gone = 0 WHERE event_id = ?",
+                         (calendar_id, *(now.get(k) for k in ("title", "start", "color", "location")), event_id)).rowcount
 
 
 def event_charges(event_id: str) -> list[dict]:
     """The live charges tied to one event, oldest first, moves between his accounts left out. Cents are
-    positive for money out. calendar_id, title, start, color and gone are the event as this charge saved it.
-    mine_cents is his own part: a split's parts outside Reimbursements, or 0 when the whole charge is."""
+    positive for money out. mine_cents is his own part: a split's parts outside Reimbursements, or 0 when the whole charge is."""
     with _conn() as c:
         if not has_context(c):
             return []
         rows = c.execute("""
             SELECT t.uid, COALESCE(p.short_name, p.name, NULLIF(t.raw_description, ''), '') AS payee, t.memo,
-                   x.calendar_id, x.event_title AS title, x.event_start AS start, x.event_color AS color,
-                   x.event_gone AS gone, -t.amount_cents AS amount_cents,
+                   -t.amount_cents AS amount_cents,
                    CASE WHEN EXISTS (SELECT 1 FROM split s WHERE s.txn_id = t.id) THEN
                        (SELECT COALESCE(SUM(-s.amount_cents), 0) FROM split s
                         LEFT JOIN category sc ON sc.id = s.category_id LEFT JOIN category_group sg ON sg.id = sc.group_id

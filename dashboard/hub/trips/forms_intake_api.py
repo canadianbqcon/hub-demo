@@ -55,7 +55,7 @@ def verify_ref(signed: str) -> str:
 
     "" is the unmatched path, never a guess at who meant to submit: attaching one
     person's allergies to another is not a mistake anyone catches by reading the
-    board. rsplit, because a `name:` key may hold anything a person typed.
+    board. rsplit, because the separator could sit inside a key.
     """
     signed = (signed or "").strip()
     if _fi._SEP not in signed:

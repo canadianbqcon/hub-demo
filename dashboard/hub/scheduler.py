@@ -59,7 +59,7 @@ RUN_LOG = VAULT / "log" / "scheduler-runs.jsonl"
 # Every lock a job can hold; a handover waits on all of them. Test-checked against the code.
 LOCK_PATHS = [LOCK_PATH] + [VAULT / ".pending" / f"{n}.lock" for n in (
     "transit-reload", "gmail-lane", "voice-memo", "news-digest", "file-sort",
-    "downloads-tidy", "demo-refresh", "clash-patch", "clash-meta", "clash-gamedata", "forge-rebake", "ups-track", "forge-purposes", "chess-refresh", "armory-prices", "speed-check")]
+    "downloads-tidy", "demo-refresh", "clash-patch", "clash-meta", "clash-gamedata", "forge-rebake", "ups-track", "forge-purposes", "chess-refresh", "armory-prices", "speed-check", "book-sync", "temp-cycle")]
 # Jobs that can run for hours get their own worker thread (and their own lock), never a seat in the
 # slot's sequential batch: forge-rebake's ~4 h week1 bake at the head of 06:00 held orders-scan,
 # owed-payments, file-sort and /job-sweep behind it, and a Hub restart mid-bake lost them all for
@@ -234,8 +234,8 @@ def _locked_run(name, job, work, lock_path=None):
     `work` returns the job-specific fields to merge into the run record. It is
     never handed the lock, and it must never shell out to `claude` — the whole
     point of these jobs is removing the LLM from the unattended path.
-    `lock_path` gives a job its own lock, so book-sync or /job-sweep holding
-    the shared one never skips it (the API lanes).
+    `lock_path` gives a job its own lock, so /job-sweep holding the shared one
+    never skips it (the API lanes), or so its own waiting never skips the others (book-sync).
     """
     started = _now()
     base = {"job": name, "scheduled_time": job.get("time", ""), "date": started.isoformat()}
@@ -315,8 +315,8 @@ def run_owed_payments_job(job):
 
 
 # A refused bank pull is tried again 10 minutes later, up to 3 times. A timer, not a sleep: a sleeping
-# job would hold the shared lock for half an hour. ponytail: a Hub restart, or another job holding the
-# lock when it fires, drops the waiting retry; the next scheduled pull covers it.
+# job would hold up its slot's other jobs for half an hour. ponytail: a Hub restart, or another bank pull
+# running when it fires, drops the waiting retry; the next scheduled pull covers it.
 RETRY_SECONDS = 600
 MAX_ATTEMPTS = 4
 _retry = None  # the one waiting retry
@@ -425,7 +425,8 @@ def run_book_sync_job(job, attempt=1):
             rec["outcome"] = "; ".join(out["errors"])
         return rec
 
-    return _locked_run("book-sync", job, work)
+    # its own lock: a pull can wait 5 minutes on the bank, and a once-a-day job due then would be skipped for the day
+    return _locked_run("book-sync", job, work, lock_path=LOCK_PATH.parent / "book-sync.lock")
 
 
 def run_orders_scan_job(job):
@@ -834,6 +835,12 @@ def run_downloads_tidy_job(job):
     return _locked_run("downloads-tidy", job, work, VAULT / ".pending" / "downloads-tidy.lock")
 
 
+def run_temp_cycle_job(job):
+    """Move finished Claude tabs' temp folders out of memory onto disk; drop the disk copies after two weeks."""
+    import temp_cycle
+    return _locked_run("temp-cycle", job, lambda: temp_cycle.cycle(VAULT), VAULT / ".pending" / "temp-cycle.lock")
+
+
 def _branch_task(repo, branch):
     return f"Merge or drop the stranded branch {branch} in {repo}"
 
@@ -982,7 +989,7 @@ def run_armory_prices_job(job):
 
 def run_ups_track_job(job):
     """Five a day: read ups.com tracking for open UPS orders and close the delivered ones (purchases/ups_track.py).
-    Own lock so book-sync never skips it; a failed read rings the bell itself, since _locked_run only logs."""
+    Own lock so a job holding the shared one never skips it; a failed read rings the bell itself, since _locked_run only logs."""
     def work():
         from purchases import ups_track
         return ups_track.run()
@@ -991,7 +998,7 @@ def run_ups_track_job(job):
 
 
 def run_speed_check_job(job):
-    """Time every page and its buttons, idle and with the PC busy (speed/nightly.py). About an hour, so it has
+    """Time every page and its buttons, idle and with the PC busy (speed/nightly.py). About two hours, so it has
     its own lock and its own thread; the 05:00 jobs may start beside it."""
     from speed import nightly
     return _locked_run("speed-check", job, nightly.run, VAULT / ".pending" / "speed-check.lock")
@@ -1023,6 +1030,7 @@ PYTHON_JOBS = {
     "news-digest": run_news_digest_job,
     "file-sort": run_file_sort_job,
     "downloads-tidy": run_downloads_tidy_job,
+    "temp-cycle": run_temp_cycle_job,
     "branch-check": run_branch_check_job,
     "speed-check": run_speed_check_job,
     "code-mode-track": run_code_mode_track_job,

@@ -500,7 +500,7 @@ const { listDayOf, listCost, listActivities, listItinerary, itineraryModel, dayL
     if (!keys.length) return "";
     const names = keys.map((k) => {
       const m = ctx.crew.find((x) => memberKey(x) === k);
-      return m ? m.name : k.replace(/^name:/, "").replace(/-/g, " ");
+      return m ? m.name : /^id:/.test(k) ? "someone not on this trip" : k.replace(/-/g, " ");
     });
     return `<div class="hub-notice-warn" role="note">
       <span class="hub-notice-warn-t">kept from ${esc(names.join(" and "))}</span>

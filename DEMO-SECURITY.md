@@ -14,7 +14,7 @@ This copy of the Hub is public, so `dashboard/hub/demo_mode.py` wraps it when `D
   map, and fails if its scan finds a personal name, email, path or key.
 
 
-Routes: 298 read, 238 write to the demo's own data, 98 switched off.
+Routes: 298 read, 239 write to the demo's own data, 98 switched off.
 
 ## Switched-off routes
 

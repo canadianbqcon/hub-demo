@@ -203,19 +203,11 @@ function usePhone() {
   return p;
 }
 
-/* what the charges tied to an event keep about it: { title, start, color }, or { gone: true }. A background correction,
-   nothing he pressed: on the machine without the wheel it is refused and nothing shows; the next open sends it again. */
-const eventSeen = (cal, id, said) => fetch("/finances/api/book/event-seen", { method: "POST", headers: { "Content-Type": "application/json", "X-Hub-Background": "1" },
-  body: JSON.stringify({ calendar_id: cal, event_id: id, ...said }) }).catch(() => {});
-
-/* a charge's link to its event. Only Google saying the event is not there marks it gone. */
+/* a charge's link to its event. The server's read of it also brings the charges tied to it up to date, or marks it gone. */
 async function openLinked(id, cal, setAnchor) {
   try {
     const r = await fetch(`/calendar/api/events/${encodeURIComponent(id)}?calendar_id=${encodeURIComponent(cal)}&anywhere=1`), e = await r.json();
-    if (r.status === 404) {                            // on none of his calendars; an outage is another number
-      toast("That event is no longer on the calendar");
-      return eventSeen(cal, id, { gone: true });
-    }
+    if (r.status === 404) return toast("That event is no longer on the calendar");   // on none of his calendars; an outage is another number
     if (!r.ok || !e._row) throw new Error(e.error);
     if (U.layers.st.main) return;                      // he has opened something else meanwhile
     setAnchor(e._row.ny_start.slice(0, 10));
@@ -350,6 +342,6 @@ function useKeys(cal, extra) {
 
 Object.assign(window.CalUI, {
   appleHex, eventColor, useLight, ny, viewRange, urlDay, dayUrl, rangeLabel, stepAnchor, packColumns, snap15,
-  useCalendar, useKeys, VIEWS, store, pad, key, fine, dayNum, clk, fmtDay, get, dedupe, gesture, sup, toast, eventSeen
+  useCalendar, useKeys, VIEWS, store, pad, key, fine, dayNum, clk, fmtDay, get, dedupe, gesture, sup, toast
 });
 })();

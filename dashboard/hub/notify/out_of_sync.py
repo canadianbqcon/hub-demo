@@ -89,6 +89,34 @@ def _run(fn):
         conn.close()
 
 
+def _note(names: dict[str, str], code: str, detail: str) -> None:
+    now = db._now()
+    _run(lambda c: c.executemany(
+        "INSERT INTO out_of_sync (key, name, code, detail, first_at, last_at) VALUES (?,?,?,?,?,?) "
+        "ON CONFLICT(key) DO UPDATE SET code=excluded.code, detail=excluded.detail, "
+        "last_at=excluded.last_at, name=CASE WHEN excluded.name='' THEN name ELSE excluded.name END",
+        [(key, name or "", code, detail, now, now) for key, name in names.items()]))
+
+
+@contextmanager
+def ahead(names: dict[str, str]):
+    """List events ({"event:<id>": name}) before the delete that lets go of their ids, so one cut off
+    before Google was asked still shows them. The block is the delete: when it fails they come off again."""
+    try:
+        _note(names, "other", "")
+    except Exception:   # the delete goes on: only a cut-off would now go unseen
+        log.exception("events of a delete not listed ahead: %s", list(names))
+    try:
+        yield
+    except Exception:
+        try:
+            for key in names:
+                clear(key)
+        except Exception:
+            log.exception("events of a failed delete still listed: %s", list(names))
+        raise
+
+
 @contextmanager
 def tried(key: str, name: str = ""):
     """One calendar change, tried once. Never raises: the save it follows has already landed."""
@@ -102,12 +130,7 @@ def tried(key: str, name: str = ""):
         if failed is None:
             clear(key)
         else:
-            now = db._now()
-            _run(lambda c: c.execute(
-                "INSERT INTO out_of_sync (key, name, code, detail, first_at, last_at) VALUES (?,?,?,?,?,?) "
-                "ON CONFLICT(key) DO UPDATE SET code=excluded.code, detail=excluded.detail, "
-                "last_at=excluded.last_at, name=CASE WHEN excluded.name='' THEN name ELSE excluded.name END",
-                (key, name or "", _code(failed), str(failed)[:500], now, now)))
+            _note({key: name}, _code(failed), str(failed)[:500])
     except Exception:   # ponytail: with notify.db itself down the failure is only in the log
         log.exception("out-of-sync record for %s not written", key)
 

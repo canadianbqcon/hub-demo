@@ -15,7 +15,13 @@ from flask import make_response, render_template, request
 # A page joins once tests/page_smooth_check.py passes on it. The variable replaces the list, for the checks:
 # they run a sandbox Hub before a page is listed.
 SHELL_PAGES: list[str] = ["/", "/checklists/", "/workbench/", "/calendar/", "/news/", "/machines/", "/automations/", "/inventory/", "/mail/",
-                          "/work/", "/jc/", "/purchases/", "/jobs/"]
+                          "/work/", "/jc/", "/purchases/", "/jobs/",
+                          "/finances/", "/gaming/", "/idleslayer/", "/tft/", "/chess/", "/armory/", "/clash/", "/clash/profile",
+                          "/clash/war", "/clash/ores", "/clash/zapquake", "/clash/compare", "/clash/guide", "/clash/meta",
+                          "/clash/layouts", "/clash/patch", "/forge/", "/forge/patch", "/forge/stats", "/forge/draft", "/forge/c/<champ>",
+                          "/forge/c/<champ>/<role>", "/forge/c/<champ>/<role>/build", "/forge/edit", "/armory/i/<name>", "/trips/",
+                          "/trips/<id>", "/trips/crew", "/trips/preferences", "/trips/research", "/food/", "/food/<area>", "/recipes/", "/viewer/",
+                          "/vault-map/", "/artifacts/", "/blueprints/", "/capabilities/"]
 if "HUB_SHELL_PAGES" in os.environ:
     SHELL_PAGES = [p for p in os.environ["HUB_SHELL_PAGES"].split(",") if p]
 

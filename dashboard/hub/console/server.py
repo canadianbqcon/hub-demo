@@ -162,6 +162,7 @@ def make_app() -> Flask:
 if __name__ == "__main__":
     logging.getLogger("werkzeug").setLevel(logging.WARNING)  # the add-ons post many times a second
     app = make_app()
-    from console import live
+    from console import live, record
+    record.start()
     live.start()
     serve.run(app, int(sys.argv[1]) if len(sys.argv) > 1 else PORT, HOSTS, "console")

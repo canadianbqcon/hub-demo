@@ -215,9 +215,8 @@ def clean(conn, trip_id, payload) -> dict:
             row.update({f: _val(_unredact(sec, f, r[f], old.get(f)), k, f, old.get(f))
                         for f, k in kinds.items() if f in r})
             if sec == "members" and old:
-                # Trip access matches a guest code to a member by name, so a
-                # rename would hand one person's access to another. Names of
-                # existing crew stay Sam's; adds and removals are flagged in Hub.
+                # A form a guest fills in must not relabel someone else on the
+                # board. Names of existing crew stay Sam's; adds and removals are flagged in Hub.
                 row["name"] = old["name"]
             if key.startswith("new:"):
                 if all(_blank(v) for f, v in row.items() if f != "key"):

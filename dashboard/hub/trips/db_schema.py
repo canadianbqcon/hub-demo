@@ -12,6 +12,36 @@ from __future__ import annotations
 from . import db
 
 
+def _contacts_to_people(conn) -> None:
+    """A file from before migration 033 kept the contact on every trip row: move it to `people`, one
+    person per contact with the contact as their ID (what logins and answers were filed under), and drop the column. Its triggers name the column, so they go first;
+    db.init puts the change-recording ones back."""
+    def old():
+        return "contact_slug" in {r[1] for r in conn.execute("PRAGMA table_info(members)")}
+    if not old():
+        return
+    conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    if not old():   # the other server, started at the same moment, did it
+        conn.commit()
+        return
+    for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'members'"
+                                " AND (name LIKE 'members_person%' OR name LIKE 'hub_chg_%')").fetchall():
+        conn.execute(f'DROP TRIGGER "{name}"')
+    rows = conn.execute("SELECT id, person_id, TRIM(COALESCE(contact_slug, '')) FROM members ORDER BY id").fetchall()
+    slug_of = {}
+    for _, pid, slug in rows:
+        if pid and slug:
+            slug_of.setdefault(pid, slug)
+    for mid, pid, slug in rows:   # a row with no contact follows the others of the same person
+        want = slug or slug_of.get(pid) or pid
+        if want != pid:
+            conn.execute("UPDATE members SET person_id = ? WHERE id = ?", (want, mid))
+    conn.executemany("INSERT OR IGNORE INTO people(person_id, contact_slug) VALUES(?, ?)", {(r[2], r[2]) for r in rows if r[2]})
+    conn.execute("ALTER TABLE members DROP COLUMN contact_slug")
+    conn.commit()
+
+
 def create(conn) -> None:
     """Run the idempotent schema bootstrap on `conn`.
 
@@ -116,6 +146,14 @@ def create(conn) -> None:
             email   TEXT DEFAULT '',
             notes   TEXT DEFAULT ''
         );
+
+        /* The profile of someone with a contact: the one place it is kept. Trips name the person by
+           members.person_id. Nobody without a contact has a row. One contact on
+           one person is set_contact's rule, not the table's, so two machines can be merged. See 033 and 034. */
+        CREATE TABLE IF NOT EXISTS people (
+            person_id    TEXT NOT NULL PRIMARY KEY,
+            contact_slug TEXT NOT NULL CHECK (contact_slug <> '')
+        ) STRICT;
 
         CREATE TABLE IF NOT EXISTS activity_opinions (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -440,13 +478,13 @@ def create(conn) -> None:
         ("transportation", "scheduled_time", "''"),
         ("transportation", "pickup_time", "''"),
         ("transportation", "dropoff_time", "''"),
-        ("members", "contact_slug", "''"),
         # The three cosmetic slots on a crew card, each unlocked by one of
         # the three things a member fills in. Empty = never picked, which
         # renders as that slot's plain default rather than as a gap.
         ("members", "card_header", "''"),
         ("members", "card_shimmer", "''"),
         ("members", "card_border", "''"),
+        ("members", "person_id", "''"),   # filled by the trigger below, never by a form
         ("trips", "trip_interests", "''"),
         ("trips", "cal_status", "''"),
         ("trips", "wiki_slug", "''"),
@@ -591,6 +629,15 @@ def create(conn) -> None:
             " WHEN NEW.status = 'booked' AND COALESCE(NEW.passenger, '') = ''"
             " BEGIN DELETE FROM flight_research WHERE trip_id = NEW.trip_id; END"
         )
+    _contacts_to_people(conn)
+    # Everyone on a crew has an ID, given here so every insert gets one (the page's, an approved
+    # intake's, the offline copy's). Migrations 031 and 033.
+    conn.execute("UPDATE members SET person_id = 'id:' || lower(hex(randomblob(4))) WHERE COALESCE(person_id, '') = ''")
+    conn.execute(
+        "CREATE TRIGGER IF NOT EXISTS members_person_id AFTER INSERT ON members"
+        " WHEN COALESCE(NEW.person_id, '') = ''"
+        " BEGIN UPDATE members SET person_id = 'id:' || lower(hex(randomblob(4))) WHERE id = NEW.id; END"
+    )
     # Rows that predate the split still only have `name`. Fill the parts from
     # it once so the panel opens on the person's actual name rather than two
     # blanks. Everything past the first space is the last name — wrong for a

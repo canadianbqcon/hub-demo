@@ -1,257 +1,323 @@
-"""Python port of the report-decisions mod's parse.ts (parseReport and friends).
+"""The report that ends a reply, read for the page: its questions with their answers, and everything else by part.
 
-Source: ~/.claude-dotfiles/mods/report-decisions/hooks/parse.ts. Every case in its parse.test.ts is
-carried over to tests/test_console_report.py. liftOut is terminal drawing and is not ported.
+markdown-it finds the lists, the code and the bold text; what makes a list a question is this file's. The rules are those of the
+report-decisions mod's parse.ts (~/.claude-dotfiles/mods/report-decisions/hooks/), and every case of its parse.test.ts is in
+tests/test_console_report.py.
 
-An item is a dict: {"section": "Option" | "Required", "title", "text", "context": [str], "picks": [str]}.
-A message is a dict: {"role", "text", "toolResults"}; a choice is {"verdict", "pick", "note"}.
+An item is a dict: {"section": "Option" | "Required", "title", "text", "rest", "context": [str], "picks": [str]}: text is the
+ask's first line, rest what stands behind its headline.
+A choice is {"verdict", "pick", "note"}.
 """
+import logging
 import re
+from functools import lru_cache
+
+from markdown_it import MarkdownIt
+from markdown_it.rules_block import fence
+from markdown_it.rules_inline import emphasis
+from markdown_it.tree import SyntaxTreeNode
 
 LABEL = re.compile(r"^\*\*(Changes|Notes|Options|Required):\*\*\s*(.*)$")
-BULLET = re.compile(r"^\s*[-*]\s+(.*)$")
-HEADLINE = re.compile(r"^\*\*(.+?)\*\*\s*(.*)$")
-NUMBERED = re.compile(r"^\s+[0-9]+[.)]\s+(.*)$")
 WORKBENCH_WAIT = re.compile(r"^Waiting on you on Workbench\b(?::\s*(\d+))?", re.I)
 PLANNER = re.compile(r"^add to planner\?", re.I)
-BOLD = re.compile(r"(?<![\w/\\*])\*\*(\S(?:.*?\S)?)\*\*")  # never the ** of a path or a sum
 PLANNER_PICKS = ("Do now", "Add to planner", "Deny")
-FENCE = re.compile(r"(`{3,}(?=[^`]*$)|~{3,})")
-MARKER = re.compile(r"\s*(?:[-*+]|[0-9]{1,9}[.)])\s+(?=\S)")
+LISTS = ("bullet_list", "ordered_list")
 
 
-def _code(lines):
-    """For each line: None, or the column its code starts at when it stands inside a code block (the closing line too, the
-    opening line not: that one is a bullet, an answer or a plain line like any other). Markdown's own fence rule: a block
-    opens on a line of its own or right behind a bullet, and ends at a fence of the same kind at least as long, or with the
-    list item that holds it. One left open ends at the next report label, so it never hides the questions."""
-    out, items, mark, at, opened = [], [], "", 0, 0
-    for n, line in enumerate(lines):
-        text, indent = line.strip(), len(line) - len(line.lstrip())
-        if mark and text and items and indent < items[-1]:
-            mark = ""
-        if mark:
-            out.append(at)
-            if len(text) >= len(mark) and not text.strip(mark[0]) and indent < at + 4:
-                mark = ""
+def _indent(line):
+    return len(line) - len(line.lstrip())
+
+
+# Where a reply and Markdown's standard differ
+
+def _line(state, n):
+    return state.src[state.bMarks[n] + state.tShift[n]:state.eMarks[n]].strip()
+
+
+def _outdented(state, start, end, silent):
+    """A line left of its list item is no part of it: "Sources:" under the last answer, a label under the last question."""
+    return silent and state.sCount[start] < state.blkIndent
+
+
+def _fence(state, start, end, silent):
+    """Code lines left of the item that holds the block are still code when the block is closed in its own column, before
+    the next question or label. The standard ends the item there, and the closing fence then opens a block over the answers."""
+    mark = re.match(r"`{3,}|~{3,}", _line(state, start))
+    if mark and not silent:
+        for n in range(start + 1, state.lineMax):
+            text, out = _line(state, n), state.sCount[n] < state.blkIndent
+            if LABEL.match(text) or (out and not state.sCount[n] and re.match(r"[-*+]\s", text)):
+                break
+            if len(text) >= len(mark[0]) and not text.strip(mark[0][0]) and state.sCount[n] == state.sCount[start]:
+                for i in range(start + 1, n):
+                    state.sCount[i] = max(state.sCount[i], state.blkIndent)
+                break
+    return fence(state, start, end, silent)
+
+
+def _stars(state, silent):
+    """Stars right behind a letter or a slash open nothing: a path or a sum keeps them (src/**/a, 2**3)."""
+    n, before = len(state.delimiters), state.src[max(0, state.pos - 1):state.pos]
+    ok = emphasis.tokenize(state, silent)
+    if re.match(r"[\w/\\]", before):
+        for d in state.delimiters[n:]:
+            d.open = False
+    return ok
+
+
+MD = MarkdownIt("commonmark", {"html": False})
+MD.disable(["code", "reference", "lheading", "html_block", "newline", "escape", "entity", "autolink", "link", "image", "html_inline"])
+MD.block.ruler.before("fence", "outdented", _outdented, {"alt": ["paragraph"]})
+MD.block.ruler.at("fence", _fence, {"alt": ["paragraph", "reference", "blockquote", "list"]})
+MD.inline.ruler.at("emphasis", _stars)
+
+
+# Words
+
+def _write(tokens, bold=False):
+    """Tokens as the text they were read from; without `bold`, the ** around bold words are left out."""
+    out = []
+    for t in tokens:
+        if t.type == "code_inline":
+            out.append(t.markup + t.content + t.markup)
+        elif t.type == "text":
+            out.append(t.content)
+        elif bold or t.markup != "**":
+            out.append(t.markup)
+    return "".join(out)
+
+
+def _cut(text):
+    """(headline, rest): the bold words a line opens with and what follows them; the whole line and "" when it has none."""
+    tokens = [t for t in MD.parseInline(text.strip())[0].children if t.type != "text" or t.content]
+    if tokens and tokens[0].type == "strong_open" and tokens[0].markup == "**":
+        end = next(i for i, t in enumerate(tokens) if t.type == "strong_close" and t.level == tokens[0].level)
+        head, rest = _write(tokens[1:end]), _write(tokens[end + 1:], True).strip()
+    else:
+        head, rest = _write(tokens), ""
+    return re.sub(r"[.:]$", "", head), rest
+
+
+def _plain(text):
+    return _write(MD.parseInline(text)[0].children)
+
+
+# Questions
+
+class _Asks:
+    """The Options or Required lines of a report, read into its items and parts."""
+
+    def __init__(self, lines, section, items, parts):
+        self.lines, self.section, self.items, self.parts = lines, section, items, parts
+        self.waits = 0
+        owner, col = None, 0  # what an indented line belongs to: an item, "wb", or None
+        for node in SyntaxTreeNode(MD.parse("\n".join(lines))).children:
+            if node.type == "bullet_list":
+                for li in node.children:
+                    indent = _indent(lines[li.map[0]])
+                    if owner is not None and indent > col:
+                        self.under(owner, [li])
+                    else:
+                        owner, col = self.ask(li), indent
+                continue
+            for n in range(*node.map):  # a rule, a heading or any other line at the left edge ends the asks
+                if lines[n].strip() and not _indent(lines[n]):
+                    if n > node.map[0]:
+                        self.under(owner, [], lines[node.map[0]:n])
+                    parts["tail"] += lines[n:]
+                    return
+                if node.type == "fence":
+                    break
+            self.under(owner, [node])
+
+    def raw(self, node):
+        """A block's lines; code keeps its shape from the column its block opens at."""
+        a, b = node.map
+        if node.type != "fence":
+            return [line.strip() for line in self.lines[a:b] if line.strip()]
+        at = self.lines[a].index(node.markup)
+        return [self.lines[a][at:].rstrip()] + [line[min(_indent(line), at):].rstrip() for line in self.lines[a + 1:b]]
+
+    def first(self, li):
+        """(the first line of a list item, its other lines, the blocks under it)"""
+        kids = li.children
+        if kids and kids[0].type == "paragraph":
+            line, *more = [x.strip() for x in kids[0].children[0].content.split("\n")]
+            return line, more, kids[1:]
+        if kids and kids[0].type == "fence":
+            line, *more = self.raw(kids[0])
+            return line, more, kids[1:]
+        return self.behind(li), [], kids
+
+    def behind(self, li):
+        return re.sub(r"^\s*(?:[-*+]|\d{1,9}[.)])(?:\s+|$)", "", self.lines[li.map[0]]).strip()
+
+    def name(self, li, line):
+        """What an ask or an answer is called: its headline, or the first line of the code it is."""
+        kid = li.children[0] if li.children else None
+        while kid is not None and kid.type in LISTS:
+            kid = kid.children[0].children[0] if kid.children[0].children else None
+        code = kid.content.strip().split("\n")[0].strip() if kid is not None and kid.type == "fence" else ""
+        return (code, "") if code else _cut(line)
+
+    def ask(self, li):
+        line, more, kids = self.first(li)
+        title, rest = self.name(li, line)
+        wait = WORKBENCH_WAIT.match(title)
+        if wait:  # answered only on Workbench: a link, never a question
+            self.parts["wb"].append({"title": title, "text": line})
+            self.waits += max(1, int(wait[1] or 1)) if self.section == "Required" else 0
+            self.under("wb", [], self.lines[li.map[0] + 1:li.map[1]])
+            return "wb"
+        if not line or re.fullmatch(r"none\.?", line, re.I):
+            self.under(None, [], self.lines[li.map[0] + 1:li.map[1]])
+            return None
+        item = {"section": self.section, "title": title, "text": line, "rest": rest, "context": [], "picks": []}
+        self.items.append(item)
+        if self.section == "Option" and PLANNER.match(title):  # three fixed answers; a bare headline takes the first sentence
+            item["picks"] = list(PLANNER_PICKS)
+            said = re.match(r".+?[.!?](?=\s|$)|.+", rest) if re.fullmatch(r"add to planner\??", title, re.I) else None
+            if said:
+                item["title"], item["rest"] = f"Add to planner? {_plain(said[0]).strip()}", rest[said.end():].strip()
+        if kids and kids[0] is li.children[0]:  # a list on the ask's own line: words, not answers
+            self.points(item["context"], kids[:1])
+            kids = kids[1:]
+        elif li.children and li.children[0].type == "fence":
+            item["context"].append("\n".join([line, *more]))
+            more = []
+        self.under(item, kids, more)
+        return item
+
+    def under(self, owner, nodes, lines=None):
+        """Lines and blocks that stand below something go with it."""
+        if not isinstance(owner, dict):
+            words = lines if lines is not None else [x for n in nodes for x in self.lines[n.map[0]:n.map[1]]]
+            words = [w.strip() for w in words if w.strip()]
+            if owner == "wb":
+                self.parts["wb"][-1]["text"] = " ".join([self.parts["wb"][-1]["text"], *words])
+            else:
+                self.parts["loose"] += words
+            return
+        context = owner["context"]
+        if lines:
+            self.join(context, lines)
+        fixed = owner["section"] == "Option" and PLANNER.match(owner["title"])
+        for node in nodes:
+            if node.type == "ordered_list" and not fixed:
+                for li in node.children:
+                    line, _, _ = self.first(li)
+                    owner["picks"].append(self.name(li, line)[0][:80])
+                    self.point(context, li, f"{len(owner['picks'])}. ")
+            elif node.type in LISTS or node.type == "list_item":
+                self.points(context, [node])
+            else:
+                self.join(context, self.raw(node))
+
+    def join(self, context, lines):
+        if context:
+            context[-1] = "\n".join([context[-1], *lines])
+        elif lines:
+            context.append("\n".join(lines))
+
+    def points(self, context, nodes):
+        for node in nodes:
+            for li in [node] if node.type == "list_item" else node.children:
+                numbered = node.type == "ordered_list"
+                self.point(context, li, f"{li.info}{li.markup} " if numbered else "")
+
+    def point(self, context, li, number):
+        line, more, kids = self.first(li)
+        if kids and kids[0] is li.children[0]:
+            n = len(context)
+            self.points(context, kids[:1]) if kids[0].type in LISTS else context.append("\n".join(self.raw(kids[0])))
+            context[n:n + 1] = [number + x for x in context[n:n + 1]]
+            kids = kids[1:]
+        elif line:
+            code = li.children[0].type == "fence"
+            context.append("\n".join([number + (_plain(line) if number and not code else line), *more]))
+        for kid in kids:
+            self.points(context, [kid]) if kid.type in LISTS else self.join(context, self.raw(kid))
+
+
+# Reports
+
+def _labels(lines):
+    """The numbers of the lines that are report labels; one inside code is not. A block left open ends at the next label,
+    so it never hides the questions."""
+    if not any(LABEL.match(line.strip()) for line in lines):
+        return []
+    code = set()
+    for t in MD.parse("\n".join(lines)):
+        if t.type != "fence":
             continue
-        out.append(None)
-        if not text:
-            continue
-        while items and indent < items[-1]:
-            items.pop()
-        at = indent
-        m = MARKER.match(line)
-        while m:
-            at = m.end()
-            items.append(at)
-            m = MARKER.match(line, at)
-        m = FENCE.match(line, at)
-        if m:
-            mark, opened = m.group(1), n
-    if mark:
-        n = next((i for i in range(opened + 1, len(lines)) if LABEL.match(lines[i].strip())), None)
-        if n is not None:
-            out[n:] = _code(lines[n:])
-    return out
+        a, b = t.map
+        end = lines[b - 1].strip()
+        closed = b - a > 1 and len(end) >= len(t.markup) and not end.strip(t.markup[0])
+        cut = None if closed else next((n for n in range(a + 1, len(lines)) if LABEL.match(lines[n].strip())), None)
+        if cut is not None and cut < b:
+            return [n for n in range(a) if n not in code and LABEL.match(lines[n].strip())] + [cut + n for n in _labels(lines[cut:])]
+        code.update(range(a, b))
+    return [n for n, line in enumerate(lines) if n not in code and LABEL.match(line.strip())]
 
 
-def _prose(text):
-    """The lines that are no code."""
-    lines = text.split("\n")
-    return [line for line, at in zip(lines, _code(lines)) if at is None]
-
-
-def _headline(text, mx=None):
-    """A row title wraps, so it is kept whole; only a pick button (mx=80) is capped."""
-    m = HEADLINE.match(text.strip())
-    head = (m.group(1) if m else text.strip())
-    head = re.sub(r"[.:]$", "", head)
-    return head[:mx] if mx else head
-
-
-def _push(items, section, body):
-    text = body.strip()
-    if not text or re.fullmatch(r"none\.?", text, re.I):
-        return
-    # a Workbench wait is answered only on Workbench: it stays in Required as text, never a row
-    if WORKBENCH_WAIT.match(_headline(text)):
-        return
-    # "Add to planner?" offers three answers, not yes/no; a bare headline takes the first sentence
-    if section == "Option" and PLANNER.match(_headline(text)):
-        rest = BOLD.sub(r"\1", re.sub(r"^\*\*.+?\*\*\s*", "", text, count=1))
-        title = _headline(text)
-        if re.fullmatch(r"add to planner\??", title, re.I) and rest:
-            m = re.match(r".+?[.!?](?=\s|$)", rest)
-            title = f"Add to planner? {(m.group(0) if m else rest).strip()}"
-        items.append({"section": section, "title": title, "text": text, "context": [], "picks": list(PLANNER_PICKS)})
-        return
-    items.append({"section": section, "title": _headline(text), "text": text, "context": [], "picks": []})
+@lru_cache(maxsize=256)  # one reply is asked about by the page, the row and the answer route; nobody writes into the result
+def _read(answer):
+    """(items, parts, labels, waits): the questions, every other line of the reply in the part of the page it belongs to (only
+    a bare "none" is dropped), the labels it has, and how many things wait on Workbench.
+    parts: body above the first label, the Changes and Notes text, wb (Workbench waits: {title, text}), loose (lines under Options or Required
+    that belong to no question) and tail (what follows the report)."""
+    lines, items, waits, names = answer.split("\n"), [], 0, []
+    parts = {"body": [], "changes": [], "notes": [], "wb": [], "loose": [], "tail": []}
+    at = _labels(lines)
+    parts["body"] = lines[:at[0]] if at else lines
+    for n, end in zip(at, at[1:] + [len(lines)]):
+        kind, rest = LABEL.match(lines[n].strip()).groups()
+        names.append(kind)
+        below = lines[n + 1:end]
+        if kind in ("Options", "Required"):  # words beside the label are its first bullet
+            waits += _Asks(["- " + rest, *below] if rest.strip() else below, "Option" if kind == "Options" else kind, items, parts).waits
+        else:
+            parts[kind.lower()] += [rest.strip(), *below]
+    return items, {k: v if k == "wb" else "\n".join(v).strip() for k, v in parts.items()}, names, waits
 
 
 def _walk(answer):
-    """(items, parts): the Options and Required items by parse.ts's rules, and every other line of the reply in the part
-    of the page it belongs to. One walk makes both, so a line is never in neither (only a bare "none" is dropped).
-    parts: body above the first label, the Changes and Notes text, the Workbench waits (a link, never buttons), loose
-    (lines under Options or Required that belong to no item) and tail (what follows the report)."""
-    items, parts = [], {"body": [], "changes": [], "notes": [], "wb": [], "loose": [], "tail": []}
-    where, section, ctx_indent = "body", None, float("inf")
-    owner = None  # what an indented line belongs to: "item", "wb", or None
-
-    def ask(body):
-        """One bullet, or the words beside a label."""
-        nonlocal owner, ctx_indent
-        ctx_indent, n = float("inf"), len(items)
-        if WORKBENCH_WAIT.match(_headline(body)):
-            parts["wb"].append(body.strip())
-            owner = "wb"
-            return
-        _push(items, section, body)
-        owner = "item" if len(items) > n else None
-        if owner and FENCE.match(body):  # the ask is a code block: it opens here, and its lines follow
-            items[-1]["context"].append(body.strip())
-
-    def code(line):
-        """A line of code goes where the line that opened its block went."""
-        if owner == "wb":
-            parts["wb"][-1] += " " + line.strip()
-        elif owner is None:
-            parts["loose"].append(line)
-        else:
-            last = items[-1]
-            last["context"][-1] += "\n" + line
-            if line.strip():  # an ask or an answer that is code is named by its first line
-                if FENCE.match(last["title"]):
-                    last["title"] = line.strip()
-                elif last["picks"] and FENCE.match(last["picks"][-1]):
-                    last["picks"][-1] = line.strip()[:80]
-
-    lines = answer.split("\n")
-    for raw, at in zip(lines, _code(lines)):
-        line = raw.rstrip()
-        indent = len(line) - len(line.lstrip())
-        if at is not None and where == "ask":
-            code(line[min(indent, at):])
-            continue
-        if at is not None:
-            parts[where].append(raw)
-            continue
-        label = LABEL.match(line.strip())
-        if label:
-            kind, rest = label.group(1), label.group(2) or ""
-            section = {"Options": "Option", "Required": "Required"}.get(kind)
-            where = "ask" if section else kind.lower()
-            if section:
-                ask(rest)
-            else:
-                parts[where].append(rest.strip())
-            continue
-        if where != "ask":
-            parts[where].append(raw)
-            continue
-        bullet, numbered = BULLET.match(line), NUMBERED.match(line)
-        # a rule, a heading, or any other unindented line that is no bullet ends the asks ("Sources:" after Required)
-        if re.match(r"^(---|#)", line.strip()) or (line and not indent and not bullet):
-            where = "tail"
-            parts["tail"].append(raw)
-            continue
-        if not line:
-            continue
-        if bullet and (not indent or owner is None):
-            ask(bullet.group(1))
-            continue
-        if owner == "wb":  # lines under a Workbench wait belong to it
-            parts["wb"][-1] += " " + line.strip()
-            continue
-        if owner is None:
-            parts["loose"].append(line.strip())
-            continue
-        last = items[-1]
-        # a planner ask's three answers are fixed; numbered lines under it are context
-        fixed = last["section"] == "Option" and bool(PLANNER.match(last["title"]))
-        if numbered and (indent > ctx_indent or fixed):
-            last["context"].append(BOLD.sub(r"\1", line.strip()))
-        elif numbered:
-            body = numbered.group(1)
-            last["picks"].append(_headline(body, 80))
-            last["context"].append(f"{len(last['picks'])}. {BOLD.sub(r'\1', body).strip()}")
-        elif bullet:  # an indented bullet is context for the item above it, not a decision of its own
-            last["context"].append(bullet.group(1).strip())
-            ctx_indent = min(ctx_indent, indent)
-        else:  # a wrapped line or a code block goes on from the line above it
-            if last["context"]:
-                last["context"][-1] += "\n" + line.strip()
-            else:
-                last["context"].append(line.strip())
-    return items, {k: v if k == "wb" else "\n".join(v).strip() for k, v in parts.items()}
+    """_read, for a reply it can read. One it trips over is shown as plain text: it must never stop the tab from updating."""
+    try:
+        return _read(answer)
+    except Exception:
+        logging.getLogger(__name__).exception("a report could not be read")
+        return [], None, [], 0
 
 
 def parse_report(answer):
-    """Options and Required items of the report that ends a turn. See parse.ts for the rules."""
+    """Options and Required items of the report that ends a turn."""
     return _walk(answer)[0]
-
-
-def split_report(answer):
-    """The page's cut of a reply: everything in it that is no item (_walk's parts). None when the reply has no label."""
-    return _walk(answer)[1] if _has_report(answer) else None
 
 
 def carry(events):
     """Gives each of Claude's messages its report and its questions: the page draws from the same parse the answer route checks."""
     for e in events:
         if e["k"] == "claude":
-            items, parts = _walk(e["text"])
-            e["items"], e["report"] = items, parts if _has_report(e["text"]) else None
+            items, parts, names, _ = _walk(e["text"])
+            e["items"], e["report"] = items, parts if names else None
     return events
 
 
-def _has_report(text):
-    return any(LABEL.match(line.strip()) for line in _prose(text))
-
-
-def report_for_turn(answer, messages):
-    """The report of this turn: the answer's own if it asks something, else the newest reply this
-    turn that does (a Stop-hook retry ends on a reply with no questions), until he types."""
-    if _has_report(answer) and parse_report(answer):
-        return answer
-    quiet = answer if _has_report(answer) else ""
-    for m in reversed(messages):
-        text = m.get("text") or ""
-        if m.get("role") == "user":
-            if m.get("toolResults") or text.startswith("Stop hook feedback"):
-                continue
-            break
-        if m.get("role") == "assistant" and _has_report(text):
-            if parse_report(text):
-                return text
-            quiet = quiet or text
-    return quiet
+def has_report(text):
+    return bool(_walk(text)[2])
 
 
 def is_full_report(text):
     """A report with a Changes line ends a finished process; a Workbench wait means parked, not finished."""
-    return not workbench_wait(text) and any(re.match(r"^\*\*Changes:\*\*", l.strip()) for l in _prose(text))
+    _, _, names, waits = _walk(text)
+    return "Changes" in names and not waits
 
 
 def workbench_wait(text):
-    """How many things wait on Workbench: the counts of the Required lines and bullets whose headline starts "Waiting on
-    you on Workbench" (parse_report drops these), one for a line with no count; 0 when there is none."""
-    in_required, n = False, 0
-    for raw in _prose(text):
-        line = raw.rstrip()
-        label = LABEL.match(line.strip())
-        if label:
-            in_required = label.group(1) == "Required"
-            hit = in_required and WORKBENCH_WAIT.match(_headline(label.group(2) or ""))
-            n += max(1, int(hit.group(1) or 1)) if hit else 0
-            continue
-        if re.match(r"^(---|#)", line.strip()) or (line and not re.match(r"^\s", line) and not BULLET.match(line)):
-            in_required = False
-            continue
-        bullet = BULLET.match(line)
-        hit = in_required and bullet and WORKBENCH_WAIT.match(_headline(bullet.group(1)))
-        n += max(1, int(hit.group(1) or 1)) if hit else 0
-    return n
+    """How many things wait on Workbench: the counts of the Required asks headed "Waiting on you on Workbench", one for an ask
+    with no count; 0 when there is none."""
+    return _walk(text)[3]
 
 
 def compose_decisions(items, choices):

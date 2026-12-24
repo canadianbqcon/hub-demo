@@ -61,6 +61,8 @@ DASHBOARD_DIR = CODE_ROOT / "dashboard"
 if str(DASHBOARD_DIR) not in sys.path:
     sys.path.insert(0, str(DASHBOARD_DIR))
 
+import envfile  # noqa: E402
+
 # ── Credential and token paths ────────────────────────────────────────────────
 
 CREDENTIALS_FILE = CONFIG_DIR / "credentials.json"
@@ -76,20 +78,7 @@ GMAIL_READONLY_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
 # ── dashboard/.env ────────────────────────────────────────────────────────────
 
 ENV_FILE = DASHBOARD_DIR / ".env"
-
-
-def _load_env() -> dict[str, str]:
-    values: dict[str, str] = {}
-    if ENV_FILE.exists():
-        for line in ENV_FILE.read_text().splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, _, value = line.partition("=")
-                values[key.strip()] = value.strip().strip("\"'")
-    return values
-
-
-_ENV = _load_env()
+_ENV = envfile.read(ENV_FILE)
 
 
 def env(name: str, default: str = "") -> str:

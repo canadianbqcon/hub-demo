@@ -356,6 +356,17 @@ def schedule(pw):
             sp.wait_for_timeout(2000)
             need(sp.query_selector('.cal-srow[data-ev="%s"]' % ids[35]) is None, "a page that scrolls does not load more by itself")
             sp.screenshot(path=SHOT + "/schedule-light-1280x560.png")
+            sp.evaluate("(q) => window.CalUI.openQuick(q)", {"start": day(2) + "T15:00:00", "end": day(2) + "T16:00:00", "calendar_id": cid})
+            sp.fill('.cal-quick [name="title"]', TITLE + " Weekly")
+            sp.click(".cal-quick .cal-opts")
+            sp.wait_for_selector('.cal-ed [name="repeat"]', timeout=5000)
+            weekly = sp.eval_on_selector('.cal-ed [name="repeat"]', "(s) => [...s.options].map((o) => o.value).find((v) => /week/i.test(v))")
+            sp.select_option('.cal-ed [name="repeat"]', weekly)
+            sp.click(".cal-ed .cal-save")
+            wrows = sp.locator(".cal-srow", has_text=TITLE + " Weekly")
+            need(wait_for(lambda: wrows.count() > 1), "a weekly event added shows its later weeks")
+            sp.wait_for_timeout(2500)
+            need(sp.locator('.cal-sday[data-date="%s"] .cal-srow' % day(2), has_text=TITLE + " Weekly").count() == 1, "and one row on its first day, not two")
             sp.evaluate("document.querySelector('.cal-loadmore').scrollIntoView()")
             sp.click(".cal-loadmore")
             got = wait_for(lambda: sp.query_selector('.cal-srow[data-ev="%s"]' % ids[35]), 15)
@@ -391,16 +402,11 @@ def find_ev(cid, summary):
 
 def stub_book(ctx):
     """The charges of an event come from here, never from his book. Returns the charges by event id (a list, or None
-    for a failed read) and the event-seen bodies the page sent."""
+    for a failed read)."""
     charges: dict[str, Any] = {}
-    seen: list[dict] = []
 
     def answer(r):
-        import json
-        q, u = r.request, r.request.url
-        if "event-seen" in u:
-            seen.append(json.loads(q.post_data))
-            return r.fulfill(json={"ok": True, "changed": 1})
+        u = r.request.url
         if "event-charges" in u:
             rows = charges.get(u.split("event_id=")[1].split("&")[0], [])
             if rows is None:
@@ -409,7 +415,7 @@ def stub_book(ctx):
         return r.fallback()
     ctx.route("**/finances/api/book/**", answer)
     ctx.route("**/calendar/api/places*", lambda r: r.fulfill(json={"results": []}))
-    return charges, seen
+    return charges
 
 
 CORE = ("description", "location", "start", "end", "reminders", "transparency", "visibility", "colorId", "recurrence")
@@ -442,7 +448,7 @@ def editor(pw):
         browser = pw.chromium.launch(channel="chrome")
         try:
             dark = his_hidden_ctx(browser, "dark", cid, size)
-            charges, seen = stub_book(dark)
+            charges = stub_book(dark)
             refresh_server_calendars(dark)
             page = dark.new_page()
             page.on("pageerror", lambda e: fails.append("PAGEERROR " + str(e)))
@@ -647,16 +653,13 @@ def editor(pw):
             page.unroute(days_read)
 
             print("spending")
-            row = page.evaluate("([a, id]) => fetch('/calendar/api/events?start=' + a + '&end=' + a).then(r => r.json()).then(j => j.events.find(e => e.id === id))", [tue, card])
-            now = {"title": row["summary"], "start": row["ny_start"], "color": row["color"], "gone": False}
 
-            def cost(uid, payee, memo, cents, mine=None, **held):
-                return {"uid": uid, "payee": payee, "memo": memo, "amount_cents": cents, "mine_cents": cents if mine is None else mine, "calendar_id": cid, **now, **held}
+            def cost(uid, payee, memo, cents, mine=None):
+                return {"uid": uid, "payee": payee, "memo": memo, "amount_cents": cents, "mine_cents": cents if mine is None else mine}
 
             def spending(rows):
                 charges[card] = rows
                 load(page)
-                seen.clear()
                 opened(page, card)
                 page.wait_for_timeout(800)
                 s = page.locator(FORM + " .cal-evf-sum")
@@ -667,11 +670,10 @@ def editor(pw):
                 tots = page.locator(FORM + " .cal-evf-tots")
                 return line, page.locator(FORM + " .cal-evf-charge").count(), tots.inner_text().split("\n") if tots.count() else []
             got = spending([cost("t1", "Chase ATM", "Cash", 6000)])
-            need(got == (["Chase ATM", "$60.00"], 1, []) and seen == [], "one charge: shop and amount, no total, nothing to correct (%s %s)" % (got, seen))
+            need(got == (["Chase ATM", "$60.00"], 1, []), "one charge: shop and amount, no total (%s)" % (got,))
             need(page.get_attribute(FORM + " .cal-evf-charge", "href") == "/finances/?txn=t1#transactions", "a charge links to Finances")
-            got = spending([cost("t1", "Blue Bottle", "Latte", 1450), cost("t2", "Joe's Pizza", "", 2200), cost("t3", "Uber", "Home", 3000, title="Old name")])
+            got = spending([cost("t1", "Blue Bottle", "Latte", 1450), cost("t2", "Joe's Pizza", "", 2200), cost("t3", "Uber", "Home", 3000)])
             need(got == (["3 charges", "$66.50"], 3, ["Total", "$66.50"]), "three charges: count and total (%s)" % (got,))
-            need(seen == [{"calendar_id": cid, "event_id": card, "title": now["title"], "start": now["start"], "color": now["color"]}], "an old saved title is corrected, once (%s)" % seen)
             got = spending([cost("t1", "Uber", "Ride", 3000, 1500)])
             need(got == (["Uber", "$30.00"], 1, ["Your part", "$15.00"]), "a shared charge: your part (%s)" % (got,))
             need(spending([])[0] is None and spending(None)[0] is None, "no charges, or a failed read: no row")
@@ -689,16 +691,14 @@ def editor(pw):
             page.wait_for_timeout(800)
             need(page.locator(FORM).count() == 0, "a reload does not open it again")
             svc.events().delete(calendarId=cid, eventId=gone).execute()
-            seen.clear()
             link(gone, tue)
             page.wait_for_selector(".cal-toast", timeout=20000)
             page.wait_for_timeout(300)
-            need("no longer on the calendar" in page.locator(".cal-toast").inner_text() and seen == [{"calendar_id": cid, "event_id": gone, "gone": True}], "a deleted event says so and is marked gone (%s)" % seen)
+            need("no longer on the calendar" in page.locator(".cal-toast").inner_text(), "a deleted event says so")
             page.route(one, lambda r: r.fulfill(status=429, json={"error": "busy"}))
-            seen.clear()
             link(card, tue)
             page.wait_for_selector(".cal-toast", timeout=20000)
-            need("could not be opened" in page.locator(".cal-toast").inner_text() and seen == [], "any other failure marks nothing")
+            need("could not be opened" in page.locator(".cal-toast").inner_text(), "any other failure is not read as deleted")
             page.unroute(one)
             load(page)
 
@@ -991,6 +991,9 @@ def main():
     if cmd not in runs and cmd != "all":
         print("not implemented yet: " + cmd)
         sys.exit(2)
+    # takes turns with other tabs' tests while the PC is full; dashboard/ is on the path already
+    import workload  # pyright: ignore[reportMissingImports]
+    workload.wait_turn("Calendar page check")
     with sync_playwright() as pw:
         for name in (runs if cmd == "all" else [cmd]):
             print("== " + name)

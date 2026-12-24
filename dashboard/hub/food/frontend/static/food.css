@@ -358,7 +358,8 @@ button, input, select { font: inherit; color: inherit; background: none; border:
    sheet, which is position:fixed over the page and must scroll inside itself. */
 @media (max-width: 680px) {
   html, body { height: auto; overflow: visible; }
-  .shell { height: auto; min-height: 100dvh; grid-template-rows: auto auto; }
+  /* align-content: start: on a short page the auto rows otherwise stretch to fill the one-screen minimum, so the top bar row grows and the content starts low */
+  .shell { height: auto; min-height: calc(100dvh - var(--dock-h, 0px)); grid-template-rows: auto auto; align-content: start; }
   #food-root, .body, .col, .pane, .focus-split, .focus, .focus-body, .side-pane { min-height: 0; overflow: visible; }
   .funnel, .focus-body, .results, .scene-view, .index-wrap, .globe-rail {
     overflow: visible; flex: none; max-height: none;

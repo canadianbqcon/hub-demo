@@ -263,6 +263,12 @@
       "enabled": true
     },
     {
+      "job": "temp-cycle",
+      "description": "Moves finished Claude tabs' temp folders out of memory onto the disk, and deletes the disk copies after 14 days",
+      "time": "06:00",
+      "enabled": true
+    },
+    {
       "job": "branch-check",
       "description": "Parks one planner item per local branch whose work never reached main",
       "time": "08:00",

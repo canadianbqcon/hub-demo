@@ -2,12 +2,13 @@
 
 Owner = the live claude PID named (`Owner PID:` / `owner_pid:`) by a .pending/ or
 .handoff/ file whose `Slug:` / `slug:` field equals the slug exactly, or by the
-.pending/ file that slug's build marker names (build_pending). `proc` is
-injectable so tests use a fake /proc tree.
+.pending/ file that slug's build marker names (build_pending), narrowed to the one tab in charge
+(_owners). `proc` is injectable so tests use a fake /proc tree.
 """
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 _VAULT = Path(os.environ.get("CLAUDE_PROJECT_DIR") or "/app/demo-vault")
@@ -57,45 +58,93 @@ def build_pending(slug, vault=None):
     return name if (vault / ".pending" / name).is_file() else None
 
 
-def _owners(slug, vault, proc):
-    """{pid: set(session ids recorded)} for live claude PIDs named by files with this exact slug,
-    or by the pending file this slug's build marker names."""
-    vault = Path(vault or _VAULT)
-    # A design pick is filed under its option-set name; the owning file carries the
-    # build slug the set's build.txt names, so both count as this slug.
-    slugs = {slug}
-    try:
-        build = (vault / "data" / "workbench" / "options" / slug / "build.txt").read_text().strip()
-        if build:
-            slugs.add(build)
-    except OSError:
-        pass
-    marked = {build_pending(s, vault) for s in slugs} - {None}
-    found = {}
-    # the set's handed-over stamp names the tab that built it (Stop hook vault-workbench-ready-stamp.py);
-    # the .pending/.handoff file is usually closed in that same turn, so without this a click on a
-    # finished build found no owner and opened a new tab (2026-11-26 fin-tx-look-after)
+def _head(text, name):
+    m = re.search(rf"^{name}:[ \t]*\"?([^\"\n]*)", text, re.M)
+    return m.group(1).split("#")[0].strip() if m else ""
+
+
+def _job(slug, vault):
+    """(ready text, [checklist text], [(name, text) of each handoff, oldest first]): every file of this job.
+    A file is the job's when its slug field is this slug, the build slug an option set's build.txt names
+    (a pick is filed under the set's name), or its build marker's .pending/ file or that file's own slug."""
+    slugs, ready = {slug}, ""
     if re.fullmatch(r"[\w][\w.-]*", slug or ""):
+        opt = vault / "data" / "workbench" / "options" / slug
         try:
-            text = (vault / "data" / "workbench" / "options" / slug / "ready.txt").read_text(errors="ignore")
+            slugs.add((opt / "build.txt").read_text().strip() or slug)
         except OSError:
-            text = ""
-        for p in PID_RE.findall(text):
-            if live := _live(int(p), proc):
-                found.setdefault(live, set()).update(SESS_RE.findall(text))
-    for d in (".pending", ".handoff"):
-        for f in (vault / d).glob("*.md"):
+            pass
+        try:
+            # the set's handed-over stamp names the tab that built it (Stop hook vault-workbench-ready-stamp.py);
+            # its files are usually closed in that same turn (2026-11-26 fin-tx-look-after)
+            ready = (opt / "ready.txt").read_text(errors="ignore")
+        except OSError:
+            pass
+    marked = {build_pending(s, vault) for s in slugs} - {None}
+
+    def read(d):
+        for f in sorted((vault / d).glob("*.md")):
             try:
                 text = f.read_text(errors="ignore")
             except OSError:
                 continue
             m = SLUG_RE.search(text)
-            if not (d == ".pending" and f.name in marked) and (not m or m.group(1).strip("\"'`* ") not in slugs):
-                continue
-            for p in PID_RE.findall(text):
-                if live := _live(int(p), proc):
-                    found.setdefault(live, set()).update(SESS_RE.findall(text))
-    return found
+            yield f.name, text, m.group(1).strip("\"'`* ") if m else None
+
+    pend = [(t, s) for n, t, s in read(".pending") if n in marked or s in slugs]
+    slugs |= {s for _, s in pend if s}
+    hands = sorted(((n, t) for n, t, s in read(".handoff") if s in slugs),
+                   key=lambda h: (_head(h[1], "created").replace("T", " "), h[0]))
+    return ready, [t for t, _ in pend], hands
+
+
+def _owners(slug, vault, proc):
+    """{pid: set(session ids recorded)} of the live claude tabs in charge of this job: one, unless two
+    checklists name two live tabs. A tab that handed the job off is out, claimed or not; then a checklist
+    beats the newest handoff, which beats the option set's stamp (2026-12-24: an old handoff still naming
+    the tab before last held a plan click for 1 h 44 min)."""
+    ready, pend, hands = _job(slug, Path(vault or _VAULT))
+
+    def live(texts):
+        return {p for t in texts for m in PID_RE.findall(t) if (p := _live(int(m), proc))}
+
+    out = set()  # tabs that handed the job on; walked oldest first, so a tab that got it back is in again
+    for i, (_, text) in enumerate(hands):
+        now, frm = live([text]), _head(text, "handed_from")
+        writer = _live(int(frm), proc) if frm.isdigit() else None
+        out -= now
+        waiting = i == len(hands) - 1 and _head(text, "status") in ("unresumed", "relay-pending")
+        if writer and writer not in now and (now or waiting):
+            out.add(writer)
+    pids = live(pend) - out
+    for _, text in reversed(hands):
+        pids = pids or live([text]) - out
+    pids = pids or live([ready]) - out
+    texts = [ready, *pend, *(t for _, t in hands)]
+    return {p: {s for t in texts if p in live([t]) for s in SESS_RE.findall(t)} for p in pids}
+
+
+def next_handoff(slug, vault=None, proc="/proc"):
+    """For a job no live tab owns: ("moving", file) while its next tab is on the way, ("open", file) when a
+    new tab should resume that handoff, (None, None) when there is none to resume. Newest handoff only."""
+    from . import sources  # lazy: a hook loads this file alone, without its package
+    vault = Path(vault or _VAULT)
+    hands = _job(slug, vault)[2]
+    if not hands:
+        return None, None
+    name, text = hands[-1]
+    status = _head(text, "status")
+    if status == "relay-pending":
+        return "moving", name
+    if status == "unresumed":
+        try:
+            fresh = time.time() - (vault / ".handoff" / name).stat().st_mtime < sources.WRITER_GRACE_S
+        except OSError:
+            fresh = True  # it just went away: look again next tick
+        if fresh or f"Resume from .handoff/{name}" in sources._launched(proc):
+            return "moving", name
+        return "open", name
+    return ("open", name) if status == "resumed" else (None, None)
 
 
 def owner_pids(slug, vault=None, proc="/proc"):

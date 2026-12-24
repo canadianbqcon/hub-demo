@@ -27,7 +27,8 @@
   let fresh = null;                       // a newer version of the page on screen, loading behind it
 
   const clock = () => performance.timeOrigin + performance.now();
-  const rel = (u) => u.pathname + u.search + u.hash;
+  // One leading slash: "//other.site/" as a frame's address is another host, not a page of the Hub.
+  const rel = (u) => u.pathname.replace(/^\/\/+/, "/") + u.search + u.hash;
   const pathOf = (url) => url.split(/[?#]/)[0];
   const listed = (u) => u.origin === location.origin && PAGES.some((re) => re.test(u.pathname));
   // The pins say "/workbench", which the Hub would answer by sending the browser to "/workbench/".
@@ -240,10 +241,12 @@
     if (f && f === pending && f.url === want) return;
     // A page he left comes back as he left it. The page he is on, or an address that asks for
     // something else on it, loads fresh, as a browser would.
-    const bare = !u.search && !u.hash;
-    if (f?.old && f !== current() && !busy(f)) f = build(bare ? f.url : want, { over: f });
-    else if (f && f !== current() && (bare || f.url === want)) f.t0 = t0;
-    else if (f && f !== current() && f.w && u.hash && u.pathname + u.search === f.url.split("#")[0]) {
+    // One loaded ahead is only for the very address it was loaded for: the Calendar opens the event a link names
+    // and then drops it from its address.
+    const bare = !u.search && !u.hash, early = f && f === ahead;
+    if (f?.old && f !== current() && !busy(f)) f = build(bare && !early ? f.url : want, { over: f });
+    else if (f && f !== current() && (early ? f.asked === want : bare || f.url === want)) f.t0 = t0;
+    else if (f && !early && f !== current() && f.w && u.hash && u.pathname + u.search === f.url.split("#")[0]) {
       f.t0 = t0;
       f.url = want;                       // before the page hears of it, so hashchange below adds nothing
       f.st = null;
@@ -256,6 +259,7 @@
     if (!listed(u) || find(u.pathname)) return;
     if (ahead) drop(ahead);
     ahead = build(rel(u));
+    ahead.asked = rel(u);
     ahead.shown = false;
     ahead.el.className = "";
   }
@@ -264,7 +268,7 @@
     if (fresh) drop(fresh);
     let f = frames.find((x) => x.doc === s.doc);
     if (f) { if (f.url !== url || JSON.stringify(f.st) !== JSON.stringify(s.st)) place(f, url, s.st); }
-    else f = frames.findLast((x) => x.url === url && !x.broken) || build(url, { st: s.st, doc: s.doc, over: find(location.pathname) });
+    else f = frames.findLast((x) => x.url === url && x !== ahead && !x.broken) || build(url, { st: s.st, doc: s.doc, over: find(location.pathname) });
     f.t0 = clock();
     settle(f, true);
   });

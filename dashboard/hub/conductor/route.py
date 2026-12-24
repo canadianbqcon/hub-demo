@@ -26,6 +26,10 @@ log = logging.getLogger("conductor")
 
 CTX_DIR = Path("/tmp")  # noqa: S108  # reads the statusline's ctx files, which live in /tmp; overridable in config
 CTX_LIMIT = 260000
+HANDOFF_WAIT_S = 900  # a full tab asked to hand off that is idle after this gets the click itself
+FULL = "its tab is full and is handing off"
+ASK = ("Workbench: he clicked on {slug}. This tab is past its context limit, so run /handoff now and do no other work. "
+       "His click reaches the next tab by itself: do not look it up or act on it. If this tab holds marks, name them in the handoff.")
 CLOSE_AFTER_S = 120  # his 2026-11-16: 10 min left finished tabs cluttering his terminals
 OPEN_DEADLINE_S = 600  # a tab still starting after this is closed and its item parked (F8)
 DAY_S = 86400
@@ -127,23 +131,21 @@ def _pending_for(vault):
     return find
 
 
-def _moved_text(item):
-    """What a full tab is told once the click it was waiting for went to a new tab."""
-    check = "`M waiting` (/marks skill: M = marks/cli.py)" if item.source == "mark" else "`workbench/cli.py waiting`"
-    return (f"Workbench: he clicked on {item.slug}. This tab is too full to take it, so another tab has that work now; "
-            f"leave it alone. Your last report's Waiting line is stale. Run {check} and end on a fresh short report: "
-            f"drop {item.slug} from Required, keep only what is yours and still listed, and say in one Notes line that "
-            "another tab has it. Do no other work.")
+def _file_in(prompt):
+    """The .handoff/ or .pending/ file an opening prompt starts from, or None."""
+    m = re.match(r"(?:Resume from|Continue) `?(\.(?:handoff|pending)/[^`\n]+?\.md)", prompt or "")
+    return m and m.group(1)
 
 
 class _Tick:
     def __init__(self, conn, herdr, panes, quota, now, notify, resolve, newest, pending_for,
-                 find_token, ctx_dir, vault, park_to=None):
+                 find_token, ctx_dir, vault, park_to=None, next_handoff=None):
         self.park_to = park_to
         self.conn, self.herdr, self.panes, self.quota, self.now = conn, herdr, list(panes), quota, now
         self.notify, self.newest, self.ctx_dir, self.vault = notify, newest, Path(ctx_dir), str(vault)
         self.resolve = resolve or (lambda slug, panes: owners.resolve(slug, panes, vault=vault))
         self.pending_for, self.find_token = pending_for, find_token
+        self.next_handoff = next_handoff or (lambda slug: owners.next_handoff(slug, vault))
         self.events, self.busy = [], set()
 
     # -- small helpers
@@ -205,10 +207,8 @@ class _Tick:
         return None
 
     # -- one prompt into one pane
-    def send(self, r, pane_id, text):
-        cur = self.row(r["key"])
-        if cur["state"] not in ("queued", "uncertain"):  # the hook claimed it, or it was cancelled
-            return
+    def ready(self, r, pane_id):
+        """True when this pane can be typed into right now; otherwise the row carries the reason."""
         if pane_id in self.busy:
             return self.wait(r, "waits for its turn")
         fresh = self.herdr.pane(pane_id)  # same-tick re-read right before the call
@@ -222,6 +222,33 @@ class _Tick:
         if st not in ("idle", "done"):
             return self.wait(r, "tab is working")
         self.busy.add(pane_id)
+        return True
+
+    def asked(self, p):
+        """When this pane's session was asked to hand off, or None."""
+        at = store.get_setting(self.conn, f"handoff_asked:{(p.get('agent_session') or {}).get('value')}")
+        return float(at) if at else None
+
+    def ask_handoff(self, r, p, slug):
+        """Ask a full tab, once per session, to hand its job off. The click is not in the prompt and stays
+        queued: the next tab gets it by the normal route. The setting is written first, so a restart
+        between the two costs a wait, never a second ask."""
+        if self.row(r["key"])["state"] != "queued" or not self.ready(r, p["pane_id"]):
+            return
+        key = f"handoff_asked:{p['agent_session']['value']}"
+        store.set_setting(self.conn, key, self.now)
+        if self.herdr.prompt(p["pane_id"], ASK.format(slug=slug)) == "rejected":
+            self.conn.execute("DELETE FROM settings WHERE key=?", (key,))
+            self.conn.commit()
+            return self.wait(r, "tab rejected the prompt")
+        self.wait(r, FULL)
+
+    def send(self, r, pane_id, text):
+        cur = self.row(r["key"])
+        if cur["state"] not in ("queued", "uncertain"):  # the hook claimed it, or it was cancelled
+            return
+        if not self.ready(r, pane_id):
+            return
         # F11: how often the prompt's first line already shows, so an identical earlier prompt on
         # screen never counts as this one landing. ponytail: an old copy scrolled off while the pane
         # sat idle reads as not landed and costs one retry, never a silent double.
@@ -319,8 +346,7 @@ class _Tick:
                 self.conn.execute("UPDATE slots SET tab_id=?, pane_id=? WHERE tab_id=?",
                                   (p.get("tab_id") or pid, pid, f"pending:{token}"))
                 self.conn.commit()
-                store.set_state(self.conn, r["key"], "queued", pane_id=pid, reason="tab is starting",
-                                prompt=self.text(item))
+                store.set_state(self.conn, r["key"], "queued", pane_id=pid, reason="tab is starting")
                 return self.opening(self.row(r["key"]), pid, new=True)
             if r["state"] == "uncertain" and r["tries"] >= MAX_TRIES:
                 return self.park(r, "tab did not open after one retry")
@@ -328,8 +354,10 @@ class _Tick:
         ok, why = budget.may_open(self.conn, self.panes, self.quota, kind, chain=chain)
         if not ok:
             return self.wait(r, why)
+        # stored before the tab exists, and kept by a retry: another item for the same file must see it (starting())
+        text = r["prompt"] if token else self.text(item)
         token = token or secrets.token_hex(8)
-        store.set_state(self.conn, r["key"], "sending", attempt_token=token, reason=None)
+        store.set_state(self.conn, r["key"], "sending", attempt_token=token, reason=None, prompt=text)
         # a chain keeps one slot for its life: later legs reuse it, the slot moves on the claim
         if not (chain and self.conn.execute("SELECT 1 FROM slots WHERE chain=?", (chain,)).fetchone()):
             self.conn.execute("INSERT OR IGNORE INTO slots (tab_id, pane_id, item_key, chain, opened_by_conductor, since) "
@@ -352,7 +380,7 @@ class _Tick:
         self.panes.append({"pane_id": pid, "tab_id": tab})  # later items this tick see the new slot
         if kind != "click" and self.quota.get("state") == "stale":
             budget.note_stale_open(self.conn, pid)
-        store.set_state(self.conn, r["key"], "queued", pane_id=pid, reason="tab is starting", prompt=self.text(item))
+        store.set_state(self.conn, r["key"], "queued", pane_id=pid, reason="tab is starting")
         self.ev(r, "open", pane=pid)
         self.opening(self.row(r["key"]), pid, new=True)
 
@@ -366,8 +394,20 @@ class _Tick:
     def text(self, item):
         if item.kind in ("handoff", "chain", "burn"):
             return item.prompt
+        if item.source == "wb":
+            state, name = self.next_handoff(item.slug)
+            if state:  # one line: a question mark on any other line stops the hook that arms the handoff claim
+                return f"Resume from `.handoff/{name}`. Then take his Workbench click: {' '.join(item.prompt.split())}"
         f = self.pending_for(item.slug)
         return f"Continue .pending/{f}\n{item.prompt}" if f else item.prompt
+
+    def starting(self, r, file):
+        """True when another item's new tab is on its way to this same file, or got there under 10 min ago."""
+        return any(o["state"] != "delivered" or self.now - _epoch(o["updated"]) < OPEN_DEADLINE_S
+                   for o in self.conn.execute(
+                       "SELECT prompt, state, updated FROM items WHERE key!=? AND attempt_token IS NOT NULL "
+                       "AND state IN ('queued','sending','uncertain','delivered')", (r["key"],))
+                   if _file_in(o["prompt"]) == file)
 
     # -- piece 4, steps 1-5
     def route(self, r, item):
@@ -377,21 +417,23 @@ class _Tick:
             return self.open(r, item, "burn")
         if item.key.startswith("wb:") and not self.newest(item.key[3:]):
             return self.wait(r, "superseded by a newer decision", state="done")
-        if item.source == "moved" and self.row(item.file)["state"] not in ("delivered", "done"):
-            return self.wait(r, "the new tab is starting")
         kind = "click" if item.source in ("wb", "mark") else item.kind
-        note = item.source in ("close", "moved")  # corrects one tab's report: never a new tab, however full it is
+        note = item.source == "close"  # corrects one tab's report: never a new tab, however full it is
         if item.owner_pid:  # a mark sent back while the tab working it lives: that tab is the owner
             x = self.pane(owners.pane_of(item.owner_pid))
             how = "owner" if x and x.get("agent") == "claude" else "none"
             if how == "none" and note:  # only the tab showing the stale line needs it
                 return self.wait(r, "the tab showing the old line is gone", state="done")
-        elif item.source in ("mark", "wb") and (x := self.folder_tab(item)):
-            if x.get("agent") != "claude":
-                return self.wait(r, "a tab for this folder is starting")
-            how = "owner"
         else:
             how, x = self.resolve(item.slug, self.panes)
+            moving = self.next_handoff(item.slug)[0] if how == "none" and item.source == "wb" else None
+            if moving == "moving":
+                return self.wait(r, "the job is moving to its next tab")
+            # a job with a handoff to resume has left the tab once opened for it
+            if how == "none" and not moving and item.source in ("mark", "wb") and (tab := self.folder_tab(item)):
+                if tab.get("agent") != "claude":
+                    return self.wait(r, "a tab for this folder is starting")
+                how, x = "owner", tab
         if how == "ambiguous":
             return self.wait(r, f"owner is ambiguous: {x}", notify=True)
         if how == "owner":
@@ -401,41 +443,42 @@ class _Tick:
             if st not in ("idle", "done", "working"):
                 return self.wait(r, f"owner tab {self.title(x)} is {st or 'unreadable'}", notify=True)
             if st == "working":
-                return self.wait(r, "owner is working")
+                return self.wait(r, FULL if self.over(x) and self.asked(x) else "owner is working")
             # a focused owner is held only while something is typed in its box; an empty box is delivered to
             if x.get("focused") and not self.herdr.box_empty(x["pane_id"]):
                 return self.wait(r, f"owner tab {self.title(x)} has text in its box", notify=True)
-            if note or not self.over(x):
+            full = self.over(x)
+            if full and item.source in ("wb", "mark"):  # never a second tab beside a live one (2026-12-24)
+                at = self.asked(x)
+                if at is None:
+                    return self.ask_handoff(r, x, item.slug)
+                if self.now - at < HANDOFF_WAIT_S:
+                    return self.wait(r, FULL)
+                full = False  # the limit is about cost: the tab can still do the work, or hand off with the click
+            if note or not full:
                 stop = int(store.get_setting(self.conn, "quota_stop", 80))
                 if kind != "click" and (self.quota["state"] in ("expired", "missing") or (self.quota["pct"] or 0) > stop):
                     return self.wait(r, f"quota past {stop}%")
                 return self.send(r, x["pane_id"], item.prompt)
+        if item.source in ("wb", "mark", "handoff") and not r["attempt_token"]:
+            file = _file_in(self.text(item))
+            if file and self.starting(r, file):
+                return self.wait(r, "another tab is starting on this job")
         self.open(r, item, kind)
-        # a full owner never hears of the click, so its report kept saying "waiting on you" for an hour
-        # (2026-12-22): once a tab is on its way, owe the old one a note. tick() lists it, held until the click lands
-        if how == "owner" and item.source in ("wb", "mark") and self.row(r["key"])["attempt_token"]:
-            if pid := item.owner_pid or owners.pid_of_pane(x["pane_id"]):
-                store.ingest(self.conn, [{"source": "moved", "key": f"moved:{pid}:{r['key']}", "kind": "click",
-                                          "prompt": _moved_text(item)}])
 
 
 def tick(conn, herdr, items, panes, quota, now, *, notify=None, resolve=None, newest=None,
-         pending_for=None, find_token=None, ctx_dir=CTX_DIR, vault=None, park_to=None):
+         pending_for=None, find_token=None, ctx_dir=CTX_DIR, vault=None, park_to=None,
+         next_handoff=None):
     """One routing pass. Returns the events it produced (dicts with key, event, ...)."""
     if panes is None or store.get_setting(conn, "enabled", "1") != "1":
         return []
     vault = vault or owners._VAULT
     store.ingest(conn, items)
     t = _Tick(conn, herdr, panes, quota, now, notify or _post, resolve, newest or _newest(vault),
-              pending_for or _pending_for(vault), find_token or owners.find_by_token, ctx_dir, vault, park_to)
+              pending_for or _pending_for(vault), find_token or owners.find_by_token, ctx_dir, vault, park_to,
+              next_handoff)
     by_key = {i.key: i for i in items}
-    # notes route() owes to full tabs live only in this table; one whose click was parked or cancelled is dropped below
-    from .sources import Item
-    for r in conn.execute("SELECT key, prompt FROM items WHERE source='moved' AND state='queued'").fetchall():
-        _, pid, click = r["key"].split(":", 2)
-        c = t.row(click)
-        if c and c["state"] not in ("parked", "cancelled"):
-            by_key[r["key"]] = Item("moved", r["key"], "click", r["prompt"], None, click, int(pid))
     # a queued row its source no longer lists (resumed elsewhere, superseded) is dropped, not left queued
     # forever: with no pane nothing is in flight. If the source lists it again it is simply re-inserted
     for r in conn.execute("SELECT key FROM items WHERE state='queued' AND pane_id IS NULL").fetchall():

@@ -23,6 +23,7 @@ from pathlib import Path
 HUB = Path(__file__).resolve().parent.parent
 CHECK = HUB / "tests" / "page_smooth_check.py"
 CASES = HUB / "tests" / "smooth_presses.json"
+SANDBOX = HUB / "tests" / "sandbox_hub.py"
 WORK = Path.home() / ".cache" / "hub-speed-check"      # on disk: the snapshot is about 1 GB
 RUN = Path("/dev/shm/hub-speed-check")     # the sandbox may write only under /tmp and /dev
 PORT = "5079"
@@ -43,6 +44,25 @@ def busy(on: bool):
             k.wait()
 
 
+def hub_env() -> dict:
+    env = {**os.environ, "SMOOTH_ROOT": str(RUN), "SANDBOX_ROOT": str(RUN / "vault"), "SANDBOX_SNAPSHOT": str(WORK / "snapshot"), "PYTHONUNBUFFERED": "1"}
+    env.pop("HUB_SHELL_PAGES", None)
+    return env
+
+
+def copy_vault() -> str:
+    """The sandbox Hub's copy of the vault, made before anything is timed. Left to the sandbox's own start it took longer
+    than the 90 s the check waits for an answer, and no press was ever timed.
+    "" when it is there, else why it is not: then the presses are left out, the opens run on the live Hub."""
+    with (WORK / "check.log").open("a") as log:
+        try:
+            r = subprocess.run([sys.executable, str(SANDBOX), "--restore"], cwd=HUB, env=hub_env(), stdout=log, stderr=log, timeout=1800, check=False)
+            end = f"exit {r.returncode}" if r.returncode else ""
+        except (OSError, subprocess.TimeoutExpired) as e:
+            end = type(e).__name__
+    return end and f"the vault could not be copied, so no press was timed ({end})"
+
+
 def run_check(pages: list[str], what: str) -> dict:
     """One run of the check: {"timings": [...], "failures": [...]}, with a failure when it did not reach its end."""
     if not pages:
@@ -50,13 +70,11 @@ def run_check(pages: list[str], what: str) -> dict:
     out = WORK / "result.json"
     out.unlink(missing_ok=True)
     flags = ["--live", "--only", "computer,phone"] if what == OPENS else ["--saves", "--only", "normal"]
-    env = {**os.environ, "SMOOTH_ROOT": str(RUN), "SANDBOX_SNAPSHOT": str(WORK / "snapshot"), "PYTHONUNBUFFERED": "1"}
-    env.pop("HUB_SHELL_PAGES", None)
     end = ""
     with (WORK / "check.log").open("a") as log:
         try:
             subprocess.run([sys.executable, str(CHECK), PORT, "--quick", "--pages", ",".join(pages), "--json", str(out), *flags],
-                           cwd=HUB, env=env, stdout=log, stderr=log, timeout=TIMEOUT)
+                           cwd=HUB, env=hub_env(), stdout=log, stderr=log, timeout=TIMEOUT)
         except (OSError, subprocess.TimeoutExpired) as e:
             end = f" ({type(e).__name__})"
     try:
@@ -137,9 +155,12 @@ def run(pages: list[str] | None = None, dry: bool = False) -> dict:
     shutil.rmtree(WORK, ignore_errors=True)     # last night's copy of the vault and log
     WORK.mkdir(parents=True)
     try:
-        slow, failed, n = sweep(pages or list(shell.SHELL_PAGES), json.loads(CASES.read_text()))
+        cases = json.loads(CASES.read_text())
+        no_copy = copy_vault()
+        slow, failed, n = sweep(pages or list(shell.SHELL_PAGES), {p: {} for p in cases} if no_copy else cases)
+        failed += [no_copy] if no_copy else []
     finally:
-        for d in (RUN, WORK / "snapshot"):
+        for d in (RUN, WORK / "snapshot", WORK / "snapshot.partial"):
             shutil.rmtree(d, ignore_errors=True)
     if not dry:
         report(slow, failed, datetime.now().date().isoformat())

@@ -169,7 +169,7 @@ def _preview_slug() -> str:
 
 def _preview_name() -> str:
     """What to call them on screen. The key is a slug and for un-noded crew it is
-    "name:nina ford", which is a database detail and not a person's name."""
+    "id:3f9c01ab", which is a database detail and not a person's name."""
     return session.get(_PREVIEW_NAME) or ""
 
 
@@ -263,8 +263,8 @@ def index():
 # member of its own crew. Served from here instead, behind the same reader key
 # the rest of the board is bound to.
 #
-# `hidden` is a list of member keys (db.member_key: a contact slug, or
-# "name:<lowercased name>"). A reader on that list gets a 404 and a template with
+# `hidden` is a list of member keys (db.member_key:
+# members.person_id). A reader on that list gets a 404 and a template with
 # no script tag: on their board the tab is not hidden, it was never built.
 # Sam on Hub is pinned to nobody and always sees it.
 _HALLMARK: dict[int, dict] = {
@@ -319,9 +319,9 @@ BOARD_SCRIPTS = (
     "/jsx/static/js/food-view.jsx?v=3",
     "/jsx/trips/frontend/static/trips-cost.jsx?v=2",
     "/jsx/static/js/out-of-sync.jsx?v=3",
-    "/jsx/trips/frontend/static/trips-core.jsx?v=5",
+    "/jsx/trips/frontend/static/trips-core.jsx?v=6",
     "/jsx/trips/frontend/static/trips-nav.jsx?v=12",
-    "/jsx/trips/frontend/static/trips-transit.jsx?v=3",
+    "/jsx/trips/frontend/static/trips-transit.jsx?v=4",
     "/jsx/trips/frontend/static/trips-money.jsx?v=4",
     "/jsx/trips/frontend/static/trips-daymap.jsx?v=1",
     "/jsx/trips/frontend/static/trips-flights.jsx?v=3",
@@ -370,7 +370,7 @@ def planner(trip_id: int):
         guest=_guest_mode(),
         preview=_preview_name(),
         # Who is reading this page, as the same member key guest codes are linked
-        # on (db.member_key: a contact slug, or "name:<lowercased name>"). The
+        # on (db.member_key: members.person_id). The
         # board puts that person's own flights first. Installed as a callable by
         # the public mirror, because the answer is per-request; Hub never sets it
         # and the board falls back to owner-first exactly as before.
@@ -509,7 +509,7 @@ from .api_packing import (  # noqa: E402,F401
 # still expects `trips.api.<name>` to resolve for every pre-split name.
 from .api_access import (  # noqa: E402,F401
     api_add_member, api_clear_gate_freeze, api_create_viewer, api_delete_member, api_deny_guest_code,
-    api_guest_codes, api_patch_guest_code, api_roster, api_share_url, api_update_member,
+    api_guest_codes, api_patch_guest_code, api_roster, api_set_contact, api_share_url, api_update_member,
     _ts, _run, _status_json, _parse_state, share_state, _outside_check, api_share_toggle, _toggle,
     _write_hub_rows, write_hub_rows,
     json, request, shutil, subprocess,

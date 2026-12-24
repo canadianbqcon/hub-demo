@@ -359,7 +359,7 @@ def get_activity(activity_id: int, trip_id: int) -> dict | None:
 
 
 # ── Crew packing (migration 029) ──────────────────────────────────────────────
-# A crew member's lists belong to the person (member_key = contact slug, or
+# A crew member's lists belong to the person (member_key = person_id, or
 # '@host' for Sam), packed ticks belong to the trip. Every statement below
 # names `member_key = ?` itself, items through a join on their list, so an id
 # that is not the owner's matches no row and the helper answers None or 0.

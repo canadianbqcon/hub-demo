@@ -1,7 +1,8 @@
 """The Console's live state: what every open Claude tab says and does right now, held in this program's memory.
 
 Several threads fill it, so a slow source holds up only itself: the main loop (session, title and conversation files),
-the process reader, the herdr listener, the checklist reader and the reader of the terminal's box. The add-on's posts come in through feed().
+the process reader, the herdr listener, the checklist reader, the reader of the terminal's box and the one of all saved
+conversations (past.py), which says what job a tab belongs to. The add-on's posts come in through feed().
 Each reads outside the lock and applies inside it. A page waits for a new version number, takes the whole state and
 is sent what changed since the one it has (diff), so nothing is queued or replayed.
 A tab is its Claude process (pid and start time). The session id is a value it has now; /clear changes the value.
@@ -17,11 +18,13 @@ import time
 import uuid
 from collections import Counter
 from contextlib import contextmanager
+from itertools import takewhile
 from pathlib import Path
 
 from conductor import herdr
-from console import checklist, hsock, permissions, procs, report, transcript, usage
-from vault_path import vault_root
+from console import checklist, hsock, past, permissions, procs, record, report, transcript, usage
+from vault_path import is_sandbox, vault_root
+import workload
 
 VAULT = vault_root()
 TITLES = Path.home() / ".claude" / "terminal-title-state"  # written by the title hook about 1 s after he sends
@@ -30,6 +33,9 @@ RANK = {"waiting on you": 0, "working": 1, "finished": 2, "idle": 3}
 TICK = 0.1  # seconds between two looks at the files of a tab a page shows
 REST = 700  # ms between two looks at any other tab's: a new title is on the list within 1 s
 PROC_EVERY, LIST_EVERY, BOX_EVERY = 0.5, 3.0, 0.5  # seconds
+BOX_FRESH, BOX_REST = 30_000, 10_000  # ms after its newest entry or turn a tab no page shows has its box read every round; between two looks after that
+ROOM_EVERY = 60.0  # seconds between two looks for a finished tab to close while memory is short
+JOBS_EVERY = 60.0  # seconds; what changes a job asks for a round itself (wake_jobs), so this one only catches what was missed
 GRACE = 2000  # ms a finished turn's text waits for the conversation file
 REST_WORDS = ("idle", "done")  # herdr's words for a tab at rest
 BUSY_LAG = 5000  # ms the session file's "busy" counts against herdr's word that the tab is at rest
@@ -40,19 +46,27 @@ LINK_SECONDS, LINK_BYTES = 540, 3 * 1024 * 1024  # the mod interface ends any re
 BEAT = 10.0  # seconds; a write is the only way to notice that the other end is gone
 OUT = 4096  # characters of a helper's text behind its line
 NAME = 200
+LAND_SLACK = 2000  # ms an entry may be dated before its message was handed over
 LOST = 2000  # ms after a turn within which its message's entry must be in the file; five times that when no turn was heard of
+TEXT_KEPT = 86_400_000  # ms the text a page left in a message box counts, also once that page is gone
 KEEP = 600_000  # ms a page can still ask what became of a message
+OPEN = ("taken", "typed", "unanswered")  # handed over, and nothing says yet that Claude has it
+HELPER_QUIET = 10_000  # ms: a helper not heard of for that long is looked up in its own file
 NO_ANSWER = "no answer from the tab, look at it before sending again"
+UNRUN = "the prompt was removed from the queue before it ran"  # the add-on interface's own words, the only ones the record may hold
 
 log = logging.getLogger("console")
 _cond = threading.Condition()
 _version = 0
 _stale = True  # until herdr has answered
+_up = float("inf")  # when the threads began (monotonic)
 _tabs: dict[str, "Tab"] = {}  # pane -> Tab
 _watched: Counter = Counter()  # pane -> pages showing it
 _known: dict[int, dict] = {}  # pid -> {"model": (value, since), "effort": (value, since)}
 _limits = {}  # of his plan, for every tab
-_wake_procs, _wake_lists = threading.Event(), threading.Event()
+_past = None  # jobs no tab has open; None: not known yet
+shown: dict[str, float] = {}  # session id -> when a tab last had it (monotonic)
+_wake_procs, _wake_lists, _wake_jobs = threading.Event(), threading.Event(), threading.Event()
 
 
 def _now() -> int:
@@ -65,7 +79,7 @@ class Tab:
         self.herdr = {}  # hsock.agents() row
         self.rested = 0  # when herdr last saw it come to rest, ms
         self.reading = threading.Lock()  # the main loop and a post may both want a look
-        self.next = 0  # when the main loop looks again, ms
+        self.next = self.next_box = 0  # when the main loop, and the reader of its box, look again, ms
         self.stamp = None  # Claude Code's own record of the tab, as last looked at
         self.seen = False  # its files were looked at once: only then it shows
         self.sid = self.said = ""  # session id and status, from Claude Code's own record of the process
@@ -76,26 +90,33 @@ class Tab:
         self.commands, self.checklist, self.perm = None, None, []
         self.load, self.replaced = None, set()  # the add-on's id for itself, once heard of; the ones before it
         self.link, self.outbox = None, Outbox()
-        self.outcomes = {}  # client_id -> {state, error, code, at}; /clear is itself a message, so they outlive it
+        self.outcomes = {}  # client_id -> {state, error, code, at, text, sent, sid}; /clear is itself a message, so they outlive it
+        self.halted = 0  # when a page last pressed Stop, ms
+        self.loose = None  # a message of his taken out of the terminal's box that no page has yet: {text, whole, of when he had changed it}; outlives /clear
         self.turns = 0
         self.status, self.word, self.since = None, None, 0
         self.row = self.view = None
+        self.helpers, self.helped = {}, set()  # at work; ended. They work on after a /clear
         self.forget()
 
     def forget(self):
         """A new conversation in the same process."""
         self.path = self.mark = self.cursor = None
+        self.job = None  # past.job of this conversation, None while not placed
+        self.later, self.earlier, self.parts = None, [], []  # from the jobs of all tabs (_relate)
+        self.begin = 0  # the byte its first card held comes from
         self.cards, self.truncated, self.settings = [], False, {}
         self.shown = []  # cards without a message that stands in the terminal's box
-        self.box, self.glance = None, None  # what stands in the terminal's box at rest: {text, whole}; as last read
+        self.box, self.glance = None, None  # what stands in the terminal's box at rest (read_box); as last read
+        self.unsent = None  # a message of his that never went out and went back into that box, not a draft; kept until it is seen gone
+        self.back = False  # that message is the page's to take: it was stopped from there, or its enter got lost
+        self.boxed = self.pulled = None  # the card of the message that stands in the box; the offset of one taken out of the box
         self.open, self.asked, self.last = [], 0, 0  # steps with no result, his newest message, the newest entry (ms)
         self.report, self.report_id = (0, 0, False), None
         self.answered = None  # (report id, client_id) of the message handed over since that report
         self.unsure = False  # the tab never said that it has that message
         self.turn, self.over, self.turn_at = None, None, float("-inf")  # over: (id, number, when its text goes)
         self.blocks, self.gone, self.landed = {}, {}, []  # (turn, step, block) -> block; -> landed text; not matched yet
-        self.helpers = {}
-        self.helped = set()  # helpers that ended
 
 
 class Outbox:
@@ -220,9 +241,15 @@ def _end(tab: Tab, now: int) -> None:
 
 
 def _helper(tab: Tab, agent: str, at: int, name=None) -> dict:
-    h = tab.helpers.setdefault(agent, {"name": "Helper agent", "since": at, "blocks": {}})
+    h = tab.helpers.setdefault(agent, {"name": "Helper agent", "since": at, "blocks": {}, "path": tab.path})
     h["name"] = name or h["name"]  # it can come after the first pieces
+    h["heard"] = _now()
     return h
+
+
+def _helped(tab: Tab, agent: str) -> None:
+    tab.helpers.pop(agent, None)
+    tab.helped.add(agent)
 
 
 def _event(tab: Tab, e: dict, now: int) -> None:
@@ -232,8 +259,7 @@ def _event(tab: Tab, e: dict, now: int) -> None:
             tab.helped.discard(agent)
             _helper(tab, agent, e["at"], e.get("name"))
         elif k == "turn-end":
-            tab.helpers.pop(agent, None)
-            tab.helped.add(agent)
+            _helped(tab, agent)
         elif agent not in tab.helped:  # this program began after the helper did
             _helper(tab, agent, e["at"])
     elif k == "turn-start":
@@ -292,7 +318,7 @@ def feed(post: dict) -> dict | None:
             if e["k"] == "taken":
                 _became(tab, e["client_id"], "taken")
             elif e["k"] == "outcome" and not e["ok"]:
-                _became(tab, e["client_id"], "refused", e.get("error") or "the tab did not accept the message", 409)
+                _became(tab, e["client_id"], "refused", *_why(e.get("error")))
         if tab.sid != post["session_id"]:
             _settle(tab, now)
             return None
@@ -305,14 +331,28 @@ def feed(post: dict) -> dict | None:
 
 # What became of a message
 
-def _became(tab: Tab, client_id: str, state: str, error="", code=200) -> None:
-    """Inside the lock. A refusal is final, and makes the report it answered live again. An id not known here
-    was handed over before this program restarted."""
-    if tab.outcomes.get(client_id, {}).get("state") == "refused":
-        return
+def _why(said) -> tuple:
+    """A refusal in the add-on's own words: (for the page, code, for the record). They can hold some of his message."""
+    said = said or "the tab did not accept the message"
+    return said, 409, said if said == UNRUN else "refused by the tab"
+
+
+def _became(tab: Tab, client_id: str, state: str, error="", code=200, log=None) -> None:
+    """Inside the lock. A refusal is final, and makes the report it answered live again; so is a landed message. An id
+    not known here was handed over before this program restarted. log: the error as the record may hold it."""
     was = tab.outcomes.get(client_id, {})
-    tab.outcomes[client_id] = {"state": state, "error": error, "code": code, "at": _now(), "text": was.get("text", ""),
-                               "sent": was.get("sent", _now())}
+    if was.get("state") in ("refused", "landed"):
+        return
+    log = error if log is None else log
+    tab.outcomes[client_id] = {"state": state, "error": error, "log": log, "code": code, "at": _now(), "text": was.get("text", ""),
+                               "sent": was.get("sent", _now()), "sid": was.get("sid", tab.sid), "card": was.get("card")}
+    if state in ("refused", "failed", "landed") and not (state != "landed" and was.get("text", "").startswith(ANSWERS)):  # its picks are free again
+        try:
+            _note_lost(tab.pane, client_id, state != "landed", tab.outcomes[client_id]["sent"])
+        except OSError:
+            logging.exception("boxes: what became of a message could not be noted")
+    record.write("message", tab.pane, session_id=tab.outcomes[client_id]["sid"], client_id=client_id, state=state,
+                 **({"error": log} if log else {}))
     if tab.answered and tab.answered[1] == client_id:
         tab.unsure = state == "unanswered"
         if state in ("refused", "failed"):
@@ -323,6 +363,7 @@ def _became(tab: Tab, client_id: str, state: str, error="", code=200) -> None:
 def became(tab: Tab, client_id: str, state: str, error="", code=200) -> None:
     with _cond:
         _became(tab, client_id, state, error, code)
+        _arrived(tab, tab.cards)  # its entry can be there before the tab's word on it
         _settle(tab, _now())
 
 
@@ -331,7 +372,7 @@ def sending(tab: Tab, client_id: str, answers: bool, text="") -> None:
     with _cond:
         if answers and tab.report_id:
             tab.answered = (tab.report_id, client_id)
-        tab.outcomes[client_id] = {"text": text, "sent": _now()}
+        tab.outcomes[client_id] = {"text": text, "sent": _now(), "sid": tab.sid}
         became(tab, client_id, "sending")
 
 
@@ -355,11 +396,6 @@ def _heard(tab: Tab, load: str) -> None:
 
 def connected(tab: Tab) -> bool:
     return bool(tab.link and (tab.link.open or _now() < tab.link.grace))
-
-
-def outbox(pane: str) -> Outbox | None:
-    t = tab(pane)
-    return t.outbox if t else None
 
 
 def link(load: str, session_id: str):
@@ -420,18 +456,17 @@ def _told(tab: Tab, load: str):
 # The newest report, and what a tab runs on
 
 def turn_report(events):
-    """(text, event) of the report this turn answers, or None once he has typed since or with no reply.
-    event is the claude event the text came from (None when no reply holds a report)."""
+    """(text, event) of the report this turn answers, or None once he has typed since or with no reply: the newest reply
+    since his last message that asks something, else the newest with a report, else ("", None)."""
     events = list(events)
     while events and events[-1]["k"] != "claude" and not (events[-1]["k"] == "you" and not events[-1].get("slash")):
         events.pop()  # a slash command answers nothing by itself: the report waits until Claude writes something after it
-    claude = [i for i, e in enumerate(events) if e["k"] == "claude"]
-    if not claude or any(e["k"] == "you" for e in events[claude[-1]:]):  # he has typed since: nothing is waiting
+    said = [e for e in takewhile(lambda e: e["k"] != "you", reversed(events)) if e["k"] == "claude"]
+    if not said:
         return None
-    messages = [{"role": "assistant" if e["k"] == "claude" else "user", "text": e["text"], "toolResults": False}
-                for e in events if e["k"] in ("claude", "you")]
-    text = report.report_for_turn(events[claude[-1]]["text"], messages)
-    return text, next((events[i] for i in reversed(claude) if events[i]["text"] == text), None)
+    held = [e for e in said if report.has_report(e["text"])]
+    e = next((e for e in held if report.parse_report(e["text"])), held[0] if held else None)
+    return (e["text"] if e else ""), e
 
 
 def _weigh(text):
@@ -452,7 +487,7 @@ def said_in(path) -> dict:
         got = transcript.settings(path)
         if len(got) < 2:
             old = transcript.cleared_from(path)
-            before = transcript.find(old, {old}) if old else None
+            before = transcript.find(old) if old else None
             if before:
                 got = {**transcript.settings(before), **got}
         return got
@@ -461,7 +496,7 @@ def said_in(path) -> dict:
 
 
 def said(session_id: str) -> dict:
-    path = transcript.find(session_id, {session_id})
+    path = transcript.find(session_id)
     return said_in(path) if path else {}
 
 
@@ -523,7 +558,7 @@ def _look(tab: Tab) -> None:
         sid = own["session_id"]
         fresh = sid != tab.sid
         path, cursor = (None, None) if fresh else (tab.path, tab.cursor)
-        path = path or transcript.find(sid, {sid})
+        path = path or transcript.find(sid)
         got = mark = None
         settings = {} if fresh else tab.settings
         try:
@@ -542,14 +577,20 @@ def _look(tab: Tab) -> None:
         with _cond:
             if fresh:
                 tab.forget()
+            if fresh or topic != tab.topic or (got and got["events"] and not tab.job):
+                wake_jobs()  # another conversation, a new name, or its first words
             tab.sid, tab.said, tab.changed = sid, own["status"], own["changed"]
+            shown[sid] = time.monotonic()
             tab.path, tab.mark, tab.settings, tab.topic = path, mark, settings, topic
             tab.model, tab.effort = runs["model"], runs["effort"]
             tab.context = context
             if got:
                 _land(tab, got)
             tab.seen = True
-            _settle(tab, _now())
+            if fresh:
+                _relate(_now())
+            else:
+                _settle(tab, _now())
 
 
 def _land(tab: Tab, got: dict) -> None:
@@ -557,7 +598,15 @@ def _land(tab: Tab, got: dict) -> None:
     cards = new if got["reset"] else transcript.undone(tab.cards + new, got["hangs"])
     kept = transcript.trim(cards)
     tab.truncated = got["truncated"] if got["reset"] else tab.truncated or len(kept) < len(cards)
+    tab.begin = kept[0]["off"] if len(kept) < len(cards) else got["start"] if got["reset"] else tab.begin
     tab.cards, tab.cursor = kept, got["cursor"]
+    if not got["reset"]:  # it went out of the box: what is known of that box is old
+        for e in new:
+            if e["k"] == "you" and _same(e["text"], tab.unsent):
+                tab.unsent = None
+            if e["k"] == "you" and _in_box(tab, e["text"]):
+                tab.box = tab.glance = None
+    _arrived(tab, cards)
     _sum(tab)
     tab.last = max((_ms(e["at"]) for e in kept[-20:]), default=0)
     if got["reset"]:
@@ -569,12 +618,36 @@ def _land(tab: Tab, got: dict) -> None:
             _word(tab, "thinking", _now())
 
 
+def _arrived(tab: Tab, cards: list[dict]) -> None:
+    """The one place that tells which entry is which message; the page goes by it too. One entry is one message.
+    Messages Claude went on from have landed, for good. The entry alone proves nothing: a stop before Claude's first
+    word takes it out again."""
+    went = max((e["off"] for e in cards if e["k"] in ("claude", "step")), default=-1)
+    offs = {e["off"] for e in cards}
+    mine = {i: o for i, o in tab.outcomes.items() if o["sid"] == tab.sid}
+    for o in mine.values():
+        if o["state"] != "landed" and o["card"] is not None and o["card"] not in offs and o["card"] >= min(offs, default=0):
+            o["card"] = None  # taken out again; one before the first card held only left the window
+    used = {o["card"] for o in mine.values()}
+    for i, o in mine.items():
+        if o["state"] not in ("sending", *OPEN):
+            continue
+        if o["card"] is None:
+            o["card"] = next((e["off"] for e in cards if e["k"] == "you" and e["off"] not in used
+                              and _ms(e["at"]) >= o["sent"] - LAND_SLACK and _same(e["text"], o["text"])), None)
+            if o["card"] is not None:
+                o.pop("gone", None)  # he sent it from the terminal after all
+            used.add(o["card"])
+        if o["card"] is not None and o["card"] < went and o["state"] in OPEN:
+            _became(tab, i, "landed")
+
+
 def _sum(tab: Tab) -> None:
-    """What the cards say, without his newest message when that one stands in the terminal's box."""
-    kept = tab.cards
-    i = next((i for i in range(len(kept) - 1, -1, -1) if kept[i]["k"] == "you"), None)
-    if i is not None and tab.box and _same(kept[i]["text"], tab.box["text"]) and not transcript.said_after(kept, i):
-        kept = kept[:i] + kept[i + 1:]
+    """What the cards say, without his newest message when that one stands in the terminal's box or was taken out of it."""
+    kept, mine = tab.cards, _unread(tab)
+    tab.boxed = mine if mine and mine["off"] != tab.pulled and _in_box(tab, mine["text"]) else None
+    if tab.boxed or (mine and mine["off"] == tab.pulled):
+        kept = [e for e in kept if e is not mine]
     tab.shown = kept
     newest = turn_report(kept)
     tab.report = _weigh(newest[0]) if newest else (0, 0, False)
@@ -594,21 +667,42 @@ def _sum(tab: Tab) -> None:
 # The terminal's box. A turn that ends before Claude's first words goes back into it, and so does an enter that got
 # lost: nothing says so, so a tab at rest is looked at.
 
-def _same(a: str, b: str) -> bool:
-    return bool(a) and "".join(a.split()) == "".join(b.split())
+_GAPS = re.compile(r"[\s\x00-\x1f\x7f]+")  # the terminal wraps, and drops control characters
+
+
+def _same(a: str, b: str | None) -> bool:
+    return bool(a and b) and _GAPS.sub("", a) == _GAPS.sub("", b)
+
+
+def _unread(tab: Tab) -> dict | None:
+    """The card of his newest message while Claude has done nothing since."""
+    i = next((i for i in range(len(tab.cards) - 1, -1, -1) if tab.cards[i]["k"] == "you"), None)
+    return None if i is None or transcript.said_after(tab.cards, i) else tab.cards[i]
+
+
+def _in_box(tab: Tab, text: str) -> bool:
+    return bool(tab.box) and _same(text, _of(tab.box))
+
+
+def _of(box: dict) -> str:
+    return box.get("of") or box["text"]
 
 
 def read_box(tab: Tab) -> dict | None:
-    """What stands in the box now, in his own words where they are known: {text, whole}. None: empty, or not to be seen."""
+    """What stands in the box now, in his own words where they are known: {text, whole}. text "": empty. None: not to be seen.
+    A tall text shows only a part: that part is the text, and `of` is the message it belongs to, for telling what became
+    of that one. He may have rewritten the lines that do not show."""
     got = herdr.box(tab.pane)
     if not got or not got["text"]:
-        return None
+        return got
     with _cond:
-        known = [e["text"] for e in tab.cards if e["k"] == "you"][-1:] + [o.get("text", "") for o in tab.outcomes.values()]
+        known = [e["text"] for e in tab.cards if e["k"] == "you"][-1:] + [tab.unsent or ""] + [o["text"] for o in tab.outcomes.values()]
     seen = "".join(got["text"].split())
-    for text in known:  # the terminal wraps, and hides the top of a tall text
-        if _same(text, got["text"]) or (not got["whole"] and len(seen) > 40 and seen in "".join(text.split())):
+    for text in known:
+        if _same(text, got["text"]):  # the terminal wraps
             return {"text": text, "whole": True}
+        if not got["whole"] and not got.get("inside") and len(seen) > 40 and seen in "".join(text.split()):
+            return {**got, "of": text}
     return got
 
 
@@ -618,13 +712,19 @@ def _read_boxes() -> None:
             mine = next((e for e in reversed(t.cards) if e["k"] in ("you", "claude", "step")), None)
             rests = t.seen and t.status != "working" and t.herdr["status"] in REST_WORDS and t.said != "waiting"
             rests = rests and not any(o["state"] == "sending" for o in t.outcomes.values())
-            look = rests and (_watched[t.pane] or (mine and mine["k"] == "you"))
+            open_ = (mine and mine["k"] == "you") or t.unsent or any(
+                o["state"] in ("failed", "unanswered", "typed") and o["sid"] == t.sid for o in t.outcomes.values())
             lost = _lost(t) if rests else []
+            look = rests and (_watched[t.pane] or open_ or lost)
+            now = _now()
+            if look and not lost and not _watched[t.pane] and now - max(t.rested, t.last, t.turn_at) > BOX_FRESH:
+                if now < t.next_box:
+                    continue  # what is known of its box stays
+                t.next_box = now + BOX_REST
         got = read_box(t) if look else None
-        empty = lost and herdr.box(t.pane)  # read_box says None also for a box it could not see
         with _cond:
             _boxed(t, got)
-            if empty and not empty["text"]:
+            if lost and got and not got["text"]:
                 for i in _lost(t):
                     _became(t, i, "refused", "Stopped before Claude had it, so it was not sent", 409)
                 _settle(t, _now())
@@ -635,27 +735,188 @@ def _lost(tab: Tab) -> list[str]:
     of the conversation file, and unlike a typed one it does not come back into the box."""
     now, gone = _now(), []
     for i, o in tab.outcomes.items():
+        if o["sid"] != tab.sid:  # its conversation was cleared, and its entries are not among these cards
+            continue
         heard = tab.turn_at >= o["sent"]
         if o["state"] != "taken" or now - max(o["at"], tab.turn_at) < (LOST if heard else 5 * LOST):
             continue
-        after = min((x["sent"] for x in tab.outcomes.values() if x["sent"] > o["sent"]), default=float("inf"))
-        since = [e for e in tab.cards if _ms(e["at"]) >= o["sent"]]
-        if not any(_ms(e["at"]) < after or (e["k"] == "you" and _same(e["text"], o["text"])) for e in since):
+        if _nothing(tab, o):
             gone.append(i)
     return gone
 
 
+def _nothing(tab: Tab, o: dict) -> bool:
+    """Whether the conversation has nothing yet that came of this message."""
+    after = min((x["sent"] for x in tab.outcomes.values() if x["sent"] > o["sent"]), default=float("inf"))
+    since = [e for e in tab.cards if _ms(e["at"]) >= o["sent"]]
+    return not any(_ms(e["at"]) < after or (e["k"] == "you" and _same(e["text"], o["text"])) for e in since)
+
+
+def undelivered(tab: Tab) -> str | None:
+    """Why closing this tab could lose a message this program still has to do with. What did not arrive: written()."""
+    with _cond:
+        if tab.loose:
+            return "a stopped message waits for a page"
+        if any(o["state"] == "taken" and o["sid"] == tab.sid and _nothing(tab, o) for o in tab.outcomes.values()):
+            return "a message is on its way"
+    return None
+
+
+# His words that are in no conversation: what stands in a page's own message box, which only the page knows, and each message
+# that did not arrive, until a page has its words back or he went on. In a file, so it outlives a restart of this program.
+MISSED = "m:"  # before the id of such a message
+ANSWERS = "Report decisions (from"  # how answers to a report begin
+ANY = "*"  # in place of a pane: the list could not be read, so any tab may have had words on it
+_texts = threading.Lock()
+
+
+def _texts_file() -> Path:
+    return workload.DIR / "boxes.json"  # {pane: {page, or MISSED + message id: when it last said so, ms}}
+
+
+def _texts_read() -> dict:
+    """The list, without what is over a day old. One that is there and does not read counts for every tab until a day after
+    it was last written: nothing on it can be younger."""
+    try:
+        last = int(_texts_file().stat().st_mtime * 1000)
+    except FileNotFoundError:
+        return {}
+    texts = workload._read(_texts_file())
+    try:
+        return {p: {k: at for k, at in pages.items() if _now() - at < TEXT_KEPT} for p, pages in texts.items()}
+    except (AttributeError, TypeError):
+        return {ANY: {"unread": last}} if _now() - last < TEXT_KEPT else {}
+
+
+def _note_lost(pane: str, client_id: str, lost: bool, sent: int) -> None:
+    """A message did not arrive; or it landed, so he went on after those lost before it was sent."""
+    if lost:
+        wrote(pane, MISSED + client_id, True)
+        return
+    with _texts:
+        mine = _texts_read().get(pane, {})
+    over = [k for k, at in mine.items() if k.startswith(MISSED) and (at <= sent or k == MISSED + client_id)]
+    if over:
+        wrote(pane, over[0], False, [k.removeprefix(MISSED) for k in over])
+
+
+def wrote(pane: str, page: str, text: bool, back=()) -> None:
+    """A page says whether something of his stands in its box for this tab. back: messages that did not arrive, whose words
+    it has put into that box."""
+    with _texts:
+        kept = _texts_read()
+        for key in (page, *(MISSED + i for i in back)):
+            kept.setdefault(pane, {}).pop(key, None)
+        if text:
+            kept[pane][page] = _now()
+        workload._write(_texts_file(), {p: pages for p, pages in kept.items() if pages})
+
+
+def written(pane: str) -> str | None:
+    """Why closing this tab could lose words of his that are in no conversation, on whichever device they are."""
+    with _texts:
+        texts = _texts_read()
+    if texts.get(ANY):
+        return "could not check"
+    mine = texts.get(pane, {})
+    if any(k.startswith(MISSED) for k in mine):
+        return "a message did not arrive"
+    return "something not sent on one of your devices" if mine else None
+
+
 def _boxed(tab: Tab, got: dict | None) -> None:
     """Shown only once two looks agree: words on their way through the box, or being typed there, are none of the page's."""
-    now, tab.glance = (got if got == tab.glance else None), got
-    if now != tab.box:
+    was, tab.glance = tab.glance, got
+    now = got if got is not None and got == was and got["text"] else None
+    # seen without it twice, empty or with other words (each time different ones while he types); a box not seen says nothing
+    gone = tab.unsent and all(g is not None and not _same(tab.unsent, _of(g)) for g in (was, got))
+    if gone:  # the same words in there later are typed anew: his draft
+        _pull(tab, tab.unsent)
+        for o in _standing(tab, tab.unsent):
+            o["gone"] = True
+        tab.unsent = None
+    if gone or now != tab.box:
         tab.box = now
         _sum(tab)
         _settle(tab, _now())
 
 
+def _pull(tab: Tab, text: str) -> None:
+    """The card of this message left the box: it stands there no more, and was never sent."""
+    mine = _unread(tab)
+    if mine and _same(text, mine["text"]):
+        tab.pulled = mine["off"]
+
+
+def _standing(tab: Tab, text: str) -> list[dict]:
+    """His messages with these words that may stand in the box."""
+    return [o for o in tab.outcomes.values() if o["sid"] == tab.sid and o["state"] in ("typed", "unanswered", "failed")
+            and not o.get("gone") and _same(text, o["text"])]
+
+
+def _find_unsent(tab: Tab) -> None:
+    """Notes the text in the box when it is a message of his that Claude never had. It stays noted until it is seen gone:
+    the conversation file drops a taken-back message at its next entry, whatever that is.
+    ponytail: a restart of this program forgets such a dropped one; keep the found ones in a file if that ever bites."""
+    if not tab.box or tab.unsent:
+        return
+    mine = [o for o in tab.outcomes.values() if o["sid"] == tab.sid and _state(tab, o) == "boxed"]
+    if tab.boxed or mine:
+        tab.unsent = _of(tab.box)
+        sent = max([o["sent"] for o in mine] + ([_ms(tab.boxed["at"])] if tab.boxed else []))
+        tab.back = tab.halted >= sent or any(o["state"] == "failed" for o in mine)
+        record.write("back in the box", tab.pane, session_id=tab.sid, **record.last(tab.pane))
+
+
+def superseded(tab: Tab, got: dict) -> bool:
+    """Whether what the box holds (read_box) is a message of his that never went out: whatever he does next replaces it.
+    A draft he types in the terminal is not, nobody else has those words."""
+    text = _of(got)
+    with _cond:
+        if tab.loose:  # one at a time: the first still waits for a page
+            return False
+        if _same(text, tab.unsent):
+            return True
+        mine = _unread(tab)
+        sent = [o["sent"] for o in _standing(tab, text)]
+        sent += [_ms(mine["at"])] if mine and mine["off"] != tab.pulled and _same(text, mine["text"]) else []
+        # at work it may stand there on its way out, unless a page's Stop came after it: the status takes a second to follow
+        return bool(sent) and (tab.status != "working" or tab.halted >= max(sent))
+
+
+def lifted(tab: Tab, got: dict, words: str, empty: bool) -> None:
+    """The box was emptied of a message that never went out. Its words wait here, and every page is told, until one has them.
+    got: what the box showed (read_box); words: what was read while it was emptied, only the end of it when it is not empty.
+    ponytail: a restart of this program forgets them; keep them in a file if that ever bites (a visible page takes them within 2 s)."""
+    of = _of(got)
+    same = _same(words, of) or (not empty and _GAPS.sub("", words) in _GAPS.sub("", of))
+    with _cond:
+        _pull(tab, of)
+        for o in _standing(tab, of):
+            o["state"] = "lifted"
+        tab.unsent = tab.box = tab.glance = None
+        tab.loose = {"text": of if same else words, "whole": True, **({} if same else {"of": of})}
+        _sum(tab)
+        _settle(tab, _now())
+
+
+def dropped(tab: Tab) -> None:
+    """A page has the words that waited (lifted), so no other page is told to put them back; answers to a report are no words
+    for a message box, so those are refused and the picks are free again."""
+    with _cond:
+        answers = _of(tab.loose).startswith(ANSWERS)
+        tab.loose = None
+        for i, o in list(tab.outcomes.items()):
+            if o["state"] == "lifted" and answers:
+                _became(tab, i, "refused", "Stopped before Claude had it, so it was not sent", 409)
+            elif o["state"] == "lifted":
+                o["state"] = "landed"  # not through _became: the record would say that Claude has it
+        _settle(tab, _now())
+
+
 def _state(tab: Tab, o: dict) -> str:
-    return "boxed" if tab.box and o["state"] != "sending" and _same(o.get("text", ""), tab.box["text"]) else o["state"]
+    boxed = o["state"] == "lifted" or (o["state"] not in ("sending", "landed") and not o.get("gone") and _in_box(tab, o.get("text", "")))
+    return "boxed" if boxed else o["state"]
 
 
 # What a page is told of one tab
@@ -677,17 +938,21 @@ def _settle(tab: Tab, now: int) -> None:
     for key in [k for k, b in tab.blocks.items() if b["until"] and b["until"] <= now]:
         del tab.blocks[key]
     for i in [i for i, o in tab.outcomes.items() if now - o["at"] > KEEP]:
-        del tab.outcomes[i]
+        state = tab.outcomes[i]["state"]  # refused: a page not looking at this tab has not put its words back yet. taken: it may wait for a long step
+        if state not in (*OPEN, "refused", "failed") or (state in OPEN and not tab.turn and not slow and now - max(tab.turn_at, tab.rested) > KEEP):
+            del tab.outcomes[i]
+    _find_unsent(tab)
     busy = bool(tab.turn or tab.blocks) or (slow and now - tab.turn_at >= SETTLE)
     if tab.answered and _state(tab, tab.outcomes.get(tab.answered[1], {"state": ""})) == "boxed":
         tab.answered = None  # the answers never went out
     answered = tab.answered[0] if tab.answered and tab.answered[0] == tab.report_id else None
     ask, workbench, finished = (0, 0, False) if answered else tab.report
-    if any(p["state"] == "open" for p in tab.perm) or tab.herdr["status"] == "blocked" or tab.said == "waiting":
+    asks = any(p["state"] == "open" for p in tab.perm) or tab.herdr["status"] == "blocked" or tab.said == "waiting"
+    if asks:
         status = "waiting on you"
     elif busy:
         status = "working"
-    elif ask or workbench:
+    elif ask or workbench or tab.unsent:
         status = "waiting on you"
     else:
         status = "finished" if finished else "idle"
@@ -705,15 +970,16 @@ def _settle(tab: Tab, now: int) -> None:
     tab.status, tab.word = status, word
     live = _lines(tab, status == "working")
     row = {"pane": tab.pane, "session_id": tab.sid, "topic": tab.topic or tab.herdr["title"], "label": tab.herdr["label"],
-           "status": status, "word": word, "since": tab.since, "perm": tab.perm, "ask": ask, "workbench": workbench,
+           "status": status, "word": word, "since": tab.since, "perm": tab.perm, "ask": ask, "workbench": workbench, "unsent": bool(tab.unsent) and not busy,
            "bg": [x["name"] for x in live if x["type"] != "turn"], "model": tab.model, "effort": tab.effort,
-           "cwd": tab.herdr["cwd"], **tab.context}
+           "cwd": tab.herdr["cwd"], "job": tab.job["name"] if tab.job else "", "parts": len(tab.job["parts"]) if tab.job else 0,
+           "later": tab.later, "earlier": tab.earlier, **tab.context}
     drafts = sorted(tab.blocks.items(), key=lambda b: (b[1]["no"], *b[0][1:]))
-    view = {"pane": tab.pane, "session_id": tab.sid, "truncated": tab.truncated, "cards": tab.shown, "box": tab.box,
+    view = {"pane": tab.pane, "session_id": tab.sid, "truncated": tab.truncated, "cards": tab.shown, "box": {**tab.loose, "back": True, "loose": True} if tab.loose else {**tab.box, "back": True} if tab.box and tab.unsent and tab.back else tab.box, "works": busy or asks,
+            "start": tab.begin, "parts": tab.parts, "at": tab.job["parts"][0]["at"] if tab.job else None,
             "draft": [{"key": ".".join(map(str, k)), "text": b["text"]} for k, b in drafts if b["text"].strip()],
-            "doing": {"word": word, "since": tab.since} if status == "working" else None, "live": live,
-            "checklist": tab.checklist, "live_text": connected(tab), "answered": answered, "unsure": bool(answered) and tab.unsure,
-            "outcomes": {i: {"state": _state(tab, o), "error": o["error"]} for i, o in tab.outcomes.items()}}
+            "live": live, "checklist": tab.checklist, "live_text": connected(tab), "report_id": tab.report_id, "answered": answered, "unsure": bool(answered) and tab.unsure,
+            "outcomes": {i: {"state": _state(tab, o), "error": o["error"], **({} if o["card"] is None else {"card": o["card"]})} for i, o in tab.outcomes.items()}}
     if row != tab.row or view != tab.view:
         tab.row, tab.view = row, view
         _bump()
@@ -738,7 +1004,7 @@ def _lines(tab: Tab, working: bool) -> list[dict]:
         if c:
             left.remove(c)
         if c or working:
-            turn.append(_line(s["id"], "turn", s["desc"], c["out"] if c else "", c["since"] if c else _ms(s["at"]) or tab.since))
+            turn.append(_line(s["id"], "turn", s["desc"] or s["tool"] or "", c["out"] if c else "", c["since"] if c else _ms(s["at"]) or tab.since))
     if code and working:  # Code Mode: the commands a script runs never show as steps while they run
         inner = [c for c in left if c["since"] >= tab.asked]
         left = [c for c in left if c["since"] < tab.asked]
@@ -747,13 +1013,59 @@ def _lines(tab: Tab, working: bool) -> list[dict]:
         else:
             script = next((e for e in reversed(tab.cards) if e["k"] == "step" and e["tool"] == "REPL"), code)
             c = inner[0] if inner else {"out": "", "since": _ms(script["at"]) or tab.since}
-            turn.append(_line(script["id"], "turn", script["desc"], c["out"], c["since"]))
+            turn.append(_line(script["id"], "turn", script["desc"] or "Script", c["out"], c["since"]))
     if working and not turn and not tab.helpers:
         turn = [_line("turn", "turn", tab.word.capitalize(), "", tab.since)]
     helpers = [_line(a, "helper", h["name"], next(iter(h["blocks"].values()), {"text": ""})["text"][-OUT:], h["since"])
                for a, h in tab.helpers.items()]
     rest = [_line(c["pid"], "background", c["command"], c["out"], c["since"]) for c in left]
     return [x for part in (turn, helpers, rest) for x in sorted(part, key=lambda x: x["since"])]
+
+
+# The job a tab belongs to
+
+def _relate(now: int) -> None:
+    """Which open tabs are parts of one job: again whenever a tab opens, closes, is cleared or is placed. Inside the lock."""
+    tabs = list(_tabs.values())
+    for t in tabs:
+        t.parts = earlier(t.job)
+        t.earlier = [p["pane"] for p in t.parts if p["pane"]]
+    for t in tabs:
+        later = [o for o in tabs if t.pane in o.earlier]
+        t.later = max(later, key=lambda o: (len(o.parts), o.began)).pane if later else None
+        _settle(t, now)
+
+
+def open_ids() -> set[str]:
+    return {t.sid or t.herdr["session_id"] for t in _all()}
+
+
+def earlier(job: dict | None) -> list[dict]:
+    """The parts before the newest, each with the pane its conversation is open in, or None."""
+    with _cond:
+        panes = {t.sid: t.pane for t in _tabs.values() if t.sid}
+    return [{**p, "pane": panes.get(p["session_id"])} for p in (job["parts"][1:] if job else [])]
+
+
+def read_jobs() -> None:
+    """One round, now: the jobs' own thread, and the past list when it is asked for."""
+    global _past
+    past.look(TITLES)
+    if _stale:  # which conversations are open is not known
+        return
+    live = open_ids()
+    jobs, gone = {sid: past.job(sid) for sid in live}, len(past.listing(live))
+    with _cond:
+        for t in _tabs.values():
+            t.job = jobs.get(t.sid) or t.job
+        _relate(_now())
+        if gone != _past:
+            _past = gone
+            _bump()
+
+
+def wake_jobs() -> None:
+    _wake_jobs.set()
 
 
 # The other readers
@@ -770,6 +1082,7 @@ def _read_tabs() -> None:
         if _stale != (found is None):
             _stale = found is None
             _bump()
+            wake_jobs()
 
 
 def _place(found: list[dict], rows: dict[int, dict]) -> None:
@@ -793,6 +1106,7 @@ def _place(found: list[dict], rows: dict[int, dict]) -> None:
         for pane in [p for p, t in _tabs.items() if kept.get(p) is not t]:
             del _tabs[pane]
             _bump()
+            wake_jobs()
         for a in found:
             t = kept.get(a["pane"])
             if t:
@@ -803,7 +1117,7 @@ def _place(found: list[dict], rows: dict[int, dict]) -> None:
                         t.rested = now
                 t.herdr = a
                 _tabs[t.pane] = t
-                _settle(t, now)
+        _relate(now)  # settles each of them
         for pid in _known.keys() - taken:
             del _known[pid]
 
@@ -849,15 +1163,22 @@ def _read_processes() -> None:
             if got is not None:  # not known: the last reading stays
                 t.commands = got
                 _settle(t, _now())
+            quiet = [(a, h.get("path") or t.path) for a, h in t.helpers.items() if _now() - h["heard"] > HELPER_QUIET]
+        done = [a for a, path in quiet if path and transcript.helper_ended(path, a)]  # the add-on was reloaded or went off, and never said so
+        with _cond:
+            for a in done:
+                if a in t.helpers and _now() - t.helpers[a]["heard"] > HELPER_QUIET:
+                    del t.helpers[a]  # not in helped: an old file is a guess, and one that works again shows at its next step
+                    _settle(t, _now())
 
 
 def _read_checklists() -> None:
-    for t in _all():
-        if _watched[t.pane]:
-            got = checklist.for_pid(t.pid, VAULT)
-            with _cond:
-                t.checklist = got
-                _settle(t, _now())
+    shown = [t for t in _all() if _watched[t.pane]]
+    lists = checklist.newest(VAULT) if shown else {}
+    with _cond:
+        for t in shown:
+            t.checklist = lists.get(t.pid)
+            _settle(t, _now())
 
 
 def _read_limits() -> None:
@@ -899,17 +1220,26 @@ def _every(seconds: float, work, wake: threading.Event) -> None:
         wake.clear()
 
 
+def _make_room() -> None:
+    from console import api  # it loads this module, and closing is its work
+    api.make_room()
+
+
 _threads: list[threading.Thread] = []
 
 
 def start() -> None:
+    global _up
     if _threads:
         return
+    _up = time.monotonic()
     never = threading.Event()
-    for name, run, args in (("files", _every, (TICK, _look_round, never)), ("processes", _every, (PROC_EVERY, _read_processes, _wake_procs)),
+    room = [("room", _every, (ROOM_EVERY, _make_room, never))] if not is_sandbox() and workload.reading() else []
+    for name, run, args in (*room, ("files", _every, (TICK, _look_round, never)), ("processes", _every, (PROC_EVERY, _read_processes, _wake_procs)),
                             ("checklists", _every, (LIST_EVERY, _read_checklists, _wake_lists)),
                             ("limits", _every, (LIST_EVERY, _read_limits, never)),
                             ("boxes", _every, (BOX_EVERY, _read_boxes, never)),
+                            ("jobs", _every, (JOBS_EVERY, read_jobs, _wake_jobs)),
                             ("herdr", hsock.listen, (lambda: _try(_read_tabs), never))):
         _threads.append(threading.Thread(target=run, args=args, name=f"console-{name}", daemon=True))
         _threads[-1].start()
@@ -949,7 +1279,7 @@ def state(pane: str | None) -> dict:
     with _cond:
         shown = sorted((t for t in _tabs.values() if t.row), key=lambda t: (RANK[t.status], -t.began))
         here = _tabs.get(pane)
-        return {"rail": {"tabs": [t.row for t in shown], "stale": _stale, "limits": _limits}, "tab": here.view if here else None}
+        return {"rail": {"tabs": [t.row for t in shown], "stale": _stale, "limits": _limits, "past": _past}, "tab": here.view if here else None}
 
 
 def diff(prev: dict, now: dict) -> dict:

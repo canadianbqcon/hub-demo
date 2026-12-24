@@ -274,10 +274,15 @@ def _asset_token(url_path: str) -> str | None:
     # under frontend/static/, which is not a Flask static root, so the loop below
     # would miss them. This is what lets every JSX file be mtime-versioned and cached.
     if url_path.startswith("/jsx/"):
-        src = (JSX_ROOT / url_path[len("/jsx/"):]).resolve()
-        if src.suffix == ".jsx" and src.is_file() and src.is_relative_to(JSX_ROOT):
-            return str(int(src.stat().st_mtime))
-        return None
+        # One look at the disk, no resolve(): that asks about every folder on the way down, and on /mnt/c
+        # it was 28 ms of a trip page's 21 scripts against 7 (2026-12-23). The _jsx route keeps its own fence.
+        rel = url_path[len("/jsx/"):]
+        if not rel.endswith(".jsx") or rel.startswith("/") or ".." in rel:
+            return None
+        try:
+            return str(int(os.stat(f"{JSX_ROOT}/{rel}").st_mtime))
+        except (OSError, ValueError):
+            return None
     if url_path == "/hub-modules.js":
         # EXPOSED rides in the same script (it drives the bar's sign-out), so it is
         # part of the hash or a flipped gate would sit behind an immutable cache.

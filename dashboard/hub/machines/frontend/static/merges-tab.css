@@ -13,8 +13,8 @@
 #machines-merges p.mt-body { padding: var(--s-1) var(--s-5) var(--s-5); margin: 0; display: block; }  /* a sentence, not grid rows */
 #machines-merges .cd-tbl td { vertical-align: top; overflow-wrap: anywhere; }
 
-#machines-merges .mt-tl { padding: var(--s-1-5) var(--s-5) var(--s-5); }  /* hub-timeline-rows */
-#machines-merges .mt-tl .hub-timeline-row { background: var(--lq-tile); }  /* a card in a card is a tile */
+#machines-merges .mt-tl { padding: var(--s-1-5) var(--s-5) var(--s-5); background: none; }  /* hub-timeline-rows; the rows are the tiles */
+#machines-merges .mt-tl .hub-timeline-row { align-items: baseline; background: var(--lq-tile); }  /* a card in a card is a tile */
 #machines-merges .mt-tl .mt-sub { display: block; }
 #machines-merges .mt-tl b { font-weight: 600; color: var(--fg); }
 

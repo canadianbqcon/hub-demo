@@ -476,11 +476,10 @@ def _move_kind(r):
 
 
 def _context_out(ctx: dict | None) -> dict:
-    """The event and place a charge row shows, each None when it has none. place_cleared: he took the place off,
-    so a new event does not bring one."""
-    ev, pl = (ctx or {}).get("event"), book.shown_place(ctx)
-    return {"event": ev and {"id": ev["event_id"], **{k: ev[k] for k in ("calendar_id", "title", "start", "color", "gone")}},
-            "place": pl, "place_cleared": bool(ctx and ctx["place_by"] and not ctx["place"])}
+    """The event a charge row shows, None when it has none. Its place is the event's location."""
+    ev = (ctx or {}).get("event")
+    return {"event": ev and {"id": ev["event_id"],
+                             **{k: ev[k] for k in ("calendar_id", "title", "start", "color", "location", "gone")}}}
 
 
 @bp.route("/api/book/transactions/<uid>/events")
@@ -509,24 +508,10 @@ def api_book_event_charges():
     if not event_id:
         return jsonify({"error": "event_id is required"}), 400
     rows = book.event_charges(event_id)
-    return jsonify({"charges": rows, "total_cents": sum(r["amount_cents"] for r in rows),
-                    "mine_cents": sum(r["mine_cents"] for r in rows)})
-
-
-@bp.route("/api/book/event-seen", methods=["POST"])
-def api_book_event_seen():
-    """The calendar page read this event at Google: keep the saved copy current, or mark it gone."""
-    body = request.get_json(silent=True)
-    body = body if isinstance(body, dict) else {}
-    ids = body.get("calendar_id"), body.get("event_id")
-    if not all(isinstance(i, str) and i for i in ids):
-        return jsonify({"error": "calendar_id and event_id are required"}), 400
-    gone, now = body.get("gone"), {k: body.get(k) for k in ("title", "start", "color")}
-    if gone not in (None, False, True) or any(not isinstance(v, str | None) for v in now.values()):
-        return jsonify({"error": "title, start and color must be text, gone true or false"}), 400
-    if not gone and not now["start"]:
-        return jsonify({"error": "start is required"}), 400
-    return jsonify({"ok": True, "changed": book.event_seen(*ids, None if gone else now)})
+    total = sum(r["amount_cents"] for r in rows)
+    # ponytail: a payback of a charge that is not split lowers the total only, hence the limit; two dinners in one
+    # event, one split and one not, can still read a little high
+    return jsonify({"charges": rows, "total_cents": total, "mine_cents": min(sum(r["mine_cents"] for r in rows), total)})
 
 
 def _book_write_result(ok: bool, uid: str):
@@ -542,8 +527,7 @@ def _book_write_result(ok: bool, uid: str):
 def api_book_txn_update(uid: str):
     """Any of category_id, memo, approved (a JSON bool). A memo of "" clears it;
     a category_id of null or "" clears the category. event is {calendar_id, event_id, title, start, color,
-    location} and place {name, address}; null or "" clears either. A picked event brings its location, shown
-    as the place unless he typed or cleared the place himself."""
+    location}; null or "" clears it."""
     body = request.get_json(silent=True) or {}
     cat, memo, approved = body.get("category_id"), body.get("memo"), body.get("approved")
     if "category_id" in body and cat in (None, ""):
@@ -554,7 +538,7 @@ def api_book_txn_update(uid: str):
         return jsonify({"error": "memo must be text"}), 400
     if approved is not None and not isinstance(approved, bool):
         return jsonify({"error": "approved must be true or false"}), 400
-    if cat is None and memo is None and approved is None and not {"event", "place"} & body.keys():
+    if cat is None and memo is None and approved is None and "event" not in body:
         return jsonify({"error": "nothing to update"}), 400
     from automations.api import finance_apply  # here: automations.api imports finances
 
@@ -565,12 +549,9 @@ def api_book_txn_update(uid: str):
         data["memo"] = memo
     if approved is not None:
         data["approve"] = approved
-    for side in {"event", "place"} & body.keys():
-        v = body[side]
-        data[side] = "" if v is None else {**v, "reason": "You picked it" if side == "event" else ""} if isinstance(v, dict) else v
-    where = data["event"].get("location") if isinstance(data.get("event"), dict) else None
-    if isinstance(where, str) and where.strip():
-        data["event"] |= charge_events.event_place(where.strip())
+    if "event" in body:
+        v = body["event"]
+        data["event"] = "" if v is None else {**v, "reason": "You picked it"} if isinstance(v, dict) else v
     body, status = finance_apply(data, made_by="sam")
     return jsonify(body), status
 
@@ -612,6 +593,8 @@ _SF_ID = re.compile(r"\(id ([^)\s]+)\)")
 
 # what a failed pull says -> what he reads; the first match wins, the raw text stays in the row's tooltip
 _PULL_WHY = ((r"HTTP Error 40[13]", "The bank feed refused the Hub's sign-in."),
+             (r"HTTP Error 307", "The bank feed was still loading the accounts."),
+             (r"^RuntimeError: not asked", "The bank feed's limit for one day is used up. The next pull tries again."),
              (r"timed out|Timeout", "The bank feed did not answer in time."),
              (r"URLError|Connection", "The bank feed could not be reached."),
              (r"HTTP Error 5\d\d|HTTP Error 429", "The bank feed was not working at that moment."))

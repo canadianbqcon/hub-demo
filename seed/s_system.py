@@ -295,6 +295,8 @@ def seed(cons, rnd, P):
     # every reset of one export already restores the same gen, so a fixed one loses nothing
     cons["workbench"].execute("UPDATE pending_gen SET gen = 'd3e0d3e0d3e0d3e0' WHERE one = 1")
     _vault_map(cons["vault_map"], rnd, P)
+    # migration 009 adds one of his real senders, stamped with the time of the export
+    cons["automations"].execute("DELETE FROM brief_sender")
     _automations(cons["automations"], rnd, P)
     _music(cons["music"], rnd, P)
 

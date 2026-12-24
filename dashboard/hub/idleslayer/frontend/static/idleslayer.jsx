@@ -1,7 +1,9 @@
 /* idleslayer.jsx - /idleslayer/ ascension tree. Picked on Workbench 2026-11-12 (idle-slayer-tree), option A:
    the game panel with the tree drawn at game resolution, buy-next beside history underneath.
    The canvas renderer is the pick's (assets/game.js), fed from /idleslayer/api/state instead of the preview's tree.js.
-   Every action posts and re-renders from the state the server returns. */
+   Every action posts and re-renders from the state the server returns.
+   Above the grade list: the buy order (picked 2026-12-23, idle-slayer-plan-lead, "Every buy on the bar"), a bar, two shelves
+   and the same canvas lit for the plan, all from the state's `plan` block (engine.plan) through planView. */
 (() => {
 const { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } = React;
 
@@ -26,6 +28,7 @@ const C = {
 };
 const PAT = [[1, 0, 0, 1], [1, 1, 0, 0], [1, 0, 0, 1]]; // 0 light, 1 dark: a chevron pointing parent -> child
 const PAD = 18;
+const GOAL = "ua:astral-slayer", GOAL_GATE = "astral_slayer";   // owning Astral Slayer is what opens its gate, so it is not in the Gates list
 const GATE_NAMES = { ultra_ascended: "Ultra Ascended", astral_slayer: "Astral Slayer", orchard: "Orchard", first_boss: "First boss", second_boss: "Second boss" };
 const gateName = (g) => GATE_NAMES[g] || g.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
@@ -58,10 +61,10 @@ function moveDiv(d, ids, buy) {
 function change(d, path, body) {
   const s = d.state, id = body?.id;
   const uses = (x) => x.status !== "owned" && x.requires.includes(id);
-  if (path === "buy") return refree(patch(d, { [id]: { status: "owned" } }), uses);
-  if (path === "unbuy") {
-    const open = patch(d, { [id]: { status: "open" } });
-    return refree(open, uses);
+  if (path === "buy" || path === "unbuy") {
+    const buy = path === "buy", rest = s.gates.filter((g) => g !== GOAL_GATE), goal = id === GOAL;
+    const next = patch(d, { [id]: buy ? { status: "owned", ticked: Date.now() } : { status: "open", ticked: null } });
+    return refree(next, (x) => uses(x) || (goal && x.gate === GOAL_GATE && x.status !== "owned"), { gates: goal ? (buy ? [...rest, GOAL_GATE] : rest) : s.gates });
   }
   if (path === "ascend") return patch(d, {}, { ascension_no: s.ascension_no + 1 });
   if (path === "ultra") {
@@ -111,6 +114,34 @@ function label(d, path, body) {
   return `${{ buy: "Buy", unbuy: "Undo", node: "Edit", "div/buy": "Buy", "div/undo": "Undo" }[path]} ${name}`;
 }
 
+/* planView: start */
+// What the bar, shelves and tree rings show: the Hub's order (d.plan) less what is ticked on screen, so a press moves them
+// before the Hub answers. null when there is no plan. Plain JS on purpose: the test runs this block alone in node.
+function planView(d) {
+  const P = d.plan;
+  if (!P || !P.rows || d.state.ua_no !== 1) return null;
+  const by = Object.fromEntries(d.tree.map((x) => [x.id, x])), own = (id) => by[id]?.status === "owned";
+  const rows = P.rows.filter((r) => by[r.id] && !own(r.id));
+  const now = rows.filter((r) => r.verdict === "now"), rest = rows.filter((r) => r.verdict !== "now");
+  const todo = P.milestones.map((m, at) => ({ ...m, at })).filter((m) => m.reached && !(m.need.length && m.need.every(own)));
+  while (todo.length > 1 && !rest.some((r) => r.stage <= todo[0].at)) todo.shift();   // all of it already stands under Now: next is the one after
+  const span = (i) => todo[i] && { name: todo[i].name, rows: rest.filter((r) => r.stage <= todo[i].at && (!i || r.stage > todo[i - 1].at)) };
+  const next = span(0) || { name: "", rows: [] }, then = span(1) || null, saveFor = now.length ? null : rows[0] || null;
+  const goalAt = rows.findIndex((r) => r.id === P.goal), goalStage = goalAt < 0 ? Infinity : rows[goalAt].stage;
+  // the bar's right side: the next milestone's buys, then the last buy of each later one with the count before it
+  const soon = next.rows.filter((r) => r !== saveFor), after = soon.length > 3 ? [soon[0], soon[1], { more: soon.length - 3 }, soon[soon.length - 1]] : [...soon];
+  todo.forEach((m, i) => {
+    const L = i && m.need.length && m.at <= goalStage ? span(i).rows : [];
+    if (L.length > 1) after.push({ more: L.length - 1 });
+    if (L.length) after.push(L[L.length - 1]);
+  });
+  const ticks = d.tree.filter((x) => x.ticked && !P.before.includes(x.id)).sort((a, b) => a.ticked - b.ticked).map((x) => x.id);
+  const kind = Object.fromEntries(rows.map((r) => [r.id, r.id === P.goal ? "goal" : r.verdict === "now" ? "now" : next.rows.includes(r) ? "next" : "late"]));
+  return { before: [...P.before, ...ticks].filter(own).slice(-4), now, saveFor, next, then, after, kind, goal: P.goal,
+    lit: rows.slice(0, goalAt < 0 ? rows.length : goalAt + 1).map((r) => r.id) };
+}
+/* planView: end */
+
 const Grade = ({ g, title }) => (g ? <span className={`tg tg-${g}`} title={title || `grade ${g}`}>{g}</span> : null);
 
 // the node's own colours, for the disk in lists (same look() the canvas uses)
@@ -126,10 +157,69 @@ const Disk = ({ x }) => {
   return <span className="td" style={{ "--o": `rgb(${c[0]})`, "--f": `rgb(${c[1]})` }}>{x.sprite && <img src={SPR(x.sprite)} alt="" />}</span>;
 };
 
+/* ---------- the buy order: bar and shelves ---------- */
+const big = (v) => (v >= 1e9 ? `${+(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${+(v / 1e6).toFixed(2)}M` : v >= 1e4 ? `${+(v / 1e3).toFixed(1)}K` : n(v));
+const Pic = ({ x }) => (x.sprite ? <img src={SPR(x.sprite)} alt="" /> : <span className="bo-nopic" aria-hidden="true">{x.name[0]}</span>);  // eight upgrades have no picture
+// the one line on a tile; gains read "est." because none was read from the game
+function because(r, x) {
+  if (x.status !== "open" && r.after) return `after ${r.after}`;
+  if (r.gate_for) return r.gate_for === "Astral Slayer" ? "opens the goal" : `opens ${r.gate_for}`;
+  if (r.gain) return `est. +${r.gain}% souls`;
+  return { keeps: "survives the Ultra", spare: "resets at the Ultra" }[r.verdict] || "";
+}
+// selects on the tree; an upgrade the tree does not place is a plain box
+const Pick = ({ x, pick, className, children }) => (x.gx == null ? <div className={className} title={x.name}>{children}</div>
+  : <button type="button" className={`hub-btn ${className}`} title={x.name} aria-label={`Show ${x.name} on the tree`} onClick={() => pick(x.id)}>{children}</button>);
+
+function PlanBar({ V, byId, pick }) {
+  const slot = (id) => {
+    const x = byId[id], own = x.status === "owned", k = own ? "own" : V.kind[id];
+    return <Pick key={id} x={x} pick={pick} className={`bo-slot bo-${k}${own || x.status === "open" || k === "goal" ? "" : " bo-lock"}`}><Pic x={x} /><span>{own ? "owned" : k === "goal" ? "goal" : big(x.cost)}</span></Pick>;
+  };
+  const gap = (more, i) => <span key={`gap${i}`} className="bo-gap">+{more}</span>;
+  const zones = [
+    ["b", "Before", V.before.map(slot)],
+    ["now", V.saveFor ? "Save for" : "Now", V.saveFor ? [slot(V.saveFor.id)] : [...V.now.slice(0, 12).map((r) => slot(r.id)), ...(V.now.length > 12 ? [gap(V.now.length - 12, 0)] : [])]],
+    ["a", "After", V.after.map((r, i) => (r.more ? gap(r.more, i) : slot(r.id)))],
+  ].filter((z) => z[2].length);
+  return (
+    <section className="bo-bar" aria-label="Every buy: before, now, after">
+      <div className="bo-in" style={{ "--zones": zones.map((z) => `minmax(0, ${z[2].length}fr)`).join(" ") }}>
+        {zones.map(([z, name, slots]) => <div key={z} className={`bo-zn bo-z${z}`}><p>{name}</p><div style={{ "--n": slots.length }}>{slots}</div></div>)}
+      </div>
+    </section>
+  );
+}
+
+const across = (count, max) => (count <= max ? Math.max(count, 3) : Math.ceil(count / Math.ceil(count / max)));  // rows come out even
+function Shelf({ title, note, rows, max, cut, V, byId, pick, act }) {
+  const [all, setAll] = useState(false), short = cut && rows.length > cut && !all;
+  return (
+    <section className={`gx-slab bo-shelf${short ? " bo-short" : ""}`}>
+      <div className="gx-hd"><p className="k">{title}</p><p className="k">{note}</p></div>
+      <div className="bo-tiles" style={{ "--n": across(rows.length, max), "--m": across(rows.length, 4) }}>
+        {rows.map((r) => {
+          const x = byId[r.id], open = x.status === "open", k = V.kind[r.id];
+          return (
+            <div key={r.id} className={`bo-tile bo-${k}${open || k === "goal" ? "" : " bo-lock"}`}>
+              <Pick x={x} pick={pick} className="bo-face"><span className="bo-pic"><Pic x={x} /></span><span className="bo-nm">{x.name}</span>{because(r, x) && <span className="bo-why">{because(r, x)}</span>}</Pick>
+              {open ? <button type="button" className="hub-btn bo-buy" aria-label={`Buy ${x.name} for ${n(x.cost)}`} onClick={() => act("buy", { id: r.id })}>{big(x.cost)}</button>
+                : <span className="bo-buy">{big(x.cost)}</span>}
+            </div>
+          );
+        })}
+      </div>
+      {cut && rows.length > cut && <button type="button" className="hub-btn bo-more" onClick={() => setAll(!all)}>{all ? "show less" : `show all ${rows.length}`}</button>}
+    </section>
+  );
+}
+
 /* ---------- the tree canvas: the pick's renderer ---------- */
-function TreeCanvas({ T, sel, onPick, tipProps }) {
+const RING = { now: "#4be07a", next: "#b9a2ff", late: "#ffd65a", goal: "#ffd65a" };
+// lit (planView's answer): the whole tree fitted into its frame, dark except the plan's upgrades, which get a ring.
+function TreeCanvas({ T, sel, onPick, tipProps, lit }) {
   const wrap = useRef(null), cv = useRef(null), base = useRef(null), live = useRef(null), selRef = useRef(null), imgs = useRef({});
-  const [cw, setCw] = useState(0), [ready, setReady] = useState(false);
+  const [box, setBox] = useState([0, 0]), [ready, setReady] = useState(false), cw = box[0];
   selRef.current = sel;
   const geo = useMemo(() => {
     const xs = T.map((x) => x.gx), ys = T.map((x) => x.gy);
@@ -153,14 +243,15 @@ function TreeCanvas({ T, sel, onPick, tipProps }) {
   }, [T.length]);
 
   useEffect(() => {
-    const ro = new ResizeObserver(() => setCw(wrap.current ? wrap.current.clientWidth : 0));
-    ro.observe(wrap.current); setCw(wrap.current.clientWidth);
+    const size = () => wrap.current && setBox((b) => (b[0] === wrap.current.clientWidth && b[1] === wrap.current.clientHeight ? b : [wrap.current.clientWidth, wrap.current.clientHeight]));
+    const ro = new ResizeObserver(size);
+    ro.observe(wrap.current); size();
     return () => ro.disconnect();
   }, []);
 
   // scale: a whole number whenever 2x fits; a half-screen desktop panel (1.5x to 2x room) fits the width exactly
   // (his call 2026-12-14, the post-UA nodes widened the tree past 2x at 1280); on a phone it scrolls sideways at 2x
-  const fit = cw / W, si = fit >= 2 ? Math.floor(fit) : fit >= 1.5 ? fit : 2, css = Math.round(W * si);
+  const fit = cw / W, si = lit ? Math.min(fit, box[1] / H) || 1 : fit >= 2 ? Math.floor(fit) : fit >= 1.5 ? fit : 2, css = Math.round(W * si);
 
   const icon = (ctx, x) => {
     const im = imgs.current[x.sprite]; if (!im?.naturalWidth) return;
@@ -199,13 +290,33 @@ function TreeCanvas({ T, sel, onPick, tipProps }) {
     T.forEach((x) => { if (!(x.st === "owned" && x.gold)) icon(bx, x); });
   }, [T, ready, links]);
 
+  // the plan's light: everything dark but its upgrades, dotted lines to what they need, rings. One picture per plan and size;
+  // the 90 ms redraw only copies it.
+  const light = (k) => {
+    const o = document.createElement("canvas"), x = o.getContext("2d"), by = Object.fromEntries(T.map((t) => [t.id, t]));
+    const at = (t) => [t.gx - X0, t.gy - Y0], on = lit.lit.map((i) => by[i]).filter(Boolean), px = 1 / si, R = 15;   // px: one screen pixel in game pixels
+    const arc = (t, r) => { const [a, b] = at(t); x.beginPath(); x.arc(a, b, r, 0, 7); };
+    o.width = W * k; o.height = H * k; x.scale(k, k);
+    x.fillStyle = "rgb(14 5 16 / .66)"; x.fillRect(0, 0, W, H);
+    x.globalCompositeOperation = "destination-out"; on.forEach((t) => { arc(t, R); x.fill(); }); x.globalCompositeOperation = "source-over";
+    x.lineWidth = 2 * px; x.strokeStyle = "rgb(255 214 90 / .9)"; x.setLineDash([2, 1.5]);
+    on.forEach((t) => t.requires.map((i) => by[i]).filter((p) => p && (p.st === "owned" || on.includes(p))).forEach((p) => {
+      const [ax, ay] = at(t), [bx, b] = at(p), L = Math.hypot(ax - bx, ay - b) || 1, u = (ax - bx) / L, v = (ay - b) / L;
+      x.beginPath(); x.moveTo(bx + u * R, b + v * R); x.lineTo(ax - u * R, ay - v * R); x.stroke();
+    }));
+    x.setLineDash([]);
+    on.forEach((t) => { arc(t, R + 1); x.lineWidth = (t.id === lit.goal ? 4 : 2) * px; x.strokeStyle = RING[lit.kind[t.id]]; x.stroke(); });
+    return o;
+  };
+
   // live layer: base + the pulsing gold rings + the selection blink, scaled to the screen
   useEffect(() => {
     if (!ready || !cw) return;
-    const c = cv.current, k = Math.max(1, Math.ceil(si * (window.devicePixelRatio || 1)));
+    const c = cv.current, k = Math.max(lit ? 2 : 1, Math.ceil(si * (window.devicePixelRatio || 1)));
     c.width = W * k; c.height = H * k;
     const lv = live.current = live.current || document.createElement("canvas"); lv.width = W; lv.height = H;
     const lx = lv.getContext("2d"), cx = c.getContext("2d");
+    const over = lit && light(k);
     let tick = 0;
     const frame = () => {
       if (!base.current) return;
@@ -219,23 +330,28 @@ function TreeCanvas({ T, sel, onPick, tipProps }) {
         gl.forEach((x) => { icon(lx, x); });
       }
       const s = selRef.current;
-      if (s && s.gx != null && tick % 8 < 5) { // white pixel ring around the picked node
+      if (!lit && s && s.gx != null && tick % 8 < 5) { // white pixel ring around the picked node
         const id = lx.getImageData(0, 0, W, H), d = id.data, sx = Math.round(s.gx - X0), sy = Math.round(s.gy - Y0);
         for (let j = -16; j < 16; j++) for (let i = -16; i < 16; i++) { const r = Math.hypot(i + 0.5, j + 0.5); if (r >= 14 && r < 15.5) put(d, sx + i, sy + j, [255, 255, 255]); }
         lx.putImageData(id, 0, 0);
       }
       cx.imageSmoothingEnabled = false; cx.drawImage(lv, 0, 0, c.width, c.height);
+      if (over) {
+        cx.drawImage(over, 0, 0);
+        if (s && s.gx != null && tick % 8 < 5) { cx.beginPath(); cx.arc((s.gx - X0) * k, (s.gy - Y0) * k, 18 * k, 0, 7); cx.lineWidth = (2 * k) / si; cx.strokeStyle = "#fff"; cx.stroke(); }
+      }
     };
     frame();
     // reduced motion: tick stays 0, so gold nodes hold their mid tone and the picked ring stays on; the slow redraw only picks up a new selection
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const t = setInterval(() => { if (!still) tick++; frame(); }, still ? 250 : 90);
     return () => clearInterval(t);
-  }, [T, ready, cw, si]);
+  }, [T, ready, cw, si, lit]);
 
   const click = (e) => {
     const r = cv.current.getBoundingClientRect(), gx = ((e.clientX - r.left) / r.width) * W + X0, gy = ((e.clientY - r.top) / r.height) * H + Y0;
-    const hit = T.find((x) => Math.hypot(x.gx - gx, x.gy - gy) < 14);
+    const far = (x) => Math.hypot(x.gx - gx, x.gy - gy), near = T.reduce((a, b) => (far(b) < far(a) ? b : a));
+    const hit = far(near) < Math.max(14, (20 * W) / r.width) ? near : null;   // 14 game px, or 20 on the screen when the tree is drawn small
     onPick(hit && hit !== sel ? hit.id : null);
   };
 
@@ -244,6 +360,8 @@ function TreeCanvas({ T, sel, onPick, tipProps }) {
       <div className="tw-in" style={{ width: css, height: H * si }}>
         <canvas className="tc" ref={cv} style={{ width: css, height: H * si }} onClick={click}
           aria-label={`Ascension tree, ${T.filter((x) => x.st === "owned").length} of ${T.length} drawn nodes owned`} />
+        {lit && T.filter((x) => x.id === lit.goal && lit.lit.includes(x.id)).map((x) => (
+          <span key={x.id} className="bo-flag" style={{ left: Math.min((x.gx - X0) * si, css - 32), top: Math.min((x.gy - Y0 + 16) * si + 4, H * si - 24) }}>Goal</span>))}
         {sel && sel.gx != null && <Tip x={sel} geo={geo} si={si} css={css} {...tipProps} />}
       </div>
     </div>
@@ -258,7 +376,7 @@ function Tip({ x, geo, si, css, names, act, close }) {
     const t = ref.current; if (!t) return;
     // clamp to the slice of the tree the sideways scroller shows, not the whole tree: on a phone
     // the tree is wider than the screen and a tip clamped to its full width ran off the edge
-    const w = t.closest(".tw"), lo = w ? w.scrollLeft : 0, hi = w ? lo + w.clientWidth : css;
+    const w = t.closest(".tw"), lo = w.getBoundingClientRect().left - t.parentElement.getBoundingClientRect().left, hi = lo + w.clientWidth;
     const px = (x.gx - geo.X0) * si, py = (x.gy - geo.Y0) * si, right = px + 16 * si + t.offsetWidth < hi;
     t.style.left = `${Math.max(lo, Math.min(hi - t.offsetWidth, right ? px + 16 * si : px - 16 * si - t.offsetWidth))}px`;
     t.style.top = `${Math.max(0, Math.min(geo.H * si - t.offsetHeight, py - 12 * si))}px`;
@@ -551,9 +669,13 @@ function IdleSlayerApp() {
   const selNode = sel ? T.find((x) => x.id === sel) || null : null;
 
   const gates = useMemo(() => {
-    const m = {}; (d?.tree ? d.tree : []).forEach((x) => { if (x.gate && x.gate !== "ultra_ascended") m[x.gate] = (m[x.gate] || 0) + 1; });
+    const m = {}; (d?.tree ? d.tree : []).forEach((x) => { if (x.gate && x.gate !== "ultra_ascended" && x.gate !== GOAL_GATE) m[x.gate] = (m[x.gate] || 0) + 1; });
     return Object.entries(m).sort();
   }, [d]);
+
+  const V = useMemo(() => (d?.tree ? planView(d) : null), [d]);
+  // from the bar or a shelf the tree may be off screen (a phone always)
+  const pick = (id) => { setSel(id); document.querySelector(".ist .tp")?.scrollIntoView({ block: "nearest" }); };
 
   let body;
   if (!d) body = <p className="ist-empty">{err || "Loading"}</p>;
@@ -565,6 +687,13 @@ function IdleSlayerApp() {
       .map((r) => (r.locked && byId[r.id].status === "open" ? { ...r, locked: false } : r));
     const buyBtn = (r) => (r.locked ? <span className="tneed">after {r.after}</span>
       : <button type="button" className="tb" onClick={(e) => { e.stopPropagation(); act("buy", { id: r.id }); }}>Buy <b>{n(r.cost)}</b></button>);
+    const total = (L) => big(L.reduce((a, r) => a + byId[r.id].cost, 0)), shelf = { V, byId, pick, act };
+    const shelves = V && (V.now.length > 0 || V.next.rows.length > 0);
+    const then = V?.then?.rows.length > 0 && <Shelf title={`Then: toward ${V.then.name}`} note={`${V.then.rows.length} upgrades, ${total(V.then.rows)}`} rows={V.then.rows} max={V.now.length ? 11 : 6} cut={8} {...shelf} />;   // with nothing to buy now it stands beside the tree, in the free shelf
+    const off = s.ua_no !== 1 ? "The buy order covers the first Ultra run only" : d.plan?.off === "error" ? "The buy order could not be worked out" : null;
+    const tree = <div className="tp"><div className="tp-in2"><div className="tp-c">
+      {T.length > 0 && <TreeCanvas T={T} sel={selNode} onPick={setSel} lit={shelves ? V : null} tipProps={{ names, act, close: () => setSel(null) }} />}
+    </div></div></div>;
     body = (
       <>
         <div className="tt-ttl"><h1>Idle Slayer</h1><p>{tab === "crafting" ? "Crafting · reference" : tab === "divinities" ? `Divinities · ${d.divinities && !d.divinities.empty ? `${d.divinities.owned.length} of ${d.divinities.owned.length + d.divinities.ranked.length} owned` : "no data"}`
@@ -576,13 +705,23 @@ function IdleSlayerApp() {
         </div>
         {err && <p className="ist-err" role="alert">{err}</p>}
         {tab === "crafting" ? <CraftTab /> : tab === "divinities" ? <DivTab D={d.divinities || { empty: true }} tree={d.tree} act={act} /> : <>
-        <div className="tp"><div className="tp-in2"><div className="tp-c">
-          {T.length > 0 && <TreeCanvas T={T} sel={selNode} onPick={setSel} tipProps={{ names, act, close: () => setSel(null) }} />}
-        </div></div></div>
+        {off && <p className="d bo-off">{off}</p>}
+        {shelves ? <>
+          <PlanBar V={V} byId={byId} pick={pick} />
+          <div className="bo-two">
+            {tree}
+            <div className="bo-stack">
+              {V.now.length > 0 && <Shelf title="Buy now" note={`${V.now.length} for ${total(V.now)}`} rows={V.now} max={6} {...shelf} />}
+              {V.next.rows.length > 0 && <Shelf title={`Next: ${V.next.name}`} note={V.next.rows.length > 3 ? `${V.next.rows.length} upgrades, ${total(V.next.rows)}` : `save ${total(V.next.rows)}`} rows={V.next.rows} max={6} {...shelf} />}
+              {!V.now.length && then}
+            </div>
+          </div>
+          {V.now.length > 0 && then}
+        </> : tree}
 
         <div className="ta2 ta-buy">
           <section className="gx-slab">
-            <div className="gx-hd"><p className="k">Buy next, by value</p><p className="k">{ranked.filter((r) => !r.locked).length} open</p></div>
+            <div className="gx-hd"><p className="k">Grade list</p><p className="k">{ranked.filter((r) => !r.locked).length} open</p></div>
             <ol className="tl">
               {ranked.map((r, i) => {
                 const x = byId[r.id];

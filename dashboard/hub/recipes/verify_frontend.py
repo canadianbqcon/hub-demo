@@ -16,6 +16,7 @@ Screenshots land in the Downloads process folder. Exits non-zero on any finding.
 One artifact to ignore: CJK titles render as tofu boxes here because this WSL image
 ships no CJK font. The notes are clean UTF-8 and Windows Chrome renders them.
 """
+import os
 import sys
 from playwright.sync_api import sync_playwright
 
@@ -158,6 +159,10 @@ def detail_states(page, w, h):
     check(page, w, h, 'detail-cooking')
 
 
+# takes turns with other tabs' tests while the PC is full
+sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+import workload  # pyright: ignore[reportMissingImports]
+workload.wait_turn("Recipes page check")
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel='chrome')
     for w, h in SIZES:

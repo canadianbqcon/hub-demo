@@ -3,7 +3,8 @@
 Bytes only: lines are split on b"\n" and each complete line is decoded whole by json.loads,
 so a UTF-8 character cut by a block edge is never decoded half. first() reads backwards from
 the end in 256 KB blocks until it has the newest 200 cards, has read 2 MB, or reaches the
-start. since() reads forward from a cursor (byte after the last complete line, plus the
+start; page() does the same from any line's start, so pages put together are the whole file.
+A line is never split between two pages. since() reads forward from a cursor (byte after the last complete line, plus the
 inode); a partial last line is left for the next call.
 """
 
@@ -12,8 +13,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from datetime import datetime
 from pathlib import Path
+
+from vault_path import vault_root
 
 PROJECTS = Path.home() / ".claude" / "projects"  # tests point this at tmp_path
 BLOCK = 256 * 1024
@@ -21,26 +25,28 @@ MAX_BYTES = 2 * 1024 * 1024
 MAX_CARDS = 200
 LINE_MAX = 1024 * 1024  # first(): a longer line (a screenshot result, up to 6.2 MB seen) is read whole, off budget
 HUGE = 64 * 1024 * 1024  # ponytail: past this a line is one grey card, not decoded; raise it if one ever shows
-BIG_NOTE = "An entry too large to show is in the terminal"
+BIG_NOTE = "An entry too large to show"
 RESULT_CAP = 4096
-CUT_NOTE = "\n... full output is in the terminal"
+CUT_NOTE = "\n..."  # the card's size says how much there is; output() answers it whole
+TELLS = ("file_path", "command", "pattern", "url", "query", "prompt", "path")
+HOME = str(vault_root().parent) + "/"  # a path under it is shown without it
 CMD = 200  # characters of a step's command kept, to know its process by
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 SKIP = ("<system-reminder>", "<task-notification>", "<command-message>", "<local-command-",
         "Stop hook feedback")  # user-role text that is not his (seen in live transcripts 2026-12-20)
 
 
-def find(session_id: str, live_ids) -> Path | None:
-    """The session's file, only for an id that is a live tab's and a UUID; found by listing, never a glob."""
-    if not isinstance(session_id, str) or not UUID.fullmatch(session_id) or session_id not in live_ids:
+def find(session_id: str) -> Path | None:
+    """The session's file, only for an id that is a UUID; found by listing, never a glob."""
+    if not isinstance(session_id, str) or not UUID.fullmatch(session_id):
         return None
     want = session_id + ".jsonl"
     try:
         with os.scandir(PROJECTS) as top:
             for d in top:
-                if not d.is_dir():
-                    continue
                 try:
+                    if not d.is_dir():
+                        continue
                     with os.scandir(d.path) as inner:
                         if any(e.name == want for e in inner):
                             return Path(d.path) / want
@@ -99,21 +105,35 @@ def _typed(text: str) -> str:
     return ((name if name.startswith("/") else "/" + name) + " " + (m.group(2) or "").strip()).strip()
 
 
-def _result_text(c) -> str:
+def _whole(c) -> str:
     if isinstance(c, list):
-        c = "\n".join(p.get("text", "") if isinstance(p, dict) and p.get("type") == "text"
+        c = "\n".join(p["text"] if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)
                       else "[image]" if isinstance(p, dict) and p.get("type") == "image" else ""
                       for p in c)
     elif not isinstance(c, str):
         c = "" if c is None else str(c)
-    raw = c.encode("utf-8")
-    if len(raw) > RESULT_CAP:
-        c = raw[:RESULT_CAP].decode("utf-8", "ignore") + CUT_NOTE
     return c
+
+
+def _result(c) -> dict:
+    """A step's output as its card holds it; size: all its bytes, when the card holds only the first of them."""
+    text = _whole(c)
+    raw = text.encode("utf-8", "surrogatepass")  # output can be cut inside an emoji
+    if len(raw) <= RESULT_CAP:
+        return {"out": text, "size": None}
+    return {"out": raw[:RESULT_CAP].decode("utf-8", "ignore") + CUT_NOTE, "size": len(raw)}
 
 
 def _entry(line: bytes, off: int) -> list[dict]:
     return [{**e, "key": f"{off}.{i}"} for i, e in enumerate(_parts(line, off))]
+
+
+def _desc(inp: dict) -> str:
+    """What a step works on: the model's own description, else the start of its first telling input."""
+    if isinstance(inp.get("description"), str) and inp["description"].strip():
+        return inp["description"]
+    said = next((inp[k] for k in TELLS if isinstance(inp.get(k), str) and inp[k].strip()), "")
+    return " ".join(said[:1000].split()).removeprefix(HOME).removeprefix("Obsidian Vault/")[:80]
 
 
 def _parts(line: bytes, off: int) -> list[dict]:
@@ -150,18 +170,16 @@ def _parts(line: bytes, off: int) -> list[dict]:
         elif kind == "user" and t == "image":
             imgs += 1
         elif kind == "user" and t == "tool_result":
-            out.append(_ev("result", off, at, id=p.get("tool_use_id"), out=_result_text(p.get("content")),
-                           err=bool(p.get("is_error"))))
+            out.append(_ev("result", off, at, id=p.get("tool_use_id"), err=bool(p.get("is_error")),
+                           **_result(p.get("content"))))
         elif kind == "assistant" and t == "text" and isinstance(p.get("text"), str):
             if p["text"].strip():
                 out.append(_ev("claude", off, at, text=p["text"]))
         elif kind == "assistant" and t == "tool_use":
             inp = p.get("input")
-            desc = inp.get("description") if isinstance(inp, dict) else None
-            if not isinstance(desc, str) or not desc:
-                desc = json.dumps(inp, ensure_ascii=False)[:80]
-            cmd = inp.get("command") if isinstance(inp, dict) else None
-            out.append(_ev("step", off, at, id=p.get("id"), tool=p.get("name"), desc=desc,
+            inp = inp if isinstance(inp, dict) else {}
+            cmd = inp.get("command")
+            out.append(_ev("step", off, at, id=p.get("id"), tool=p.get("name"), desc=_desc(inp),
                            cmd=cmd.strip()[:CMD] if isinstance(cmd, str) else None))
         elif kind == "assistant" and t == "thinking":
             continue
@@ -232,19 +250,23 @@ def _cards(events) -> int:
 
 
 def trim(events) -> list[dict]:
-    """The newest MAX_CARDS cards, with the results that follow the first of them; the same list when it already fits."""
+    """The newest MAX_CARDS cards, with the results that follow the first of them and the rest of its line; the same list
+    when it already fits."""
     seen = 0
     for i in range(len(events) - 1, -1, -1):
         seen += events[i]["k"] != "result"
         if seen == MAX_CARDS:
+            while i and events[i - 1]["off"] == events[i]["off"]:
+                i -= 1
             return events[i:] if _cards(events[:i]) else events
     return events
 
 
-def _first(f) -> dict:
+def _first(f, end=None) -> dict:
+    """The newest cards before end, a line's start; without one, of the whole file. start: the first byte they come from."""
     st = os.fstat(f.fileno())
-    pos = st.st_size
-    buf, cut, read, chunks, cards, hangs = b"", None, 0, [], 0, []
+    pos = st.st_size if end is None else end
+    buf, cut, read, chunks, cards, hangs, start = b"", end, 0, [], 0, [], pos
     while pos > 0 and read < MAX_BYTES and cards < MAX_CARDS:
         n = min(BLOCK, pos, MAX_BYTES - read)
         pos -= n
@@ -254,13 +276,15 @@ def _first(f) -> dict:
             i = buf.rfind(b"\n")
             if i < 0:
                 continue
-            cut, buf = pos + i + 1, buf[:i + 1]
+            start = cut = pos + i + 1
+            buf = buf[:i + 1]
         lines = buf.split(b"\n")
         offs, o = [], pos
         for ln in lines:
             offs.append(o)
             o += len(ln) + 1
         lo = 1 if pos > 0 else 0  # the first piece may be the end of a line that started earlier
+        start = offs[lo] if lo < len(offs) else start
         for ln, off in zip(reversed(lines[lo:]), reversed(offs[lo:])):
             if ln.strip():
                 evs = _entry(ln, off)
@@ -270,22 +294,74 @@ def _first(f) -> dict:
         buf = lines[0] if pos > 0 else b""
         if len(buf) > LINE_MAX:  # an oversize line: read it whole from its start; its bytes do not spend the budget
             read -= len(buf)
-            end = pos + len(buf)
-            pos = _line_start(f, pos)
-            evs = _entry(_read_at(f, pos, end - pos), pos) if end - pos <= HUGE else [_other(pos, None, BIG_NOTE)]
+            stop = pos + len(buf)
+            start = pos = _line_start(f, pos)
+            ln = _read_at(f, pos, stop - pos) if stop - pos <= HUGE else b""
+            evs = _entry(ln, pos) if ln else [{**_other(pos, None, BIG_NOTE), "key": f"{pos}.0"}]
+            hangs += _hangs(ln, pos)
             chunks.append(evs)
             cards += _cards(evs)
             buf = b""
     if cut is None:  # no newline in what was read: nothing complete yet
-        cut = 0 if pos == 0 else pos  # ponytail: a 2 MB unterminated tail puts the cursor mid-line, rare
-    events = undone([e for evs in reversed(chunks) for e in evs], reversed(hangs))
-    trimmed = cards > MAX_CARDS
-    return {"events": trim(events), "cursor": {"pos": cut, "ino": st.st_ino}, "truncated": pos > 0 or trimmed, "hangs": []}
+        start = cut = _line_start(f, pos)
+    after, more = _next(f, end) if end is not None else ([], [])
+    events = undone([e for evs in reversed(chunks) for e in evs] + after, [*reversed(hangs), *more])
+    if after:
+        events = [e for e in events if e["off"] < end]
+    kept = trim(events)
+    if len(kept) < len(events):
+        start = kept[0]["off"]
+    return {"events": kept, "cursor": {"pos": cut, "ino": st.st_ino}, "start": start, "truncated": start > 0}
+
+
+def _next(f, off: int) -> tuple[list, list]:
+    """What follows, up to the next words or step: undone() must know it to take back a page's last message."""
+    events, hangs, end = [], [], off + MAX_BYTES
+    f.seek(off)
+    while off < end and (line := f.readline()).endswith(b"\n"):
+        events += _entry(line, off)
+        hangs += _hangs(line, off)
+        off += len(line)
+        if events and events[-1]["k"] in ("you", "claude", "step"):
+            break
+    return events, hangs
+
+
+def _begins(f, off) -> bool:
+    """Whether a line starts at that byte (the end of the last whole line counts)."""
+    size = os.fstat(f.fileno()).st_size
+    return type(off) is int and 0 <= off <= size and (off == 0 or _read_at(f, off - 1, 1) == b"\n")
 
 
 def first(path) -> dict:
     with open(path, "rb") as f:
         return _first(f)
+
+
+def page(path, before=None) -> dict:
+    """{cards, start, more}: the cards that end just before that byte, or at the file's end. start is the next page's before."""
+    with open(path, "rb") as f:
+        if before is not None and not _begins(f, before):
+            raise ValueError("before is not where a line starts")
+        got = _first(f, before)
+    return {"cards": got["events"], "start": got["start"], "more": got["start"] > 0}
+
+
+def output(path, at, tool_id) -> str | None:
+    """All of a step's output, from the line its result card came from; None when it is not there."""
+    with open(path, "rb") as f:
+        if not _begins(f, at):
+            return None
+        f.seek(at)
+        line = f.readline(HUGE + 1)
+    try:
+        content = json.loads(line)["message"]["content"] if len(line) <= HUGE else []
+    except (ValueError, LookupError, TypeError):
+        return None
+    for p in content if isinstance(content, list) else []:
+        if isinstance(p, dict) and p.get("type") == "tool_result" and tool_id and p.get("tool_use_id") == tool_id:
+            return _whole(p.get("content"))
+    return None
 
 
 def since(path, cursor) -> dict:
@@ -294,7 +370,7 @@ def since(path, cursor) -> dict:
         pos = cursor.get("pos", 0)
         # a different inode, a shorter file, or a gap too big to read forward starts a fresh read
         if st.st_ino != cursor.get("ino") or st.st_size < pos or st.st_size - pos > MAX_BYTES:
-            return {**_first(f), "reset": True, "settings": {}}
+            return {**_first(f), "reset": True}
         data = _read_at(f, pos, st.st_size - pos)
     i = data.rfind(b"\n")
     events, o, said, hangs = [], pos, {}, []
@@ -356,7 +432,6 @@ def _setting(line: bytes) -> dict:
 
 def settings(path) -> dict:
     """{'model': (value, time), 'effort': (value, time)}, each the newest the file's last 2 MB says; a missing key = not said."""
-    got = {}
     with open(path, "rb") as f:
         size = os.fstat(f.fileno()).st_size
         for span in (BLOCK, MAX_BYTES):  # the last lines nearly always hold both
@@ -387,3 +462,49 @@ def cleared_from(path) -> str | None:
             except (ValueError, LookupError, TypeError, AttributeError):
                 continue
     return None
+
+
+# What a tab at rest still has going, for Clear
+
+HELPER_FRESH = 3600  # seconds: a helper that wrote nothing for longer is taken for dead
+HELPER_TAIL = 128 * 1024  # bytes; the longest last line measured was 61 KB
+
+
+def _finished(path) -> bool:
+    """Whether a helper's own file ends in its finished reply, or in his stop."""
+    with open(path, "rb") as f:
+        size = f.seek(0, os.SEEK_END)
+        data = _read_at(f, max(0, size - HELPER_TAIL), HELPER_TAIL)
+    if not data.endswith(b"\n"):  # nothing yet, or a line half written
+        return False
+    for ln in reversed(data.split(b"\n")):
+        try:
+            d = json.loads(ln)
+            if d["type"] in ("user", "assistant"):
+                msg = d["message"]
+                return msg.get("stop_reason") == "end_turn" if d["type"] == "assistant" else bool(INTERRUPTED.match(_whole(msg["content"])))
+        except (ValueError, LookupError, TypeError, AttributeError):  # an empty line, the end of a cut one, a form not known
+            continue
+    return False
+
+
+def helper_ended(path, agent: str) -> bool:
+    """Whether this helper's own file says it is done, or was left alone for so long that it is dead; False when there is none."""
+    if not re.fullmatch(r"[\w-]+", agent):
+        return False
+    f = Path(path).with_suffix("") / "subagents" / f"agent-{agent}.jsonl"
+    try:
+        return time.time() - f.stat().st_mtime > HELPER_FRESH or _finished(f)
+    except OSError:
+        return False
+
+
+def helping(path, now: float) -> bool:
+    """Whether a helper of this conversation still works, by the helpers' own files."""
+    for f in Path(path).with_suffix("").glob("subagents/agent-*.jsonl"):
+        try:
+            if now - f.stat().st_mtime < HELPER_FRESH and not _finished(f):
+                return True
+        except FileNotFoundError:
+            continue
+    return False

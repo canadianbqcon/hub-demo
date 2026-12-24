@@ -19,8 +19,7 @@ from console import procs
 KEEP = 30  # seconds a delivered or gone request stays readable
 MAX_OPEN = 50  # open plus answered requests at once
 LATE = 1000  # ms after a request came in that the terminal's own prompt for it may still start
-MAX_INPUT = 65536  # tool input text kept, then cut with a mark
-SHOW = 4096  # tool input text the card shows
+SHOW = 4096  # tool input text kept and shown; a longer request takes no Allow on the page
 
 _lock = threading.Lock()
 _reqs: dict[str, dict] = {}
@@ -68,27 +67,24 @@ def spelled(text: str) -> str:
 def _shown(tool_input) -> str:
     """Bash leads with its command, a file tool with its path, then every other field but a description in words
     (an Edit's old and new text, a Bash's sandbox or background flag), so Allow never approves a hidden field."""
-    return spelled(_all_of(tool_input))
-
-
-def _all_of(tool_input) -> str:
+    text = tool_input if isinstance(tool_input, str) else json.dumps(tool_input, ensure_ascii=False, default=str)
     if isinstance(tool_input, dict):
         lead = next((k for k in ("command", "file_path") if isinstance(tool_input.get(k), str)), None)
         if lead:
             rest = [f"{k}:\n{v}" if isinstance(v, str) else f"{k}: {json.dumps(v, ensure_ascii=False, default=str)}"
                     for k, v in tool_input.items() if k != lead and not (k == "description" and isinstance(v, str))]
-            return "\n\n".join([tool_input[lead], *rest])
-    return tool_input if isinstance(tool_input, str) else json.dumps(tool_input, ensure_ascii=False, default=str)
+            text = "\n\n".join([tool_input[lead], *rest])
+    return spelled(text)
 
 
-def add(row: dict, body: dict) -> str | None:
-    """Store a request from the hook; row is the live tab it belongs to. None when the hook is already gone."""
+def add(session_id: str, body: dict) -> str | None:
+    """Store a request from the hook for the live tab with that session. None when the hook is already gone."""
     pid = body["hook_pid"]
     state, start = procs.look(pid)
     if procs.ended(state):
         return None
     text = _shown(body.get("tool_input"))
-    cut = body.get("cut") is True or len(text) > MAX_INPUT  # the hook says so when it shortened anything itself
+    cut = body.get("cut") is True or len(text) > SHOW  # the hook says so when it shortened anything itself
     desc = body["tool_input"].get("description") if isinstance(body.get("tool_input"), dict) else ""
     rid = str(uuid.uuid4())
     with _lock:
@@ -96,10 +92,9 @@ def add(row: dict, body: dict) -> str | None:
         _sweep(now)
         if sum(r["state"] in ("open", "answered") for r in _reqs.values()) >= MAX_OPEN:
             raise Refused(429, "too many open permission requests")
-        _reqs[rid] = {"id": rid, "session_id": row["session_id"], "pane": row["pane"], "tool": spelled(str(body["tool_name"])),
-                      "desc": spelled(desc) if isinstance(desc, str) else "", "input": text[:MAX_INPUT] + ("\n[cut]" if len(text) > MAX_INPUT else ""),
-                      "cut": cut, "pid": pid, "start": start, "state": "open", "answer": None, "t_end": None,
-                      "came": _wall()}
+        _reqs[rid] = {"id": rid, "session_id": session_id, "tool": spelled(str(body["tool_name"])),
+                      "desc": spelled(desc) if isinstance(desc, str) else "", "input": text[:SHOW], "cut": cut,
+                      "pid": pid, "start": start, "state": "open", "answer": None, "t_end": None, "came": _wall()}
     return rid
 
 
@@ -126,8 +121,8 @@ def by_session() -> dict[str, list[dict]]:
         for r in _reqs.values():
             if r["state"] in ("open", "answered", "delivered"):
                 out.setdefault(r["session_id"], []).append(
-                    {"id": r["id"], "tool": r["tool"], "desc": r["desc"], "input": r["input"][:SHOW],
-                     "cut": r["cut"] or len(r["input"]) > SHOW, "state": r["state"], "answer": r["answer"]})
+                    {"id": r["id"], "tool": r["tool"], "desc": r["desc"], "input": r["input"],
+                     "cut": r["cut"], "state": r["state"], "answer": r["answer"]})
     return out
 
 
@@ -153,7 +148,7 @@ def answer(rid: str, behavior: str) -> None:
             raise Refused(404, "no such request")
         if r["state"] != "open":
             raise Refused(410, "this request is " + r["state"])
-        if behavior == "allow" and (r["cut"] or len(r["input"]) > SHOW):
+        if behavior == "allow" and r["cut"]:
             raise Refused(409, "the card shows only part of this request: allow it in the terminal")
         r["state"], r["answer"] = "answered", behavior
 

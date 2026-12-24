@@ -545,6 +545,8 @@ def api_act():
         return jsonify({"error": str(e)}), 400
     except Exception as e:  # Gmail or network trouble: JSON, so the page can say what failed
         return jsonify({"error": f"Gmail call failed: {e}"}), 502
+    if data.get("action") == "back" and res["state"] != "undone":  # nothing moved: the page undoes its own change
+        return jsonify({**res, "error": res.get("detail") or res["state"]}), 409
     return jsonify(res)
 
 
@@ -562,19 +564,17 @@ def _fill(uid, sets, args, where, wargs=()):
     return True if n else None
 
 
-def _side_value(side, v):
-    """The event or place in a request body as txn_context stores it; None for "" (clear). ValueError on bad input."""
+def _event_value(v):
+    """The event in a request body as txn_context stores it; None for "" (clear). ValueError on bad input."""
     if v == "":
         return None
     from finances import book
-    keys = [k for k in book._SIDE[side] if k != "gone"]
+    keys = [k for k in book._EVENT if k != "gone"]
     if not isinstance(v, dict) or any(not isinstance(v.get(k), str | None) for k in keys):
-        raise ValueError(f'{side} must be an object of text fields, or ""')
+        raise ValueError('event must be an object of text fields, or ""')
     out = {k: (v.get(k) or "").strip() or None for k in keys}
-    if side == "event" and not (out["calendar_id"] and out["event_id"]):
+    if not (out["calendar_id"] and out["event_id"]):
         raise ValueError("event needs calendar_id and event_id")
-    if side == "place" and not (out["name"] or out["address"]):
-        raise ValueError("place needs a name or an address")
     return out
 
 
@@ -586,9 +586,7 @@ def finance_apply(data, *, made_by="sam", reason="", fill_only=False) -> tuple[d
     Keys are read by presence: category_id "" clears, approve False un-approves, absent leaves alone.
     fill_only=True makes each field one conditional UPDATE that only fills a still-empty field or
     approves the category he saw; a lost race reports "changed" and leaves no decision row.
-    event and place take an object, or "" to clear. An event carries where it was (place_name, place_address),
-    so that comes, goes and is undone with it; place is only his own word over it, and one that matches what the
-    charge will show anyway is no change. payee takes a name and teaches it to the bank text.
+    event takes an object, or "" to clear; its location is the charge's place. payee takes a name and teaches it to the bank text.
     made_by='auto' never changes the category of a payee whose rule is blocked ("blocked").
     The result's "fields" maps each attempted field to applied, changed, blocked or failed."""
     if made_by not in ("sam", "auto"):
@@ -607,16 +605,14 @@ def finance_apply(data, *, made_by="sam", reason="", fill_only=False) -> tuple[d
                 book._check_category(c, cat)
             except (ValueError, TypeError) as e:
                 return {"error": str(e)}, 400
-        ctx = book.get_context(c, data["uid"]) or {"event": None, "event_by": None, "place": None, "place_by": None}
-        want = {}  # side -> its new value, None to clear
+        ctx = book.get_context(c, data["uid"]) or {"event": None, "event_by": None}
+        tie = data.get("event") is not None
         try:
-            for side in ("event", "place"):
-                if data.get(side) is not None:
-                    want[side] = _side_value(side, data[side])
+            event = _event_value(data["event"]) if tie else None  # None clears
         except ValueError as e:
             return {"error": str(e)}, 400
-        if want and not book.has_context(c):
-            return {"error": "the book has no table for events and places yet"}, 409
+        if tie and not book.has_context(c):
+            return {"error": "the book has no table for events yet"}, 409
         payee = data.get("payee")
         if payee is not None:
             if not isinstance(payee, str) or not payee.strip():
@@ -656,10 +652,9 @@ def finance_apply(data, *, made_by="sam", reason="", fill_only=False) -> tuple[d
         if new_memo is not None and (before["memo"] or "") != "":
             fields["memo"] = "changed"
             new_memo = None
-        for side in list(want):
-            if want[side] is None or ctx[f"{side}_by"] is not None:
-                fields[side] = "changed"
-                del want[side]
+        if tie and (event is None or ctx["event_by"] is not None):
+            fields["event"] = "changed"
+            tie = False
         if payee and before["payee_id"] is not None:
             fields["payee"] = "changed"
             payee = None
@@ -693,20 +688,13 @@ def finance_apply(data, *, made_by="sam", reason="", fill_only=False) -> tuple[d
                     return _fill(uid, "memo=?, updated_at=?", (new_memo, decisions._now()), "COALESCE(memo,'')=''")
                 return book.update_transaction_memo(uid, new_memo)
             steps.append(("finance-memo", "memo", {"memo": [before["memo"] or "", new_memo]}, set_memo, ("memo",)))
-        after = ctx  # the charge once this call's event is on it
-        for side, value in want.items():  # the event first
-            if decisions.same_side(side, value, ctx["event"] if side == "event" else book.shown_place(after)):
-                continue
-            if side == "event":
-                after = {**ctx, "event": value}
-            by = made_by
-            if side == "place" and value is None and not book.shown_place({**after, "place": None, "place_by": None}):
-                by = None  # no event's place to hold back, so the next event he picks shows its own
-            ch = {side: [{"value": ctx[side], "by": ctx[f"{side}_by"]}, {"value": value, "by": by}]}
-            def set_side(side=side, value=value, by=by):
+        if tie and not decisions.same_event(event, ctx["event"]):
+            def set_event():
                 with book._conn() as c:
-                    return book.set_context(c, uid, side, value, by, only_empty=fill_only) or None
-            steps.append((f"finance-{side}", "tie" if value else "clear", ch, set_side, (side,)))
+                    return book.set_context(c, uid, event, made_by, only_empty=fill_only) or None
+            steps.append(("finance-event", "tie" if event else "clear",
+                          {"event": [{"value": ctx["event"], "by": ctx["event_by"]}, {"value": event, "by": made_by}]},
+                          set_event, ("event",)))
         if payee:
             steps.append(("finance-payee", "name", {"payee": payee},
                           lambda: book.set_payee(uid, payee[1], only_empty=fill_only) or None, ("payee",)))

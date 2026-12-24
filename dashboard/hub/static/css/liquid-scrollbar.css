@@ -3,8 +3,11 @@
 :root:not([data-theme="liquid"]) #sb-layer { display:none; }
 :root[data-theme="liquid"] .sb-host, :root[data-theme="liquid"].sb-host { scrollbar-width:none; }
 :root[data-theme="liquid"] .sb-host::-webkit-scrollbar, :root[data-theme="liquid"].sb-host::-webkit-scrollbar { display:none; }
-/* room for the groove (2-16px in from the pane's edge), so it never sits on content; set by liquid-scrollbar.js */
-:root[data-theme="liquid"] .sb-pad { padding-right:var(--s-5, 20px) !important; }
+/* room for the groove (2-16px in from the pane's edge), so it never sits on content; set by liquid-scrollbar.js.
+   Wider than a phone only: at 640px and under no bar is drawn (the script makes none and base.css hides the
+   browser's own), so no box keeps room for one and the layer stays off. */
+@media (min-width: 641px) { :root[data-theme="liquid"] .sb-pad { padding-right:var(--s-5, 20px) !important; } }
+@media (max-width: 640px) { #sb-layer { display:none; } }
 #sb-layer { position:fixed; inset:0; pointer-events:none; z-index:60; }
 /* the permanent frosted groove the full height of the pane */
 .sb-rail { position:fixed; width:14px; margin-left:-2px; border-radius:999px; pointer-events:auto; --sb-v:0;

@@ -228,8 +228,7 @@ const isGuest = () => !!(document.body?.classList.contains("guest"));
 // somebody else's fare comparison.
 //
 // The key is db.member_key spelled in JS: a contact slug when the member has a
-// wiki contact node, otherwise "name:" + their name lowercased. Both spellings
-// have to match here, or half the crew never matches their own code.
+// wiki contact node, otherwise their person_id.
 // Both live in trips-cost.js: the cost model has to answer "who is reading
 // this" too, every "your share" figure on the cost tab was Sam's no matter
 // whose link was open, and one definition is what keeps the board and the
@@ -623,6 +622,16 @@ function saveRow(kind, id, body, o = {}) {
     done(r) { const m = o.said?.(r); if (m) toast(m); U.reload(); },
   });
 }
+// The contact on a crew member's profile, for every trip they are on. Needs the machine with the wheel.
+function saveContact(m, contact_slug) {
+  const url = `/people/${encodeURIComponent(m.person_id)}/contact`, body = { contact_slug };
+  if (!onHub()) return API.patch(url, body);
+  if (!m.person_id) return toast(`${m.name} is still being added, try the contact again in a moment`);
+  const was = m.contact_slug || "", set = (v) => { const r = rowAt("members", m.id); if (r) r.contact_slug = v; };
+  return save({ item: `trips-people:${m.person_id}`, label: `Contact of ${m.name}`, url, method: "PATCH", body,
+    apply() { set(contact_slug); drawTrip(); }, undo() { set(was); quietDraw(); },
+    done: () => { U.loadPrefs(); U.reload(); } });   // their preferences come from the contact
+}
 const ROW_START = { activities: { status: "considering", opinions: {} }, housing: { status: "considering" }, flights: { status: "booked", direction: "outbound" },
   transportation: { status: "considering", type: "other" }, expenses: { status: "estimated", category: "misc", currency: "USD" } };
 function addRow(kind, body) {
@@ -732,7 +741,7 @@ function openTrip(trip) {
     renderCalNotice(t);
     statusCounts("loaded");
     renderAll();
-    U.selfCheck();
+    setTimeout(U.selfCheck, 1500);   // checks the sums, draws nothing: after the first picture, not before it
     owedToast();
 }
 // The footer counts are derived from the trip payload, so they have to be
@@ -971,7 +980,7 @@ function fwd(...names) {
 
 Object.assign(U, {
   mut, fwd, api: API, req, onHub, read, last, follow, save, newRow, nowId, isNew, idName, lane, numbered, held, quietDraw, rowsOf, rowAt,
-  saveRow, addRow, delRow, rereadTrip, state, store, TripsContext, useTrips, T, FC, TC, CC,
+  saveRow, addRow, delRow, saveContact, rereadTrip, state, store, TripsContext, useTrips, T, FC, TC, CC,
   $, esc, setHTML, toast, status, errMsg, renderLoadError,
   money, num1, points, pointsCell, parseTags, isPlace, haversine, isGuest, viewerKey, memberKey, isViewer,
   statusLabel, pipVar, QUEUE, PIP_STATUSES, firstName, todayISO,

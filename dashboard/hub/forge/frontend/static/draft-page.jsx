@@ -564,6 +564,10 @@ window.ForgeUI = window.ForgeUI || {};
     return { champ, role, at };
   }
 
+  // One formatter for the whole list: toLocaleString builds a new one per game, 42 ms before the first picture.
+  const whenFmt = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const when = at => whenFmt.format(new Date(at));
+
   // A past game from his op.gg history, seated as it was: his champion hovering
   // (tick locked in for the build), allies by role, the enemy five, and the
   // game's bans kept out of the pick lists without being drawn.
@@ -586,7 +590,6 @@ window.ForgeUI = window.ForgeUI || {};
         setMsg('');   // the W or L is already in the picked option
       }).catch(() => setMsg('op.gg could not load that game'));
     };
-    const when = at => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     const queue = q => ({ SOLORANKED: 'Solo', FLEXRANKED: 'Flex', NORMAL: 'Normal', ARAM: 'ARAM' }[q] || q);
     return (
       <React.Fragment>

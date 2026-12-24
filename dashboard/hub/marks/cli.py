@@ -327,7 +327,11 @@ def main(argv=None) -> int:
 
 
 def _run(a, me) -> int:
-
+    if a.cmd in ("new", "aftershot"):
+        # takes turns with other tabs' tests while the PC is full
+        sys.path.append(str(Path(__file__).resolve().parents[2]))
+        import workload  # pyright: ignore[reportMissingImports]
+        workload.wait_turn("Mark screenshot")
     if a.cmd == "list":
         out = [dict(s, marks=[_with_paths(s["session"], m) for m in s["marks"]])
                for s in store.list_sessions(open_only=a.open)]

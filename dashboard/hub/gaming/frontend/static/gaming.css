@@ -66,7 +66,6 @@ body {
 .g-chess.gb { background: linear-gradient(135deg, #262421, #3a4a2a 55%, #2b2925); }
 .gm { display: block; width: auto; max-width: 100%; }
 .gm-clash { filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
-.gm-cs2 { border-radius: var(--r-2, 8px); }
 .gm-chess { filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
 .gm-idleslayer { filter: drop-shadow(0 2px 4px rgb(0 0 0 / .35)); }
 /* one logo column, so every band title shares a left edge and bands share a height */
@@ -105,7 +104,8 @@ body {
      visible screen, so the page and .gaming-body both scrolled (2026-11-11 recording) */
   /* minmax(0,1fr): with overflow visible the lone column grew to its widest child, so on /clash the
      page and the top bar ran 72px past the phone edge (mark 050058 #4) */
-  .hub-shell.gaming-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; height: auto; min-height: calc(100dvh - var(--dock-h, 0px)); overflow: visible; }
+  /* align-content: start: on a short page the auto rows otherwise stretch to fill the one-screen minimum, so the top bar row grows and the content starts low */
+  .hub-shell.gaming-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; height: auto; min-height: calc(100dvh - var(--dock-h, 0px)); align-content: start; overflow: visible; }
   .gaming-body { padding: var(--s-4) var(--s-4) var(--s-5); overflow: visible; }
   /* side inset = the phone top bar's 12px, so the slabs line up under the Hub logo as on Home
      (mark 050058 #4 send-back: "the hub symbol not sitting properly"; the liquid rule above held 18) */
@@ -113,6 +113,7 @@ body {
   .gx-page h1 { font-size: var(--fs-title); }
   .gb { grid-template-columns: 1fr; padding: var(--s-5); }   /* logo on its own row, title under it */
   .gb .gm { width: auto; max-width: 60%; height: 44px; }
+  .g-cs2.gb { background: linear-gradient(90deg, #e38717 0, #e38717 64%, #7d6a58 86%, #3e4e5e); }   /* the logo file has its own orange ground: the band stays orange past it, so no box shows */
   .gb-n { grid-column: 1 / -1; justify-content: space-between; gap: var(--s-2-5); }
   .gb-n b { font-size: var(--fs-subhead); }
   .gb .gx-go { grid-column: 1 / -1; }

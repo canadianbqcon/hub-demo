@@ -45,13 +45,15 @@ def main(ask=None, contacts_dir=None) -> int:
             slug = path.stem
             c = prefs.contact_for_member(contacts_dir.parents[1], {"contact_slug": slug})
             read = (c or {}).get("card_read") or {}
-            if not read or conn.execute("SELECT 1 FROM crew_read WHERE ref=?", (slug,)).fetchone():
+            person = conn.execute("SELECT person_id FROM people WHERE contact_slug=?", (slug,)).fetchone()
+            if not read or not person or conn.execute("SELECT 1 FROM crew_read WHERE ref=?", (person[0],)).fetchone():
                 continue
-            last = conn.execute("SELECT COALESCE(MAX(id), 0) FROM crew_form_history WHERE ref=?", (slug,)).fetchone()[0]
+            ref = person[0]
+            last = conn.execute("SELECT COALESCE(MAX(id), 0) FROM crew_form_history WHERE ref=?", (ref,)).fetchone()[0]
             conn.execute(
                 """INSERT INTO crew_read (ref, trait, line, read, last_history_id, updated_at, source)
                    VALUES (?,?,?,?,?, datetime('now'), 'seed')""",
-                (slug, read.get("trait", ""), read.get("line", ""),
+                (ref, read.get("trait", ""), read.get("line", ""),
                  _strip_name(c.get("summary") or "", c.get("name") or ""), last))
             seeded += 1
     written = crew_read.catch_up(ask)

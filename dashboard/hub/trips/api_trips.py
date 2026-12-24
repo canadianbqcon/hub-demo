@@ -12,10 +12,11 @@ from __future__ import annotations
 from flask import current_app, jsonify, request
 
 from notify import out_of_sync
+from wheel import offline
 
 from . import api as _api
 from . import db
-from .follow_up import follow_all, follow_up, rows_of
+from .follow_up import follow_up, rows_of
 
 
 def _scoped(trips: list[dict]) -> list[dict]:
@@ -229,7 +230,14 @@ def api_update_trip(trip_id: int):
 
 @_api.bp.route("/api/trips/<int:trip_id>", methods=["DELETE"])
 def api_delete_trip(trip_id: int):
-    was = rows_of(trip_id)   # the activities cascade away with the trip, and their event ids with them
-    ok = db.delete_trip(trip_id)
-    follow_all(trip_id, was)
+    with db._conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")   # nothing joins the trip between reading its rows and the delete
+        was = rows_of(trip_id)
+        events = {} if offline.writing() else {
+            f"event:{r['cal_event_id']}": r.get("name") or "" for r in was.values() if r.get("cal_event_id")}
+        with out_of_sync.ahead(events):
+            ok = db.delete_trip(trip_id)
+            conn.commit()   # inside the block: a refused commit is a failed delete too
+    for (table, _), row in was.items():
+        follow_up(table, row, None)
     return jsonify({"ok": ok})

@@ -165,7 +165,7 @@ def candidates(gmail, r, seen):
     """Up to three receipt candidates for row r. Read-only Gmail search by exact amount and
     date +-3 days; only senders seen on a past receipt for this payee or whose domain
     contains a payee word survive (spoofed receipts from other domains never reach the model)."""
-    from automations.gmail_lane import _clean_body
+    from automations.gmail_lane import best_body
     d = date.fromisoformat(r["date"])
     amt = abs(r["cents"]) / 100
     amounts = f'"{amt:.2f}"' if amt < 1000 else f'("{amt:.2f}" OR "{amt:,.2f}")'
@@ -181,7 +181,7 @@ def candidates(gmail, r, seen):
         if not dom or not (dom in seen or any(w in lab for w in words for lab in dom.split("."))):
             continue
         subject = _header(m, "subject")
-        body = _clean_body(m.get("payload", {}))
+        body = best_body(m.get("payload", {}))
         out.append({"id": mid, "sender": sender, "domain": dom, "subject": subject,
                     "body": body[:2000], "amount_ok": _amount_ok(f"{subject}\n{body}", r["cents"])})
     out.sort(key=lambda c: not c["amount_ok"])  # stable: two amount matches always both survive the cut

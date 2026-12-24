@@ -452,26 +452,27 @@
   }
   function toggleSurface() { setSurface(currentSurface() === "dark" ? "light" : "dark"); }
 
-  /* liquid's top bar becomes an island once the page scrolls (set 13 pick). Home, /finances and
-     /recipes scroll an inner region, not the document, so a document sentinel misses them: one
-     capture-phase scroll listener sees both. A scroller under half the viewport tall or 40% wide is a
-     menu, list or side rail, not the page (the /jobs context rail and /vault-map column flipped the bar
-     on pages that never scroll, 2026-10-12). No layout is exempt: 3-pane pages scroll inside their panes,
-     and any big pane past 24px marks the bar, held until every one is back at the top so two panes cannot flicker it.
-     A pane marked data-scroll-rest="end" (a chat thread, which opens at its newest line) rests at the bottom instead.
-     Other themes carry the attribute and ignore it. */
+  /* liquid's top bar becomes an island only when the whole page scrolls (set 13 pick; his words 2026-12-24:
+     "the scroll only happens in a isolated window on the page ... we should not have the top bar turn island
+     in these cases"). The whole page is the document, or one region as wide as the window that starts at the
+     bar's foot (Home, /recipes, /gaming, /trips). A pane beside a rail, a list in a card, a chat thread or a
+     menu leaves the bar flush. Held until every region is back at the top, so a full-screen panel closing
+     over a scrolled page cannot clear it. Other themes carry the attribute and ignore it. */
   function watchScroll() {
     if (watchScroll.on) return;
     watchScroll.on = true;
     var down = new Set();
     document.addEventListener("scroll", function (e) {
-      var el = e.target === document ? document.scrollingElement : e.target;
-      if (!el || el.clientHeight < window.innerHeight / 2 || el.clientWidth < window.innerWidth * 0.4) return;
-      var off = el.dataset && el.dataset.scrollRest === "end" ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop;
-      off > 24 ? down.add(el) : down.delete(el);
-      down.forEach(function (d) { if (!d.isConnected) down.delete(d); });
       var bar = document.querySelector(".topbar");
-      if (bar) bar.toggleAttribute("data-scrolled", down.size > 0);
+      var doc = e.target === document, el = doc ? document.scrollingElement : e.target;
+      if (!bar || !el || el.clientHeight < window.innerHeight / 2) return;
+      if (!doc) {
+        var r = el.getBoundingClientRect();
+        if (r.width < window.innerWidth - 2 || r.top > bar.offsetTop + bar.offsetHeight + 1) return;
+      }
+      el.scrollTop > 24 ? down.add(el) : down.delete(el);
+      down.forEach(function (d) { if (!d.isConnected) down.delete(d); });
+      bar.toggleAttribute("data-scrolled", down.size > 0);
     }, { capture: true, passive: true });
   }
 
@@ -582,10 +583,189 @@
     document.head.append(js);
   }
 
+  /* The bottom bar floats off its edge in the iPhone home-screen app, and nowhere a test browser can show.
+     So that app reads the screen's numbers once a day, and again when the bar is over 24px from where it
+     belongs, tries one correction nobody can see, and posts the numbers from before and after
+     (speed/phone_float.py). It fails open: a recorder that throws must never cost a page its theme or bars. */
+  var FLOAT_KEY = "hub-phone-float", FLOAT_PX = 24;
+  function floatState() {
+    var s = {};
+    try { s = JSON.parse(localStorage.getItem(FLOAT_KEY)) || {}; } catch {}
+    return { day: s.day, last: Object.assign({}, s.last), queue: Array.isArray(s.queue) ? s.queue : [] };
+  }
+  function floatStore(s) { try { localStorage.setItem(FLOAT_KEY, JSON.stringify(s)); } catch {} }
+  // the file's one send. XMLHttpRequest as in hub-timing.js: early-fetch.js reads a fetch POST as the page saving something
+  function floatPost(row, done) {
+    var x = new XMLHttpRequest();
+    x.open("POST", "/speed/api/phone-float");
+    x.setRequestHeader("Content-Type", "application/json");
+    x.onloadend = function () { try { done(x.status); } catch {} };
+    x.send(JSON.stringify(row));
+  }
+  // a fault sits in the phone's storage, newest 5, from when it is found until the Hub takes it (2xx) or refuses it
+  // (a 4xx other than 429). A page that dies, a Hub that is capped or down, no answer: it stays for a later trigger,
+  // at the back of the line. Rows are told apart by their JSON text. was: the text of the stored row this one takes
+  // the place of. wait: store it and send nothing yet. Gives back the row's own text.
+  // A row two triggers send at once is still saved once: the Hub takes one fault in 10 s
+  function floatFault(row, was, wait) {
+    var text = JSON.stringify(row), s = floatState();
+    var other = function (q) { var t = JSON.stringify(q); return t !== text && t !== was; };
+    s.queue = s.queue.filter(other).concat([row]).slice(-5);
+    floatStore(s);
+    if (!wait) floatPost(row, function (status) {
+      var taken = status > 199 && status < 300, refused = status > 399 && status < 500 && status !== 429;
+      if (!taken && !refused) return;
+      var later = floatState();
+      later.queue = later.queue.filter(function (q) { return JSON.stringify(q) !== text; });
+      floatStore(later);
+    });
+    return text;
+  }
+  // an empty box over the whole window: its height is where the browser ends the fixed area, its padding the safe areas
+  function floatProbe(doc, id, padT, padB) {
+    try {
+      var el = doc.getElementById(id);
+      if (!el) {
+        el = doc.createElement("div");
+        el.id = id;
+        el.style.cssText = "position:fixed;inset:0;visibility:hidden;pointer-events:none;padding-top:" + padT + ";padding-bottom:" + padB;
+        doc.body.appendChild(el);
+      }
+      return el;
+    } catch { return null; }
+  }
+  // in the top document, one for every page in a frame; it is also what the correction switches off and on
+  function floatTopProbe() {
+    return floatProbe(window.top.document, "hub-float-probe", "env(safe-area-inset-top)", "env(safe-area-inset-bottom)");
+  }
+  function floatNumbers() {
+    var T = window.top, frame = window.frameElement, bar = document.querySelector(".topbar-r");
+    var probe = floatTopProbe(), own = floatProbe(document, "hub-float-probe-own", "var(--safe-t)", "var(--safe-b)");
+    var box = frame ? frame.getBoundingClientRect() : { top: 0, height: T.innerHeight };
+    var tag = T.document.querySelector('meta[name="viewport"]');
+    // one decimal, and null for anything that cannot be read
+    var num = function (read) {
+      try { var v = parseFloat(read()); return isFinite(v) ? Math.round(v * 10) / 10 : null; } catch { return null; }
+    };
+    return {
+      screen_h: num(() => T.screen.height), screen_w: num(() => T.screen.width),
+      win_h: num(() => T.innerHeight), win_w: num(() => T.innerWidth),
+      vv_h: num(() => T.visualViewport.height), vv_top: num(() => T.visualViewport.offsetTop),
+      top_scroll_y: num(() => T.scrollY), probe_h: num(() => probe.getBoundingClientRect().height),
+      // the bar's bottom edge in the top window: its edge in this page plus where this page's frame starts
+      bar_bottom: num(() => bar.getBoundingClientRect().bottom + box.top), bar_gap: num(() => getComputedStyle(bar).bottom),
+      frame_top: num(() => box.top), frame_h: num(() => box.height),
+      safe_t: num(() => getComputedStyle(own).paddingTop), safe_b: num(() => getComputedStyle(own).paddingBottom),
+      top_safe_t: num(() => T.getComputedStyle(probe).paddingTop), top_safe_b: num(() => T.getComputedStyle(probe).paddingBottom),
+      top_cover: tag && /viewport-fit=cover/.test(tag.content) ? 1 : 0,
+      // the phone's clock: a fault that waits keeps the time it was found, and two with equal numbers stay two rows
+      at: Date.now()
+    };
+  }
+  // absolute, never against the first load, so a phone that opens already short is caught. A suspicion, not proof.
+  function floatOff(n) {
+    // a term with an unreadable number in it says nothing
+    var term = function (a, b, c) { return a === null || b === null || c === null ? 0 : a - b - c; };
+    // safe top 0 beside a safe bottom: iOS drew the clock strip above the page, so a healthy window is that much
+    // shorter than the screen. 62px is the tallest iPhone's strip
+    var strip = n.top_safe_t === 0 && n.top_safe_b > 0 ? 62 : FLOAT_PX;
+    return term(n.screen_h, n.win_h, 0) > strip || term(n.vv_top, 0, 0) > FLOAT_PX ||
+      Math.abs(term(n.win_h, n.bar_gap, n.bar_bottom)) > FLOAT_PX;
+  }
+  function phoneFloat() {
+    // a page inside another page (Workbench's live view, a page being saved for the phone) is not the screen:
+    // only the top window records, or a page the Hub's outer page took in (hub-shell.js adopt)
+    if (window.top !== window && !window.hubShell) return;
+    // signed out or a guest's page (topbar.jsx wbTop uses the same test): the address is not there
+    if (!(window.MODULES || []).length) return;
+    var T = window.top, path = location.pathname;
+    // a phone: a screen 640 px wide or less, so no iPad or computer in a narrow window; the window test keeps a phone held sideways out
+    if (Math.min(T.screen.width, T.screen.height) > 640) return;
+    var phone = matchMedia("(max-width: 640px)");
+    var row = function (kind, event, focus, attempted, before, after) {
+      return { v: 1, kind: kind, event: event, path: path, framed: T === window ? 0 : 1, focus: focus,
+        ua: navigator.userAgent.slice(0, 300), attempted: attempted, before: before, after: after };
+    };
+    // the text of the stored fault whose after numbers are not read yet, which is not sent as it is.
+    // ponytail: this page's own. Another page triggered inside those 500 ms sends that row, and the Hub then gets
+    // it twice, once with its after numbers; mark the row in storage if that ever shows up
+    var half = "";
+    function measure(event) {
+      // only the page on screen reports (the outer page keeps a kept frame hidden), and never sideways
+      if (document.hidden || !phone.matches) return;
+      var s = floatState(), now = Date.now(), before = floatNumbers(), el = document.activeElement;
+      var today = new Date(now - new Date(now).getTimezoneOffset() * 60000).toISOString().slice(0, 10);   // his day, not UTC's
+      // a focused field means the keyboard is up, which moves all of this on purpose. A field inside a frame shows
+      // here only as the frame, and a frame cannot always be read, so a focused frame counts as a field: a float
+      // goes unseen until a trigger after focus has left the frame
+      var focus = el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT|IFRAME)$/.test(el.tagName)) ? el.tagName.slice(0, 16) : "";
+      // one fault row a page a minute. ponytail: last keeps an entry for every page that ever faulted; trim it if that grows
+      var fault = !focus && floatOff(before) && !(now - s.last[path] < 60000);
+      // the Hub takes one fault in 10 s, so one waiting fault goes per trigger, the one longest untried
+      var held = s.queue.find(function (q) { return JSON.stringify(q) !== half; });
+      if (fault) { s.last[path] = now; floatStore(s); }
+      if (held) floatFault(held);
+      if (s.day !== today) floatPost(row("sample", event, focus, 0, before, null), function (status) {
+        if (status < 200 || status > 299) return;
+        var later = floatState();
+        later.day = today;
+        floatStore(later);
+      });
+      if (!fault) return;
+      var probe = floatTopProbe();
+      if (!probe) return floatFault(row("fault", event, focus, 0, before, null));
+      // stored before its after numbers are read: a page that dies in the next 500 ms still leaves the before ones
+      half = floatFault(row("fault", event, focus, 1, before, null), "", 1);
+      // the correction: off, one layout read, back on. The box is the recorder's own, so nothing on screen can move
+      probe.style.display = "none";
+      void probe.offsetHeight;
+      probe.style.display = "";
+      setTimeout(function () {
+        var was = half;
+        half = "";
+        try { floatFault(row("fault", event, focus, 1, before, floatNumbers()), was); } catch {}
+      }, 500);
+    }
+    // a burst of events is one measurement 700 ms after its last, named for its first: the time a closing keyboard
+    // takes to slide away. Every burst waits it, since a field inside a frame sends no focusout here when it loses focus
+    var first = "", timer = 0;
+    var burst = function (event) {
+      first = first || event;
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        var name = first;
+        first = "";
+        try { measure(name); } catch {}
+      }, 700);
+    };
+    // the top window outlives a page in a frame, so a page that leaves takes its listeners with it.
+    // One put aside to come back whole keeps them: that return is the only pageshow this can hear.
+    // The outer page says a kept page is shown on that page's own document (hub-shell.js tell), not the top window
+    var ac = new AbortController();
+    window.addEventListener("pagehide", function (e) { if (!e.persisted) ac.abort(); });
+    [[document, "focusout", "blur"], [document, "visibilitychange", "return"], [T, "visibilitychange", "return"],
+      [T, "pageshow", "return"], [T, "orientationchange", "rotate"],
+      [T, "resize", "viewport"], [T.visualViewport, "resize", "viewport"], [T.visualViewport, "scroll", "viewport"]].forEach(function (l) {
+      if (l[0]) l[0].addEventListener(l[1], function () { burst(l[2]); }, { signal: ac.signal, passive: true });
+    });
+    burst("load");
+  }
+  function mountPhoneFloat() {
+    try {
+      var alone = function (w) { return w.navigator.standalone || w.matchMedia("(display-mode: standalone)").matches; };
+      if (location.pathname === "/login" || location.pathname.startsWith("/public/") || !(alone(window) || alone(window.top))) return;
+      // autoMount runs before the page is drawn, so the set-up waits for load and one frame
+      var go = function () { requestAnimationFrame(function () { try { phoneFloat(); } catch {} }); };
+      if (document.readyState === "complete") go();
+      else window.addEventListener("load", go, { once: true });
+    } catch {}
+  }
+
   function autoMount() {
     injectCss();
     injectUniversalCss();
     mountScrollbar();
+    mountPhoneFloat();
     mountSelect();
     mountTooltip();
     mountTabGlide();

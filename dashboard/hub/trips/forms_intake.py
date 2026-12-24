@@ -13,8 +13,7 @@ them directly, and the existing Drive token already carries the scope — verifi
 
 Attribution is the one thing a Google Form does not give for free. Each form
 carries a REF short-answer question that the prefilled link fills in with the
-guest's member key (db.member_key — a contact slug, or `name:<lowered>` for
-someone with no wiki node). The Name field is prefilled too, but it is a display
+guest's member key (db.member_key — their `person_id`). The Name field is prefilled too, but it is a display
 value people legitimately edit ("Leo pt 2" is a real answer in this data), so it
 is never the join key.
 

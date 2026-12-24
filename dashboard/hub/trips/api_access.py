@@ -223,7 +223,7 @@ def api_guest_codes():
     roster = db.roster()
     # Everyone on the roster is pickable, contact node or not — plenty of crew
     # were typed straight into a trip and never got one.
-    keys = [db.member_key(p.get("name", ""), p.get("contact_slug") or "") for p in roster]
+    keys = [db.member_key(p) for p in roster]
     trips = db.trips_by_key(keys)   # one query, not one connection per person
     people = [
         {
@@ -327,7 +327,24 @@ def api_roster():
 
 @_api.bp.route("/api/trips/<int:trip_id>/members", methods=["POST"])
 def api_add_member(trip_id):
-    return jsonify(db.add_member(trip_id, request.get_json(force=True, silent=True) or {})), 201
+    try:
+        return jsonify(db.add_member(trip_id, request.get_json(force=True, silent=True) or {})), 201
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 409
+
+
+@_api.bp.route("/api/people/<person_id>/contact", methods=["PATCH"])
+def api_set_contact(person_id):
+    """The contact on a person's profile, for every trip they are on. "" takes it away."""
+    if bad := _cross_site():
+        return bad
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("contact_slug"), str):
+        return jsonify({"error": "send a contact, or an empty one to take it away"}), 400
+    try:
+        return jsonify(db.set_contact(person_id, data["contact_slug"]))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 409
 
 
 @_api.bp.route("/api/trips/<int:trip_id>/members/<int:mid>", methods=["PATCH"])

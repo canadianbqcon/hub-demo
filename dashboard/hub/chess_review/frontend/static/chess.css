@@ -18,7 +18,7 @@
 /* ---- ranked lists (A) ---- */
 .cx-page .hub-rank-head.cx-r1, .cx-page .hub-rank-row.cx-r1 { grid-template-columns: 20px minmax(0, 1.3fr) minmax(80px, 1fr) 40px 44px; }
 .cx-page .hub-rank-head.cx-r2, .cx-page .hub-rank-row.cx-r2 { grid-template-columns: 20px minmax(0, 1.1fr) minmax(120px, 1fr) 64px 44px; }
-.cx-page .hub-rank-row { cursor: pointer; }
+.cx-page .hub-rank-row { cursor: pointer; align-items: baseline; align-content: center; }   /* rank, bar and figures sit on the title's line, as in Purchases */
 .cx-page .hub-rank-row.is-sel { background: color-mix(in oklab, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 45%, transparent); }
 .cx-page .hub-rank-row .hub-num small { color: var(--fg-dim); font-weight: 400; }
 .cx-page .hub-rank-head .hub-num, .cx-page .hub-rank-row .hub-num { text-align: right; }

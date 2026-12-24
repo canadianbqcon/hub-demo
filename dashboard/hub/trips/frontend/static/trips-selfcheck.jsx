@@ -228,7 +228,7 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
     // under his. Two passengers, three tickets between them, and his own row must
     // not fall into either - that last one is the whole reason myFlights exists.
     const crewT = {
-      members: [{ id: 1, name: "Sam Rivera", contact_slug: "sam-rivera" }, { id: 2, name: "Nina Ford" }, { id: 3, name: "Akshay Okafor" }],
+      members: [{ id: 1, name: "Sam Rivera", person_id: "sam-rivera" }, { id: 2, name: "Nina Ford", person_id: "id:a41a" }, { id: 3, name: "Akshay Okafor" }],
       flights: [
         { id: 1, direction: "outbound", airline: "Avianca", flight_num: "AV569" },
         { id: 2, passenger: "Sophia Ford", direction: "outbound", airline: "Avianca", flight_num: "AV569" },
@@ -251,8 +251,8 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
     // "Aaron + Jasmine". The group is the flight; the names on it are the crew's
     // own, one each, and both read the same two cards.
     const sharedT = {
-      members: [{ id: 1, name: "Sam Rivera", contact_slug: "sam-rivera" },
-        { id: 2, name: "Owen Hale" }, { id: 3, name: "Jody Tran" }, { id: 4, name: "Akshay Okafor" }],
+      members: [{ id: 1, name: "Sam Rivera", person_id: "sam-rivera" },
+        { id: 2, name: "Owen Hale" }, { id: 3, name: "Jody Tran", person_id: "id:3a53" }, { id: 4, name: "Akshay Okafor" }],
       flights: [
         { id: 1, passenger: "Aaron + Jasmine", direction: "outbound", airline: "Southwest", flight_num: "WN 468", departure_time: "2026-09-10 10:20" },
         { id: 2, passenger: "Aaron + Jasmine", direction: "return", airline: "Southwest", flight_num: "WN 4863", departure_time: "2026-09-14 17:15" },
@@ -331,8 +331,8 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
       if (crewFlightsHTML(crewT, "yours")) fail.push("Hub is rendering a 'your flights' section with nobody logged in");
       if (crewFlightsHTML(crewT).indexOf("Nina Ford") < 0) fail.push("with no viewer, everyone should still be under 'travelling with you'");
       // Aria has no contact_slug on this roster, so she can only be matched on the
-      // name: key - the half of member_key that a slug-only match silently drops.
-      window.TRIP_VIEWER = "name:nina ford";
+      // ID - the half of member_key that a slug-only match silently drops.
+      window.TRIP_VIEWER = "id:a41a";
       const yours = crewFlightsHTML(crewT, "yours"), rest = crewFlightsHTML(crewT);
       if (yours.indexOf("your flights") < 0) fail.push("the viewer's own ticket is no longer lifted out into its own section");
       if (yours.indexOf("Nina Ford") < 0) fail.push("the 'your flights' head is not naming who is reading it");
@@ -345,7 +345,7 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
       // Either rider on a shared booking is the viewer - the head leads with one
       // name, and reading it as "whose group this is" strands the other one under
       // "travelling with you" looking for a ticket that is already theirs.
-      window.TRIP_VIEWER = "name:jody tran";
+      window.TRIP_VIEWER = "id:3a53";
       if (crewFlightsHTML(sharedT, "yours").indexOf("Jody Tran") < 0)
         fail.push("the second name on a shared booking is not reading as the viewer's own flight");
       if (crewFlightsHTML(sharedT).indexOf("Jody Tran") >= 0)
@@ -408,7 +408,7 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
     if (crewFlightsHTML(blankT).indexOf("legcard") < 0) fail.push("a leg with no times entered no longer renders at all");
     // A blank passenger accounts for HIM, so a full board leaves nobody flightless.
     if (flightlessMembers(crewT).length) fail.push("flightlessMembers is reporting a gap on a board where everyone has a ticket");
-    const oneShort = { members: crewT.members.concat([{ id: 4, name: "Priya Shah" }]), flights: crewT.flights };
+    const oneShort = { members: crewT.members.concat([{ id: 4, name: "Priya Shah", person_id: "id:3e9a" }]), flights: crewT.flights };
     const gap = flightlessMembers(oneShort);
     if (gap.length !== 1 || gap[0].name !== "Priya Shah") fail.push("a crew member with no ticket is not being counted as missing");
     if (flightGapHTML(oneShort).indexOf("1 of 4") < 0) fail.push("the missing-flights note no longer says how many of the crew it is");
@@ -416,7 +416,7 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
     // A guest with no ticket of her own is not shown Sam's flight as if it
     // were hers - the slot reads missing, with a way to fix it, instead.
     try {
-      window.TRIP_VIEWER = "name:priya shah";
+      window.TRIP_VIEWER = "id:3e9a";
       if (!viewerFlightMissing(oneShort)) fail.push("a guest with no ticket on the board is not reading as missing");
       const yoursMissing = crewFlightsHTML(oneShort, "yours");
       if (yoursMissing.indexOf("isn't on this board") < 0) fail.push("a flightless guest gets no prompt to send Sam her flight");
@@ -433,13 +433,13 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
     // which is what broke Denver once - his fare board went to "nothing entered"
     // because the one ticket that was his stopped looking like his.
     const sharedSeat = {
-      members: crewT.members.concat([{ id: 4, name: "Priya Shah" }]),
+      members: crewT.members.concat([{ id: 4, name: "Priya Shah", person_id: "id:3e9a" }]),
       flights: crewT.flights.map((f) => (f.id === 1 ? Object.assign({}, f, { notes: "Megan is on this flight" }) : f)),
     };
     if (!flightlessMembers(sharedSeat).some((m) => m.name === "Priya Shah"))
       fail.push("a rider with no row of her own is being counted as covered because a note says her name");
     try {
-      window.TRIP_VIEWER = "name:priya shah";
+      window.TRIP_VIEWER = "id:3e9a";
       if (!viewerFlightMissing(sharedSeat)) fail.push("a rider with no row of her own is not being told her flight is missing");
       if (!crewFlightsHTML(sharedSeat, "yours")) fail.push("a rider with no row of her own lost the 'your flight is missing' prompt");
     } finally { window.TRIP_VIEWER = wasViewer; }
@@ -704,7 +704,7 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
     // chart compares its bars, so the stay has to enter at $1,000 - fed the
     // group breakdown it drew four times too long beside a flight that was one
     // ticket, which is the "the stay is 80% of this trip" he reported.
-    const shared4 = { members: [{ id: 1, name: "Sam Rivera", contact_slug: "sam-rivera" },
+    const shared4 = { members: [{ id: 1, name: "Sam Rivera", person_id: "sam-rivera" },
         { id: 2, name: "Owen Hale" }, { id: 3, name: "Jody Tran" }, { id: 4, name: "Megan Lee" }],
       housing: [{ id: 1, status: "booked", total_cost: 4000 }],
       flights: [{ id: 1, status: "booked", cost: 500 }] };
@@ -714,7 +714,7 @@ const { sumMoney, differs, trailPath, markTrail, dropRepeatAirport, mergedMark, 
     if (sharedChart.indexOf("500.00") < 0) fail.push("the cost chart lost his flight beside the split stay");
     // One row, two people. Denver's outbound is literally booked "Aaron + Jasmine",
     // and a whole-string match reports both of them as having no flight.
-    const joint = { members: [{ id: 1, name: "Sam Rivera", contact_slug: "sam-rivera" }, { id: 2, name: "Owen Hale" }, { id: 3, name: "Jody Tran" }],
+    const joint = { members: [{ id: 1, name: "Sam Rivera", person_id: "sam-rivera" }, { id: 2, name: "Owen Hale" }, { id: 3, name: "Jody Tran" }],
       flights: [{ id: 1 }, { id: 2, passenger: "Aaron + Jasmine" }] };
     if (flightlessMembers(joint).length) fail.push("a joint ticket is not accounting for both people on it");
     if (memberFor(joint, "Aaron + Jasmine")) fail.push("a joint ticket is being printed under one member's name");

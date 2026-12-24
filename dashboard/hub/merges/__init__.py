@@ -41,10 +41,12 @@ def merge_id(branch: str) -> str:
 
 
 def _unsent(repo) -> list[str]:
-    """unsent/* branches on origin (as of the last fetch) not contained in HEAD."""
+    """unsent/* branches on origin (as of the last fetch) whose files differ from where they left HEAD's history.
+    One already merged, or one that kept the other side's files whole, holds nothing to bring in. One git cannot
+    compare stays listed (any exit but 0)."""
     refs = _git(repo, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/unsent/")
     return [r.removeprefix("origin/") for r in refs.split()
-            if _git(repo, "merge-base", "--is-ancestor", r, "HEAD", ok=True) is None]
+            if _git(repo, "diff-tree", "--quiet", "--merge-base", "HEAD", r, ok=True) is None]
 
 
 def _row(branch, kind, repo=None) -> dict:

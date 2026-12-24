@@ -440,6 +440,10 @@ def guarded_draft_pass(b):
         check('the Draft pass ran to its end', False, str(e).splitlines()[0])
 
 
+# takes turns with other tabs' tests while the PC is full
+sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+import workload  # pyright: ignore[reportMissingImports]
+workload.wait_turn("League page check")
 with sync_playwright() as pw:
     if '--draft' in sys.argv:
         _b = pw.chromium.launch(channel='chrome')

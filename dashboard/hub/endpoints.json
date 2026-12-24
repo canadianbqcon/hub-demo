@@ -1569,9 +1569,6 @@
     "class": "integration",
     "why": "simplefin bank sync plus anthropic categorize"
   },
-  "POST /finances/api/book/event-seen": {
-    "class": "local-write"
-  },
   "POST /finances/api/book/transactions/<uid>/split": {
     "class": "local-write"
   },
@@ -2095,6 +2092,12 @@
     "class": "local-write"
   },
   "PUT /trips/api/reader-ticks/<int:trip_id>": {
+    "class": "local-write"
+  },
+  "PATCH /trips/api/people/<person_id>/contact": {
+    "class": "local-write"
+  },
+  "POST /speed/api/phone-float": {
     "class": "local-write"
   }
 }

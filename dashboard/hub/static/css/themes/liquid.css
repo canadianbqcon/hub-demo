@@ -778,10 +778,10 @@
 
 /* ===== 11. Top bar and its controls (set 13). =====
    Pick: "Flush at rest, an island on scroll". At rest the bar is part of the page header: no fill,
-   no rule, controls sit on the wallpaper as vibrant capsules. Once the page scrolls, theme-switch.js
-   sets data-scrolled on .topbar (a 24px sentinel leaves view) and the bar detaches into one inset
-   glass island. Sticky instead of the plan's fixed + --topbar-h padding: same look, no content offset
-   math. 3-pane pages scroll inside their panes, and a pane scrolling past 24px marks the bar too.
+   no rule, controls sit on the wallpaper as vibrant capsules. Once the whole page scrolls,
+   theme-switch.js sets data-scrolled on .topbar and the bar detaches into one inset glass island.
+   A pane, list or thread scrolling inside the page leaves it flush (his words 2026-12-24). Sticky
+   instead of the plan's fixed + --topbar-h padding: same look, no content offset math.
    z-index 80 sits under the modal scrim (100); Leaflet panes (400-1000) are isolated so a map
    cannot paint over the bar. Content scrolls under the island and the dock, so both take the thick
    recipe (the pick's bar is .4 fill, 16px blur; clear glass let text read through). Glass goes on .topbar and on .topbar-r (the phone dock) only: the
@@ -990,6 +990,13 @@
 [data-theme="liquid"] .status { position:relative; isolation:isolate; display:flex; flex-wrap:nowrap; align-items:center; gap:var(--s-4); width:auto; max-width:none; height:36px; min-height:0; margin:0; padding:0 var(--s-6); border:0; border-radius:0; background:transparent; font:400 var(--fs-footnote)/1.3 var(--font); font-style:normal; letter-spacing:0; color:var(--fg-dim); white-space:nowrap; }
 /* glass on a layer behind the strip, as the top bar does it, so the strip is never a backdrop root */
 [data-theme="liquid"] .status::before { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; background:var(--lg-thick-fill); -webkit-backdrop-filter:blur(24px) saturate(200%); backdrop-filter:blur(var(--lg-thick-blur)) saturate(var(--lg-thick-sat)); box-shadow:var(--lg-thick-rim), 0 -.5px 0 var(--lg-edge); }
+/* the bar never runs past the window (2026-12-24: "gmail · reconnect" pushed Chess's build tag off a 1280 one). Too little
+   room and the words shorten, one after the other: the page's side note, then the date, then the page's message.
+   Clock, wheel, connectors and build tag stay whole */
+[data-theme="liquid"] .status > * { flex:none; }
+[data-theme="liquid"] :is(.status > :not(.clock, .wbx-c, .src), .status-ctx > *) { flex:0 1e8 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }   /* a React page's words sit in the bar itself, a plain page's in .status-ctx */
+[data-theme="liquid"] .status > .ambient { flex-shrink:1e4; }   /* steps this far apart: a sliver of a pixel off the date already draws its dots */
+[data-theme="liquid"] :is(.status, .status-ctx) > .status-l { flex-shrink:1; }
 [data-theme="liquid"] .status > .src { margin-left:auto; }
 [data-theme="liquid"] .status > .src ~ .src { margin-left:0; }
 [data-theme="liquid"] :is(.status, .status-ctx) > :empty { display:none; }
@@ -1151,6 +1158,7 @@
    map is a card beside the list card, same corner and gutters, not a square sheet to the window edge. */
 :root[data-theme="liquid"] body.trips .focus-head > .fview-head { padding:0; border-bottom:0; align-items:center; }
 :root[data-theme="liquid"] body.trips[data-tab="food"] .side-map { margin:var(--s-3); border-radius:var(--r-5); box-shadow:var(--lq-card-sh); }
+:root[data-theme="liquid"] body.trips[data-tab="food"] .side-map .leaflet-bar { border-radius:calc(var(--r-5) - 10px); overflow:hidden; }   /* the zoom bar sits 10px in and follows the map's corner */
 /* With no place open the detail rail under the map is empty but kept its dock clearance, so the map
    ended 46px above the list card beside it; the split already clears the dock. */
 :root[data-theme="liquid"] body.trips[data-tab="food"] .side-pane:not(.has-detail) > .hub-detail-rail { padding-bottom:0; }

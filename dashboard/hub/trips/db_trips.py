@@ -99,7 +99,7 @@ def list_trips_summary() -> list[dict]:
             "expenses": db._rows(conn.execute(
                 "SELECT trip_id, amount, status, category, paid_by, split_with FROM expenses").fetchall()),
             "members": db._rows(conn.execute(
-                "SELECT trip_id, id, name, contact_slug FROM members").fetchall()),
+                f"SELECT trip_id, id, name, contact_slug, person_id FROM {db.MEMBERS}").fetchall()),
         }
     by_trip: dict[int, list[dict]] = {}
     for r in sched:
@@ -174,7 +174,7 @@ def get_full_trip(trip_id: int, with_home: bool = False) -> dict | None:
     """The whole trip in one payload.
 
     `with_home` attaches each member's home address and its geocode, joined off
-    guest_codes by contact_slug, for the day-of ride chain — one car collecting
+    guest_codes by person_id, for the day-of ride chain — one car collecting
     the crew furthest-first instead of four cars to the same terminal.
 
     The mirror asks for it too, so the crew get the chain on their own phones and
@@ -227,7 +227,7 @@ def get_full_trip(trip_id: int, with_home: bool = False) -> dict | None:
         )
         trip["members"] = db._rows(
             conn.execute(
-                "SELECT * FROM members WHERE trip_id=? ORDER BY id", (trip_id,)
+                f"SELECT * FROM {db.MEMBERS} WHERE trip_id=? ORDER BY id", (trip_id,)
             ).fetchall()
         )
         trip["settled_debts"] = _settled_debts(trip_id)
@@ -279,23 +279,23 @@ def get_full_trip(trip_id: int, with_home: bool = False) -> dict | None:
 def _attach_homes(conn, trip: dict) -> None:
     """Put `home` on every member whose account carries an address.
 
-    The join is contact_slug — the same key that binds a roster row to a guest
+    The join is person_id — the same key that binds a roster row to a guest
     account everywhere else — so a member nobody has approved a code for simply
     has no home, which is the normal case rather than an error. A member with an
     address but no coordinates yet gets the string alone: the card can print it
     and the geocode pass fills the point in later.
     """
-    slugs = [s for s in ((m.get("contact_slug") or "").strip() for m in trip.get("members", [])) if s]
-    if not slugs:
+    keys = [m["person_id"] for m in trip.get("members", []) if m.get("person_id")]
+    if not keys:
         return
     rows = conn.execute(
         "SELECT contact_slug, address, home_lat, home_lng FROM guest_codes"
-        " WHERE status='approved' AND contact_slug IN (%s)" % ",".join("?" * len(slugs)),
-        slugs,
+        " WHERE status='approved' AND contact_slug IN (%s)" % ",".join("?" * len(keys)),
+        keys,
     ).fetchall()
-    by_slug = {r["contact_slug"]: r for r in rows if (r["address"] or "").strip()}
+    by_key = {r["contact_slug"]: r for r in rows if (r["address"] or "").strip()}
     for m in trip.get("members", []):
-        r = by_slug.get((m.get("contact_slug") or "").strip())
+        r = by_key.get(m.get("person_id"))
         if r:
             m["home"] = {"address": r["address"], "lat": r["home_lat"], "lng": r["home_lng"]}
 
@@ -475,8 +475,9 @@ def set_trip_cal_status(trip_id: int, status: str) -> None:
         conn.execute("UPDATE trips SET cal_status=? WHERE id=?", (status, trip_id))
 
 
-def set_activity_cal_event_id(activity_id: int, cal_event_id: str | None) -> None:
+def set_activity_cal_event_id(activity_id: int, cal_event_id: str | None) -> bool:
+    """False when the activity is gone."""
     with db._conn() as conn:
-        conn.execute(
+        return conn.execute(
             "UPDATE activities SET cal_event_id=? WHERE id=?", (cal_event_id, activity_id)
-        )
+        ).rowcount > 0

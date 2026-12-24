@@ -123,6 +123,27 @@ def _clean_body(payload):
     return ""
 
 
+def _html_part(payload):
+    if "text/html" in payload.get("mimeType", "") and payload.get("body", {}).get("data"):
+        return payload
+    return next((p for p in map(_html_part, payload.get("parts", [])) if p), None)
+
+
+def _wording(text) -> int:
+    """How much a body says: its length without links, divider rows and spacing (Citi's stub is 1,300 characters, nearly all links)."""
+    return len(re.sub(r"https?://\S+|[=*_-]{3,}|&#?\w+;|\s+", "", text))
+
+
+def best_body(payload) -> str:
+    """The email's text. The plain part, except when the HTML part says more than twice as much: some
+    senders (Banana Republic 2026-12-09, Citi 2026-12-24) send a "view in a browser" plain stub and put
+    the whole receipt or due date only in the HTML."""
+    text = _clean_body(payload)
+    html = _html_part(payload)
+    rich = _clean_body(html) if html else ""
+    return rich if _wording(rich) > 2 * _wording(text) else text
+
+
 # Code labels from the /email skill's discount sweep (code-patterns.md CODE_PATTERN). The label is
 # case-blind, the token is not, so "see promo codes" never reads as a code named "s".
 _CODE = re.compile(r"(?i:use\s+(?:code|promo(?:\s+code)?|coupon(?:\s+code)?)|(?:promo|coupon|discount|offer)\s+code"
@@ -199,7 +220,7 @@ def extract(msg: dict) -> dict:
         "sender": addr, "name": name.strip(), "domain": addr.rsplit("@", 1)[-1] if "@" in addr else "",
         "subject": h.get("subject", ""),
         "received_at": datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(timespec="seconds"),
-        "body": _fit_body(_clean_body(payload)),
+        "body": _fit_body(best_body(payload)),
         "unsub_url": hdr_url or _body_unsub_link(payload),
         # one-click only for an https URL that came from the List-Unsubscribe header itself
         "unsub_one_click": bool(hdr_url and hdr_url.lower().startswith("https://") and "list-unsubscribe-post" in h),

@@ -183,8 +183,8 @@ function ScheduleView({ cal, light }) {
   const box = useRef(), gen = useRef(0);
   useEffect(() => { setPages(0); setExtra([]); }, [anchor]);
   useEffect(() => {
-    if (!pages) return;
     const mine = ++gen.current;
+    if (!pages) { setExtra([]); setBusy(false); return; }   // a new list at every read, so a change that has landed is dropped from it too
     setBusy(true);
     Promise.all(Array.from({ length: pages }, (_, i) => {
       const s = U.ny.addDays(anchor, 30 * (i + 1)), e = U.ny.addDays(s, 29);

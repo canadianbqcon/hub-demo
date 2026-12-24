@@ -9,11 +9,13 @@
    A scroller inside a card (Workbench hub-scrollbar-in-card pick, 2026-10-20: "Rim that lights only while you
    scroll", with the wide grip) gets a second kind of bar: a thin lit stretch of the card's right rim, nearly dark
    at rest, lit while the card scrolls or the pointer is on it, over an 18px grip that swells into a pill on hover
-   and glides the card to wherever the rim is pressed. */
+   and glides the card to wherever the rim is pressed.
+   At phone width (640px and under) no bar is drawn at all, and base.css hides the browser's own there. */
 (() => {
   var K = 320, C = 2 * Math.sqrt(K);   // critically damped: settles without overshoot
   var layer = document.createElement("div"); layer.id = "sb-layer"; document.body.appendChild(layer);
   var bars = [], doc = document.scrollingElement, PAD = 26;   // PAD keeps a rim bar clear of the card's rounded corners
+  var phone = matchMedia("(max-width: 640px)");   // no bar at phone width
   function scrollable(el) {
     // cheap layout checks first; a pane that hides its own bar (scrollbar-width:none) keeps it hidden
     if (el.scrollHeight <= el.clientHeight + 4 || el.clientHeight <= 120) return false;
@@ -35,6 +37,7 @@
     b.sc.classList.remove("sb-host", "sb-pad");   // put back on the page later, it is measured afresh
   }
   function make(sc) {
+    if (phone.matches) return;
     var had = made.get(sc);
     if (had) { sc.classList.add("sb-host"); if (had.pad) sc.classList.add("sb-pad"); return; }
     sc.classList.add("sb-host");
@@ -192,6 +195,8 @@
   new MutationObserver(changed).observe(document.body, { childList: true, subtree: true });
   new ResizeObserver(soon).observe(document.body);
   addEventListener("resize", soon);
+  // crossing the phone width: going in, every bar and its classes come off; coming out, the page is looked at again at once
+  phone.addEventListener("change", () => { if (phone.matches) { bars.forEach(drop); bars = []; } else scan(); });
   document.addEventListener("contentvisibilityautostatechange", (e) => { if (!e.skipped) look(e.target); });
   setInterval(later, 3000);
 })();

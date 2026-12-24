@@ -1,11 +1,11 @@
 """Guest access to the public mirror: signup, approval, per-person cosmetics,
 and the wrong-code gate.
 
-Split out of trips/db.py (Task 2). `NAME_KEY`, `GUEST_FIELDS` and the gate's
+Split out of trips/db.py (Task 2). `ID_KEY`, `GUEST_FIELDS` and the gate's
 tuning constants stay on the facade (Rule 1) and are reached here as
-`db.<name>` at call time. `member_key`/`_key_where` moved to db_members.py
+`db.<name>` at call time. `member_key` moved to db_members.py
 (identity resolution, not access) to keep this file under the 500-line bar;
-reached here as `db.member_key`/`db._key_where`.
+reached here as `db.member_key`.
 """
 
 from __future__ import annotations
@@ -25,10 +25,9 @@ def card_look(key: str) -> dict:
     """
     if not key:
         return {k: "" for k in db._CARD_SLOTS}
-    where, val = db._key_where(key)
     with db._conn() as conn:
         row = conn.execute(
-            f"SELECT {', '.join(db._CARD_SLOTS)} FROM members WHERE {where} LIMIT 1", (val,)
+            f"SELECT {', '.join(db._CARD_SLOTS)} FROM members WHERE person_id=? LIMIT 1", (key,)
         ).fetchone()
     return {k: (row[k] if row else "") or "" for k in db._CARD_SLOTS}
 
@@ -44,11 +43,10 @@ def set_card_look(key: str, look: dict) -> dict:
         return card_look(key)
     sets = {k: str(look[k] or "").strip()[:32] for k in db._CARD_SLOTS if k in look}
     if sets:
-        where, val = db._key_where(key)
         with db._conn() as conn:
             conn.execute(
-                f"UPDATE members SET {', '.join(f'{k}=?' for k in sets)} WHERE {where}",
-                (*sets.values(), val),
+                f"UPDATE members SET {', '.join(f'{k}=?' for k in sets)} WHERE person_id=?",
+                (*sets.values(), key),
             )
     return card_look(key)
 
@@ -73,10 +71,9 @@ def trips_for_slug(key: str) -> set[int]:
         return set()
     if is_viewer_key(key):
         key = db.ME_SLUG
-    where, value = db._key_where(key)
     with db._conn() as conn:
         rows = conn.execute(
-            f"SELECT DISTINCT trip_id FROM members WHERE {where}", (value,)
+            "SELECT DISTINCT trip_id FROM members WHERE person_id=?", (key,)
         ).fetchall()
     return {r["trip_id"] for r in rows}
 
@@ -86,30 +83,20 @@ def trips_by_key(keys) -> dict[str, set[int]]:
 
     The guest panel asks this about every crew member at once, and calling
     `trips_for_slug` in a loop opened a connection per person — on /mnt/c that
-    cost more than every query on the page put together. Per-key semantics are
-    unchanged: a slug key matches `contact_slug`, a `name:` key matches the
-    lowercased trimmed name, a row matching both keys counts for both, and a
-    viewer key gets Sam's trips.
+    cost more than every query on the page put together. A viewer key gets
+    Sam's trips.
     """
     keys = [k for k in keys if k]
     if not keys:
         return {}
     out: dict[str, set[int]] = {k: set() for k in keys}
-    by_slug: dict[str, list[str]] = {}
-    by_name: dict[str, list[str]] = {}
+    by_person: dict[str, list[str]] = {}
     for k in out:
-        if k.startswith(db.NAME_KEY):
-            by_name.setdefault(k[len(db.NAME_KEY):], []).append(k)
-        else:
-            by_slug.setdefault(db.ME_SLUG if is_viewer_key(k) else k, []).append(k)
+        by_person.setdefault(db.ME_SLUG if is_viewer_key(k) else k, []).append(k)
     with db._conn() as conn:
-        rows = conn.execute(
-            "SELECT contact_slug, LOWER(TRIM(name)) AS lname, trip_id FROM members"
-        ).fetchall()
+        rows = conn.execute("SELECT person_id, trip_id FROM members").fetchall()
     for r in rows:
-        for k in by_slug.get(r["contact_slug"], ()):
-            out[k].add(r["trip_id"])
-        for k in by_name.get(r["lname"], ()):
+        for k in by_person.get(r["person_id"], ()):
             out[k].add(r["trip_id"])
     return out
 
@@ -284,9 +271,8 @@ def approve_guest_code(code_id: int, contact_slug: str) -> dict:
     taken" costs nothing and saves a confused guest.
     """
     with db._conn() as conn:
-        where, value = db._key_where(contact_slug)
         known = conn.execute(
-            f"SELECT 1 FROM members WHERE {where} LIMIT 1", (value,)
+            "SELECT 1 FROM members WHERE person_id=? LIMIT 1", (contact_slug,)
         ).fetchone()
         if not known:
             raise ValueError(f"no trip member matches '{contact_slug}'")

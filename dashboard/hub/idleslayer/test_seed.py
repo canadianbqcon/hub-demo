@@ -138,3 +138,29 @@ def test_refresh_tree_keeps_a_cleared_requirement_open(db, tmp_path):
     seed.refresh_tree(db, TREE)
     n = next(r for r in _nodes()[0] if r["id"] == "base:galas-bone")
     assert (n["requires_json"], n["requires_raw"]) == ("[]", "")
+
+
+def test_refresh_tree_changes_labels_but_not_an_edited_grade(db, tmp_path):
+    with idb.conn(write=True) as c:
+        c.execute("UPDATE node SET grade='D', why='mine', grade_edited=1 WHERE id='base:map'")
+    t = json.load(open(TREE))
+    for n in t:
+        if n["id"] in ("base:map", "base:reinvest"):
+            n |= {"name": "Renamed", "grade": "S", "why": "new why"}
+    tp = tmp_path / "t.json"
+    tp.write_text(json.dumps(t))
+    seed.refresh_tree(db, tp)
+    with idb.conn() as c:
+        got = {r["id"]: (r["name"], r["grade"], r["why"]) for r in c.execute("SELECT * FROM node WHERE id IN ('base:map', 'base:reinvest')")}
+    assert got == {"base:map": ("Renamed", "D", "mine"), "base:reinvest": ("Renamed", "S", "new why")}
+
+
+def test_grades_and_chest_names_in_the_tree():
+    t = {n["id"]: n for n in json.load(open(TREE))}
+    grades = {"base:critical-practice": "A", "base:critical-study": "A", "base:critical-training": "A", "ua:inner-power": "S",
+              "ua:astral-slayer": "S", "ua:rare-soul-vase": "B", "ua:unique-soul-vase": "B",
+              "base:book-of-efficiency-v": "C", "ua:book-of-efficiency-vi": "C"}
+    assert {i: t[i]["grade"] for i in grades} == grades
+    for k in ("super", "mega", "master"):
+        n = t[f"base:{k}-chest-souls"]
+        assert (n["name"], n["grade"], n["why"]) == (f"{k.title()} Chest Coins", "C", "Chest Hunt coins, minor")

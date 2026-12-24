@@ -8,7 +8,7 @@
 .mc .wbx-mc { padding: var(--s-5); display: grid; gap: var(--s-3); align-content: start; flex: 1; }
 .mc .wbx-hd { display: flex; align-items: center; gap: var(--s-3); }
 .mc .wbx-hd .wbx-pill { margin-left: auto; }
-.mc .wbx-tile { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-3, 10px); background: var(--accent); color: var(--on-accent, #fff); flex: none; }
+.mc .wbx-tile { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: calc(var(--r-6, 30px) / 2); background: var(--accent); color: var(--on-accent, #fff); flex: none; }
 .mc .wbx-tile .wbx-g { width: 20px; height: 20px; stroke-width: 1.6; }
 .mc .wbx-tile.is-off { background: var(--lq-tile); color: var(--fg-dim); }
 .mc .wbx-mname { font: 600 var(--fs-headline)/1.15 var(--font); color: var(--fg); }

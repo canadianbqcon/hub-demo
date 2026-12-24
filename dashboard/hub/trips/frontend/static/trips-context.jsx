@@ -181,7 +181,8 @@ const { renderFunnelNav, renderFunnelSub, renderFocus, dayLabel, dayLong, baseOf
           ${(fp.drinks || []).length ? `<div><div class="hub-block-label fblk-l">drinks</div><div class="hub-block-text">${esc((fp.drinks || []).join(", "))}</div></div>` : ""}
         </div>
       </div>` : ""}` : `<div class="hub-meta-strip fmeta"><span class="ctx-sub">${prefsWait()
-        || "no linked contact — set a contact slug with <b>edit</b> to pull their travel prefs"}</span></div>`;
+        || (m.contact_slug ? `no contact page called <b>${esc(m.contact_slug)}</b> was found, check it with <b>edit</b>`
+          : "no linked contact — set a contact slug with <b>edit</b> to pull their travel prefs")}</span></div>`;
     setHTML(f, `<div class="hub-detail fdetail">
       <div class="hub-detail-head fdetail-head"><div class="hub-detail-title fdetail-title">${esc(m.name)}</div>
         <div class="hub-detail-actions"><button class="hub-btn" id="mEdit">edit</button><button class="hub-btn hub-btn--danger" id="mDel">delete</button></div></div>

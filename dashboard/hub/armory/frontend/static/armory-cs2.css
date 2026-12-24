@@ -28,3 +28,5 @@ html .g-cs2 { --gh3: 52 96 184; --gfill: 20 26 40; }
 .ar-crumb:hover { color: var(--accent); }
 html .gx-slab.g-cs2 { background: linear-gradient(150deg, rgb(var(--gh1) / .09), rgb(var(--gh3) / .30) 55%), rgb(var(--gfill) / .76); }
 html .g-cs2.gb { background: linear-gradient(90deg, #e38717 0, #e38717 30%, #8a6a6a 55%, #3d64b4 80%, #2b4f9a); }
+/* phone: orange past the logo file's own orange ground, so no box shows (gaming.css does the same) */
+@media (max-width: 640px) { html .g-cs2.gb { background: linear-gradient(90deg, #e38717 0, #e38717 64%, #8a6a6a 78%, #3d64b4 92%, #2b4f9a); } }

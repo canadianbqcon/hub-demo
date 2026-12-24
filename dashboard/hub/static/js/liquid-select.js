@@ -9,7 +9,7 @@
   if (window.__hubSelect) return; window.__hubSelect = true;
   var root = document.documentElement;
   var on = () => root.getAttribute("data-theme") === "liquid";
-  var cur = null; // {sel, menu, list, rows, active}
+  var cur = null; // {sel, menu, list, rows, active, seen}
   var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   var setIdx = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "selectedIndex").set;
   var CHECK = '<svg viewBox="0 0 12 10" width="12" height="10" aria-hidden="true"><path d="M1 5.2l3.4 3.3L11 1.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -20,7 +20,13 @@
     var lab = sel.closest("label"); if (lab) return lab.textContent.replace(sel.textContent, "").trim();
     return "Choose";
   }
-  function commit(sel, i) {
+  // where a drawn row's option is now, or -1: the page may have changed the options since the menu was drawn
+  function find(sel, r) {
+    var is = (o) => o && o.value === r.dataset.v;
+    return is(sel.options[r.dataset.i]) ? +r.dataset.i : Array.prototype.findIndex.call(sel.options, is);
+  }
+  function commit(sel, r) {
+    var i = find(sel, r);
     if (i < 0 || sel.options[i].disabled || sel.selectedIndex === i) return;
     setIdx.call(sel, i);
     sel.dispatchEvent(new Event("input", { bubbles: true }));
@@ -40,7 +46,7 @@
       var r = document.createElement("div");
       r.className = `hub-select-row${o.disabled ? " is-off" : ""}`; r.id = `hub-select-r${i}`;
       r.setAttribute("role", "option"); r.setAttribute("aria-selected", i === sel.selectedIndex ? "true" : "false");
-      r.dataset.i = i;
+      r.dataset.i = i; r.dataset.v = o.value;
       r.innerHTML = `<span class="hub-select-check">${CHECK}</span><span class="hub-select-label"></span>`;
       r.lastChild.textContent = o.textContent;
       list.appendChild(r); rows.push(r);
@@ -90,15 +96,24 @@
     requestAnimationFrame(() => { requestAnimationFrame(() => { c.menu.classList.remove("is-pre"); }); });
     c.menu.addEventListener("click", (e) => {
       var r = e.target.closest(".hub-select-row"); if (!r || r.classList.contains("is-off")) return;
-      commit(sel, +r.dataset.i); close(); sel.focus({ preventScroll: true });
+      commit(sel, r); close(); sel.focus({ preventScroll: true });
     });
     c.menu.addEventListener("pointermove", (e) => {
       var r = e.target.closest(".hub-select-row"); if (r && !r.classList.contains("is-off")) setActive(c, c.rows.indexOf(r), false);
     });
+    c.seen = new MutationObserver(() => { redraw(c); });
+    c.seen.observe(sel, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["value", "label", "disabled"] });
+  }
+
+  // the options changed under an open menu: draw them again, the marked row staying on its option
+  function redraw(c) {
+    var was = c.rows[c.active], n = build(c.sel), i = was ? find(c.sel, was) : -1;
+    c.list.replaceWith(n.list); c.list = n.list; c.rows = n.rows;
+    place(c); setActive(c, i < 0 ? Math.max(0, c.sel.selectedIndex) : i, true);
   }
 
   function close() {
-    var c = cur; if (!c) return; cur = null;
+    var c = cur; if (!c) return; cur = null; c.seen.disconnect();
     c.sel.removeAttribute("data-open"); c.sel.setAttribute("aria-expanded", "false"); c.sel.removeAttribute("aria-activedescendant");
     var el = c.menu, gone = () => { el.remove(); };
     el.classList.add("is-pre");
@@ -116,7 +131,7 @@
     var vis = usable(c), pos = vis.indexOf(c.rows[c.active]), n = null;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") n = vis[Math.max(0, Math.min(vis.length - 1, pos + (e.key === "ArrowDown" ? 1 : -1)))];
     else if (e.key === "Home" || e.key === "End") n = vis[e.key === "Home" ? 0 : vis.length - 1];
-    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (c.active != null) commit(s, c.active); close(); s.focus({ preventScroll: true }); return; }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (c.rows[c.active]) commit(s, c.rows[c.active]); close(); s.focus({ preventScroll: true }); return; }
     else if (e.key.length === 1 && /\S/.test(e.key)) {
       // type to jump, as the native list does
       const k = e.key.toLowerCase();

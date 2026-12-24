@@ -313,19 +313,12 @@ function Place({ f, up, id }) {
   );
 }
 
-/* a raw start as the charges keep it: New York time, whatever zone the calendar shows while he is away */
-const nyStart = (s) => s.date || new Date(s.dateTime).toLocaleString("sv-SE", { timeZone: "America/New_York" }).replace(" ", "T");
-/* the charges tied to this event. current: its start at Google once the calendar row says what Google says, so they may correct their saved copy */
+/* the charges tied to this event */
 const usd = (c) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
-function Spending({ row, current, leave }) {
+function Spending({ row, leave }) {
   const [d, setD] = useState(null), [on, setOn] = useState(false), id = React.useId();
   const list = d?.charges || [], many = list.length > 1;
   useEffect(() => { get(`/finances/api/book/event-charges?${new URLSearchParams({ event_id: row.id })}`).then(setD, () => {}); }, []);
-  useEffect(() => {
-    if (!current || !list.length) return;
-    const now = { title: row.summary || "", start: current, color: row.color || "", calendar_id: row.calendar_id };
-    if (list.some((c) => c.gone || Object.keys(now).some((k) => (c[k] || "") !== now[k]))) U.eventSeen(row.calendar_id, row.id, now);
-  }, [current, d]);
   if (!list.length) return null;
   const shop = (c) => c.payee || c.memo || "Charge", count = `${list.length} ${many ? "charges" : "charge"}`, name = many ? count : shop(list[0]);
   const tot = (label, c) => <div className="cal-evf-tot"><span className="cal-evf-shop">{label}</span><strong className="cal-evf-amt">{usd(c)}</strong></div>;
@@ -362,7 +355,7 @@ function EventForm({ row, back }) {
     U.rawAhead(row).then((r) => (r ? [r, null] : Promise.all([get(q(row.id)), row.recurring_event_id ? get(q(row.recurring_event_id)) : null]))).then(([r, m]) => {   // R7: the raw event, never the display row
       const x = fromRaw(r, m, row.calendar_id), kept = (o, ks) => (ks.some((k) => o[k] !== i[k]) ? Object.fromEntries(ks.map((k) => [k, o[k]])) : {});
       setF((o) => ({ ...x, was: o.was, ...kept(o, ["title"]), ...kept(o, ["loc"]), ...kept(o, ["cal"]), ...kept(o, ["allDay", "sd", "st", "ed", "et"]) }));   // what he typed meanwhile stays
-      setWas({ row, init: x, master: m, ready: true, current: ["title", "allDay", "sd", "st"].every((k) => x[k] === i[k]) && nyStart(r.start) });
+      setWas({ row, init: x, master: m, ready: true });
     }).catch(() => setFailed(true));
   }, []);
   const settle = async (act) => {
@@ -421,7 +414,7 @@ function EventForm({ row, back }) {
             <Reminder f={f} up={up} id={id("bell")} cls="cal-evf-in">{blankOpt}{i.notif === "custom" && <option value="custom">{i.bell}</option>}</Reminder>
           </Line>
           {labels.length > 0 && <Line label="Colour" lock={lock || wait || !row.can_color}><p className="cal-evf-t">{on ? swName(on) : "Calendar default"}</p><Swatches f={f} up={up} /></Line>}
-          <Spending row={row} current={was.current} leave={leave} />
+          <Spending row={row} leave={leave} />
           <Line label="Notes" id={id("desc")} lock={lock || wait}>
             <Grow className="cal-evf-in cal-evf-area" id={id("desc")} name="desc" placeholder="Add notes" value={f.desc} onChange={(e) => up("desc", e.target.value)} />
           </Line>

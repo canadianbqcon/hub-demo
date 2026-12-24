@@ -21,7 +21,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from automations.gmail_lane import MODEL, _clean_body, extract
+from automations.gmail_lane import MODEL, best_body, extract
 from automations.injection import injection_line
 from finances.autocat import cost
 
@@ -78,24 +78,8 @@ def fetch(gmail, mid: str) -> dict:
     the backup scan use this, so the model sees the same text either way."""
     msg = gmail.users().messages().get(userId="me", id=mid, format="full").execute()
     it = extract(msg)
-    it["body"] = _body(msg.get("payload", {}))[:BODY_LIMIT]
+    it["body"] = best_body(msg.get("payload", {}))[:BODY_LIMIT]
     return it
-
-
-def _html_part(payload):
-    if "text/html" in payload.get("mimeType", "") and payload.get("body", {}).get("data"):
-        return payload
-    return next((p for p in map(_html_part, payload.get("parts", [])) if p), None)
-
-
-def _body(payload) -> str:
-    """_clean_body, except when the HTML part says more than twice what the plain part does: some
-    stores (Banana Republic, 2026-12-09) send a ~1,200-char "view in a browser" plain stub with
-    the whole receipt only in the HTML, and the stub reads as no order at all."""
-    text = _clean_body(payload)
-    html = _html_part(payload)
-    rich = _clean_body(html) if html else ""
-    return rich if len(rich) > 2 * len(text) else text
 
 
 def ask(client, it: dict) -> tuple[dict, float]:
